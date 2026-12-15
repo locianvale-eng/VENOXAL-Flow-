@@ -1,0 +1,6 @@
+{
+  "name": "Venoxal Flow",
+  "description": "Venoxal Studio — mobile-first, responsive professional multi-track video editing studio with live canvas preview, color grading, VFX, keyframes, and real video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
