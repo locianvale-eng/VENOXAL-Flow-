@@ -25,7 +25,7 @@ export function validateJob(job) {
     }
   }
   for (const [id, a] of Object.entries(assets)) {
-    if (a.kind === 'procedural-geo' && (!a.spec || typeof a.spec !== 'object')) errs.push(`assets.${id} (procedural-geo) needs a "spec" object`);
+    if ((a.kind === 'procedural-geo' || a.kind === 'procedural-infographic') && (!a.spec || typeof a.spec !== 'object')) errs.push(`assets.${id} (scene) needs a "spec" object`);
     if ((a.kind === 'video' || a.kind === 'image') && !a.src && !a.objectUrl) errs.push(`assets.${id} needs "src" (file path or URL)`);
     if (a.src && !/^https?:|^data:/.test(a.src) && !fs.existsSync(a.src)) errs.push(`assets.${id}.src file not found: ${a.src}`);
   }

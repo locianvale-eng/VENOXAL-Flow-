@@ -117,7 +117,7 @@ export interface Scene3DState {
   props: Prop3DItem[];
 }
 
-export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop';
+export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'slide-left' | 'bounce';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -191,7 +191,7 @@ export interface TextStyle {
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo';
+  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic';
   objectUrl?: string;
   duration: number;
   width?: number;

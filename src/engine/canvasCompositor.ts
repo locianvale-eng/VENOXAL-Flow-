@@ -1,6 +1,7 @@
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
 import { getCanvasDimensions } from './exportEstimator';
+import { renderInfographic, type InfoSpec } from './infographicRenderer';
 import { renderGeoScene, type GeoSpec } from './geoRenderer';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
@@ -216,6 +217,8 @@ function renderVisualClip(
     renderShrineScene(ctx, width, height, sourceTime, cameraPan);
   } else if (asset.kind === 'procedural-geo' && asset.spec) {
     renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
+  } else if (asset.kind === 'procedural-infographic' && asset.spec) {
+    renderInfographic(ctx, width, height, asset.spec as InfoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {
     renderSakuraPetalsOverlay(ctx, width, height, sourceTime, 28);
   } else if (asset.kind === 'video' || asset.kind === 'image') {
@@ -381,6 +384,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
 
   let alpha = clip.opacity;
   let offsetY = 0;
+  let offsetX = 0;
   let scale = 1;
   let visibleText = style.content;
 
@@ -397,13 +401,21 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     const p = Math.min(1, relTime / 0.35);
     scale = 0.72 + 0.28 * (1 - Math.pow(1 - p, 3));
     alpha *= Math.min(p, Math.min(1, timeLeft / 0.35));
+  } else if (style.animation === 'word-by-word') {
+    const words = style.content.split(/(\s+)/); const per = Math.min(0.28, (clip.duration * 0.7) / Math.max(1, words.length / 2));
+    let shown = 0; visibleText = ''; for (const w of words) { if (/^\s+$/.test(w)) { visibleText += w; continue; } if (relTime >= shown * per) visibleText += w; shown++; }
+    alpha *= Math.min(1, timeLeft / 0.3);
+  } else if (style.animation === 'slide-left') {
+    const p = Math.min(1, relTime / 0.5); offsetX = (1 - (1 - Math.pow(1 - p, 3))) * -120; alpha *= Math.min(p, Math.min(1, timeLeft / 0.3));
+  } else if (style.animation === 'bounce') {
+    const p = Math.min(1, relTime / 0.6); scale = p >= 1 ? 1 : 1 + Math.sin(p * Math.PI * 2.5) * 0.18 * (1 - p); alpha *= Math.min(Math.min(1, relTime / 0.15), Math.min(1, timeLeft / 0.3));
   } else if (style.animation === 'typewriter') {
     const chars = Math.max(1, Math.floor((relTime / Math.min(1.8, clip.duration)) * style.content.length));
     visibleText = style.content.slice(0, chars);
   }
 
   const { width, height } = ctx.canvas;
-  const x = (style.x / 100) * width;
+  const x = (style.x / 100) * width + offsetX * (width / 1920);
   const y = (style.y / 100) * height + offsetY;
   const scaledFontSize = Math.max(12, Math.round((style.fontSize / 1080) * Math.max(width, height)));
   const rotationRad = ((style.rotation || 0) * Math.PI) / 180;
@@ -416,7 +428,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   ctx.rotate(rotationRad);
   ctx.scale(scale, scale);
 
-  ctx.font = `700 ${scaledFontSize}px "${style.fontFamily}", "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `700 ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = style.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
