@@ -87,6 +87,7 @@ import { FiltersGradingPanel } from './components/FiltersGradingPanel';
 import { ToolContextDrawer } from './components/ToolContextDrawer';
 import { ExportSettingsScreen } from './components/ExportSettingsScreen';
 import { AIDirectorAction, WorkspaceViews } from './components/WorkspaceViews';
+import { useClaudeBridge } from './engine/useClaudeBridge';
 import { ThreeSceneStage } from './components/ThreeSceneStage';
 import { HomeDashboard } from './components/HomeDashboard';
 import { PhotoEditorView, PhotoEditorTab } from './components/PhotoEditorView';
@@ -260,6 +261,19 @@ export default function App() {
   const handleRedo = useCallback(() => {
     setHistory((h) => redoHistory(h));
   }, []);
+
+  // Claude can drive this tab through the app server's MCP endpoint (/mcp).
+  useClaudeBridge({
+    project,
+    assets,
+    mediaCache: mediaCacheRef.current,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    commitProject,
+    undo: handleUndo,
+    redo: handleRedo,
+    notify: showToast,
+  });
 
   // Sync active project into projects list and auto-save to localStorage & IndexedDB
   useEffect(() => {
