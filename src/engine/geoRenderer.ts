@@ -29,6 +29,8 @@ export interface GeoCountry {
   wipe?: 'left' | 'right' | 'up' | 'down' | 'none';
   /** clip the fill to land using the satellite water mask (default true on tile maps) */
   clipToLand?: boolean;
+  /** metres the 50m polygon may miss the real coast by (default 2500); the clipped fill grows by this much before the land clip */
+  coastSlackM?: number;
   /** zoom range over which the (coarse) polygon fades out so it never shows its straight edges against the sharp satellite (default [9.5, 11]) */
   fadeZoom?: [number, number];
 }
@@ -110,6 +112,25 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
 
 let scratchC: HTMLCanvasElement | null = null;
 function scratch(w: number, h: number): HTMLCanvasElement { if (!scratchC) scratchC = document.createElement('canvas'); if (scratchC.width !== w || scratchC.height !== h) { scratchC.width = w; scratchC.height = h; } return scratchC; }
+const pool = new Map<string, HTMLCanvasElement>();
+function poolC(name: string, w: number, h: number): CanvasRenderingContext2D {
+  let c = pool.get(name); if (!c) { c = document.createElement('canvas'); pool.set(name, c); }
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.shadowBlur = 0; x.clearRect(0, 0, w, h);
+  return x;
+}
+/** Outline of an alpha mask (e.g. country fill already clipped to the real coast): a band ~w px wide centred on the mask edge.
+ *  edge = dilate(M) ∩ dilate(not M); "not M" is limited to the canvas so the screen border never becomes an edge. */
+export function maskEdge(mask: HTMLCanvasElement, w: number, name = 'edge'): HTMLCanvasElement {
+  const W = mask.width, H = mask.height, r = Math.max(0.75, w / 2), n = r < 2 ? 8 : 12;
+  const offs: [number, number][] = [[0, 0]]; for (let i = 0; i < n; i++) offs.push([Math.cos((i / n) * 2 * Math.PI) * r, Math.sin((i / n) * 2 * Math.PI) * r]);
+  if (r > 2.5) for (let i = 0; i < n; i++) offs.push([Math.cos(((i + 0.5) / n) * 2 * Math.PI) * r * 0.5, Math.sin(((i + 0.5) / n) * 2 * Math.PI) * r * 0.5]);
+  const inv = poolC(name + 'i', W, H); inv.fillStyle = '#000'; inv.fillRect(0, 0, W, H); inv.globalCompositeOperation = 'destination-out'; inv.drawImage(mask, 0, 0);
+  const di = poolC(name + 'd', W, H); for (const [x, y] of offs) di.drawImage(inv.canvas, x, y);
+  const e = poolC(name, W, H); for (const [x, y] of offs) e.drawImage(mask, x, y);
+  e.globalCompositeOperation = 'destination-in'; e.drawImage(di.canvas, 0, 0); e.globalCompositeOperation = 'source-over';
+  return e.canvas;
+}
 const baseImgs = new Map<string, HTMLImageElement>();
 function basemapImage(spec: GeoSpec): HTMLImageElement | null {
   const url = spec.basemap?.url; if (!url) return null;
@@ -279,10 +300,30 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const L = scratch(width, height), lc = L.getContext('2d')!;
     lc.clearRect(0, 0, width, height);
     const lpath = geoPath(proj, lc);
-    lc.beginPath(); lpath(hit.feature as any);
-    lc.fillStyle = hex2rgba(col, fillA); lc.fill();
-    if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
-    if (sw > 0) { lc.lineJoin = 'round'; lc.lineWidth = sw * px; lc.strokeStyle = sc; lc.stroke(); }
+    const land = tiled && (c.clipToLand ?? true) ? getLandMask() : null;
+    if (land) {
+      // A1: the 50m polygon does not follow the real coast, so fill AND outline come from the fill clipped to the land mask:
+      // the outline is the edge of that clipped shape (sits on the real coastline, inland borders stay where the polygon is)
+      const mc = poolC('cmask', width, height), mp = geoPath(proj, mc);
+      // the 50m polygon is generalised (up to ~2 km inside the real coast): grow it a little so the land it misses is still covered
+      const grow = Math.min(60 * px, (c.coastSlackM ?? 2500) / metresPerPixel(proj, [view!.cam.lon, view!.cam.lat]));
+      mc.beginPath(); mp(hit.feature as any); mc.fillStyle = '#fff'; mc.fill();
+      if (grow > 1) { mc.lineJoin = 'round'; mc.lineWidth = grow * 2; mc.strokeStyle = '#fff'; mc.stroke(); }
+      mc.globalCompositeOperation = 'destination-in'; mc.drawImage(land, 0, 0); mc.globalCompositeOperation = 'source-over';
+      lc.drawImage(mc.canvas, 0, 0); lc.globalCompositeOperation = 'source-in'; lc.fillStyle = hex2rgba(col, fillA); lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over';
+      if (sw > 0 || glow > 0) {
+        const edge = maskEdge(mc.canvas, Math.max(1, sw * px)), ec = poolC('cedge', width, height);
+        ec.drawImage(edge, 0, 0); ec.globalCompositeOperation = 'source-in'; ec.fillStyle = sc; ec.fillRect(0, 0, width, height);
+        if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.globalAlpha = 0.55; lc.drawImage(ec.canvas, 0, 0); lc.restore(); }
+        if (sw > 0) lc.drawImage(ec.canvas, 0, 0);
+      }
+      lc.beginPath(); lpath(hit.feature as any);   // keep the path for the wipe bounds below
+    } else {
+      lc.beginPath(); lpath(hit.feature as any);
+      lc.fillStyle = hex2rgba(col, fillA); lc.fill();
+      if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
+      if (sw > 0) { lc.lineJoin = 'round'; lc.lineWidth = sw * px; lc.strokeStyle = sc; lc.stroke(); }
+    }
     // wipe-in: reveal along a direction following the polygon's own screen bounds
     const wipe = c.wipe ?? 'left';
     if (wipe !== 'none' && a < 1) {
@@ -298,7 +339,6 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
         void pos; lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = g; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over';
       }
     } else if (a < 1) { lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = `rgba(0,0,0,${a})`; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over'; }
-    if (tiled && (c.clipToLand ?? true)) { const m = getLandMask(); if (m) { lc.globalCompositeOperation = 'destination-in'; lc.drawImage(m, 0, 0); lc.globalCompositeOperation = 'source-over'; } }
     ctx.drawImage(L, 0, 0);
     if (c.label) {
       const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? spec.lang ?? 'en', hit.feature.properties.name);

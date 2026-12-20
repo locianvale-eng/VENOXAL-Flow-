@@ -7,14 +7,18 @@ export const SOURCES = {
   eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13, license: 'CC BY 4.0', credit: 'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)' },
   eox2021: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13, license: 'CC BY 4.0', credit: 'Sentinel-2 cloudless 2021 - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2021)' },
   ne: { url: null, maxZoom: 5, license: 'Public domain', credit: 'Natural Earth' }, // built locally by scripts/dev/make-ne-tiles.py
+  // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
+  terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15, license: 'Mapzen terrain tiles (various open sources)', credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
+  // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
+  dem: { url: null, from: 'terrarium', maxZoom: 15, license: 'Mapzen terrain tiles', credit: 'Terrain tiles: Mapzen/AWS Open Data' },
 };
-export const tilePath = (key) => path.join(tilesDir, `${key}.jpg`);
+export const tilePath = (key) => path.join(tilesDir, `${key}.${SOURCES[key.split('/')[0]]?.ext ?? 'jpg'}`);
 
 function fetchOnce(keys, failed) {
   const lines = [];
   for (const k of keys) {
     const [src, z, x, y] = k.split('/'); const s = SOURCES[src];
-    if (!s?.url) { if (!failed.includes(k)) failed.push(k); continue; }
+    if (!s?.url) { if (s?.from && fs.existsSync(tilePath(k))) continue; if (!failed.includes(k)) failed.push(k); continue; }
     fs.mkdirSync(path.dirname(tilePath(k)), { recursive: true });
     lines.push(`url = "${s.url.replace('{z}', z).replace('{x}', x).replace('{y}', y)}"`, `output = "${tilePath(k)}.part"`);
   }
@@ -36,6 +40,13 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
 /** keys: "source/z/x/y". Each missing tile is tried up to 3 times with backoff (1 s, 3 s). Returns {fetched, failed:[key]}.
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
+  const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
+  if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
+    const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }
+    for (const [from, zs] of Object.entries(by)) ensureTiles(zs.map((r) => `${from}/${r}`));
+    const zxy = derived.map((k) => k.split('/').slice(1).join('/'));
+    for (let i = 0; i < zxy.length; i += 200) spawnSync('python3', [path.join(root, 'scripts/lib/dem_tiles.py'), tilesDir, ...zxy.slice(i, i + 200)], { stdio: 'inherit' });
+  }
   let todo = keys.filter((k) => !fs.existsSync(tilePath(k)));
   const failed = [], total = todo.length;
   if (!total) return { fetched: 0, failed };
@@ -51,7 +62,7 @@ export function ensureTiles(keys) {
 /** Disk cap for the tile cache: deletes least-recently-used tiles (by access/modify time) until the total is <= maxMB. */
 export function pruneTiles(maxMB, { dryRun = false } = {}) {
   const files = [];
-  const walk = (d) => { for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name.endsWith('.jpg')) { const st = fs.statSync(f); files.push({ f, size: st.size, t: Math.max(st.atimeMs, st.mtimeMs) }); } } };
+  const walk = (d) => { for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(jpg|png)$/.test(e.name)) { const st = fs.statSync(f); files.push({ f, size: st.size, t: Math.max(st.atimeMs, st.mtimeMs) }); } } };
   walk(tilesDir);
   let total = files.reduce((a, b) => a + b.size, 0); const before = total;
   files.sort((a, b) => a.t - b.t);

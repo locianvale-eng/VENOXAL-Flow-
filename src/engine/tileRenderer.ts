@@ -109,7 +109,8 @@ void main(){
   vec4 s4 = textureLod(u_w, v_p, 4.0);  float frac4 = s4.a;                       // ~16 px neighbourhood
   vec4 s6 = textureLod(u_w, v_p, 6.5);  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
   vec4 s1 = textureLod(u_w, v_p, 1.5);  float fine = s1.a;
-  if (u_mode > 0.5) { float water = smoothstep(0.35, 0.8, fine) * big; o = vec4(vec3(1.0 - water), 1.0); return; }
+  float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, 4.5).a);                // straits / bays > ~20 px wide (ponds stay land)
+  if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med)); o = vec4(vec3(1.0 - water), 1.0); return; }
   vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
   float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
   // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
