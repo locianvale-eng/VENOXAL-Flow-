@@ -11,6 +11,7 @@ import '@fontsource/montserrat/800.css';
 import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
+import { seqFrameReady } from '../engine/mapSprites';
 import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
@@ -87,6 +88,7 @@ async function draw(t: number) {
     for (const clip of track.clips) {
       if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
       const asset = assets[clip.assetId];
+      if (asset?.kind === 'image-seq') await seqFrameReady(asset.spec as never, Math.max(0, t - clip.startTime) * (clip.speed || 1) + (clip.mediaOffset || 0));
       if (asset?.kind === 'procedural-geo' && (asset.spec as { inserts?: unknown[] } | undefined)?.inserts?.length) await geoFrameReady(asset.spec as never, Math.max(0, t - clip.startTime));
     }
   }

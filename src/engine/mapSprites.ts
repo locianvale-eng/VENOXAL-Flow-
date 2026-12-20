@@ -299,3 +299,13 @@ export function drawAtmosphere(ctx: CanvasRenderingContext2D, at: Atmosphere, t:
   }
   ctx.restore();
 }
+
+// ---------------------------------------------------------------- image sequences as clips (PNG with alpha from Blender, or converted ProRes 4444)
+export interface SeqSpec { urls: string[]; fps: number; loop?: boolean }
+export const seqFrame = (sp: SeqSpec, t: number) => { const f = Math.floor(Math.max(0, t) * sp.fps); return sp.loop === false ? Math.min(sp.urls.length - 1, f) : f % sp.urls.length; };
+/** decode the frame needed at source time t (called before the synchronous draw); keeps a small window in memory */
+const seqKeep: string[] = [];
+export async function seqFrameReady(sp: SeqSpec, t: number): Promise<void> {
+  const u = sp.urls[seqFrame(sp, t)]; if (!u) return;
+  await load(u); if (!seqKeep.includes(u)) { seqKeep.push(u); while (seqKeep.length > 10) imgs.delete(seqKeep.shift()!); }
+}

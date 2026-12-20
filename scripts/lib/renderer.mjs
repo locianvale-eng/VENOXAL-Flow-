@@ -23,6 +23,25 @@ export function ensureBuilt() {
   }
 }
 
+/** frames of an image-sequence asset: a "%04d" pattern (e.g. Blender PNG renders) or a ProRes 4444 / QuickTime-alpha file (converted with ffmpeg to PNGs, cached) */
+function sequenceFrames(a, id) {
+  const fps = a.fps ?? 30;
+  if (/%0?\d*d/.test(a.src)) {
+    const m = /%0?(\d*)d/.exec(a.src), pad = m[1] ? Number(m[1]) : 0, out = [];
+    for (let i = Number(a.startFrame ?? 0); ; i++) { const f = a.src.replace(m[0], String(i).padStart(pad, '0')); if (!fs.existsSync(f)) break; out.push(f); }
+    if (!out.length) throw new Error(`assets.${id}: no frames match ${a.src}`);
+    return { files: out, fps };
+  }
+  if (!fs.existsSync(a.src)) throw new Error(`assets.${id}: file not found: ${a.src}`);
+  const st = fs.statSync(a.src), key = `${path.basename(a.src)}-${st.size}-${Math.round(st.mtimeMs)}`.replace(/[^\w.-]/g, '_');
+  const dir = path.join(root, 'library/media/seq', key);
+  if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) {
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a.src, '-vf', `fps=${fps},format=rgba`, path.join(dir, 'f_%05d.png')], { stdio: 'inherit' });
+  }
+  return { files: fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)), fps };
+}
+
 /** opts.scale: 1 = full export size, 0.25 = quick preview. */
 export async function openJob(jobIn, { scale = 1 } = {}) {
   const job = JSON.parse(JSON.stringify(jobIn));
@@ -34,6 +53,11 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   const files = [];
   const assets = {};
   for (const [id, a] of Object.entries(job.assets ?? {})) {
+    if (a.src && (a.kind === 'image-seq' || /%0?\d*d/.test(a.src) || /\.(mov|mxf|prores)$/i.test(a.src)) && !/^https?:/.test(a.src)) {   // PNG sequence / ProRes 4444 with alpha -> frames
+      const fr = sequenceFrames(a, id), urls = fr.files.map((f) => { files.push(path.resolve(f)); return `/__files/${files.length - 1}.png`; });
+      assets[id] = { ...a, src: undefined, kind: 'image-seq', id, name: a.name ?? id, duration: a.duration ?? +(urls.length / fr.fps).toFixed(3), spec: { urls, fps: fr.fps, loop: a.loop } };
+      delete assets[id].src; continue;
+    }
     const { src, ...rest } = a;
     const bm = a.kind === 'procedural-geo' && a.spec?.basemap && !a.spec.basemap.source ? a.spec.basemap : null;
     if (bm) {

@@ -4,6 +4,7 @@ import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGradi
 import { getCanvasDimensions } from './exportEstimator';
 import { renderInfographic, type InfoSpec } from './infographicRenderer';
 import { renderGeoScene, type GeoSpec } from './geoRenderer';
+import { imageFor, seqFrame, type SeqSpec } from './mapSprites';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
@@ -224,6 +225,9 @@ function renderVisualClip(
     renderInfographic(ctx, width, height, asset.spec as InfoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {
     renderSakuraPetalsOverlay(ctx, width, height, sourceTime, 28);
+  } else if (asset.kind === 'image-seq' && asset.spec) {
+    const sp = asset.spec as SeqSpec, im = imageFor(sp.urls[seqFrame(sp, sourceTime)]);
+    if (im) drawFittedMedia(ctx, im, im.naturalWidth, im.naturalHeight, width, height, null);
   } else if (asset.kind === 'video' || asset.kind === 'image') {
     const el = ensureMediaLoaded(asset, cache);
     if (el) {
