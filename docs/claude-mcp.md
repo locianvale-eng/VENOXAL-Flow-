@@ -1,0 +1,50 @@
+# Let Claude drive Venoxal Flow (MCP)
+
+The app server exposes an MCP endpoint at `/mcp`. Claude uses it to edit the
+project that is open in your browser tab. No API key and no paid hosting are
+needed: it runs on your computer and works with a normal Claude subscription.
+
+## Start
+
+```bash
+npm install
+npm run dev            # http://localhost:3000, MCP at http://localhost:3000/mcp
+```
+
+Open http://localhost:3000 in a browser and open a project. Claude edits that tab.
+
+## Connect Claude Code (included with Claude Pro/Max)
+
+```bash
+claude mcp add --transport http venoxal http://localhost:3000/mcp
+```
+
+Then ask Claude, for example: "Use venoxal to make this a punchy 15 s teaser
+with captions, show me a frame, then export."
+
+## Connect Claude Desktop
+
+Add to `claude_desktop_config.json` (needs Node.js):
+
+```json
+{ "mcpServers": { "venoxal": { "command": "npx", "args": ["-y", "mcp-remote", "http://localhost:3000/mcp"] } } }
+```
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `get_timeline` | Project, clips (ids, times, text), grades and transitions |
+| `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
+| `capture_frame` | Renders a frame at a time and returns the image |
+| `undo` / `redo` | Same as the editor buttons |
+| `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/`. `full: false` gives a quick 5 s preview |
+
+Edit types: `split_clip`, `add_caption`, `set_transition`, `apply_grade`,
+`reframe`, `delete_clip`, `move_clip`.
+
+## How it works
+
+Claude → `/mcp` on the app server → Server-Sent Events → the open tab applies the
+command through the editor's normal undo history → result goes back to Claude.
+The most recently opened tab is the one Claude drives.
