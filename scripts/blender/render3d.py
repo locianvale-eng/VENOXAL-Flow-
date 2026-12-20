@@ -1,162 +1,837 @@
-"""Blender (bpy) renderer for Venoxal Flow. Same spec shape as the in-app 3D scene (src/engine/scene3dRenderer.ts):
-  origin, sky [top,bottom], (fog is ignored), sun {azimuth,elevation}, camera [{t,pos,look,fov,ease,orbit{target,radius,azimuth,elevation}}],
-  objects [{kind: terrain|water|tree|house|walker|box|sphere|cylinder|cone|glb|ground, pos,[x,y,z] scale color amp seed size segments t grow path speed file|library}]
-Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [--samples 24] [--engine CYCLES|EEVEE] [--alpha]
-Writes outdir/f0001.png ... Deterministic (fixed seeds). Needs `pip install bpy`.
+"""Blender (bpy) renderer for Venoxal Flow.
+
+Same spec shape as the in-app 3D scene (src/engine/scene3dRenderer.ts) plus real places, map hand-off and walking characters:
+  origin [lon,lat], sky [top,bottom] | hdri (file or library id), sun {azimuth, elevation}, haze {start, end, color, strength}
+  camera [{t, ease, map{center,zoom,pitch,bearing} | orbit{target,radius,azimuth,elevation} | pos+look, fov}]
+  objects [{kind: place|terrain|water|ground|tree|house|walker|glb|box|sphere|cylinder|cone|torus, ...}]
+Units are metres. Blender frame: X east, Y north, Z up. Old metre positions [x, y_up, z_south] map to (x, -z, y).
+Geo positions are [lon, lat] (anything with `at`, or path points close to the origin) and use Web Mercator scaled by
+cos(origin lat), i.e. exactly the 2D satellite map's pixels.
+
+Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [--samples 12] [--engine cycles|eevee]
+       [--alpha] [--frames a-b] [--resume] [--threads N] [--tiles library/tiles] [--cache library/media/blender/place]
+Writes outdir/f0001.png ... and prints one timing line per frame. Deterministic (fixed seeds). Needs `pip install bpy`.
 """
-import sys, json, math, os, argparse, random
+import sys, json, math, os, argparse, time, hashlib
 import bpy, mathutils
+import mathutils.noise
+from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
+import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument('spec'); ap.add_argument('out')
 ap.add_argument('--fps', type=float, default=30); ap.add_argument('--seconds', type=float, default=0)
-ap.add_argument('--res', default='540x960'); ap.add_argument('--samples', type=int, default=24)
-ap.add_argument('--engine', default='CYCLES'); ap.add_argument('--alpha', action='store_true')
-ap.add_argument('--frames', default='')   # "a-b" render only this frame range (1-based) for quick checks
+ap.add_argument('--res', default='540x960'); ap.add_argument('--samples', type=int, default=12)
+ap.add_argument('--engine', default='cycles'); ap.add_argument('--alpha', action='store_true')
+ap.add_argument('--frames', default='')          # "a-b" render only this frame range (1-based)
+ap.add_argument('--resume', action='store_true')  # skip frames whose PNG already exists
+ap.add_argument('--threads', type=int, default=0)
+ap.add_argument('--tiles', default=''); ap.add_argument('--cache', default='')
+ap.add_argument('--library', default='')
 a = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
 spec = json.load(open(a.spec)); W, H = [int(x) for x in a.res.split('x')]
 os.makedirs(a.out, exist_ok=True)
+T0 = time.time()
+def log(*m): print('[render3d]', *m, flush=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
+sc.render.fps = int(round(a.fps))    # BEFORE any glTF import: imported actions are converted to this frame rate
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = W, H, 100
-sc.render.fps = int(a.fps); sc.render.film_transparent = a.alpha
+sc.render.film_transparent = a.alpha
 sc.render.image_settings.file_format = 'PNG'; sc.render.image_settings.color_mode = 'RGBA' if a.alpha else 'RGB'
-if a.engine.upper() == 'CYCLES':
-    sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = a.samples; sc.cycles.use_denoising = True
-    sc.cycles.seed = 7; sc.cycles.use_animated_seed = False
-else:
-    sc.render.engine = 'BLENDER_EEVEE_NEXT' if hasattr(bpy.types, 'EEVEE_NEXT') or True else 'BLENDER_EEVEE'
-try: sc.view_settings.view_transform = 'AgX'
-except Exception: pass
+nframes = max(2, int(round((a.seconds or spec.get('duration', 6)) * a.fps)))
 
+# ------------------------------------------------------------------ B6: render speed settings
+eng = a.engine.lower()
+if eng.startswith('eevee'):
+    sc.render.engine = 'BLENDER_EEVEE'
+    try:
+        sc.eevee.taa_render_samples = max(8, a.samples); sc.eevee.use_shadows = True; sc.eevee.use_raytracing = False
+    except Exception: pass
+else:
+    sc.render.engine = 'CYCLES'; cy = sc.cycles
+    cy.device = 'CPU'; cy.samples = a.samples; cy.use_adaptive_sampling = True; cy.adaptive_threshold = 0.04; cy.adaptive_min_samples = 0
+    cy.use_denoising = True
+    try: cy.denoiser = 'OPENIMAGEDENOISE'
+    except Exception: pass
+    try: cy.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
+    except Exception: pass
+    cy.seed = 7; cy.use_animated_seed = False
+    cy.max_bounces = 4; cy.diffuse_bounces = 2; cy.glossy_bounces = 2; cy.transmission_bounces = 2; cy.transparent_max_bounces = 6; cy.volume_bounces = 0
+    cy.caustics_reflective = False; cy.caustics_refractive = False; cy.blur_glossy = 1.0
+    cy.texture_limit_render = '4096'
+    sc.render.use_persistent_data = True
+    sc.render.use_simplify = True; sc.render.simplify_subdivision_render = 1
+try: sc.render.threads_mode = 'FIXED' if a.threads else 'AUTO'; sc.render.threads = a.threads or 1
+except Exception: pass
+VIEW = spec.get('view', 'AgX')
+try: sc.view_settings.view_transform = VIEW; sc.view_settings.look = spec.get('look', 'None') if VIEW == 'AgX' else 'None'
+except Exception: pass
+sc.view_settings.exposure = spec.get('exposure', 0.0)
+
+# ------------------------------------------------------------------ helpers
 def hex2rgba(h, al=1.0):
+    if isinstance(h, (list, tuple)): return tuple(h[:3]) + (al,)
     h = (h or '#888888').lstrip('#'); h = ''.join(c * 2 for c in h) if len(h) == 3 else h
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)) + (al,)
 def srgb2lin(c): return tuple((x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c[:3]) + (c[3],)
+def lin(h): return srgb2lin(hex2rgba(h))
 def mat(color, rough=0.7, metal=0.0, name='m'):
     m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']
-    b.inputs['Base Color'].default_value = srgb2lin(hex2rgba(color)); b.inputs['Roughness'].default_value = rough; b.inputs['Metallic'].default_value = metal
+    b.inputs['Base Color'].default_value = lin(color); b.inputs['Roughness'].default_value = rough; b.inputs['Metallic'].default_value = metal
     return m
+def smooth(u): u = min(1.0, max(0.0, u)); return u * u * (3 - 2 * u)
 
-# ---- sky + sun
-sky = spec.get('sky') or ['#5d9bd6', '#e6f1fa']
+R_EARTH = 6378137.0; CIRC = 2 * math.pi * R_EARTH
+def merc(lon, lat):
+    lat = max(-85.05, min(85.05, lat)); return math.radians(lon) * R_EARTH, math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * R_EARTH
+
+# geo frame: origin = first place centre, else spec.origin
+places = [o for o in spec.get('objects', []) if o.get('kind') == 'place']
+if places:
+    bb = places[0]['bbox']; ORIGIN = ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2)
+else:
+    ORIGIN = tuple(spec.get('origin') or (0.0, 0.0))
+MX0, MY0 = merc(*ORIGIN); K0 = math.cos(math.radians(ORIGIN[1]))
+def ll2xy(lon, lat): mx, my = merc(lon, lat); return ((mx - MX0) * K0, (my - MY0) * K0)
+def xy2ll(x, y):
+    mx, my = x / K0 + MX0, y / K0 + MY0
+    return math.degrees(mx / R_EARTH), math.degrees(2 * math.atan(math.exp(my / R_EARTH)) - math.pi / 2)
+def is_ll(p):
+    return isinstance(p, (list, tuple)) and len(p) >= 2 and abs(p[0] - ORIGIN[0]) < 2 and abs(p[1] - ORIGIN[1]) < 2 and (abs(p[0]) > 0.5 or abs(p[1]) > 0.5)
+def P(v): return Vector((v[0], -v[2], v[1]))      # old metre convention [x, y_up, z_south]
+def to_xy(p):
+    """[lon,lat] | {at:[lon,lat]} | [x, z_south] metres -> (x, y) Blender metres"""
+    if isinstance(p, dict): p = p.get('at') or p.get('pos')
+    if is_ll(p): return ll2xy(p[0], p[1])
+    if len(p) >= 3: return (p[0], -p[2])
+    return (p[0], -p[1])
+
+# ------------------------------------------------------------------ tiles (Terrarium heights, satellite drape) without PIL
+TILES = a.tiles or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/tiles')
+def tile_rgba(path):
+    im = bpy.data.images.load(path, check_existing=False); im.colorspace_settings.name = 'Non-Color'
+    w, h = im.size; px = np.empty(w * h * 4, dtype=np.float32); im.pixels.foreach_get(px)
+    bpy.data.images.remove(im)
+    return np.flipud(px.reshape(h, w, 4))          # row 0 = top (north)
+def tile_range(bbox, z):
+    n = 2 ** z
+    def txy(lon, lat):
+        mx, my = merc(lon, lat); return ((mx / CIRC) + 0.5) * n, (0.5 - my / CIRC) * n
+    x0, y0 = txy(bbox[0], bbox[3]); x1, y1 = txy(bbox[2], bbox[1])
+    return int(math.floor(x0)), int(math.floor(y0)), int(math.floor(x1)), int(math.floor(y1))
+def mosaic(source, bbox, z, ext):
+    tx0, ty0, tx1, ty1 = tile_range(bbox, z)
+    out = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 4), np.float32); miss = 0
+    for tx in range(tx0, tx1 + 1):
+        for ty in range(ty0, ty1 + 1):
+            f = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{ext}')
+            if not os.path.exists(f): miss += 1; continue
+            out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = tile_rgba(f)
+    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}')
+    return out, tx0, ty0
+def merc_to_px(mx, my, z, tx0, ty0):
+    n = 256 * 2 ** z; return ((mx / CIRC) + 0.5) * n - 0.5 - tx0 * 256, (0.5 - my / CIRC) * n - 0.5 - ty0 * 256
+def bilinear(img, gx, gy):
+    h, w = img.shape[:2]; gx = np.clip(gx, 0, w - 1.001); gy = np.clip(gy, 0, h - 1.001)
+    x0 = gx.astype(np.int64); y0 = gy.astype(np.int64); fx = gx - x0; fy = gy - y0
+    if img.ndim == 3: fx = fx[..., None]; fy = fy[..., None]
+    return (img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy) + (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy
+def box_blur(a2, r):
+    if r < 1: return a2
+    k = 2 * r + 1; p = np.pad(a2, r, mode='edge'); c = p.cumsum(0).cumsum(1); c = np.pad(c, ((1, 0), (1, 0)))
+    return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
+def water_weight(rgb):
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]; l = 0.299 * r + 0.587 * g + 0.114 * b
+    ss = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
+    return ss(-0.02, 0.05, b - np.maximum(r, g * 0.92)) * (1 - ss(0.26, 0.45, l)) * ss(-0.10, -0.01, b - np.maximum(r, g))
+def np_image(name, arr, colorspace='sRGB', save=None):
+    h, w = arr.shape[:2]; rgba = arr if arr.shape[2] == 4 else np.concatenate([arr, np.ones((h, w, 1), np.float32)], 2)
+    im = bpy.data.images.new(name, w, h, alpha=True, float_buffer=False); im.colorspace_settings.name = colorspace
+    im.pixels.foreach_set(np.ascontiguousarray(np.flipud(rgba)).ravel().astype(np.float32))
+    if save: im.filepath_raw = save; im.file_format = 'PNG'; im.save()
+    im.pack() if not save else None
+    return im
+
+# ------------------------------------------------------------------ world: HDRI or physical sky + sun
+sun_spec = spec.get('sun') or {}
+SUN_AZ, SUN_EL = math.radians(sun_spec.get('azimuth', 135)), math.radians(sun_spec.get('elevation', 42))
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; nt = w.node_tree; nt.nodes.clear()
-tc, gr, ramp, bg, out = (nt.nodes.new(t) for t in ('ShaderNodeTexCoord', 'ShaderNodeSeparateXYZ', 'ShaderNodeValToRGB', 'ShaderNodeBackground', 'ShaderNodeOutputWorld'))
-nt.links.new(tc.outputs['Generated'], gr.inputs[0]); nt.links.new(gr.outputs['Z'], ramp.inputs[0])
-ramp.color_ramp.elements[0].color = srgb2lin(hex2rgba(sky[1])); ramp.color_ramp.elements[1].color = srgb2lin(hex2rgba(sky[0])); ramp.color_ramp.elements[0].position = 0.45; ramp.color_ramp.elements[1].position = 0.75
-nt.links.new(ramp.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 1.1; nt.links.new(bg.outputs[0], out.inputs[0])
-sun = spec.get('sun') or {}; az, el = math.radians(sun.get('azimuth', 135)), math.radians(sun.get('elevation', 42))
-ld = bpy.data.lights.new('sun', 'SUN'); ld.energy = 3.2; ld.angle = math.radians(1.2)
-lo = bpy.data.objects.new('sun', ld); sc.collection.objects.link(lo); lo.rotation_euler = (math.radians(90) - el, 0, math.radians(180) - az)
-# fog: ignored here (a world volume rendered black in bpy 5); the sky gradient's pale horizon gives the haze look
+bg = nt.nodes.new('ShaderNodeBackground'); wout = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wout.inputs[0])
+hdri = spec.get('hdri')
+def lib_file(item_id):
+    idx = os.path.join(a.library or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library'), 'index.json')
+    try:
+        for it in json.load(open(idx))['items']:
+            if it['id'] == item_id: return os.path.join(os.path.dirname(idx), it['file'])
+    except Exception: pass
+    return None
+hdri_file = (hdri if isinstance(hdri, str) and os.path.exists(hdri) else lib_file(hdri) if isinstance(hdri, str) else (hdri or {}).get('file')) if hdri else None
+if hdri_file and os.path.exists(hdri_file):
+    tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping'); env = nt.nodes.new('ShaderNodeTexEnvironment')
+    env.image = bpy.data.images.load(hdri_file); nt.links.new(tc.outputs['Generated'], mp.inputs[0]); nt.links.new(mp.outputs[0], env.inputs[0])
+    mp.inputs['Rotation'].default_value[2] = math.radians((hdri if isinstance(hdri, dict) else {}).get('rotation', 0))
+    nt.links.new(env.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = (hdri if isinstance(hdri, dict) else {}).get('strength', 1.0)
+    log('world: HDRI', os.path.basename(hdri_file))
+elif spec.get('skyModel', 'physical') == 'physical' and not spec.get('sky'):
+    sky = nt.nodes.new('ShaderNodeTexSky')
+    for t_ in ('MULTIPLE_SCATTERING', 'NISHITA', 'HOSEK_WILKIE'):
+        try: sky.sky_type = t_; break
+        except Exception: pass
+    try:
+        sky.sun_elevation = SUN_EL; sky.sun_rotation = math.pi / 2 - SUN_AZ + math.pi; sky.sun_disc = False
+        sky.altitude = 200; sky.air_density = 1.0; sky.dust_density = spec.get('dust', 1.5)
+    except Exception: pass
+    nt.links.new(sky.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = spec.get('skyStrength', 0.35)
+else:
+    skyc = spec.get('sky') or ['#5d9bd6', '#e6f1fa']
+    tc, sep, ramp = nt.nodes.new('ShaderNodeTexCoord'), nt.nodes.new('ShaderNodeSeparateXYZ'), nt.nodes.new('ShaderNodeValToRGB')
+    nt.links.new(tc.outputs['Generated'], sep.inputs[0]); nt.links.new(sep.outputs['Z'], ramp.inputs[0])
+    ramp.color_ramp.elements[0].color = lin(skyc[1]); ramp.color_ramp.elements[1].color = lin(skyc[0]); ramp.color_ramp.elements[0].position = 0.45; ramp.color_ramp.elements[1].position = 0.75
+    nt.links.new(ramp.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 1.1
+ld = bpy.data.lights.new('sun', 'SUN'); ld.energy = sun_spec.get('energy', 3.6); ld.angle = math.radians(sun_spec.get('softness', 2.0))
+ld.color = srgb2lin(hex2rgba(sun_spec.get('color', '#fff4e6')))[:3]
+lo = bpy.data.objects.new('sun', ld); sc.collection.objects.link(lo)
+# azimuth: compass degrees the sun shines FROM (0 = north, 90 = east)
+sdir = Vector((math.sin(SUN_AZ) * math.cos(SUN_EL), math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL)))
+lo.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
 
-# ---- geometry helpers (units = metres; blender Z is up, spec y is up -> (x, -z, y))
-def P(v): return mathutils.Vector((v[0], -v[2], v[1]))
-def noise2(x, y, seed):
-    return mathutils.noise.noise(mathutils.Vector((x, y, seed * 1.37)))
-import mathutils.noise
+# distance haze for the big surfaces (terrain + water): mix toward the haze colour by camera distance
+HZ = spec.get('haze', {}) if spec.get('haze') is not False else None
+def add_haze(m, out_socket):
+    if HZ is None: return out_socket
+    t = m.node_tree; cam = t.nodes.new('ShaderNodeCameraData'); mr = t.nodes.new('ShaderNodeMapRange')
+    mr.inputs[1].default_value = HZ.get('start', 1500); mr.inputs[2].default_value = HZ.get('end', 14000)
+    mr.inputs[3].default_value = 0; mr.inputs[4].default_value = HZ.get('strength', 0.55)
+    t.links.new(cam.outputs['View Distance'], mr.inputs[0])
+    em = t.nodes.new('ShaderNodeEmission'); em.inputs[0].default_value = lin(HZ.get('color', '#b9cde0')); em.inputs[1].default_value = HZ.get('brightness', 1.0)
+    mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(mr.outputs[0], mx.inputs[0]); t.links.new(out_socket, mx.inputs[1]); t.links.new(em.outputs[0], mx.inputs[2])
+    return mx.outputs[0]
+
+# ------------------------------------------------------------------ B1: real place terrain
+GROUND = []            # objects the characters/props snap to
+WATER_LEVEL = spec.get('waterLevel', 0.0)
+place_info = None
+CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/media/blender/place')
+def build_place(o, name='place', lower=0.0, segs=None):
+    global place_info
+    bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4)]).encode()).hexdigest()[:12]
+    cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
+    # heights (Terrarium) -> metres
+    dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
+    hgt = b8[..., 0] * 256 + b8[..., 1] + b8[..., 2] / 256 - 32768
+    # drape (same Web Mercator pixels as the 2D map)
+    ext = 'jpg'
+    drape_f = os.path.join(cdir, 'drape.png'); wmap_f = os.path.join(cdir, 'water.png')
+    dr, stx, sty = mosaic(src, bbox, zs, ext)
+    rgb = dr[..., :3]
+    # crop the drape to the bbox (keeps the texture small)
+    mxw, myn = merc(bbox[0], bbox[3]); mxe, mys = merc(bbox[2], bbox[1])
+    cx0, cy0 = merc_to_px(mxw, myn, zs, stx, sty); cx1, cy1 = merc_to_px(mxe, mys, zs, stx, sty)
+    cx0, cy0 = max(0, int(cx0) - 1), max(0, int(cy0) - 1); cx1, cy1 = min(rgb.shape[1] - 1, int(cx1) + 2), min(rgb.shape[0] - 1, int(cy1) + 2)
+    rgb = rgb[cy0:cy1 + 1, cx0:cx1 + 1]; Dh, Dw = rgb.shape[:2]
+    # satellite water mask (same colour test as the 2D map), smoothed -> decides sea vs land at the coast
+    ww = water_weight(rgb); big = box_blur(ww, max(2, Dw // 60)); wmask = np.clip((box_blur(ww, 1) - 0.35) / 0.4, 0, 1) * np.clip((big - 0.12) / 0.38, 0, 1)
+    if src == 'dem':  # offline test drape is made FROM the heights: use them directly
+        pass
+    # per drape pixel height (for depth / foam): sample the DEM at the drape pixel centres
+    jj, ii = np.meshgrid(np.arange(Dw), np.arange(Dh))
+    gx_m = ((jj + cx0 + 0.5 + stx * 256) / (256 * 2 ** zs) - 0.5) * CIRC; gy_m = (0.5 - (ii + cy0 + 0.5 + sty * 256) / (256 * 2 ** zs)) * CIRC
+    hx, hy = merc_to_px(gx_m, gy_m, zd, dtx, dty); hd = bilinear(hgt.astype(np.float32), hx, hy)
+    water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
+    if src == 'dem': water = (hd <= 0.5).astype(np.float32)
+    water = box_blur(water.astype(np.float32), 1)
+    depth = np.clip(-hd, 0, 60) / 60.0
+    land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
+    if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
+    if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
+    drape_im = bpy.data.images.load(drape_f); wmap_im = bpy.data.images.load(wmap_f); wmap_im.colorspace_settings.name = 'Non-Color'
+    # grid mesh over the bbox
+    x0, y0 = ll2xy(bbox[0], bbox[1]); x1, y1 = ll2xy(bbox[2], bbox[3])
+    nx = segs or o.get('segments', 360); ny = max(8, int(round(nx * (y1 - y0) / (x1 - x0))))
+    xs = np.linspace(x0, x1, nx + 1); ys = np.linspace(y0, y1, ny + 1); X, Y = np.meshgrid(xs, ys)
+    MX = X / K0 + MX0; MY = Y / K0 + MY0
+    hx, hy = merc_to_px(MX, MY, zd, dtx, dty); Z = bilinear(hgt.astype(np.float32), hx, hy)
+    ux, uy = merc_to_px(MX, MY, zs, stx, sty); U = (ux - cx0 + 0.5) / Dw; V = 1 - (uy - cy0 + 0.5) / Dh
+    wv = bilinear(water, ux - cx0, uy - cy0)
+    # sea level clips to water: picture-water stays below the water plane, picture-land above it
+    land_min = o.get('landMin', 0.4)
+    Z = np.where(wv > 0.5, np.minimum(Z, WATER_LEVEL - 0.6 - 4 * (wv - 0.5)), np.maximum(Z, WATER_LEVEL + land_min * (1 - wv)))
+    Z = Z * o.get('exaggerate', 1.0) - lower
+    verts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)
+    idx = np.arange((nx + 1) * (ny + 1)).reshape(ny + 1, nx + 1)
+    q = np.stack([idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, 1:].ravel(), idx[1:, :-1].ravel()], 1)
+    me = bpy.data.meshes.new(name); me.vertices.add(len(verts)); me.vertices.foreach_set('co', verts.astype(np.float32).ravel())
+    me.loops.add(len(q) * 4); me.polygons.add(len(q))
+    me.loops.foreach_set('vertex_index', q.astype(np.int32).ravel())
+    me.polygons.foreach_set('loop_start', (np.arange(len(q)) * 4).astype(np.int32)); me.polygons.foreach_set('loop_total', np.full(len(q), 4, np.int32))
+    me.update(calc_edges=True); me.validate()
+    me.polygons.foreach_set('use_smooth', np.ones(len(q), bool))
+    uvl = me.uv_layers.new(name='uv'); uvv = np.stack([U.ravel(), V.ravel()], 1)[q.ravel()]
+    uvl.data.foreach_set('uv', uvv.astype(np.float32).ravel())
+    ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob)
+    # material: satellite drape (+ a little emission so the colours stay close to the 2D map) + micro bump
+    m = bpy.data.materials.new(name + '_m'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
+    tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = 'Cubic'; tex.extension = 'EXTEND'
+    hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 1.1); hsv.inputs['Value'].default_value = o.get('value', 1.0)
+    t.links.new(tex.outputs[0], hsv.inputs['Color']); t.links.new(hsv.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.92
+    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 6
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
+    t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    em = t.nodes.new('ShaderNodeEmission'); t.links.new(hsv.outputs[0], em.inputs[0]); em.inputs[1].default_value = 1.0
+    mix = t.nodes.new('ShaderNodeMixShader'); mix.inputs[0].default_value = o.get('drapeEmission', 0.3)
+    t.links.new(b.outputs[0], mix.inputs[1]); t.links.new(em.outputs[0], mix.inputs[2])
+    t.links.new(add_haze(m, mix.outputs[0]), t.nodes['Material Output'].inputs[0])
+    ob.data.materials.append(m)
+    GROUND.append(ob)
+    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob}
+    if place_info is None: place_info = info
+    log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
+    return ob
+
+def build_water(o):
+    """B3 water: deep/shallow tint from the real depth, foam near shore, animated waves, reflections; transparent over the
+    satellite drape where the picture already shows the sea (keeps the map look)"""
+    size = o.get('size', 60000)
+    bpy.ops.mesh.primitive_plane_add(size=size); ob = bpy.context.active_object; ob.name = 'water'
+    ob.location = (0, 0, WATER_LEVEL)
+    m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
+    b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
+    deep, shallow = lin(o.get('deep', '#0a2a40')), lin(o.get('shallow', '#2b8a8a'))
+    ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
+    ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.35
+    noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.02)
+    noise.inputs['Detail'].default_value = 8; noise.name = 'waves'
+    tc = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tc.outputs['Object'], noise.inputs['Vector'])
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('waves', 0.25); bump.inputs['Distance'].default_value = 0.4
+    t.links.new(noise.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    alpha_sock = None; col_sock = ramp.outputs[0]
+    if place_info:
+        pi = place_info; mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
+        # object coords (metres) -> place UV
+        mp.inputs['Location'].default_value = (-pi['x0'] / (pi['x1'] - pi['x0']), -pi['y0'] / (pi['y1'] - pi['y0']), 0)
+        mp.inputs['Scale'].default_value = (1 / (pi['x1'] - pi['x0']), 1 / (pi['y1'] - pi['y0']), 1)
+        t.links.new(tc.outputs['Object'], mp.inputs[0])
+        wt = t.nodes.new('ShaderNodeTexImage'); wt.image = pi['wmap']; wt.extension = 'CLIP'; wt.interpolation = 'Linear'; t.links.new(mp.outputs[0], wt.inputs[0])
+        sep = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(wt.outputs['Color'], sep.inputs[0])
+        # outside the place: alpha of the CLIP texture is 0 -> treat as open water, depth = deep
+        inv = t.nodes.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0; t.links.new(wt.outputs['Alpha'], inv.inputs[1])
+        depth = t.nodes.new('ShaderNodeMath'); depth.operation = 'ADD'; t.links.new(sep.outputs['Green'], depth.inputs[0]); t.links.new(inv.outputs[0], depth.inputs[1])
+        t.links.new(depth.outputs[0], ramp.inputs[0])
+        # foam: near shore, broken up by noise
+        fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
+        fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(sep.outputs['Blue'], fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
+        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 1.6); t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
+        cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.85, 0.9, 0.9, 1)
+        col_sock = cm.outputs['Result']
+        # opacity: water mask (inside) or 1 (outside), times the global opacity
+        am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(sep.outputs['Red'], am.inputs[0]); t.links.new(inv.outputs[0], am.inputs[1]); am.use_clamp = True
+        op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.7); t.links.new(am.outputs[0], op.inputs[0])
+        alpha_sock = op.outputs[0]
+    t.links.new(col_sock, b.inputs['Base Color'])
+    out_sock = b.outputs[0]
+    if alpha_sock is not None:
+        tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader')
+        t.links.new(alpha_sock, mx.inputs[0]); t.links.new(tr.outputs[0], mx.inputs[1]); t.links.new(b.outputs[0], mx.inputs[2]); out_sock = mx.outputs[0]
+    t.links.new(add_haze(m, out_sock), t.nodes['Material Output'].inputs[0])
+    try: m.surface_render_method = 'BLENDED'
+    except Exception: pass
+    ob.data.materials.append(m)
+    return ob, noise
+
+# ------------------------------------------------------------------ procedural terrain (old "terrain" kind)
+def noise2(x, y, seed): return mathutils.noise.noise(Vector((x, y, seed * 1.37)))
 def terrain_h(o, x, z):
     amp, size, seed = o.get('amp', 300), o.get('size', 3000), o.get('seed', 1); s = 1.0 / (size * 0.35)
     h = 0.62 * noise2(x * s, z * s, seed) + 0.28 * noise2(x * s * 2.3, z * s * 2.3, seed + 5) + 0.10 * noise2(x * s * 5.1, z * s * 5.1, seed + 9)
-    r = math.hypot(x, z) / (size * 0.5); fall = max(0.0, 1.0 - r ** 2.2)   # island falloff
+    r = math.hypot(x, z) / (size * 0.5); fall = max(0.0, 1.0 - r ** 2.2)
     return (h * 0.5 + 0.5) * amp * fall - amp * 0.08
-def add_obj(o):
+def build_terrain(o):
+    n = int(o.get('segments', 128)); size = o.get('size', 3000); verts, faces = [], []
+    for i in range(n + 1):
+        for j in range(n + 1):
+            x = (i / n - 0.5) * size; z = (j / n - 0.5) * size; verts.append((x, -z, terrain_h(o, x, z)))
+    for i in range(n):
+        for j in range(n): v = i * (n + 1) + j; faces.append((v, v + 1, v + n + 2, v + n + 1))
+    me = bpy.data.meshes.new('terrain'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('terrain', me); sc.collection.objects.link(ob)
+    for p in me.polygons: p.use_smooth = True
+    # B3: rock / grass / sand blend by height + slope, noise-broken, with bump
+    m = bpy.data.materials.new('terrain'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = 0.95
+    geo = t.nodes.new('ShaderNodeNewGeometry'); sep = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Position'], sep.inputs[0])
+    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.02; nz.inputs['Detail'].default_value = 8; t.links.new(geo.outputs['Position'], nz.inputs['Vector'])
+    hm = t.nodes.new('ShaderNodeMath'); hm.operation = 'MULTIPLY_ADD'; t.links.new(nz.outputs['Fac'], hm.inputs[0]); hm.inputs[1].default_value = o.get('amp', 300) * 0.15; t.links.new(sep.outputs['Z'], hm.inputs[2])
+    mp = t.nodes.new('ShaderNodeMapRange'); mp.inputs[1].default_value = 0; mp.inputs[2].default_value = o.get('amp', 300) * 0.9; t.links.new(hm.outputs[0], mp.inputs[0])
+    ramp = t.nodes.new('ShaderNodeValToRGB'); el_ = ramp.color_ramp.elements
+    el_[0].position = 0.0; el_[0].color = lin('#cdbb86'); el_[1].position = 0.9; el_[1].color = lin('#8d877c')
+    e2 = el_.new(0.08); e2.color = lin('#5f8a3e'); e3 = el_.new(0.45); e3.color = lin('#3d6630'); e4 = el_.new(0.7); e4.color = lin('#6f6a5e')
+    t.links.new(mp.outputs[0], ramp.inputs[0])
+    # steep slopes -> rock
+    slope = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Normal'], slope.inputs[0])
+    sr = t.nodes.new('ShaderNodeMapRange'); sr.inputs[1].default_value = 0.92; sr.inputs[2].default_value = 0.75; t.links.new(slope.outputs['Z'], sr.inputs[0])
+    cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(sr.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = lin('#77716a')
+    t.links.new(cm.outputs['Result'], b.inputs['Base Color'])
+    bn = t.nodes.new('ShaderNodeTexNoise'); bn.inputs['Scale'].default_value = 0.4; bn.inputs['Detail'].default_value = 10; t.links.new(geo.outputs['Position'], bn.inputs['Vector'])
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.35; t.links.new(bn.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    t.links.new(add_haze(m, b.outputs[0]), t.nodes['Material Output'].inputs[0])
+    ob.data.materials.append(m); GROUND.append(ob); return ob
+
+# ------------------------------------------------------------------ OSM buildings (optional, library/osm/<file>.geojson)
+def build_osm(o, place):
+    f = o.get('osm'); f = f if isinstance(f, str) else (f or {}).get('file')
+    if not f: return
+    path = f if os.path.exists(f) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f'{f}.geojson')
+    if not os.path.exists(path): log('osm file missing:', path); return
+    gj = json.load(open(path)); verts, faces = [], []
+    for ft in gj.get('features', []):
+        pr = ft.get('properties', {}); g = ft.get('geometry') or {}
+        if g.get('type') != 'Polygon' or not (pr.get('kind') == 'building' or pr.get('building')): continue
+        ring = g['coordinates'][0][:-1]
+        if len(ring) < 3: continue
+        pts = [ll2xy(*p) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
+        hgt_ = float(pr.get('height') or 0) or float(pr.get('levels') or pr.get('building:levels') or 3) * 3.2
+        k = len(verts); n = len(pts)
+        verts += [(x, y, base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
+        for i in range(n): j = (i + 1) % n; faces.append((k + i, k + j, k + n + j, k + n + i))
+        faces.append(tuple(k + n + i for i in range(n)))
+    if not faces: return
+    me = bpy.data.meshes.new('buildings'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('buildings', me); sc.collection.objects.link(ob)
+    ob.data.materials.append(mat(o.get('buildingColor', '#d9d2c5'), 0.8, 0, 'buildings')); log(f'osm: {len(faces)} building faces')
+
+# ------------------------------------------------------------------ ground height (raycast down on the terrain meshes)
+_bvh = []
+def ground_bvh():
+    global _bvh
+    if not _bvh:
+        dg = bpy.context.evaluated_depsgraph_get()
+        for ob in GROUND: _bvh.append((ob, BVHTree.FromObject(ob, dg)))
+    return _bvh
+def ground_z(x, y, default=None):
+    best = None
+    for ob, bvh in ground_bvh():
+        mw = ob.matrix_world; inv = mw.inverted()
+        o_ = inv @ Vector((x, y, 20000)); d_ = (inv.to_3x3() @ Vector((0, 0, -1))).normalized()
+        hit = bvh.ray_cast(o_, d_)
+        if hit[0] is not None:
+            z = (mw @ hit[0]).z; best = z if best is None else max(best, z)
+    if best is None: return WATER_LEVEL if default is None else default
+    return best
+
+# ------------------------------------------------------------------ GLB import + characters (B4) + props (B5)
+def import_glb(f):
+    before = set(bpy.data.objects); acts_before = set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=f)
+    new = [x for x in bpy.data.objects if x not in before]; acts = [x for x in bpy.data.actions if x not in acts_before]
+    return new, acts
+def world_bbox(objs):
+    dg = bpy.context.evaluated_depsgraph_get(); lo_ = Vector((1e9,) * 3); hi_ = Vector((-1e9,) * 3)
+    for ob in objs:
+        if ob.type != 'MESH': continue
+        oe = ob.evaluated_get(dg); me = oe.to_mesh()
+        if not me: continue
+        mw = oe.matrix_world
+        co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+        if len(co) > 4000: co = co[:: max(1, len(co) // 4000)]
+        M = np.array(mw); co = co @ M[:3, :3].T + M[:3, 3]
+        lo_ = Vector(np.minimum(np.array(lo_), co.min(0))); hi_ = Vector(np.maximum(np.array(hi_), co.max(0)))
+        oe.to_mesh_clear()
+    return lo_, hi_
+def best_slot(act):
+    if not hasattr(act, 'slots') or not len(act.slots): return None
+    best, nb = act.slots[0], -1
+    try:
+        for s in act.slots:
+            n = 0
+            for ly in act.layers:
+                for st in ly.strips:
+                    cb = st.channelbag(s)
+                    if cb: n += len(cb.fcurves)
+            if n > nb: best, nb = s, n
+    except Exception: pass
+    return best
+def find_action(name, acts, borrow=None):
+    if borrow:
+        f = borrow.get('file'); new, bacts = import_glb(f)
+        act = next((x for x in bacts if x.name == borrow.get('action', name) or x.name.split('|')[-1] == borrow.get('action', name)), bacts[0] if bacts else None)
+        if act: act.use_fake_user = True
+        for ob in new: bpy.data.objects.remove(ob, do_unlink=True)
+        return act
+    if not name: return None
+    for x in acts + list(bpy.data.actions):
+        if x.name == name or x.name.split('|')[-1] == name or x.name.lower() == name.lower(): return x
+    return None
+def make_root(objs, name):
+    root = bpy.data.objects.new(name, None); sc.collection.objects.link(root)
+    for x in objs:
+        if x.parent is None: x.parent = root
+    return root
+
+def sample_cycle(arm, strip, frames):
+    """evaluate the armature at action frames -> foot/hip positions in ARMATURE-PARENT (root) space"""
+    feet = [b.name for b in arm.pose.bones if any(k in b.name.lower() for k in ('foot', 'ankle')) and 'toe' not in b.name.lower()]
+    hips = next((b.name for b in arm.pose.bones if 'hips' in b.name.lower() or 'pelvis' in b.name.lower()), arm.pose.bones[0].name)
+    L = next((f for f in feet if 'left' in f.lower() or f.lower().endswith('_l') or '.l' in f.lower()), feet[0] if feet else None)
+    Rb = next((f for f in feet if 'right' in f.lower() or f.lower().endswith('_r') or '.r' in f.lower()), feet[-1] if feet else None)
+    out = []
+    for af in frames:
+        strip.strip_time = af; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); ae = arm.evaluated_get(dg)
+        M = ae.matrix_world
+        g = lambda n: (M @ ae.pose.bones[n].head) if n else None
+        out.append((af, g(L), g(Rb), g(hips)))
+    return out
+
+CHARS = []      # dynamic characters
+MOVERS = []     # props on paths / floating
+def build_glb(o):
+    f = o.get('file') or o.get('url')
+    if not f and o.get('library'): f = lib_file(o['library'])
+    if not f or not os.path.exists(f): log('glb missing:', f); return None
+    new, acts = import_glb(f)
+    root = make_root(new, o.get('name', os.path.basename(f)))
+    arm = next((x for x in new if x.type == 'ARMATURE'), None)
+    # stop the importer's own animation (it plays the first action otherwise)
+    for x in new:
+        if x.animation_data:
+            x.animation_data.action = None
+            for tr in list(x.animation_data.nla_tracks): x.animation_data.nla_tracks.remove(tr)
+    bpy.context.view_layer.update()
+    anim = o.get('anim'); is_char = arm is not None and (anim or o.get('path') and o.get('walk', True) is not False)
+    lo_, hi_ = world_bbox(new)
+    size = hi_ - lo_
+    if is_char:
+        s = o.get('heightM', 1.75) / max(1e-4, size.z)
+    elif o.get('sizeM'):
+        s = o['sizeM'] / max(1e-4, max(size.x, size.y, size.z))
+    else:
+        s = o.get('scale', 1.0)
+    root.scale = (s,) * 3
+    info = {'o': o, 'root': root, 'scale': s, 'zmin': lo_.z * s, 'center': ((lo_ + hi_) / 2) * s, 'len': max(size.x, size.y) * s}
+    if is_char:
+        walk = find_action(anim if isinstance(anim, str) else (anim or {}).get('action', 'Walk'), acts, anim if isinstance(anim, dict) and anim.get('file') else None) or find_action('Walk', acts)
+        idle = find_action(o.get('idle', 'Idle'), acts) if o.get('idle') is not False else None
+        if walk is None: log('glb: no walk action found, actions =', [x.name for x in acts]); return root
+        ad = arm.animation_data or arm.animation_data_create(); ad.action = None
+        def strip_for(act, nm):
+            tr = ad.nla_tracks.new(); tr.name = nm; st = tr.strips.new(nm, 1, act)
+            sl = best_slot(act)
+            if sl is not None:
+                try: st.action_slot = sl
+                except Exception: pass
+            st.frame_end = nframes + 10; st.use_animated_time = True; st.use_animated_influence = True; st.blend_type = 'REPLACE'
+            return st
+        sw = strip_for(walk, 'walk'); si = strip_for(idle, 'idle') if idle else None
+        if si: si.influence = 0.0
+        sw.influence = 1.0
+        a0, a1 = walk.frame_range; cyc = max(1.0, a1 - a0)
+        smp = sample_cycle(arm, sw, list(np.linspace(a0, a1, int(cyc * 2) + 1)))
+        rest_lo = lo_.z
+        # forward axis + natural speed from the planted foot (in-place clip) or the hips travel (root motion)
+        hips = np.array([[p[3].x, p[3].y] for p in smp]); travel = hips[-1] - hips[0]
+        feet_z = np.array([[p[1].z if p[1] else 0, p[2].z if p[2] else 0] for p in smp])
+        lowf = feet_z.argmin(1); fx = np.array([[(p[1] if i == 0 else p[2]).x, (p[1] if i == 0 else p[2]).y] for p, i in zip(smp, lowf)])
+        dfa = np.diff(fx, axis=0); dt_af = np.diff([p[0] for p in smp])
+        same = lowf[1:] == lowf[:-1]; contact = same & (np.minimum(feet_z[1:].min(1), feet_z[:-1].min(1)) < feet_z.min() + 0.04 / s)
+        v_foot = (dfa[contact] / dt_af[contact][:, None]) if contact.any() else np.zeros((1, 2))
+        root_motion = np.linalg.norm(travel) > 0.25 / s
+        if root_motion:
+            fwd = travel / np.linalg.norm(travel); spd_af = np.linalg.norm(travel) / cyc
+        else:
+            vm = -np.median(v_foot, 0); fwd = vm / max(1e-9, np.linalg.norm(vm)); spd_af = float(np.median(np.abs(v_foot @ fwd)))
+        if o.get('strideM'): spd_af = o['strideM'] / s / cyc
+        ankle_min = feet_z.min()
+        # sole: rest-pose ankle height above the mesh bottom
+        rest_ankle = min(p.z for p in (smp[0][1], smp[0][2]) if p) if smp[0][1] else rest_lo
+        sole = 0.0
+        try:
+            sw.influence = 0.0; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); ae = arm.evaluated_get(dg)
+            rest_ankle = min((ae.matrix_world @ b.head).z for b in ae.pose.bones if any(k in b.name.lower() for k in ('foot', 'ankle')) and 'toe' not in b.name.lower())
+            sole = rest_ankle - rest_lo; sw.influence = 1.0
+        except Exception: sw.influence = 1.0
+        info.update({'arm': arm, 'walk': sw, 'idle': si, 'cyc': cyc, 'a0': a0, 'idle_rng': idle.frame_range if idle else None,
+                     'fwd_angle': math.atan2(fwd[1], fwd[0]), 'spd': spd_af * s * a.fps,   # metres per second at rate 1 (1 action frame per output frame)
+                     'foot_offset': (ankle_min - sole) * s, 'root_motion': root_motion, 'hips': [(p[0], p[3]) for p in smp]})
+        log(f"character {os.path.basename(f)}: height {o.get('heightM', 1.75)} m, natural walk {info['spd']:.2f} m/s, cycle {cyc:.1f} f, "
+            f"{'root motion' if root_motion else 'in place'}, actions {[x.name for x in acts]}")
+        CHARS.append(info)
+    else:
+        if o.get('path') or o.get('onWater') or o.get('bob'): MOVERS.append(info)
+        x, y = to_xy(o.get('at') or o.get('pos') or [0, 0, 0])
+        hd = math.radians(o.get('heading', 0))
+        root.rotation_euler = (0, 0, -hd + fwd_offset(o))
+        z = WATER_LEVEL if o.get('onWater') else (ground_z(x, y) if o.get('snap', True) else (o.get('pos', [0, 0, 0])[1] if len(o.get('pos', [])) > 2 else 0))
+        root.location = (x - 0, y - 0, z - info['zmin'] + o.get('lift', 0.0) - (o.get('draftM', info['len'] * 0.04) if o.get('onWater') else 0))
+        if o.get('onWater') and o.get('wake', True): info['wake'] = add_wake(root, info)
+    return root
+
+def fwd_offset(o):
+    """rotation (rad) so the model's forward axis points north at heading 0. glTF models face +Z = Blender -Y by default."""
+    return {'+Y': 0.0, '-Y': math.pi, '+X': math.pi / 2, '-X': -math.pi / 2}.get(o.get('forward', '-Y'), math.pi)
+
+def add_wake(root, info):
+    L = info['len']; bpy.ops.mesh.primitive_plane_add(size=1); wk = bpy.context.active_object; wk.name = 'wake'
+    wk.scale = (L * 0.45, L * 3.2, 1); wk.location = (0, 0, 0)
+    m = bpy.data.materials.new('wake'); m.use_nodes = True; t = m.node_tree; t.nodes.clear()
+    out = t.nodes.new('ShaderNodeOutputMaterial'); tc = t.nodes.new('ShaderNodeTexCoord'); sep = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(tc.outputs['Generated'], sep.inputs[0])
+    # V along the wake: 1 at the stern -> 0 far behind; U across: soft V-shaped edges
+    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 6; t.links.new(tc.outputs['Generated'], nz.inputs['Vector'])
+    ux = t.nodes.new('ShaderNodeMath'); ux.operation = 'SUBTRACT'; ux.inputs[1].default_value = 0.5; t.links.new(sep.outputs['X'], ux.inputs[0])
+    ua = t.nodes.new('ShaderNodeMath'); ua.operation = 'ABSOLUTE'; t.links.new(ux.outputs[0], ua.inputs[0])
+    edge = t.nodes.new('ShaderNodeMapRange'); edge.inputs[1].default_value = 0.5; edge.inputs[2].default_value = 0.1; t.links.new(ua.outputs[0], edge.inputs[0])
+    m1 = t.nodes.new('ShaderNodeMath'); m1.operation = 'MULTIPLY'; t.links.new(edge.outputs[0], m1.inputs[0]); t.links.new(sep.outputs['Y'], m1.inputs[1])
+    m2 = t.nodes.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; t.links.new(m1.outputs[0], m2.inputs[0]); t.links.new(nz.outputs['Fac'], m2.inputs[1])
+    m3 = t.nodes.new('ShaderNodeMath'); m3.operation = 'MULTIPLY'; m3.inputs[1].default_value = 1.4; m3.use_clamp = True; t.links.new(m2.outputs[0], m3.inputs[0])
+    tr = t.nodes.new('ShaderNodeBsdfTransparent'); df = t.nodes.new('ShaderNodeBsdfDiffuse'); df.inputs[0].default_value = (0.9, 0.95, 0.95, 1)
+    mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(m3.outputs[0], mx.inputs[0]); t.links.new(tr.outputs[0], mx.inputs[1]); t.links.new(df.outputs[0], mx.inputs[2]); t.links.new(mx.outputs[0], out.inputs[0])
+    try: m.surface_render_method = 'BLENDED'
+    except Exception: pass
+    wk.data.materials.append(m)
+    wk.hide_render = True
+    return wk
+
+# ------------------------------------------------------------------ old simple kinds
+def add_simple(o):
     k = o.get('kind', 'box'); pos = o.get('pos', [0, 0, 0]); sc_ = o.get('scale', 1); col = o.get('color')
-    if k == 'terrain':
-        n = int(o.get('segments', 128)); size = o.get('size', 3000); verts, faces = [], []
-        for i in range(n + 1):
-            for j in range(n + 1):
-                x = (i / n - 0.5) * size; z = (j / n - 0.5) * size; verts.append((x, -z, terrain_h(o, x, z)))
-        for i in range(n):
-            for j in range(n): v = i * (n + 1) + j; faces.append((v, v + 1, v + n + 2, v + n + 1))
-        me = bpy.data.meshes.new('terrain'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('terrain', me); sc.collection.objects.link(ob)
-        for p in me.polygons: p.use_smooth = True
-        g = mat(o.get('color', '#4f7f3a'), 0.95, 0, 'terrain'); ob.data.materials.append(g)
-        # height-based colour: sand -> grass -> rock
-        nt2 = g.node_tree; b = nt2.nodes['Principled BSDF']; geo = nt2.nodes.new('ShaderNodeNewGeometry'); sep = nt2.nodes.new('ShaderNodeSeparateXYZ'); ramp2 = nt2.nodes.new('ShaderNodeValToRGB')
-        nt2.links.new(geo.outputs['Position'], sep.inputs[0]); mp = nt2.nodes.new('ShaderNodeMapRange'); mp.inputs[1].default_value = 0; mp.inputs[2].default_value = o.get('amp', 300) * 0.9
-        nt2.links.new(sep.outputs['Z'], mp.inputs[0]); nt2.links.new(mp.outputs[0], ramp2.inputs[0])
-        el_ = ramp2.color_ramp.elements; el_[0].position = 0.0; el_[0].color = srgb2lin(hex2rgba('#d9c98f')); el_[1].position = 0.85; el_[1].color = srgb2lin(hex2rgba('#8a8478'))
-        e2 = el_.new(0.18); e2.color = srgb2lin(hex2rgba('#4c7a38')); e3 = el_.new(0.5); e3.color = srgb2lin(hex2rgba('#3d6630'))
-        nt2.links.new(ramp2.outputs['Color'], b.inputs['Base Color']); return ob
-    if k in ('water', 'ground'):
+    if 'at' in o and is_ll(o['at']):
+        x, y = ll2xy(*o['at']); pos = [x, 0, -y]
+    if k == 'ground':
         bpy.ops.mesh.primitive_plane_add(size=o.get('size', 30000)); ob = bpy.context.active_object
-        ob.data.materials.append(mat(o.get('color', '#1c6e8c' if k == 'water' else '#6a8f4a'), 0.05 if k == 'water' else 0.9, 0, k)); ob.location = P(pos); return ob
+        ob.data.materials.append(mat(o.get('color', '#6a8f4a'), 0.9, 0, k)); ob.location = P(pos); GROUND.append(ob); return ob
     if k == 'tree':
         bpy.ops.mesh.primitive_cylinder_add(radius=0.07, depth=0.5, location=(0, 0, 0.25)); t1 = bpy.context.active_object; t1.data.materials.append(mat('#6b4a2b'))
-        bpy.ops.mesh.primitive_cone_add(radius1=0.38, depth=0.9, location=(0, 0, 0.85)); t2 = bpy.context.active_object; t2.data.materials.append(mat(col or '#2f6b2f'))
-        bpy.ops.mesh.primitive_cone_add(radius1=0.3, depth=0.7, location=(0, 0, 1.25)); t3 = bpy.context.active_object; t3.data.materials.append(mat(col or '#3a7d36'))
-        for t_ in (t1, t2, t3): t_.parent = None
-        bpy.ops.object.empty_add(location=(0, 0, 0)); root = bpy.context.active_object
-        for t_ in (t1, t2, t3): t_.parent = root
+        parts = [t1]
+        for i, (r_, z_) in enumerate(((0.42, 0.75), (0.34, 1.05), (0.24, 1.32))):
+            bpy.ops.mesh.primitive_ico_sphere_add(radius=r_, subdivisions=2, location=(0.03 * i, -0.02 * i, z_)); t2 = bpy.context.active_object
+            t2.scale = (1, 1, 0.85); t2.data.materials.append(mat(col or ['#2f6b2f', '#3a7d36', '#468a3c'][i], 0.85)); parts.append(t2)
+        root = bpy.data.objects.new('tree', None); sc.collection.objects.link(root)
+        for t_ in parts: t_.parent = root
         root.scale = (sc_,) * 3; root.location = P(pos); return root
     if k == 'house':
         bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.35)); w_ = bpy.context.active_object; w_.scale = (1.0, 0.7, 0.7); w_.data.materials.append(mat('#e8dcc4'))
         bpy.ops.mesh.primitive_cone_add(radius1=0.8, depth=0.5, vertices=4, location=(0, 0, 0.95)); r_ = bpy.context.active_object; r_.rotation_euler = (0, 0, math.radians(45)); r_.scale = (1, 0.7, 1); r_.data.materials.append(mat(col or '#b5483a'))
-        bpy.ops.object.empty_add(location=(0, 0, 0)); root = bpy.context.active_object; w_.parent = r_.parent = root; root.scale = (sc_,) * 3; root.location = P(pos); return root
+        root = bpy.data.objects.new('house', None); sc.collection.objects.link(root); w_.parent = r_.parent = root; root.scale = (sc_,) * 3; root.location = P(pos); return root
     if k == 'walker':
-        bpy.ops.mesh.primitive_cylinder_add(radius=0.22, depth=1.2, location=(0, 0, 0.7))
-        b_ = bpy.context.active_object; b_.data.materials.append(mat(col or '#e8554e'))
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.22, depth=1.2, location=(0, 0, 0.7)); b_ = bpy.context.active_object; b_.data.materials.append(mat(col or '#e8554e'))
         bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, location=(0, 0, 1.55)); h_ = bpy.context.active_object; h_.data.materials.append(mat('#f1c9a5'))
-        bpy.ops.object.empty_add(location=(0, 0, 0)); root = bpy.context.active_object; b_.parent = h_.parent = root; root.scale = (sc_,) * 3; root.location = P(pos); return root
-    if k == 'glb':
-        f = o.get('file') or o.get('url')
-        if f and os.path.exists(f):
-            bpy.ops.import_scene.gltf(filepath=f); roots = [x for x in bpy.context.selected_objects if x.parent is None]
-            bpy.ops.object.empty_add(location=(0, 0, 0)); root = bpy.context.active_object
-            for r in roots: r.parent = root
-            root.scale = (sc_,) * 3; root.location = P(pos); return root
-        return None
+        root = bpy.data.objects.new('walker', None); sc.collection.objects.link(root); b_.parent = h_.parent = root; root.scale = (sc_,) * 3; root.location = P(pos); return root
     prim = {'box': lambda: bpy.ops.mesh.primitive_cube_add(size=1), 'sphere': lambda: bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5), 'cylinder': lambda: bpy.ops.mesh.primitive_cylinder_add(radius=0.5, depth=1),
-            'cone': lambda: bpy.ops.mesh.primitive_cone_add(radius1=0.5, depth=1), 'torus': lambda: bpy.ops.mesh.primitive_torus_add(major_radius=0.4, minor_radius=0.12)}[k]
+            'cone': lambda: bpy.ops.mesh.primitive_cone_add(radius1=0.5, depth=1), 'torus': lambda: bpy.ops.mesh.primitive_torus_add(major_radius=0.4, minor_radius=0.12)}.get(k)
+    if not prim: log('unknown kind', k); return None
     prim(); ob = bpy.context.active_object; ob.data.materials.append(mat(col or '#cccccc', o.get('rough', 0.5), o.get('metal', 0))); ob.scale = (sc_,) * 3; ob.location = P(pos); return ob
 
-terrains = [o for o in spec.get('objects', []) if o.get('kind') == 'terrain']
-nframes = max(2, int(round((a.seconds or spec.get('duration', 6)) * a.fps)))
-for o in spec.get('objects', []):
-    ob = add_obj(o)
+# ------------------------------------------------------------------ build the scene (grounds first, then things that snap to them)
+objs = spec.get('objects', [])
+for o in objs:
+    if o.get('kind') == 'place':
+        build_place(o)
+        if o.get('surround', True):   # lower-res ring 3x the size so tilted views don't end at the bbox edge
+            bb = o['bbox']; cw, ch = bb[2] - bb[0], bb[3] - bb[1]
+            o2 = dict(o, bbox=[bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch], demZoom=max(6, o['demZoom'] - 2), drapeZoom=max(6, o['drapeZoom'] - 2))
+            if o.get('surroundZooms'): o2['demZoom'], o2['drapeZoom'] = o['surroundZooms']
+            try: GROUND.remove(build_place(o2, 'surround', lower=1.5, segs=160)); GROUND.append(bpy.data.objects['surround'])
+            except Exception as e: log('surround skipped:', e)
+        build_osm(o, o)
+    elif o.get('kind') == 'terrain': build_terrain(o)
+water_noise = None
+wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
+for o in wobj: _, water_noise = build_water(o)
+legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
+built = []
+for o in objs:
+    k = o.get('kind')
+    if k in ('place', 'terrain', 'water'): continue
+    ob = build_glb(o) if k == 'glb' else add_simple(o)
     if ob is None: continue
-    if o.get('snap') and terrains:
-        t0 = terrains[0]; ob.location.z = terrain_h(t0, o['pos'][0], o['pos'][2]) if len(o.get('pos', [])) > 2 else terrain_h(t0, o['pos'][0], 0)
-    t0_ = o.get('t', 0); gr_ = o.get('grow', 0)
-    if gr_ and t0_ is not None:   # pop-in scale animation
+    built.append((o, ob))
+    if k != 'glb' and o.get('snap'):
+        if legacy_terrain and not places:
+            p_ = o.get('pos', [0, 0, 0]); ob.location.z = terrain_h(legacy_terrain, p_[0], p_[2] if len(p_) > 2 else 0)
+        else: ob.location.z = ground_z(ob.location.x, ob.location.y)
+    t0_, gr_ = o.get('t', 0), o.get('grow', 0)
+    if gr_ and t0_ is not None:
         base = ob.scale.copy(); ob.scale = base * 0.001; ob.keyframe_insert('scale', frame=max(1, int(t0_ * a.fps)))
         ob.scale = base; ob.keyframe_insert('scale', frame=int((t0_ + gr_) * a.fps) + 1)
-    if o.get('kind') == 'walker' and o.get('path'):
-        pts = o['path']; spd = o.get('speed', 40); acc = 0; seg = [0]
-        for i in range(1, len(pts)): acc += math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.append(acc)
-        t_start = o.get('t', 0)
+    if k == 'walker' and o.get('path'):   # legacy capsule walker
+        pts = [to_xy(p) for p in o['path']]; spd = o.get('speed', 40); acc = 0; seg = [0]
+        for i in range(1, len(pts)): acc += math.dist(pts[i], pts[i - 1]); seg.append(acc)
         for f in range(1, nframes + 1, 2):
-            d = max(0.0, (f / a.fps - t_start)) * spd; d = min(d, acc)
-            i = max(1, next((k for k in range(1, len(seg)) if seg[k] >= d), len(seg) - 1)); u = (d - seg[i - 1]) / max(1e-6, seg[i] - seg[i - 1])
-            x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u; z = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
-            ob.location = (x, -z, (terrain_h(terrains[0], x, z) if terrains else 0)); ob.rotation_euler = (0, 0, math.atan2(-(pts[i][1] - pts[i - 1][1]), pts[i][0] - pts[i - 1][0]) - math.pi / 2)
+            d = min(max(0.0, (f / a.fps - o.get('t', 0))) * spd, acc)
+            i = max(1, next((k2 for k2 in range(1, len(seg)) if seg[k2] >= d), len(seg) - 1)); u = (d - seg[i - 1]) / max(1e-6, seg[i] - seg[i - 1])
+            x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u; y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u
+            z = terrain_h(legacy_terrain, x, -y) if legacy_terrain and not places else ground_z(x, y)
+            ob.location = (x, y, z); ob.rotation_euler = (0, 0, math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]) - math.pi / 2)
             ob.keyframe_insert('location', frame=f); ob.keyframe_insert('rotation_euler', frame=f)
 
-# ---- camera
+# ------------------------------------------------------------------ motion along paths (characters + props), keyframed per frame
+def path_plan(o, speed):
+    """-> list of (t, x, y, moving) samples per output frame, following points and stop events {anim, dur} / {t, anim}"""
+    pts, events = [], []
+    for it in o.get('path', []):
+        if isinstance(it, dict) and ('anim' in it or 'wait' in it) and not ('at' in it):
+            events.append((len(pts), it))
+        else: pts.append(to_xy(it))
+    if not pts: pts = [to_xy(o.get('at') or o.get('pos') or [0, 0, 0])]
+    t = o.get('t', 0.0); legs = []          # (t_start, t_end, p0, p1) or stop (t_start, t_end, p, p)
+    cur = pts[0]; ei = 0
+    def add_stops(i):
+        nonlocal t, ei
+        while ei < len(events) and events[ei][0] == i:
+            ev = events[ei][1]; ei += 1
+            if 'dur' in ev or 'wait' in ev: d = ev.get('dur', ev.get('wait')); legs.append((t, t + d, cur, cur, ev.get('anim', 'Idle'))); t += d
+            elif 't' in ev and ev['t'] > t: legs.append((t, ev['t'], cur, cur, ev.get('anim', 'Idle'))); t = ev['t']
+    add_stops(1)
+    for i in range(1, len(pts)):
+        d = math.dist(pts[i - 1], pts[i]); dur = d / max(1e-6, speed)
+        legs.append((t, t + dur, pts[i - 1], pts[i], None)); t += dur; cur = pts[i]; add_stops(i + 1)
+    return legs, pts
+def pos_at(legs, pts, t, t0):
+    if t < t0 or not legs: return pts[0][0], pts[0][1], False, None
+    for (a0, a1, p0, p1, anim) in legs:
+        if t <= a1:
+            u = 0 if a1 <= a0 else (t - a0) / (a1 - a0); return p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u, anim is None and p0 != p1, anim
+    return pts[-1][0], pts[-1][1], False, None
+
+for ch in CHARS:
+    o = ch['o']; root = ch['root']; speed = o.get('speed', ch['spd']); rate = speed / max(1e-6, ch['spd'])
+    legs, pts = path_plan(o, speed); t0 = o.get('t', 0.0)
+    turn_max = math.radians(o.get('turnRate', 200)) / a.fps
+    head = None; act_t = ch['a0']; idle_t = ch['idle_rng'][0] if ch['idle_rng'] else 0; w_walk = 0.0 if t0 > 0 else 1.0
+    prev = None; xs_log = []
+    for f in range(1, nframes + 1):
+        t = (f - 1) / a.fps
+        x, y, moving, anim = pos_at(legs, pts, t, t0)
+        # heading from the path tangent a little ahead (smooth), limited turn rate
+        x2, y2, _, _ = pos_at(legs, pts, t + 0.25, t0)
+        want = math.atan2(y2 - y, x2 - x) if math.hypot(x2 - x, y2 - y) > 1e-3 else (head if head is not None else 0.0)
+        if head is None: head = want
+        dh = (want - head + math.pi) % (2 * math.pi) - math.pi; head += max(-turn_max, min(turn_max, dh))
+        # walk/idle blend (0.25 s) and clip time: walking advances the walk clip by `rate` action frames per frame
+        target = 1.0 if moving else 0.0; w_walk += max(-1 / (0.25 * a.fps), min(1 / (0.25 * a.fps), target - w_walk))
+        if moving or w_walk > 0: act_t += rate * w_walk + (0.0 if moving else 0.35 * w_walk)
+        idle_t += 1.0
+        sw, si = ch['walk'], ch['idle']
+        cyc = ch['cyc']; sw.strip_time = ch['a0'] + (act_t - ch['a0']) % cyc; sw.keyframe_insert('strip_time', frame=f)
+        if si:
+            ir = ch['idle_rng']; si.strip_time = ir[0] + (idle_t % max(1, ir[1] - ir[0])); si.keyframe_insert('strip_time', frame=f)
+            si.influence = 1.0 - w_walk; si.keyframe_insert('influence', frame=f); sw.influence = 1.0; sw.keyframe_insert('influence', frame=f)
+        else:
+            sw.influence = 1.0; sw.keyframe_insert('influence', frame=f)
+        # root motion clips: cancel the hips travel so the PATH drives the position
+        off = Vector((0, 0, 0))
+        if ch['root_motion']:
+            hp = ch['hips']; at_ = sw.strip_time; k = min(range(len(hp)), key=lambda i: abs(hp[i][0] - at_)); d_ = hp[k][1] - hp[0][1]
+            off = Vector((-d_.x, -d_.y, 0)) * ch['scale']
+        rot = head - ch['fwd_angle']
+        root.rotation_euler = (0, 0, rot)
+        off.rotate(mathutils.Euler((0, 0, rot)))
+        gz = ground_z(x, y)
+        root.location = (x + off.x, y + off.y, gz - ch['foot_offset'] + o.get('lift', 0.0))
+        root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
+        if f in (1, nframes) or f % 30 == 0: xs_log.append(f'f{f}:({x:.1f},{y:.1f},{gz:.1f})')
+    for st in (ch['walk'], ch['idle']):
+        if st and st.fcurves:
+            for fc in st.fcurves:
+                for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+    log('character path', ' '.join(xs_log))
+
+for mv in MOVERS:
+    o = mv['o']; root = mv['root']; speed = o.get('speed', 6.0)
+    legs, pts = path_plan(o, speed) if o.get('path') else ([], [to_xy(o.get('at') or o.get('pos') or [0, 0, 0])])
+    t0 = o.get('t', 0.0); head = None; bob = o.get('bob', 0.35 if o.get('onWater') else 0); roll = math.radians(o.get('roll', 2.5 if o.get('onWater') else 0))
+    per = o.get('bobPeriod', 3.2); wake = mv.get('wake')
+    for f in range(1, nframes + 1):
+        t = (f - 1) / a.fps
+        x, y, moving, _ = pos_at(legs, pts, t, t0) if legs else (pts[0][0], pts[0][1], False, None)
+        if legs:
+            x2, y2, _, _ = pos_at(legs, pts, t + 0.5, t0)
+            if math.hypot(x2 - x, y2 - y) > 1e-3:
+                want = math.atan2(y2 - y, x2 - x); head = want if head is None else head + max(-0.05, min(0.05, (want - head + math.pi) % (2 * math.pi) - math.pi))
+        yaw = (head - math.pi / 2 if head is not None else -math.radians(o.get('heading', 0))) + fwd_offset(o)
+        z = (WATER_LEVEL - o.get('draftM', mv['len'] * 0.04)) if o.get('onWater') else ground_z(x, y)
+        z += bob * math.sin(2 * math.pi * t / per) - mv['zmin']
+        root.location = (x, y, z); root.rotation_euler = (roll * math.sin(2 * math.pi * t / (per * 1.3)), 0.5 * roll * math.sin(2 * math.pi * t / per + 1), yaw)
+        root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
+        if wake is not None:
+            wake.hide_render = not moving; wake.keyframe_insert('hide_render', frame=f)
+            back = Vector((0, -mv['len'] * 1.9, 0)); back.rotate(mathutils.Euler((0, 0, head - math.pi / 2 if head is not None else 0)))
+            wake.location = (x + back.x, y + back.y, WATER_LEVEL + 0.05); wake.rotation_euler = (0, 0, (head - math.pi / 2) if head is not None else 0)
+            wake.keyframe_insert('location', frame=f); wake.keyframe_insert('rotation_euler', frame=f)
+
+# ------------------------------------------------------------------ camera: map hand-off (B2), orbit, pos+look
 cam_d = bpy.data.cameras.new('cam'); cam = bpy.data.objects.new('cam', cam_d); sc.collection.objects.link(cam); sc.camera = cam
-cam_d.lens_unit = 'FOV'; cam_d.sensor_fit = 'VERTICAL'; cam_d.clip_end = 60000
-keys = sorted(spec.get('camera') or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
+cam_d.lens_unit = 'FOV'; cam_d.sensor_fit = 'VERTICAL'; cam_d.clip_start = 0.5; cam_d.clip_end = 200000
+MAP_H = spec.get('mapH', 1920 if H > W else 1080)
 def ease(e, u):
-    u = min(1, max(0, u)); return u if e == 'linear' else (u * u * (3 - 2 * u) if e in (None, 'inOut') else 1 - (1 - u) ** 3)
-def cam_at(k):
+    u = min(1, max(0, u))
+    if e == 'linear': return u
+    if e == 'out': return 1 - (1 - u) ** 3
+    if e == 'in': return u ** 3
+    return u * u * (3 - 2 * u)
+def key_pose(k):
+    """-> (pos, look, vfov_deg, right) in Blender metres"""
+    if 'map' in k:
+        m = k['map']; c = m.get('center') or ORIGIN; zoom = m['zoom']; pitch = math.radians(m.get('pitch', 0)); br = math.radians(m.get('bearing', 0))
+        cx, cy = ll2xy(*c); unit = CIRC / (256 * 2 ** zoom) * K0      # local metres per map pixel
+        f_px = MAP_H / 2 * 3.0                                          # tan(36.87/2) = 1/3
+        right = Vector((math.cos(br), -math.sin(br), 0)); down = Vector((-math.sin(br), -math.cos(br), 0))   # screen axes on the ground
+        gz = m.get('groundZ', 0.0)
+        pos = Vector((cx, cy, gz)) + down * (f_px * math.sin(pitch) * unit) + Vector((0, 0, f_px * math.cos(pitch) * unit))
+        return pos, Vector((cx, cy, gz)), 36.87, right
     if 'orbit' in k:
         o = k['orbit']; az_, el_ = math.radians(o['azimuth']), math.radians(o['elevation']); r = o['radius']; tg = o.get('target', [0, 0, 0])
-        return [tg[0] + r * math.cos(el_) * math.sin(az_), tg[1] + r * math.sin(el_), tg[2] + r * math.cos(el_) * math.cos(az_)], tg, k.get('fov', 40)
-    return k.get('pos', [0, 300, 800]), k.get('look', [0, 0, 0]), k.get('fov', 40)
+        if is_ll(tg) or (isinstance(tg, dict)):
+            tx, ty = to_xy(tg); tz = (tg.get('alt', 0) if isinstance(tg, dict) else (tg[2] if len(tg) > 2 else 0)) + (ground_z(tx, ty) if (o.get('snap', True)) else 0)
+            T = Vector((tx, ty, tz))
+            pos = T + Vector((r * math.cos(el_) * math.sin(az_), -r * math.cos(el_) * math.cos(az_), r * math.sin(el_)))
+        else:
+            pos_old = [tg[0] + r * math.cos(el_) * math.sin(az_), tg[1] + r * math.sin(el_), tg[2] + r * math.cos(el_) * math.cos(az_)]
+            T = P(tg); pos = P(pos_old)
+        fwd = (T - pos).normalized(); right = fwd.cross(Vector((0, 0, 1))).normalized()
+        return pos, T, k.get('fov', 40), right
+    pos = k.get('pos', [0, 300, 800]); look = k.get('look', [0, 0, 0])
+    Pp = Vector((*to_xy(pos), pos[2] if len(pos) > 2 else 300)) if is_ll(pos) else P(pos)
+    Lk = Vector((*to_xy(look), look[2] if len(look) > 2 else 0)) if is_ll(look) else P(look)
+    fwd = (Lk - Pp).normalized(); right = fwd.cross(Vector((0, 0, 1))); right = right.normalized() if right.length > 1e-6 else Vector((1, 0, 0))
+    return Pp, Lk, k.get('fov', 40), right
+keys = sorted(spec.get('camera') or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
+poses = [key_pose(k) for k in keys]
 for f in range(1, nframes + 1):
     t = (f - 1) / a.fps
     i = max([n for n, k in enumerate(keys) if k['t'] <= t] or [0]); j = min(i + 1, len(keys) - 1)
-    k0, k1 = keys[i], keys[j]; u = 0 if i == j else ease(k1.get('ease'), (t - k0['t']) / max(1e-6, k1['t'] - k0['t']))
-    p0, l0, f0 = cam_at(k0); p1, l1, f1 = cam_at(k1)
-    pos = [p0[n] + (p1[n] - p0[n]) * u for n in range(3)]; look = [l0[n] + (l1[n] - l0[n]) * u for n in range(3)]
-    cam.location = P(pos); d = P(look) - cam.location; cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
-    cam_d.angle = math.radians(f0 + (f1 - f0) * u); cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
+    u = 0 if i == j else ease(keys[j].get('ease'), (t - keys[i]['t']) / max(1e-6, keys[j]['t'] - keys[i]['t']))
+    (p0, l0, f0, r0), (p1, l1, f1, r1) = poses[i], poses[j]
+    # interpolate the LOOK point and the camera offset in log-distance (zooms feel like the 2D map's scale-space glide)
+    look = l0.lerp(l1, u); o0, o1 = p0 - l0, p1 - l1
+    d0, d1 = o0.length, o1.length; dirv = o0.normalized().slerp(o1.normalized(), u) if d0 > 1e-6 and d1 > 1e-6 and o0.normalized().dot(o1.normalized()) > -0.99 else o0.normalized().lerp(o1.normalized(), u).normalized()
+    dist = math.exp(math.log(max(d0, 1e-3)) * (1 - u) + math.log(max(d1, 1e-3)) * u)
+    pos = look + dirv * dist
+    right = r0.lerp(r1, u)
+    zc = (pos - look).normalized()            # camera +Z points back toward the viewer
+    xr = (right - zc * right.dot(zc)); xr = xr.normalized() if xr.length > 1e-6 else Vector((1, 0, 0))
+    yu = zc.cross(xr)
+    cam.matrix_world = Matrix((xr, yu, zc)).transposed().to_4x4() @ Matrix.Identity(4)
+    cam.location = pos
+    cam_d.angle = math.radians(f0 + (f1 - f0) * u)
+    cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
+for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
+    for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+
+# ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes
+fa, fb = 1, nframes
 if a.frames:
-    fa, fb = [int(x) for x in a.frames.split('-')]; sc.frame_start, sc.frame_end = fa, min(fb, nframes)
-sc.render.filepath = os.path.join(a.out, 'f')
-sc.render.use_file_extension = True
-bpy.ops.render.render(animation=True)
+    fa, fb = [int(x) for x in a.frames.split('-')]; fb = min(fb, nframes)
+log(f'scene built in {time.time() - T0:.1f}s; rendering frames {fa}-{fb} of {nframes} at {W}x{H}, {sc.render.engine} {a.samples} spp')
+times = []
+for f in range(fa, fb + 1):
+    fn = os.path.join(a.out, f'f{f:04d}.png')
+    if a.resume and os.path.exists(fn) and os.path.getsize(fn) > 1000: continue
+    t1 = time.time(); sc.frame_set(f)
+    if water_noise is not None: water_noise.inputs['W'].default_value = (f - 1) / a.fps * 0.25
+    sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
+    dt = time.time() - t1; times.append(dt)
+    print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
+if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')
 print('BLENDER_DONE', nframes)
