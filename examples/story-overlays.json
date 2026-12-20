@@ -1,0 +1,21 @@
+{
+  "title": "Map overlays demo (glow line, morph, decals, props, tint, clouds)",
+  "aspect": "9:16", "resolution": "720p", "fps": 30,
+  "scenes": [
+    { "narration": "A ship left the harbour. Then the route changed. A tree began its long journey south to Boston.",
+      "visual": { "type": "geo", "spec": {
+        "basemap": { "source": "eox", "maxZoom": 13, "sat": 1.1, "contrast": 1.1 },
+        "camera": [
+          { "t": 0, "center": [-63.4, 44.5], "zoom": 8.5, "pitch": 48, "bearing": 10 },
+          { "t": 4.5, "center": [-64.5, 43.6], "zoom": 7.3, "pitch": 50, "bearing": -10, "ease": "kick", "dur": 2 }],
+        "tints": [{ "country": "Canada", "color": "#d94b3d", "alpha": 0.5, "t": 0.2, "mode": "overlay" }],
+        "clouds": { "alpha": 0.3, "speed": 0.03 },
+        "glowLines": [{
+          "points": [[-63.57, 44.65], [-63.9, 44.2], [-64.8, 43.7]], "t": 0.6, "dur": 2.2, "color": "#00e5ff", "widthM": 1400, "glow": 1.2,
+          "morph": { "points": [[-63.57, 44.65], [-62.8, 44.0], [-63.6, 43.3], [-65.0, 43.2]], "t": 3.6, "dur": 1.4 } }],
+        "decals": [{ "at": [-63.2, 44.75], "text": "HALIFAX", "t": 1.0, "sizeM": 2600, "bearing": -8 }],
+        "props": [
+          { "at": [-63.57, 44.65], "kind": "ship", "t": 0.8, "label": "Harbour", "size": 52 },
+          { "at": [-65.0, 43.2], "kind": "tree", "t": 4.4, "size": 50, "color": "#2e9d4f" }] } } }
+  ]
+}

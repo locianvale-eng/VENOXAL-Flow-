@@ -141,3 +141,26 @@ test('SRT and reading speed checks', () => {
   assert.equal(warn.length, 1);
   assert.match(warn[0], /^a /);
 });
+
+test('karaoke captions show the translation as plain text and get their words back on restore', () => {
+  const p = withCaptions();
+  const first = clips(p).find((c) => c.id.startsWith('clip_autocap_'))!;
+  const words = [{ text: 'Welcome', start: 0.5, end: 1 }];
+  const kp: StudioProject = {
+    ...p,
+    tracks: p.tracks.map((t) => ({
+      ...t,
+      clips: t.clips.map((c) => (c.id === first.id ? { ...c, textStyle: { ...c.textStyle!, animation: 'karaoke' as const, words } } : c)),
+    })),
+  };
+  const tr = [{ clipId: first.id, start: first.startTime, end: first.startTime + first.duration, text: 'स्वागत है' }];
+  const out = applyTranslatedCaptions(kp, { language: 'hi', captions: tr, mode: 'replace' });
+  const s = clips(out).find((c) => c.id === first.id)!.textStyle!;
+  assert.equal(s.words, undefined);
+  assert.notEqual(s.animation, 'karaoke');
+  const back = clips(restoreOriginalCaptions(out)).find((c) => c.id === first.id)!.textStyle!;
+  assert.equal(back.animation, 'karaoke');
+  assert.deepEqual(back.words, words);
+  const dual = applyTranslatedCaptions(kp, { language: 'hi', captions: tr, mode: 'dual' });
+  assert.equal(clips(dual).find((c) => c.id.startsWith('clip_tr_'))!.textStyle!.words, undefined);
+});

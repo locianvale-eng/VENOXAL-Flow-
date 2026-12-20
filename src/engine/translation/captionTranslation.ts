@@ -312,9 +312,18 @@ export function applyTranslatedCaptions(project: StudioProject, opts: ApplyTrans
       clips: t.clips.map((c) => {
         const tr = byId.get(c.id);
         if (!tr || !c.textStyle) return c;
+        const s = c.textStyle;
+        // Karaoke draws its word list, which is English: show the translation as plain text meanwhile.
+        const karaoke = s.animation === 'karaoke' || !!s.words?.length;
         return {
           ...c,
-          textStyle: { ...c.textStyle, originalText: c.textStyle.content, content: tr.text, language: opts.language },
+          textStyle: {
+            ...s,
+            originalText: s.content,
+            content: tr.text,
+            language: opts.language,
+            ...(karaoke ? { originalWords: s.words, originalAnimation: s.animation, words: undefined, animation: 'fade' as const } : {}),
+          },
         };
       }),
     }));
@@ -341,7 +350,18 @@ export function applyTranslatedCaptions(project: StudioProject, opts: ApplyTrans
     const gapPx = ((box(srcLines, s.fontSize) + box(newLines, size)) / 2 + s.fontSize * 0.18) * pxPerUnit;
     const gap = (gapPx / H) * 100;
     const y = Math.max(4, s.y - gap);
-    const style: TextStyle = { ...s, content: tr.text, fontSize: size, y, animation: 'none', language: opts.language, originalText: undefined };
+    const style: TextStyle = {
+      ...s,
+      content: tr.text,
+      fontSize: size,
+      y,
+      animation: 'none',
+      words: undefined,
+      language: opts.language,
+      originalText: undefined,
+      originalWords: undefined,
+      originalAnimation: undefined,
+    };
     clips.push({
       ...src,
       id: `${TRANSLATION_ID_PREFIX}${opts.language}_${i}_${Math.round(tr.start * 1000)}`,
@@ -372,8 +392,16 @@ export function restoreOriginalCaptions(project: StudioProject): StudioProject {
         .map((c) => {
           if (c.textStyle?.originalText === undefined) return c;
           changed = true;
-          const { originalText: orig, language: _lang, ...rest } = c.textStyle;
-          return { ...c, textStyle: { ...rest, content: orig } };
+          const { originalText: orig, language: _lang, originalWords, originalAnimation, ...rest } = c.textStyle;
+          return {
+            ...c,
+            textStyle: {
+              ...rest,
+              content: orig,
+              ...(originalAnimation ? { animation: originalAnimation } : {}),
+              ...(originalWords ? { words: originalWords } : {}),
+            },
+          };
         });
       return { ...t, clips };
     })

@@ -1,0 +1,22 @@
+{
+  "title": "India sample",
+  "aspect": "16:9",
+  "fps": 24,
+  "scenes": [
+    { "narration": "नमस्ते दोस्तो! आज हम भारत की कहानी देखेंगे।", "visual": { "type": "title", "text": "भारत", "sub": "India — a quick look" } },
+    { "narration": "भारत दक्षिण एशिया में है। इसके पड़ोसी पाकिस्तान और चीन हैं।", "visual": { "type": "geo", "spec": {
+      "projection": "naturalEarth", "theme": "paper",
+      "camera": [{ "t": 0, "center": [20, 20], "zoom": 1 }, { "t": 1.8, "center": "India", "zoom": 4.2, "ease": "inOut" }],
+      "countries": [{ "name": "India", "t": 0.6, "label": true, "flag": true }, { "name": "Pakistan", "t": 2.6, "color": "#3b82f6", "label": true }, { "name": "China", "t": 3.0, "color": "#10b981", "label": true }],
+      "pins": [{ "at": [77.2, 28.6], "t": 2.2, "label": "New Delhi" }] } } },
+    { "narration": "सदियों से यहाँ से मिस्र तक व्यापार होता था।", "visual": { "type": "geo", "spec": {
+      "projection": "naturalEarth", "theme": "dark",
+      "camera": [{ "t": 0, "center": [55, 25], "zoom": 2.2 }],
+      "countries": [{ "name": "India", "t": 0, "label": true }, { "name": "Egypt", "t": 0.5, "color": "#f59e0b", "label": true }],
+      "routes": [{ "points": ["India", [55, 25], "Egypt"], "t": 1, "dur": 2.5, "label": "Trade route", "dashed": true }] } } },
+    { "narration": "आज भारत दुनिया की पाँचवीं सबसे बड़ी अर्थव्यवस्था है।", "visual": { "type": "infographic", "spec": { "theme": "dark", "items": [
+      { "kind": "counter", "from": 0, "to": 3.9, "decimals": 1, "prefix": "$", "suffix": " trillion", "label": "GDP (2024)", "rect": [0.04, 0.1, 0.44, 0.3], "t": 0.3 },
+      { "kind": "counter", "from": 0, "to": 1428, "suffix": " M", "label": "Population", "rect": [0.52, 0.1, 0.44, 0.3], "t": 0.6, "color": "#4cc9f0" },
+      { "kind": "bars", "title": "GDP, $ trillion", "unit": "T", "bars": [{ "label": "USA", "value": 29 }, { "label": "China", "value": 18 }, { "label": "India", "value": 3.9, "color": "#ff7a45" }], "rect": [0.06, 0.44, 0.88, 0.34], "t": 1.2 }] } } }
+  ]
+}

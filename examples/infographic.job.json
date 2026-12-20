@@ -1,0 +1,273 @@
+{
+  "project": {
+    "id": "proj_shrine_01",
+    "title": "Geo demo - India",
+    "duration": 10,
+    "activeFilterPreset": "anime-vivid",
+    "filterIntensity": 0,
+    "adjustments": {
+      "exposure": 15,
+      "contrast": 12,
+      "saturation": 24,
+      "highlights": -8,
+      "shadows": 5,
+      "temperature": 18,
+      "sharpen": 10
+    },
+    "effects": {
+      "blur": 0,
+      "glow": 0,
+      "glitch": 0,
+      "vignette": 0,
+      "grain": 0
+    },
+    "chromaKey": {
+      "enabled": false,
+      "keyColor": "#00D26A",
+      "similarity": 35,
+      "smoothness": 15
+    },
+    "scene3D": {
+      "lightingMood": "golden-dusk",
+      "cameraPreset": "hero",
+      "sunElevation": 28,
+      "fogDensity": 35,
+      "autoOrbit": false,
+      "props": [
+        {
+          "id": "prop_torii_hero",
+          "kind": "torii-gate",
+          "name": "Torii Gate",
+          "visible": true,
+          "x": 0,
+          "y": 0,
+          "z": -0.4,
+          "scale": 1,
+          "rotationY": 0,
+          "accentColor": "#C84B31"
+        },
+        {
+          "id": "prop_lantern_left",
+          "kind": "stone-lantern",
+          "name": "Stone Lantern",
+          "visible": true,
+          "x": -2.15,
+          "y": 0,
+          "z": 1.1,
+          "scale": 0.9,
+          "rotationY": 18,
+          "accentColor": "#FFB347"
+        },
+        {
+          "id": "prop_katana_right",
+          "kind": "katana-stand",
+          "name": "Katana Stand",
+          "visible": true,
+          "x": 1.85,
+          "y": 0,
+          "z": 1.25,
+          "scale": 1,
+          "rotationY": -22,
+          "accentColor": "#E2E8F0"
+        }
+      ]
+    },
+    "exportSettings": {
+      "resolution": "1080p",
+      "frameRate": 24,
+      "aspectRatio": "16:9",
+      "format": "MP4",
+      "bitrateMbps": 18,
+      "codec": "H.264"
+    },
+    "preferences": {
+      "autoSave": true,
+      "hardwareAcceleration": true,
+      "smartHdr": false,
+      "showGridLines": false
+    },
+    "updatedAt": 1797763079948,
+    "tracks": [
+      {
+        "id": "track_video_main",
+        "type": "video",
+        "label": "3D Video/Main",
+        "subtitle": "Scene_3D_Shrine",
+        "locked": false,
+        "visible": true,
+        "clips": [
+          {
+            "id": "clip_geo",
+            "trackId": "track_video_main",
+            "assetId": "geo",
+            "name": "Geo",
+            "kind": "video",
+            "startTime": 0,
+            "duration": 10,
+            "mediaOffset": 0,
+            "sourceDuration": 10,
+            "speed": 1,
+            "speedCurvePreset": "none",
+            "speedCurve": [],
+            "opacity": 1,
+            "blendMode": "source-over",
+            "volume": 1,
+            "muted": false,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "transitionIn": "none",
+            "transitionOut": "none",
+            "transitionDuration": 0.6,
+            "keyframes": []
+          }
+        ]
+      },
+      {
+        "id": "track_overlay_vfx",
+        "type": "overlay",
+        "label": "Overlay/VFX",
+        "subtitle": "VFX_Petals_Overlay",
+        "locked": false,
+        "visible": true,
+        "clips": []
+      },
+      {
+        "id": "track_text_subtitles",
+        "type": "text",
+        "label": "Text/Subtitles",
+        "subtitle": "Text_Title_01",
+        "locked": false,
+        "visible": true,
+        "clips": []
+      },
+      {
+        "id": "track_audio_music",
+        "type": "audio",
+        "label": "Audio/Music",
+        "subtitle": "Audio_BGM_Epic",
+        "locked": false,
+        "visible": true,
+        "muted": false,
+        "clips": []
+      },
+      {
+        "id": "track_camera_ai",
+        "type": "camera",
+        "label": "Camera/AI",
+        "subtitle": "Camera_Pan",
+        "locked": false,
+        "visible": true,
+        "clips": [],
+        "cameraNodes": [
+          {
+            "id": "cam_0",
+            "time": 0,
+            "value": 0.55
+          },
+          {
+            "id": "cam_1",
+            "time": 3.5,
+            "value": 0.32
+          },
+          {
+            "id": "cam_2",
+            "time": 9,
+            "value": 0.72
+          },
+          {
+            "id": "cam_3",
+            "time": 15.5,
+            "value": 0.48
+          }
+        ]
+      }
+    ]
+  },
+  "assets": {
+    "geo": {
+      "id": "geo",
+      "name": "Info",
+      "kind": "procedural-infographic",
+      "duration": 10,
+      "spec": {
+        "theme": "dark",
+        "items": [
+          {
+            "kind": "title",
+            "text": "\u092d\u093e\u0930\u0924 \u0915\u0940 \u0905\u0930\u094d\u0925\u0935\u094d\u092f\u0935\u0938\u094d\u0925\u093e",
+            "sub": "India's economy in numbers",
+            "rect": [
+              0.05,
+              0.04,
+              0.9,
+              0.22
+            ],
+            "t": 0
+          },
+          {
+            "kind": "counter",
+            "from": 0,
+            "to": 3.9,
+            "decimals": 1,
+            "prefix": "$",
+            "suffix": " trillion",
+            "label": "GDP (2024)",
+            "rect": [
+              0.04,
+              0.3,
+              0.44,
+              0.28
+            ],
+            "t": 1
+          },
+          {
+            "kind": "counter",
+            "from": 0,
+            "to": 1428,
+            "suffix": " M",
+            "label": "Population",
+            "rect": [
+              0.52,
+              0.3,
+              0.44,
+              0.28
+            ],
+            "t": 1.4,
+            "color": "#4cc9f0"
+          },
+          {
+            "kind": "bars",
+            "title": "Largest economies (GDP, $ trillion)",
+            "unit": "T",
+            "bars": [
+              {
+                "label": "USA",
+                "value": 29
+              },
+              {
+                "label": "China",
+                "value": 18
+              },
+              {
+                "label": "Germany",
+                "value": 4.7
+              },
+              {
+                "label": "India",
+                "value": 3.9,
+                "color": "#ff7a45"
+              }
+            ],
+            "rect": [
+              0.06,
+              0.6,
+              0.88,
+              0.36
+            ],
+            "t": 2.2
+          }
+        ]
+      }
+    }
+  }
+}

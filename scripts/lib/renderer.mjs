@@ -1,0 +1,159 @@
+// Shared headless renderer: opens a job in Chromium and returns frame(t) -> PNG Buffer.
+import { ensureTiles, pruneTiles, tilePath } from './tiles.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { validateJob } from '../validate.mjs';
+import { Library, resolveJobAssets } from './library.mjs';
+import { findChromium } from './chromium.mjs';
+
+export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
+
+export function ensureBuilt() {
+  const src = ['src', 'render.html', 'vite.config.ts'].map((p) => path.join(root, p));
+  const built = path.join(root, 'dist/render.html');
+  const newest = (p) => { const s = fs.statSync(p); return s.isDirectory() ? Math.max(...fs.readdirSync(p).map((f) => newest(path.join(p, f)))) : s.mtimeMs; };
+  if (!fs.existsSync(built) || Math.max(...src.map(newest)) > fs.statSync(built).mtimeMs) {
+    console.error('building app...');
+    execFileSync('npx', ['vite', 'build', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  }
+}
+
+/** frames of an image-sequence asset: a "%04d" pattern (e.g. Blender PNG renders) or a ProRes 4444 / QuickTime-alpha file (converted with ffmpeg to PNGs, cached) */
+function sequenceFrames(a, id) {
+  const fps = a.fps ?? 30;
+  if (/%0?\d*d/.test(a.src)) {
+    const m = /%0?(\d*)d/.exec(a.src), pad = m[1] ? Number(m[1]) : 0, out = [];
+    for (let i = Number(a.startFrame ?? 0); ; i++) { const f = a.src.replace(m[0], String(i).padStart(pad, '0')); if (!fs.existsSync(f)) break; out.push(f); }
+    if (!out.length) throw new Error(`assets.${id}: no frames match ${a.src}`);
+    return { files: out, fps };
+  }
+  if (!fs.existsSync(a.src)) throw new Error(`assets.${id}: file not found: ${a.src}`);
+  const st = fs.statSync(a.src), key = `${path.basename(a.src)}-${st.size}-${Math.round(st.mtimeMs)}`.replace(/[^\w.-]/g, '_');
+  const dir = path.join(root, 'library/media/seq', key);
+  if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) {
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a.src, '-vf', `fps=${fps},format=rgba`, path.join(dir, 'f_%05d.png')], { stdio: 'inherit' });
+  }
+  return { files: fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)), fps };
+}
+
+/** frames of a card video (png, <=640 px wide, cached) */
+function cardVideoFrames(file, fps) {
+  const st = fs.statSync(file), key = `card-${path.basename(file)}-${st.size}-${Math.round(st.mtimeMs)}-${fps}`.replace(/[^\w.-]/g, '_'), dir = path.join(root, 'library/media/seq', key);
+  if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) { fs.mkdirSync(dir, { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `fps=${fps},scale='min(640,iw)':-2`, path.join(dir, 'f_%05d.png')], { stdio: 'inherit' }); }
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f));
+}
+
+/** opts.scale: 1 = full export size, 0.25 = quick preview. */
+export async function openJob(jobIn, { scale = 1 } = {}) {
+  const job = JSON.parse(JSON.stringify(jobIn));
+  resolveJobAssets(job, new Library(path.join(root, 'library')));
+  const errs = validateJob(job);
+  if (errs.length) throw new Error('INVALID job:\n- ' + errs.join('\n- '));
+  ensureBuilt();
+
+  const files = [];
+  const assets = {};
+  for (const [id, a] of Object.entries(job.assets ?? {})) {
+    if (a.src && (a.kind === 'image-seq' || /%0?\d*d/.test(a.src) || /\.(mov|mxf|prores)$/i.test(a.src)) && !/^https?:/.test(a.src)) {   // PNG sequence / ProRes 4444 with alpha -> frames
+      const fr = sequenceFrames(a, id), urls = fr.files.map((f) => { files.push(path.resolve(f)); return `/__files/${files.length - 1}.png`; });
+      assets[id] = { ...a, src: undefined, kind: 'image-seq', id, name: a.name ?? id, duration: a.duration ?? +(urls.length / fr.fps).toFixed(3), spec: { urls, fps: fr.fps, loop: a.loop } };
+      delete assets[id].src; continue;
+    }
+    const { src, ...rest } = a;
+    const bm = a.kind === 'procedural-geo' && a.spec?.basemap && !a.spec.basemap.source ? a.spec.basemap : null;
+    if (bm) {
+      const f = bm.file ?? path.join(root, 'library/media', `${bm.library ?? 'basemap-ne1-12k'}.jpg`);
+      if (!bm.url) { if (!fs.existsSync(f)) throw new Error(`basemap image missing: ${f}\nRun: node scripts/basemap.mjs`); files.push(path.resolve(f)); rest.spec = { ...a.spec, basemap: { ...bm, url: `/__files/${files.length - 1}.jpg` } }; }
+    }
+    if (a.kind === 'procedural-geo' && a.spec?.osm?.length) {   // inline OSM GeoJSON (library/osm/<name>.geojson) into the spec
+      rest.spec = { ...(rest.spec ?? a.spec), osm: a.spec.osm.map((o) => { if (o.data) return o; const f = path.join(root, 'library/osm', `${o.file}.geojson`); if (!fs.existsSync(f)) throw new Error(`osm data missing: ${f}\nRun: node scripts/osm.mjs fetch ${o.file} --bbox W,S,E,N`); return { ...o, data: JSON.parse(fs.readFileSync(f, 'utf8')) }; }) };
+    }
+    if (a.kind === 'procedural-geo' && (a.spec?.sprites?.length || a.spec?.inserts?.length || a.spec?.models?.length)) {   // icons + georeferenced inserts -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      const serve = (f) => { if (!f || /^https?:|^data:|^\/__/.test(f)) return f; if (!fs.existsSync(f)) throw new Error(`geo: file missing: ${f}`); files.push(path.resolve(f)); return `/__files/${files.length - 1}${path.extname(f)}`; };
+      const libFile = (id) => { const it = lib.get(id); if (!it) throw new Error(`geo: library item "${id}" not found`); return lib.filePath(it); };
+      const spec2 = { ...(rest.spec ?? a.spec) };
+      spec2.sprites = (a.spec.sprites ?? []).map((sp) => { const { library, file, src, ...r2 } = sp; return { ...r2, url: serve(library ? libFile(library) : (file ?? src)) }; });
+      spec2.inserts = (a.spec.inserts ?? []).map((ins) => {
+        const { src, ...r2 } = ins; if (!src) return ins;
+        if (/%0?\d*d/.test(src)) {   // PNG sequence "/abs/seq_%04d.png": every existing frame, in order
+          const m = /%0?(\d*)d/.exec(src), pad = m[1] ? Number(m[1]) : 0, urls = [];
+          for (let i = Number(ins.startFrame ?? 0); ; i++) { const f = src.replace(m[0], String(i).padStart(pad, '0')); if (!fs.existsSync(f)) break; urls.push(serve(f)); }
+          if (!urls.length) throw new Error(`geo insert: no frames match ${src}`);
+          return { ...r2, urls };
+        }
+        return { ...r2, src: serve(src) };
+      });
+      if (a.spec.models?.length) spec2.models = a.spec.models.map((md) => { const { library, file, url, ...r2 } = md; return { ...r2, url: serve(library ? libFile(library) : (file ?? url)) }; });
+      rest.spec = spec2;
+    }
+    if (a.kind === 'procedural-3d' && a.spec?.objects?.some((o) => o.library || (o.url && !/^https?:|^data:|^\/__/.test(o.url)))) {   // GLB files -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      rest.spec = { ...a.spec, objects: a.spec.objects.map((o) => {
+        let f = o.url; if (o.library) { const it = lib.get(o.library); if (!it) throw new Error(`3d: library item "${o.library}" not found`); f = lib.filePath(it); }
+        if (!f || /^https?:|^data:|^\/__/.test(f)) return o;
+        if (!fs.existsSync(f)) throw new Error(`3d model missing: ${f}`);
+        files.push(path.resolve(f)); const { library, ...r2 } = o; return { ...r2, url: `/__files/${files.length - 1}${path.extname(f)}` };
+      }) };
+    }
+    if (a.kind === 'procedural-fx' && a.spec?.items?.some((it) => it.type === 'card' || it.type === 'logo')) {   // card images / videos -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      const serve = (f) => { if (/^https?:|^data:|^\/__/.test(f)) return f; if (!fs.existsSync(f)) throw new Error(`fx card: file missing: ${f}`); files.push(path.resolve(f)); return `/__files/${files.length - 1}${path.extname(f)}`; };
+      rest.spec = { ...a.spec, items: a.spec.items.map((it) => {
+        if (it.type === 'logo') { const f = it.src ?? it.url; return f ? { ...it, src: undefined, url: serve(f) } : it; }
+        if (it.type !== 'card') return it;
+        let f = it.src ?? it.url; if (it.library) { const li = lib.get(it.library); if (!li) throw new Error(`fx card: library item "${it.library}" not found`); f = lib.filePath(li); }
+        if (!f) throw new Error('fx card needs src, url or library');
+        const { src, library, url, ...r2 } = it;
+        if (/\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)) return { ...r2, urls: cardVideoFrames(f, it.fps ?? 12).map(serve), fps: it.fps ?? 12 };
+        return { ...r2, url: serve(f) };
+      }) };
+    }
+    assets[id] = { ...rest, id, name: a.name ?? id };
+    if (src) {
+      if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;
+      else { files.push(path.resolve(src)); assets[id].objectUrl = `/__files/${files.length - 1}${path.extname(src)}`; }
+    }
+  }
+  const server = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split('?')[0]);
+    const m = u.match(/^\/__files\/(\d+)/) || (u.startsWith('/__tiles/') && !u.includes('..') ? [u, 'tile'] : null);
+    const f = m ? (m[1] === 'tile' ? path.join(root, 'library/tiles', u.slice(9)) : files[Number(m[1])]) : path.join(root, 'dist', u === '/' ? 'index.html' : u);
+    if (!f || (!m && !f.startsWith(path.join(root, 'dist'))) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    const size = fs.statSync(f).size, ct = mime[path.extname(f)] ?? 'application/octet-stream';
+    const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+    if (range) {
+      const s = Number(range[1] || 0), e = range[2] ? Number(range[2]) : size - 1;
+      res.writeHead(206, { 'Content-Type': ct, 'Content-Range': `bytes ${s}-${e}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e - s + 1 });
+      return fs.createReadStream(f, { start: s, end: e }).pipe(res);
+    }
+    res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+    fs.createReadStream(f).pipe(res);
+  }).listen(0);
+
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
+  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
+  await page.waitForFunction('window.venoxal');
+  const jobArg = { job: { project: job.project, assets }, scale };
+  const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
+  if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
+    const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
+    const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }
+  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
+  return {
+    job, info, pageErrors,
+    frameBlur: async (t, fps, maxSamples, shutter) => { const o = await page.evaluate((a) => window.venoxal.frameBlur(...a), [t, fps, maxSamples, shutter]); return { png: Buffer.from(o.url.split(',')[1], 'base64'), n: o.n }; },
+    frameMix: async (a, b, w) => Buffer.from((await page.evaluate((x) => window.venoxal.frameMix(...x), [a, b, w])).split(',')[1], 'base64'),
+    frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),
+    close: async () => { await browser.close(); server.close(); },
+  };
+}
