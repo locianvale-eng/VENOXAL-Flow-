@@ -9,6 +9,7 @@ import {
   geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
 } from 'd3-geo';
+import { drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
 export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
@@ -18,7 +19,9 @@ export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number;
 export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
 export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
 export interface GeoTheme { water: string; land: string; border: string; highlight: string; text: string; graticule?: string }
-export interface GeoSpec {
+export interface GeoSpec extends OverlaySpec {
+  /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
+  paper?: { t: number; dur?: number; until?: number };
   projection?: 'naturalEarth' | 'mercator' | 'equirectangular' | 'orthographic';
   theme?: keyof typeof THEMES | GeoTheme;
   camera?: GeoCameraKey[];
@@ -236,6 +239,24 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     }
   }
 
+  // terrain-preserving tints, paper-map crossfade, clouds
+  if (spec.tints?.length) drawTints(ctx, proj, spec.tints, t, width, height, (tn) => {
+    if (tn.polygon) return [tn.polygon as OLL[]];
+    const hit = tn.country ? findCountry(tn.country, cam.zoom > 2.2 ? 'high' : 'low') : null;
+    if (!hit) throw new Error(`geo: tint needs polygon or a known country (got "${tn.country}")`);
+    const g = hit.feature.geometry as { type: string; coordinates: any };
+    return (g.type === 'Polygon' ? [g.coordinates[0]] : g.coordinates.map((pp: any) => pp[0])) as OLL[][];
+  });
+  if (spec.paper) {
+    const pa = clamp01((t - spec.paper.t) / Math.max(0.01, spec.paper.dur ?? 1)) * (spec.paper.until != null ? clamp01((spec.paper.until - t) / Math.max(0.01, spec.paper.dur ?? 1)) : 1);
+    if (pa > 0) {
+      const paper = THEMES.paper;
+      ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = paper.water; ctx.fillRect(0, 0, width, height);
+      ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = paper.land; ctx.fill(); ctx.lineWidth = Math.max(0.8 * px, 1.2 * px); ctx.strokeStyle = paper.border; ctx.stroke(); ctx.restore();
+    }
+  }
+  if (spec.clouds) drawClouds(ctx, width, height, spec.clouds, t);
+
   // (country labels are placed first so pins/routes slide around them)
   for (const lb of labels) { const xy = proj(lb.at); if (xy) pill(ctx, placed, lb.text, xy[0], xy[1], 28 * px, theme, lb.flag, lb.a, lb.accent); }
   // routes
@@ -262,6 +283,10 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (r.label && head && p >= 1) pill(ctx, placed, r.label, head[0], head[1] - w * 2.5, 26 * px, theme, null, clamp01((t - r.t - r.dur) / 0.3), col);
   }
 
+  // glowing lines (draw-on, morph) and ground decals
+  if (spec.glowLines?.length) drawGlowLines(ctx, proj, spec.glowLines, t, px, resolvePoint, theme.highlight);
+  if (spec.decals?.length) drawDecals(ctx, proj, spec.decals, t, px, resolvePoint, FONT);
+
   // pins
   for (const pin of spec.pins ?? []) {
     const a = ease('out', clamp01((t - pin.t) / 0.45));
@@ -279,6 +304,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       pill(ctx, placed, pin.label, xy[0], xy[1] - r * 1.8 - 6 * px * a, 26 * px, theme, pin.flag ? flagImage(hit?.alpha2) : null, a, col);
     }
   }
+
+  if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
 
   // free labels
   for (const l of spec.labels ?? []) {

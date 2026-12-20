@@ -111,6 +111,10 @@ export function sceneEvents(visual, sceneStart = 0) {
     for (const p of spec.pins ?? []) at(p.t, 'pop');
     for (const r of spec.routes ?? []) at(r.t, 'move:s');
     for (const l of spec.labels ?? []) at(l.t, 'pop');
+    for (const g of spec.glowLines ?? []) { at(g.t, 'move:s'); if (g.morph) at(g.morph.t, 'move:m'); }
+    for (const pr of spec.props ?? []) at(pr.t, pr.kind === 'burst' ? 'boom' : pr.kind === 'ship' ? 'splash' : 'pop');
+    for (const d of spec.decals ?? []) at(d.t, 'pop');
+    for (const tn of spec.tints ?? []) at(tn.t ?? 0, 'ding');
   } else if (visual?.type === 'infographic' || visual?.type === 'title') {
     for (const it of spec.items ?? [{ t: 0 }]) at(it.t ?? 0, it.kind === 'counter' ? 'ding' : 'pop');
   }
