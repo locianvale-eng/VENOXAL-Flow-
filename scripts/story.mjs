@@ -143,7 +143,12 @@ scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
 }));
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
-if (story.music) j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...story.music, file: path.resolve(story.music.file) });
+if (story.music) {
+  const m = story.music, item = m.library ? new Library(path.join(root, 'library')).get(m.library) : null;
+  if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
+  const { library, ...rest } = m;
+  j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+}
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 let sfxCount = 0;

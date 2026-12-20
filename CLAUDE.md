@@ -34,7 +34,7 @@ node scripts/sync.mjs script.txt voice.wav       # per-sentence timings only
 Example: `examples/story-india.json` (title, geo map, route, infographic; Hindi captions). Scene visuals: `geo` (src/engine/geoRenderer.ts GeoSpec:
 countries/routes/pins/flags/camera, `node --import tsx scripts/geo.ts find|frame`), `infographic` (counter/bars/timeline/compare/bullets),
 `title`, `image`, `video`, library items. Always preview and look at the sheet before rendering. Audio: top-level `audio` entries take
-`role: voice|music|sfx`; music auto-ducks under voice, output is loudness-normalised (-16 LUFS). Text animations added: word-by-word, slide-left, bounce.
+`role: voice|music|sfx`; music auto-ducks under voice, output is loudness-matched to -14 LUFS (two-pass gain + true-peak limiter). Text animations added: word-by-word, slide-left, bounce.
 
 ## Photo-real basemap (like satellite-style explainers)
 `node scripts/basemap.mjs` (once; needs internet for ~320 MB, public-domain Natural Earth relief) builds `library/media/basemap-ne1-12k.jpg`.

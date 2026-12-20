@@ -14,7 +14,8 @@ export function collectAudio(job) {
   return list;
 }
 
-export function buildAudio(entries, duration, { loudnorm = true } = {}) {
+export const TARGET_LUFS = -14;
+export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, print = false } = {}) {
   if (!entries.length) return null;
   const inArgs = [], chains = [], byRole = { voice: [], music: [], sfx: [] };
   entries.forEach((e, i) => {
@@ -47,6 +48,34 @@ export function buildAudio(entries, duration, { loudnorm = true } = {}) {
     if (byRole.music.length) final.push('[music]');
   }
   if (byRole.sfx.length) final.push('[sfx]');
-  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,atrim=0:${duration}${loudnorm ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : ''}[aout]`);
+  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,atrim=0:${duration}${loudnorm ? ',' + loudnormFilter(gainDb, print) : ''}[aout]`);
   return { inArgs, filter: chains.join(';'), map: '[aout]' };
+}
+
+function loudnormFilter(gainDb, print) {
+  const meas = `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:print_format=json`;
+  if (gainDb === null) return print ? meas : `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11`;
+  // exact gain + true-peak limiter (sfx peaks get tamed, speech reaches the target); `print` appends a meter to verify
+  const chain = `volume=${gainDb.toFixed(2)}dB,alimiter=limit=0.8:attack=4:release=80:level=false`;
+  return print ? `${chain},${meas}` : chain;
+}
+
+/** Loudness-matched mix: measure, apply gain+limiter, re-measure and correct once (limiter eats loudness). */
+export function buildAudioTwoPass(entries, duration, run) {
+  if (!entries.length) return null;
+  const measure = (gainDb) => {
+    const a = buildAudio(entries, duration, { print: true, gainDb });
+    const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, '-f', 'null', '-']);
+    const j = /\{[^{}]*"input_i"[^{}]*\}/.exec(out)?.[0];
+    try { const v = Number(JSON.parse(j).input_i); return Number.isFinite(v) ? v : null; } catch { return null; }
+  };
+  const i0 = measure(null);
+  if (i0 === null) return buildAudio(entries, duration);          // silent / unmeasurable -> plain single pass
+  let gain = TARGET_LUFS - i0;
+  for (let k = 0; k < 4; k++) {            // limiter eats loudness: nudge until within 0.4 LU (or give up)
+    const ik = measure(gain);
+    if (ik === null || Math.abs(TARGET_LUFS - ik) < 0.4) break;
+    gain += TARGET_LUFS - ik;
+  }
+  return buildAudio(entries, duration, { gainDb: Math.min(gain, 30) });
 }

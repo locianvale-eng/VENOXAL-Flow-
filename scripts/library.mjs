@@ -31,8 +31,10 @@ else if (cmd === 'search') { const r = lib.search(pos.join(' '), { type: flags.t
 else if (cmd === 'verify') { const bad = lib.verify(); if (bad.length) die('PROBLEMS:\n- ' + bad.join('\n- ')); console.log(`OK (${lib.items.length} items)`); }
 else if (cmd === 'credits') {
   const job = JSON.parse(fs.readFileSync(pos[0], 'utf8'));
-  const lines = lib.credits(resolveJobAssets(job, lib));
+  const { jobCredits } = await import('./lib/credits.mjs');
+  const { lines, notes } = jobCredits(job, lib);
   console.log(lines.length ? lines.join('\n') : '(no attribution required)');
+  for (const n of notes) console.log(`note: ${n}`);
 } else if (cmd === 'add') {
   const [file] = pos; if (!file) die('usage: add <file> --type T --title "..." --license L --source "..."');
   const id = flags.id || path.basename(file, path.extname(file)).toLowerCase().replace(/[^a-z0-9]+/g, '-');

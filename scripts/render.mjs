@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { openJob } from './lib/renderer.mjs';
-import { buildAudio, collectAudio } from './lib/audio.mjs';
+import { buildAudioTwoPass, collectAudio } from './lib/audio.mjs';
+import { spawnSync } from 'node:child_process';
 
 const [jobFile, outFile] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : undefined; };
@@ -18,7 +19,7 @@ const total = Math.round(duration * fps);
 console.log(`rendering ${total} frames ${info.width}x${info.height} @ ${fps}fps -> ${outFile}`);
 
 const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-'];
-const aud = buildAudio(collectAudio(job), duration);
+const aud = buildAudioTwoPass(collectAudio(job), duration, (a) => { const p = spawnSync('ffmpeg', a, { encoding: 'utf8' }); return p.stderr; });
 if (aud) args.push(...aud.inArgs, '-filter_complex', aud.filter, '-map', '0:v', '-map', aud.map, '-c:a', 'aac', '-b:a', '192k', '-t', String(duration));
 args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', outFile);
 const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
