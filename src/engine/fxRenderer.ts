@@ -15,14 +15,16 @@ export interface FxShape extends Timed { type: 'arrow' | 'circle' | 'underline' 
 export interface FxSpot extends Timed {
   type: 'spotlight'; at?: P; r?: number; keys?: { t: number; at: P; r?: number }[]; polygon?: P[]; feather?: number; dim?: number; desat?: number; pulse?: boolean; ringColor?: string;
 }
-export type FxItem = FxCard | FxShape | FxSpot;
+export interface FxLogo extends Timed { type: 'logo'; src?: string; url?: string; position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'; size?: number; opacity?: number; margin?: number }
+export interface FxBanner extends Timed { type: 'banner'; text: string; sub?: string; bg?: string; color?: string; accent?: string; font?: string }
+export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner;
 export interface FxSpec { items: FxItem[] }
 
 const imgs = new Map<string, HTMLImageElement>();
 async function load(url: string) { let im = imgs.get(url); if (!im) { im = new Image(); im.src = url; imgs.set(url, im); } await im.decode().catch(() => { throw new Error(`fx: image failed to load: ${url}`); }); }
 export async function prepareFx(spec: FxSpec): Promise<void> {
   const jobs: Promise<unknown>[] = [];
-  for (const it of spec.items ?? []) if (it.type === 'card') { const c = it as FxCard; for (const u of c.urls ?? (c.url ?? c.src ? [(c.url ?? c.src) as string] : [])) jobs.push(load(u)); }
+  for (const it of spec.items ?? []) if (it.type === 'logo') { const u = (it as FxLogo).url ?? (it as FxLogo).src; if (u) jobs.push(load(u)); } else if (it.type === 'card') { const c = it as FxCard; for (const u of c.urls ?? (c.url ?? c.src ? [(c.url ?? c.src) as string] : [])) jobs.push(load(u)); }
   await Promise.all(jobs);
 }
 
@@ -116,8 +118,23 @@ function drawCard(ctx: CanvasRenderingContext2D, c: FxCard, p: number, W: number
 export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, spec: FxSpec, t: number, sceneDur = 1e9): void {
   for (const it of spec.items ?? []) {
     const lf = life(it, t, sceneDur); if (!lf) continue;
-    const { p, a } = lf;
+    const { p, a: a0 } = lf, a = it.type === 'banner' ? 1 : a0;
     if (it.type === 'card') { drawCard(ctx, it, p, W, H, a); continue; }
+    if (it.type === 'logo') {
+      const im = imageFor(((it as FxLogo).url ?? (it as FxLogo).src) as string); if (!im) continue;
+      const l = it as FxLogo, w = ((l.size ?? 20) / 100) * W, h = w * (im.naturalHeight / im.naturalWidth), m = ((l.margin ?? 4) / 100) * W, pos = l.position ?? 'top-left';
+      const x = pos.endsWith('left') ? m : W - m - w, y = pos.startsWith('top') ? Math.max(m, H * (H > W ? 0.115 : 0.04)) : H - m - h;
+      ctx.save(); ctx.globalAlpha *= (l.opacity ?? 0.85) * a; ctx.drawImage(im, x, y, w, h); ctx.restore(); continue;
+    }
+    if (it.type === 'banner') {
+      const b = it as FxBanner, out = clamp01((it.dur ?? 1) - p) < 0.35 ? clamp01((it.dur ?? 1) - p) / 0.35 : 1, e = outC(p / 0.5);
+      ctx.save(); ctx.globalAlpha *= out; ctx.fillStyle = b.bg ?? '#0B1B2B'; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = b.color ?? '#fff';
+      const fs = W * 0.1; ctx.font = `800 ${fs}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.text, W / 2, H * 0.46 + (1 - e) * H * 0.04, W * 0.9);
+      if (b.sub) { ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.font = `700 ${W * 0.05}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.sub, W / 2, H * 0.46 + fs * 0.9 + (1 - e) * H * 0.04, W * 0.9); }
+      ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.fillRect(W * 0.5 - W * 0.12 * e, H * 0.46 + fs * 0.45, W * 0.24 * e, Math.max(3, W * 0.006));
+      ctx.restore(); continue;
+    }
     if (it.type === 'spotlight') { drawSpot(ctx, it, t, W, H, a * clamp01(p / 0.3)); continue; }
     const s = it as FxShape, color = s.color ?? '#FFD60A', lw = s.width ?? Math.max(4, W * 0.007), prog = clamp01(p / (s.draw ?? 0.55)), pt = (q: P): [number, number] => [(q[0] / 100) * W, (q[1] / 100) * H];
     ctx.save(); ctx.globalAlpha *= a; ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (s.glow !== 0) { ctx.shadowColor = color; ctx.shadowBlur = s.glow ?? 12; }

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
+import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
@@ -24,6 +25,13 @@ const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.jso
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
+// brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
+let brand = null;
+if (story.brand) {
+  try { brand = loadBrand(story.brand, story.brandOverrides); } catch (e) { console.error(e.message); process.exit(1); }
+  if (story.captions !== false) story.captions = merge({ ...brand.captions, ...(brand.fonts?.caption ? { font: brand.fonts.caption } : {}) }, typeof story.captions === 'object' ? story.captions : undefined);
+  if (brand.endcard && story.endcard !== false) { const e = merge(brand.endcard, typeof story.endcard === 'object' ? story.endcard : undefined); scenes.push({ narration: '', duration: e.dur ?? 2.5, visual: { type: 'title', theme: 'dark', text: e.title, sub: e.sub }, _endcard: true }); }
+}
 
 // voice: "gemini" -> synthesise the narration with Gemini TTS (needs GEMINI_API_KEY), cached in library/media/audio
 if (story.voice === 'gemini' || story.voice?.gemini) {
@@ -72,7 +80,7 @@ else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.te
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
-for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = starts[i - 1] + (scenes[i - 1].duration ?? 3);
+for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = sentenceTimes[i - 1].at(-1)?.end ?? (starts[i - 1] + (scenes[i - 1].duration ?? 3));
 // snap each boundary to the middle of the gap between last sentence of prev and first of next
 for (let i = 1; i < starts.length; i++) {
   const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0];
@@ -137,6 +145,14 @@ scenes.forEach((s, i) => {
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const it of s.fx) { const t0 = starts[i] + (it.t ?? 0); fxEvents.push({ t: t0, kind: it.type === 'card' ? 'pop' : it.type === 'spotlight' ? 'move:s' : 'move:s' }); }
 });
+// brand: logo watermark for the whole video, intro banner over the first seconds
+if (brand?.logo?.file || brand?.intro) {
+  const items = [];
+  if (brand.intro && story.intro !== false) items.push({ type: 'banner', t: 0, dur: brand.intro.dur ?? 1.2, text: brand.intro.text, sub: brand.intro.sub, bg: brand.intro.bg, color: brand.intro.color, accent: brand.intro.accent, font: brand.fonts?.title });
+  if (brand.logo?.file && story.logo !== false) items.push({ type: 'logo', src: brand.logo.file, position: brand.logo.position, size: brand.logo.size, opacity: brand.logo.opacity, margin: brand.logo.margin, t: 0, fade: 0.01 });
+  j.assets.brandfx = { id: 'brandfx', name: 'brand', kind: 'procedural-fx', duration: total, spec: { items } };
+  otrack.clips.push({ ...tmpl, id: 'clip_brandfx', kind: 'overlay', trackId: otrack.id, assetId: 'brandfx', name: 'brand', startTime: 0, duration: +total.toFixed(3), sourceDuration: total, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+}
 // scene transitions blend with the outgoing picture: the previous scene's clip runs on under the incoming one for the transition time
 vtrack.clips.forEach((c, k) => {
   if (!c.trans || k === 0) return;
@@ -160,7 +176,7 @@ if (cap) {
     const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.[0].start ?? total;
     const end = Math.min(ws.at(-1).end + 0.22, nextStart + 0.02, total);
     ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: +start.toFixed(3), duration: +(end - start).toFixed(3), mediaOffset: 0, sourceDuration: end - start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
-      textStyle: { content: ws.map((w) => w.text).join(' '), fontFamily: 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: '#000', strokeWidth: 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
+      textStyle: { content: ws.map((w) => w.text).join(' '), fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
   });
 }
 
