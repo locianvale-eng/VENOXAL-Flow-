@@ -114,6 +114,12 @@ Demo: `sh scripts/dev/make-demo-assets.sh` once, then `node scripts/story.mjs ex
 - **Phone review**: `node scripts/review.mjs job.json review.html [--seconds 4 --fps 6 --width 360]` -> ONE self-contained HTML (looping preview per scene, narration, OK/needs-change, comment, "Export feedback" JSON). Open it on the phone, export, paste the JSON back to Claude. Comments are kept in localStorage.
 - Tests: `bun test` (segcache, safe-zone placement, sync). Known limits: card video is a low-fps PNG sequence; spotlight only dims items drawn before it in the same `fx`; intro banner may sit under captions.
 
+
+## Real Blender renders (bpy) + map line fixes
+- `node scripts/blender.mjs spec.json out.mp4 [--seconds 6 --fps 30 --res 540x960 --samples 24 --alpha]` renders the SAME spec as the in-app `"type":"3d"` scene (terrain, water, tree/house/walker/primitives, GLB, camera `orbit`/`pos+look`/`fov`, `sun:{azimuth,elevation}`, `sky`) with real Blender (Cycles, soft shadows, AgX). In story.json use `"visual":{"type":"blender","res":"540x960","samples":24,"spec":{...}}`: it is rendered once, cached in `library/media/blender/<hash>.mp4`, and used like an imported video (captions, transitions, fx, brand all apply). Example: `examples/story-blender.json`.
+- Setup (once): `python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy` (or `BLENDER_PYTHON=/path/python`). `doctor` does not check it yet. Speed on CPU: ~1.5-2 s/frame at 360x640; use the in-app `3d` type for drafts, Blender for the hero shot. Limits: `fog` ignored in Blender; `map` camera key (satellite hand-off) is not supported there; terrain is procedural noise (no real DEM); walker is a simple figure.
+- `glowLines.widthM` is now clamped to 3..14 px (`maxWidth` overrides) and the halo to 2.2x the width, so road-width lines no longer turn into fat ribbons at low zoom. Country fill default alpha on photo maps is 0.3. Karaoke caption clips no longer overlap.
+
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.

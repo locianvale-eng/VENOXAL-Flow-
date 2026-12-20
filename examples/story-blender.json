@@ -1,0 +1,160 @@
+{
+ "title": "Blender scene demo",
+ "aspect": "9:16",
+ "resolution": "720p",
+ "fps": 30,
+ "captions": false,
+ "sfx": false,
+ "scenes": [
+  {
+   "narration": "A real Blender render of the island.",
+   "duration": 2,
+   "visual": {
+    "type": "blender",
+    "res": "360x640",
+    "samples": 8,
+    "spec": {
+     "origin": [
+      -63.57,
+      44.65
+     ],
+     "sky": [
+      "#5d9bd6",
+      "#e6f1fa"
+     ],
+     "fog": {
+      "near": 1500,
+      "far": 9000
+     },
+     "camera": [
+      {
+       "t": 0,
+       "orbit": {
+        "target": [
+         0,
+         40,
+         0
+        ],
+        "radius": 1400,
+        "azimuth": 20,
+        "elevation": 35
+       }
+      },
+      {
+       "t": 2.8,
+       "ease": "inOut",
+       "orbit": {
+        "target": [
+         0,
+         40,
+         0
+        ],
+        "radius": 900,
+        "azimuth": 30,
+        "elevation": 28
+       }
+      },
+      {
+       "t": 6,
+       "ease": "inOut",
+       "orbit": {
+        "target": [
+         0,
+         40,
+         0
+        ],
+        "radius": 520,
+        "azimuth": 95,
+        "elevation": 18
+       }
+      }
+     ],
+     "objects": [
+      {
+       "kind": "water",
+       "size": 30000,
+       "color": "#1c6e8c"
+      },
+      {
+       "kind": "terrain",
+       "size": 3200,
+       "amp": 360,
+       "seed": 4,
+       "segments": 160,
+       "grow": 1.2,
+       "t": 0.2
+      },
+      {
+       "kind": "tree",
+       "pos": [
+        60,
+        0,
+        -40
+       ],
+       "snap": true,
+       "scale": 60,
+       "t": 2.5,
+       "grow": 0.7
+      },
+      {
+       "kind": "tree",
+       "pos": [
+        110,
+        0,
+        -10
+       ],
+       "snap": true,
+       "scale": 48,
+       "t": 2.7,
+       "grow": 0.7
+      },
+      {
+       "kind": "house",
+       "pos": [
+        -80,
+        0,
+        60
+       ],
+       "snap": true,
+       "scale": 70,
+       "t": 3,
+       "grow": 0.7,
+       "color": "#b5483a"
+      },
+      {
+       "kind": "walker",
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "snap": true,
+       "scale": 14,
+       "color": "#e8554e",
+       "t": 2.2,
+       "speed": 40,
+       "path": [
+        [
+         -200,
+         120
+        ],
+        [
+         -50,
+         20
+        ],
+        [
+         120,
+         -60
+        ],
+        [
+         300,
+         40
+        ]
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

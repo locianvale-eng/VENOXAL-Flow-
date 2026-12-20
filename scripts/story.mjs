@@ -9,6 +9,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { createHash } from 'node:crypto';
+import { renderBlender } from './blender.mjs';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
@@ -124,8 +127,14 @@ function clipFx(s, v, dur, i) {
 }
 scenes.forEach((s, i) => {
   if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
-  const id = `scene${i + 1}`, v = s.visual ?? { type: 'title', text: s.narration };
+  const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
+  // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
+  if (v.type === 'blender') {
+    const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
+    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 24 }); }
+    v = { type: 'video', file: mp4 };
+  }
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
   else if (v.type === '3d') asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
