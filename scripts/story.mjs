@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
+import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
@@ -98,6 +99,18 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
 
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
 const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
+// per-scene camera / time / transition fields -> clip fields
+const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
+const transOf = (i, s) => { const t = i ? (s.transition ?? story.transition) : undefined; if (!t || t === 'none') return null; const o = typeof t === 'string' ? { type: t } : t; return NEW_TRANS.includes(o.type) ? o : null; };
+const legacyTrans = (i, s) => { if (transOf(i, s)) return 'none'; const t = i ? (s.transition ?? story.transition ?? 'none') : 'none'; return typeof t === 'string' ? t : 'none'; };
+const TRANS_DUR = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3 };
+function clipFx(s, v, dur, i) {
+  const f = {};
+  if (s.cam) f.cam = s.cam;
+  if (s.speedRamp || s.freeze || s.reverse) f.remap = buildRemap({ dur, offset: v.offset ?? 0, speedRamp: s.speedRamp, freeze: s.freeze, reverse: s.reverse });
+  const tr = transOf(i, s); if (tr) f.trans = { ...tr, dur: tr.dur ?? TRANS_DUR[tr.type] };
+  return f;
+}
 scenes.forEach((s, i) => {
   if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
   const id = `scene${i + 1}`, v = s.visual ?? { type: 'title', text: s.narration };
@@ -110,9 +123,17 @@ scenes.forEach((s, i) => {
   else if (v.library) asset = { id, library: v.library, duration: dur };
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
   j.assets[id] = asset;
-  vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: i ? (s.transition ?? story.transition ?? 'none') : 'none', transitionOut: 'none', transitionDuration: 0.4 });
+  vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });
 
+// scene transitions blend with the outgoing picture: the previous scene's clip runs on under the incoming one for the transition time
+vtrack.clips.forEach((c, k) => {
+  if (!c.trans || k === 0) return;
+  const prev = vtrack.clips[k - 1], ext = Math.min(c.trans.dur, c.duration * 0.6);
+  if (prev.remap?.length) prev.remap.push({ t: +(prev.duration + ext).toFixed(4), src: prev.remap.at(-1).src });
+  else if (j.assets[prev.assetId]?.kind === 'video' || j.assets[prev.assetId]?.library) prev.remap = buildRemap({ dur: prev.duration, offset: prev.mediaOffset, hold: ext });
+  prev.duration = +(prev.duration + ext).toFixed(3); prev.sourceDuration = Math.max(prev.sourceDuration, prev.duration);
+});
 // captions: karaoke phrases (<=4 words, break at punctuation / pauses) with the spoken word highlighted
 const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, fontSize: aspect === '9:16' ? 54 : 46, color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', maxWords: 4, ...(typeof story.captions === 'object' ? story.captions : {}) };
 if (cap) {
@@ -165,7 +186,8 @@ if (story.sfx !== false) {
   const lib = new Library(path.join(root, 'library'));
   ensureSynthPack(lib);
   const events = [];
-  scenes.forEach((s, i) => { if (i > 0) events.push({ t: starts[i], kind: 'cut' }); events.push(...sceneEvents(s.visual, starts[i])); });
+  const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dissolve: 'move:s' };
+  scenes.forEach((s, i) => { const tr = transOf(i, s); if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); events.push(...sceneEvents(s.visual, starts[i])); });
   events.push(...overlayEvents);
   const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1 });
   j.audio.push(...entries); sfxCount = entries.length;

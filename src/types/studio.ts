@@ -238,6 +238,12 @@ export interface TimelineClip {
   transitionOut: TransitionType;
   transitionDuration: number; // seconds
   keyframes: KeyframeTransform[];
+  /** Ken Burns camera on the clip: [{t (clip seconds), zoom (1=fit), x, y (% of frame), rot (deg), ease}] — see engine/clipFx.ts */
+  cam?: { t: number; zoom?: number; x?: number; y?: number; rot?: number; ease?: 'linear' | 'in' | 'out' | 'inOut' | 'kick' }[];
+  /** source-time map [{t (clip seconds), src (media seconds)}]: speed ramps, freeze frames, reverse */
+  remap?: { t: number; src: number }[];
+  /** transition into this clip: see engine/transitions.ts (type, direction, flash colour ...) */
+  trans?: { type: string; dur?: number; dir?: 'left' | 'right' | 'up' | 'down'; color?: string; softness?: number };
   textStyle?: TextStyle;
   waveform?: number[];
 }

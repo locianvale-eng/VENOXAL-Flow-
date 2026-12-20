@@ -4,6 +4,7 @@
  *   await window.venoxal.frame(t)    -> draws timeline time `t` (seconds), returns PNG data URL
  * Frame-by-frame (not real time), so output is deterministic and independent of machine speed.
  */
+import { clipSourceTime, camMotionPx } from '../engine/clipFx';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
@@ -102,7 +103,8 @@ async function draw(t: number) {
       const v = ensureMediaLoaded(asset, cache) as HTMLVideoElement;
       const rel = Math.max(0, t - clip.startTime);
       const speed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, clip.duration > 0 ? rel / clip.duration : 0);
-      const target = (clip.mediaOffset + rel * speed) % Math.max(0.1, v.duration || clip.sourceDuration);
+      const src = clipSourceTime(clip, rel, () => clip.mediaOffset + rel * speed), vd = v.duration || clip.sourceDuration;
+      const target = clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
       if (Math.abs(v.currentTime - target) > 0.001) {
         v.currentTime = target;
         await once(v, 'seeked');
@@ -131,6 +133,7 @@ function motion(t: number, fps: number): number {
       if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
       const a = assets[clip.assetId];
       if (a?.kind === 'procedural-geo' && a.spec) m = Math.max(m, geoMotionPx(a.spec as GeoSpec, t - clip.startTime, 1 / fps, canvas.width, canvas.height));
+      m = Math.max(m, camMotionPx(clip, t - clip.startTime, 1 / fps, canvas.width, canvas.height));
     }
   }
   return m;

@@ -6,6 +6,8 @@ import { renderInfographic, type InfoSpec } from './infographicRenderer';
 import { renderGeoScene, type GeoSpec } from './geoRenderer';
 import { imageFor, seqFrame, type SeqSpec } from './mapSprites';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
+import { evalCam, clipSourceTime } from './clipFx';
+import { composeTransition, TRANS_DEFAULT_DUR } from './transitions';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
 export interface MediaElementCache {
@@ -68,6 +70,15 @@ function getChromaScratch(w: number, h: number): CanvasRenderingContext2D | null
   return chromaScratchCanvas.getContext('2d', { willReadFrequently: true });
 }
 
+const offs: CanvasRenderingContext2D[] = [];
+function offscreen(i: number, w: number, h: number): CanvasRenderingContext2D {
+  let c = offs[i];
+  if (!c) { const el = document.createElement('canvas'); c = offs[i] = el.getContext('2d')!; }
+  if (c.canvas.width !== w || c.canvas.height !== h) { c.canvas.width = w; c.canvas.height = h; }
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none';
+  return c;
+}
+
 export function renderCompositeFrame(
   ctx: CanvasRenderingContext2D,
   project: StudioProject,
@@ -109,6 +120,17 @@ export function renderCompositeFrame(
     );
 
     for (const clip of activeClips) {
+      const tr = clip.trans, tDur = tr && tr.type !== 'none' ? Math.min(tr.dur ?? TRANS_DEFAULT_DUR[tr.type] ?? 0.5, clip.duration * 0.6) : 0;
+      if (tr && tDur > 0 && time - clip.startTime < tDur) {
+        // scene transition: A = picture below, B = this clip alone, blended by the transition
+        const a = offscreen(0, width, height), b = offscreen(1, width, height);
+        a.clearRect(0, 0, width, height); a.drawImage(ctx.canvas, 0, 0);
+        b.clearRect(0, 0, width, height);
+        renderVisualClip(b, clip, assets, cache, time, cameraPan, filterStr, project);
+        ctx.clearRect(0, 0, width, height);
+        composeTransition(ctx, a.canvas, b.canvas, tr, (time - clip.startTime) / tDur);
+        continue;
+      }
       renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project);
     }
   }
@@ -149,7 +171,7 @@ function renderVisualClip(
   const relTime = Math.max(0, time - clip.startTime);
   const normProgress = clip.duration > 0 ? relTime / clip.duration : 0;
   const effectiveSpeed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, normProgress);
-  const sourceTime = clip.mediaOffset + relTime * effectiveSpeed;
+  const sourceTime = clipSourceTime(clip, relTime, () => clip.mediaOffset + relTime * effectiveSpeed);
 
   const transform = evaluateClipTransform(clip, relTime);
 
@@ -193,12 +215,13 @@ function renderVisualClip(
   const pipScale = clip.pipScale ?? 1;
   const pipRot = clip.pipRotation ?? 0;
 
+  const cam = evalCam(clip.cam, relTime);
   ctx.translate(
-    width * 0.5 + ((transform.x + pipX) / 100) * width + transOffsetX,
-    height * 0.5 + ((transform.y + pipY) / 100) * height
+    width * 0.5 + ((transform.x + pipX + cam.x) / 100) * width + transOffsetX,
+    height * 0.5 + ((transform.y + pipY + cam.y) / 100) * height
   );
-  ctx.rotate(((transform.rotation + pipRot) * Math.PI) / 180);
-  ctx.scale(transform.scale * transScale * pipScale, transform.scale * transScale * pipScale);
+  ctx.rotate(((transform.rotation + pipRot + cam.rot) * Math.PI) / 180);
+  ctx.scale(transform.scale * transScale * pipScale * cam.zoom, transform.scale * transScale * pipScale * cam.zoom);
   ctx.translate(-width * 0.5, -height * 0.5);
 
   // Optional Mask Clipping (CapCut / Premiere Masking)
@@ -233,7 +256,7 @@ function renderVisualClip(
     if (el) {
       if (el instanceof HTMLVideoElement) {
         if (el.readyState >= 2) {
-          const targetT = sourceTime % Math.max(0.1, el.duration || clip.sourceDuration);
+          const vd = el.duration || clip.sourceDuration, targetT = clip.remap?.length ? Math.max(0, Math.min(sourceTime, vd - 0.001)) : sourceTime % Math.max(0.1, vd);
           if (Math.abs(el.currentTime - targetT) > 0.18) {
             el.currentTime = targetT;
           }

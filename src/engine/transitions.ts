@@ -1,0 +1,93 @@
+/**
+ * Scene transitions. `A` = everything drawn below the incoming clip (the outgoing picture), `B` = the incoming clip on its own.
+ * composeTransition draws the blend for progress p (0..1) onto ctx. All deterministic (no Math.random).
+ *   dissolve | whip | zoom | flash | dip | glitch | luma | punch(match-cut on beat)
+ */
+export type TransType = 'dissolve' | 'whip' | 'zoom' | 'flash' | 'dip' | 'glitch' | 'luma' | 'punch';
+export interface Trans { type: string; dur?: number; dir?: 'left' | 'right' | 'up' | 'down'; color?: string; softness?: number }
+export const TRANS_TYPES = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
+export const TRANS_DEFAULT_DUR: Record<string, number> = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3 };
+
+const sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const inOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+const outC = (x: number) => 1 - (1 - x) ** 3;
+const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+const pool: Record<string, HTMLCanvasElement> = {};
+function scratch(name: string, w: number, h: number) {
+  let c = pool[name];
+  if (!c) c = pool[name] = document.createElement('canvas');
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none'; x.clearRect(0, 0, w, h);
+  return { c, x };
+}
+
+/** draw src with a scale about the centre + translation, averaged over n sub-positions (directional / radial motion blur) */
+function smear(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, o: { dx?: number; dy?: number; scale?: number; sx?: number; sy?: number; ss?: number; alpha?: number; n?: number }) {
+  const W = src.width, H = src.height, n = Math.max(1, o.n ?? 1);
+  if (n === 1 || (!o.sx && !o.sy && !o.ss)) {
+    ctx.save(); ctx.globalAlpha *= o.alpha ?? 1; ctx.translate(W / 2 + (o.dx ?? 0), H / 2 + (o.dy ?? 0)); const s = o.scale ?? 1; ctx.scale(s, s); ctx.drawImage(src, -W / 2, -H / 2); ctx.restore(); return;
+  }
+  const t = scratch('smear', W, H);
+  for (let k = 0; k < n; k++) {
+    const f = k / (n - 1) - 0.5;
+    t.x.globalAlpha = 1 / (k + 1); t.x.save();
+    t.x.translate(W / 2 + (o.dx ?? 0) + f * (o.sx ?? 0), H / 2 + (o.dy ?? 0) + f * (o.sy ?? 0)); const s = (o.scale ?? 1) * (1 + f * (o.ss ?? 0)); t.x.scale(s, s);
+    t.x.drawImage(src, -W / 2, -H / 2); t.x.restore();
+  }
+  ctx.save(); ctx.globalAlpha *= o.alpha ?? 1; ctx.drawImage(t.c, 0, 0); ctx.restore();
+}
+
+export function composeTransition(ctx: CanvasRenderingContext2D, A: HTMLCanvasElement, B: HTMLCanvasElement, tr: Trans, pIn: number): void {
+  const W = A.width, H = A.height, p = Math.max(0, Math.min(1, pIn)), type = tr.type, dir = tr.dir ?? 'left';
+  const vx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0, vy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const overlayColor = (color: string, a: number) => { if (a <= 0.002) return; ctx.save(); ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = color; ctx.fillRect(0, 0, W, H); ctx.restore(); };
+  if (type === 'dissolve') {
+    ctx.drawImage(A, 0, 0); ctx.globalAlpha = inOut(p); ctx.drawImage(B, 0, 0);
+  } else if (type === 'whip') {
+    const e = inOut(p), blur = Math.sin(Math.PI * p) ** 0.8, bx = Math.abs(vx) * W * 0.16 * blur, by = Math.abs(vy) * H * 0.16 * blur;
+    // outgoing slides off in the travel direction, incoming slides in from the opposite side
+    smear(ctx, A, { dx: vx * e * W, dy: vy * e * H, sx: bx, sy: by, n: 9 });
+    smear(ctx, B, { dx: -vx * (1 - e) * W, dy: -vy * (1 - e) * H, sx: bx, sy: by, n: 9 });
+  } else if (type === 'zoom') {
+    const e = inOut(p), blur = Math.sin(Math.PI * p);
+    smear(ctx, A, { scale: 1 + 2.2 * e * e, ss: 0.9 * blur, n: 9, alpha: 1 - sm(0.35, 0.7, p) });
+    smear(ctx, B, { scale: 1.9 - 0.9 * e, ss: -0.9 * blur, n: 9, alpha: sm(0.3, 0.7, p) });
+  } else if (type === 'flash' || type === 'dip') {
+    const col = tr.color ?? (type === 'flash' ? '#ffffff' : '#000000'), peak = type === 'flash' ? 0.3 : 0.5;
+    const a = p < peak ? sm(0, peak, p) : 1 - sm(peak, 1, p) ** 0.7;
+    ctx.drawImage(p < peak ? A : B, 0, 0); overlayColor(col, type === 'flash' ? a ** 0.7 : a);
+  } else if (type === 'glitch') {
+    const frame = Math.floor(p * 12), src = p < 0.5 ? A : B, amt = Math.sin(Math.PI * p);
+    const t = scratch('glitch', W, H), bands = 10;
+    for (let i = 0; i < bands; i++) {   // horizontal slices with seeded offsets
+      const y0 = Math.floor((i / bands) * H), y1 = Math.floor(((i + 1) / bands) * H), off = (hash(frame * 17 + i) - 0.5) * W * 0.18 * amt * (hash(frame * 3 + i * 7) > 0.45 ? 1 : 0.15);
+      t.x.drawImage(src, 0, y0, W, y1 - y0, off, y0, W, y1 - y0);
+    }
+    const split = amt * W * 0.022, ch = scratch('glitch-ch', W, H);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
+    ([['#ff0000', -split], ['#00ff00', 0], ['#0000ff', split]] as const).forEach(([col, dx]) => {
+      ch.x.globalCompositeOperation = 'source-over'; ch.x.clearRect(0, 0, W, H); ch.x.drawImage(t.c, dx, 0);
+      ch.x.globalCompositeOperation = 'multiply'; ch.x.fillStyle = col; ch.x.fillRect(0, 0, W, H);
+      ctx.drawImage(ch.c, 0, 0);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (type === 'luma') {
+    // soft wipe: B is revealed behind a moving gradient edge
+    const soft = Math.max(0.05, tr.softness ?? 0.35), e = inOut(p), t = scratch('luma', W, H);
+    const dx = vx || (vy ? 0 : -1), dy = vy, len = Math.abs(dx) * W + Math.abs(dy) * H;   // edge travels along (dx,dy)
+    const sx = W / 2 - (dx * len) / 2, sy = H / 2 - (dy * len) / 2, q = e * (1 + soft) * len;
+    t.x.drawImage(B, 0, 0); t.x.globalCompositeOperation = 'destination-in';
+    const g = t.x.createLinearGradient(sx + dx * (q - soft * len), sy + dy * (q - soft * len), sx + dx * q, sy + dy * q);
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    t.x.fillStyle = g; t.x.fillRect(0, 0, W, H);
+    ctx.drawImage(A, 0, 0); ctx.drawImage(t.c, 0, 0);
+  } else if (type === 'punch') {
+    const e = outC(p);
+    ctx.drawImage(p < 0.02 ? A : B, 0, 0);
+    if (p >= 0.02) { ctx.clearRect(0, 0, W, H); smear(ctx, B, { scale: 1.16 - 0.16 * e, ss: 0.12 * (1 - e), n: 5 }); }
+    overlayColor(tr.color ?? '#ffffff', 0.45 * (1 - e) ** 2);
+  } else { ctx.drawImage(B, 0, 0); }
+  ctx.restore();
+}
