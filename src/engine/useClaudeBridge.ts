@@ -15,6 +15,7 @@ import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor
 import { exportTimelineVideo } from './videoExporter';
 import { getCanvasDimensions } from './exportEstimator';
 import { blobToBase64, connectClaudeBridge } from './claudeBridgeClient';
+import { handleReviewCommand } from './reviewBridge';
 
 export interface ClaudeBridgeDeps {
   project: StudioProject;
@@ -148,7 +149,8 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
         }
 
         default:
-          throw new Error(`Unknown command "${command}".`);
+          // contact_sheet, audio_overview, transcribe_audio, auto_captions, review_video
+          return handleReviewCommand(command, args, d);
       }
     };
     return connectClaudeBridge(handler, setConnected);

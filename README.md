@@ -7,7 +7,7 @@ A browser-based creative studio for editing video, built with React 19, Vite, Ta
 - **Video Editor**: multi-track timeline, live canvas preview, trimming and splitting, keyframes, speed curves, color grading, text, audio and sound effects, undo/redo.
 - **Photo Studio**: filters and adjustments, with send-to-timeline.
 - **3D Studio**: a three.js viewport with procedural meshes that can be captured into a video.
-- **Claude over MCP**: `/mcp` lets Claude read the timeline, apply edits, capture frames and export. See [docs/claude-mcp.md](docs/claude-mcp.md).
+- **Claude over MCP**: `/mcp` lets Claude read the timeline, apply edits, capture frames and export, add captions from speech (free in-browser Whisper) and review its own video frame by frame and by ear before exporting. See [docs/claude-mcp.md](docs/claude-mcp.md).
 - **Cloud Drive** and **Plugins Hub**: local libraries kept in IndexedDB/`localStorage` (no real sync).
 - **Export**: renders every frame with WebCodecs (via Mediabunny) into real MP4/MOV (H.264, or H.265 where available) with mixed AAC/Opus audio, or an animated GIF.
 
