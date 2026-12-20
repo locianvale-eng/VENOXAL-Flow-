@@ -412,8 +412,21 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   } else if (style.animation === 'bounce') {
     const p = Math.min(1, relTime / 0.6); scale = p >= 1 ? 1 : 1 + Math.sin(p * Math.PI * 2.5) * 0.18 * (1 - p); alpha *= Math.min(Math.min(1, relTime / 0.15), Math.min(1, timeLeft / 0.3));
   } else if (style.animation === 'typewriter') {
-    const chars = Math.max(1, Math.floor((relTime / Math.min(1.8, clip.duration)) * style.content.length));
-    visibleText = style.content.slice(0, chars);
+    const span = style.typeCps ? style.content.length / style.typeCps : Math.min(1.8, clip.duration);
+    const chars = Math.max(1, Math.min(style.content.length, Math.floor((relTime / span) * style.content.length)));
+    visibleText = style.content.slice(0, chars) + (chars < style.content.length && Math.floor(relTime * 3) % 2 === 0 ? '▌' : '');
+    alpha *= Math.min(1, timeLeft / 0.25);
+  } else if (style.animation === 'count') {
+    // first number in the text counts up from countFrom (default 0) with ease-out, thousands separators kept
+    const m = /-?[\d][\d,]*(?:\.\d+)?/.exec(style.content);
+    if (m) {
+      const to = Number(m[0].replace(/,/g, '')), dec = (m[0].split('.')[1] ?? '').length, from = style.countFrom ?? 0;
+      const p = Math.min(1, relTime / (style.countDur ?? Math.min(1.6, clip.duration * 0.8))), e = 1 - Math.pow(1 - p, 3);
+      const v = from + (to - from) * e;
+      const txt = m[0].includes(',') || Math.abs(to) >= 10000 ? v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec);
+      visibleText = style.content.replace(m[0], txt);
+    }
+    const p2 = Math.min(1, relTime / 0.3); scale = 0.85 + 0.15 * (1 - Math.pow(1 - p2, 3)); alpha *= Math.min(p2, Math.min(1, timeLeft / 0.3));
   }
 
   const { width, height } = ctx.canvas;
@@ -438,6 +451,12 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   for (const line of lines) {
     maxLineWidth = Math.max(maxLineWidth, ctx.measureText(line || ' ').width);
   }
+  if (style.animation !== 'karaoke') {
+    // fit wide text (measured on the FULL content so typing/counting never jitters) into 92% of the frame
+    let fullW = 0; for (const line of style.content.split('\n')) fullW = Math.max(fullW, ctx.measureText(line || ' ').width);
+    const fitAll = Math.min(1, (width * 0.92) / Math.max(1, fullW + scaledFontSize * 1.04));
+    if (fitAll < 1) ctx.scale(fitAll, fitAll);
+  }
   const padX = scaledFontSize * 0.52;
   const padY = scaledFontSize * 0.28;
   const boxW = maxLineWidth + padX * 2;
@@ -446,7 +465,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
     ctx.fillStyle = style.backgroundColor;
     ctx.beginPath();
-    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 8);
+    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, style.pill ? boxH / 2 : 8);
     ctx.fill();
   }
 
@@ -464,7 +483,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
 
   if (style.animation === 'karaoke' && style.words?.length) {
     // whole phrase visible; the word being spoken turns highlightColor and pops slightly
-    const ws = style.words, gap = scaledFontSize * 0.3;
+    const ws = style.words, gap = scaledFontSize * 0.38;
     const widths = ws.map((w) => ctx.measureText(w.text).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
     const fit = Math.min(1, (width * 0.9) / Math.max(1, total)); ctx.scale(fit, fit);

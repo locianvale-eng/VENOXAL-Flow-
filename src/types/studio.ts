@@ -117,7 +117,7 @@ export interface Scene3DState {
   props: Prop3DItem[];
 }
 
-export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'karaoke' | 'slide-left' | 'bounce';
+export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'karaoke' | 'slide-left' | 'bounce' | 'count';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -186,6 +186,8 @@ export interface TextStyle {
   strokeWidth?: number; // 0 to 8 px
   textAlign?: 'left' | 'center' | 'right';
   animation: TextAnimation;
+  /** typewriter speed (characters per second); count animation: start value / duration; pill = fully rounded background (year badges) */
+  typeCps?: number; countFrom?: number; countDur?: number; pill?: boolean;
   /** karaoke captions: absolute timeline seconds per word */
   words?: { text: string; start: number; end: number }[];
   highlightColor?: string;

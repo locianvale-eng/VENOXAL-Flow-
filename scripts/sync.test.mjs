@@ -27,3 +27,31 @@ test('script words land inside speech', () => {
   const al = alignWords('one two three four', [{ start: 0.5, end: 2.5 }]);
   expect(al.length).toBe(4); expect(al[0].start).toBeGreaterThanOrEqual(0.5); expect(al[3].end).toBeLessThanOrEqual(2.5 + 1e-6);
 });
+
+// ---- sfx ----
+import { sceneEvents, sfxEntries, whooshFor, ensureSynthPack, SYNTH } from './lib/sfx.mjs';
+import { Library } from './lib/library.mjs';
+import os from 'node:os'; import pth from 'node:path'; import fsx from 'node:fs'; import { spawnSync } from 'node:child_process';
+
+test('sceneEvents: camera kick -> sized whoosh before the landing, pins pop, countries ding', () => {
+  const ev = sceneEvents({ type: 'geo', spec: { camera: [{ t: 0, center: [0, 50], zoom: 3 }, { t: 3, center: [-63, 45], zoom: 7, ease: 'kick', dur: 2 }], pins: [{ t: 4, at: [0, 0] }], countries: [{ name: 'Canada', t: 1 }] } }, 10);
+  const kinds = ev.map((e) => `${e.kind}@${e.t.toFixed(1)}`);
+  expect(kinds).toContain('move:l@11.1');   // starts at (3 - 2*0.95) + 10
+  expect(kinds).toContain('pop@14.0');
+  expect(kinds).toContain('ding@11.0');
+  expect(whooshFor({ dzoom: 0.5, dist: 3 })).toBe('whoosh_s');
+});
+
+test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', () => {
+  const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-')));
+  expect(ensureSynthPack(lib).length).toBe(Object.keys(SYNTH).length);
+  const entries = sfxEntries(lib, [{ t: 0.5, kind: 'cut' }, { t: 0.55, kind: 'cut' }, { t: 1.2, kind: 'boom' }, { t: 2, kind: 'pop' }]);
+  expect(entries.length).toBe(3);           // second cut is inside the 0.3s gap -> dropped
+  const a = buildAudio(entries, 4);
+  expect(a.filter).toContain('loudnorm=I=-14');
+  const out = pth.join(lib.root, 'mix.m4a');
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:d=4', ...a.inArgs, '-filter_complex', a.filter, '-map', '0:v', '-map', a.map, '-t', '4', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', out], { encoding: 'utf8' });
+  expect(r.status).toBe(0);
+  const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  expect(Number(/max_volume: (-?[\d.]+)/.exec(m)[1])).toBeLessThan(0);
+});

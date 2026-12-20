@@ -1,4 +1,240 @@
 {
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "tags": [
+        "sfx",
+        "whoosh",
+        "swoosh",
+        "transition"
+      ],
+      "id": "sfx-synth-whoosh_s",
+      "type": "audio",
+      "title": "Synth whoosh_s",
+      "file": "media/sfx/sfx-synth-whoosh_s.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.6,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "08787499adc730449c82951fbd6ef7aed029c230985709cc2a9f9b49cfd82ae1",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "whoosh",
+        "swoosh",
+        "transition",
+        "camera"
+      ],
+      "id": "sfx-synth-whoosh_m",
+      "type": "audio",
+      "title": "Synth whoosh_m",
+      "file": "media/sfx/sfx-synth-whoosh_m.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 1,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "d6806b438a2773aaf3a569b52303ae20e0ba2cec630c2753e5b1430ed61b4725",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "whoosh",
+        "swoosh",
+        "camera",
+        "big"
+      ],
+      "id": "sfx-synth-whoosh_l",
+      "type": "audio",
+      "title": "Synth whoosh_l",
+      "file": "media/sfx/sfx-synth-whoosh_l.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 1.6,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "b6d22fbe0d5e988ece8cc27d5c96bc867f5370144d57a65d516082bbd5ec73b4",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "pop",
+        "ui",
+        "appear"
+      ],
+      "id": "sfx-synth-pop",
+      "type": "audio",
+      "title": "Synth pop",
+      "file": "media/sfx/sfx-synth-pop.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.18,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "fce9a14a4657cfad6a3e44524ed13492395742e5706b41998cd3b8c89b860f5c",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "click",
+        "key",
+        "typing",
+        "ui"
+      ],
+      "id": "sfx-synth-click",
+      "type": "audio",
+      "title": "Synth click",
+      "file": "media/sfx/sfx-synth-click.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.05,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "9c4629725c79bd87c3a0c3260de796eff95620048115f4c94f4b21748eabf421",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "tick",
+        "counter",
+        "ui"
+      ],
+      "id": "sfx-synth-tick",
+      "type": "audio",
+      "title": "Synth tick",
+      "file": "media/sfx/sfx-synth-tick.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.06,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "2d7f94b4ef9748bef69a8b81a103e116635e3945f2c3ce245b7ed505ddfe433b",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "thud",
+        "impact",
+        "hit"
+      ],
+      "id": "sfx-synth-thud",
+      "type": "audio",
+      "title": "Synth thud",
+      "file": "media/sfx/sfx-synth-thud.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.7,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "c7ba9511f1abfc3fa3b4077f9995b6b08f5e3b3ba8cbd2fb2f22e9dddd2c2283",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "boom",
+        "explosion",
+        "impact",
+        "big"
+      ],
+      "id": "sfx-synth-boom",
+      "type": "audio",
+      "title": "Synth boom",
+      "file": "media/sfx/sfx-synth-boom.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 2.2,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "0b63b1515e72aea7924c11c6d2b8818d3fffd65181cc63b9d564a1f3be17f8f9",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "ding",
+        "bell",
+        "highlight",
+        "ui"
+      ],
+      "id": "sfx-synth-ding",
+      "type": "audio",
+      "title": "Synth ding",
+      "file": "media/sfx/sfx-synth-ding.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 1.2,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "1152be20f37b0e1e484af065fe1f6d4938e727ec5078e90ca900de94e4ea9b2f",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "riser",
+        "build",
+        "tension"
+      ],
+      "id": "sfx-synth-riser",
+      "type": "audio",
+      "title": "Synth riser",
+      "file": "media/sfx/sfx-synth-riser.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 2,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "35a5c31a9dbfc0bd9421d18900801861456fc4b227e279043616fa2191d7fe6b",
+      "added": "2026-12-20"
+    },
+    {
+      "tags": [
+        "sfx",
+        "splash",
+        "water"
+      ],
+      "id": "sfx-synth-splash",
+      "type": "audio",
+      "title": "Synth splash",
+      "file": "media/sfx/sfx-synth-splash.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 0.9,
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "cb8cb2a69047ef59e7c27d72ae69732b6e64a0b66858bdf9b462135cf0bfc979",
+      "added": "2026-12-20"
+    }
+  ]
 }

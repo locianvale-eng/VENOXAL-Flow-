@@ -9,6 +9,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Library } from './lib/library.mjs';
+import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +21,24 @@ const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.jso
 const aspect = story.aspect ?? '16:9';
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
+
+// voice: "gemini" -> synthesise the narration with Gemini TTS (needs GEMINI_API_KEY), cached in library/media/audio
+if (story.voice === 'gemini' || story.voice?.gemini) {
+  const opt = typeof story.voice === 'object' ? story.voice : {};
+  const text = scenes.map((s) => s.narration ?? '').join(' ');
+  const key = (await import('node:crypto')).createHash('sha1').update(`${opt.name ?? 'Kore'}|${text}`).digest('hex').slice(0, 10);
+  const file = path.join(root, `library/media/audio/gen-voice-${key}.wav`);
+  if (!fs.existsSync(file)) {
+    await import('dotenv/config');
+    const { generateSpeech } = await import('./lib/gemini.mjs');
+    let out;
+    try { out = await generateSpeech({ text, voice: opt.name ?? 'Kore', model: opt.model }); }
+    catch (e) { console.error(`Gemini voice failed: ${e.message}\n(needs GEMINI_API_KEY in .env, or record your own voice and set "voice": "/path/voice.wav")`); process.exit(1); }
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, out.data);
+    console.log(`generated voice (${out.seconds.toFixed(1)}s) -> ${path.relative(root, file)}`);
+  }
+  story.voice = file;
+}
 
 // ---- timing ----
 const allSentences = scenes.map((s) => splitSentences(s.narration ?? ''));
@@ -103,9 +123,40 @@ if (cap) {
   });
 }
 
+// overlays per scene: year pill / typed text / counting number / free text.  t = scene-local seconds or {word}.
+//   {type:"year",text:"1917",t:{word:"1917"},dur:2.5,y:18}  {type:"typed",text:"Halifax, 1917",...}  {type:"count",text:"2,000 died",from:0}
+const overlayEvents = [];
+scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
+  const abs = o.t && typeof o.t === 'object' ? cueTime(o.t) : starts[i] + (o.t ?? 0.3);
+  const dur = Math.max(0.3, Math.min(o.dur ?? Math.max(1.5, Math.min(4, ends[i] - abs)), total - abs));
+  const kind = o.type ?? 'text';
+  const common = { content: o.text, fontFamily: 'Montserrat', fontSize: o.fontSize ?? (aspect === '9:16' ? 64 : 56), color: o.color ?? '#FFFFFF', x: o.x ?? 50, y: o.y ?? (kind === 'year' ? 16 : 30), textAlign: 'center', strokeColor: '#000', strokeWidth: 2 };
+  const style = kind === 'year' ? { ...common, backgroundColor: o.bg ?? '#C0392B', animation: 'scale-pop', pill: true, fontSize: o.fontSize ?? 58 }
+    : kind === 'typed' ? { ...common, backgroundColor: o.bg ?? 'rgba(0,0,0,0.55)', animation: 'typewriter', typeCps: o.cps ?? 14 }
+    : kind === 'count' ? { ...common, backgroundColor: o.bg ?? 'transparent', animation: 'count', countFrom: o.from ?? 0, countDur: o.countDur ?? 1.6, fontSize: o.fontSize ?? 84, color: o.color ?? '#FFD60A' }
+    : { ...common, backgroundColor: o.bg ?? 'transparent', animation: o.animation ?? 'slide-up' };
+  ttrack.clips.push({ ...tmpl, id: `ov_${i}_${k}`, trackId: ttrack.id, name: `${kind} ${o.text}`, kind: 'text', assetId: undefined, startTime: +abs.toFixed(3), duration: +dur.toFixed(3), mediaOffset: 0, sourceDuration: dur, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true, textStyle: style });
+  if (kind === 'year') overlayEvents.push({ t: abs, kind: 'thud', gain: 0.8 });
+  else if (kind === 'typed') { const n = o.text.length, cps = o.cps ?? 14; for (let c = 0; c < Math.min(n, Math.floor(dur * cps)); c++) overlayEvents.push({ t: abs + c / cps, kind: 'type' }); }
+  else if (kind === 'count') { const cd = o.countDur ?? 1.6; for (let c = 0; c < 8; c++) overlayEvents.push({ t: abs + (cd * (1 - (1 - c / 8) ** 2)), kind: 'tick' }); overlayEvents.push({ t: abs + cd, kind: 'ding' }); }
+  else overlayEvents.push({ t: abs, kind: 'pop' });
+}));
+
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
 if (story.music) j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...story.music, file: path.resolve(story.music.file) });
 
+// auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
+let sfxCount = 0;
+if (story.sfx !== false) {
+  const lib = new Library(path.join(root, 'library'));
+  ensureSynthPack(lib);
+  const events = [];
+  scenes.forEach((s, i) => { if (i > 0) events.push({ t: starts[i], kind: 'cut' }); events.push(...sceneEvents(s.visual, starts[i])); });
+  events.push(...overlayEvents);
+  const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1 });
+  j.audio.push(...entries); sfxCount = entries.length;
+}
+
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));
-console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}`);
+console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}${sfxCount ? `, ${sfxCount} sfx` : ''}`);
 starts.forEach((s, i) => console.log(`  scene ${i + 1}: ${s.toFixed(2)}–${ends[i].toFixed(2)}  ${(scenes[i].visual?.type ?? 'title')}`));

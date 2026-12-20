@@ -47,6 +47,6 @@ export function buildAudio(entries, duration, { loudnorm = true } = {}) {
     if (byRole.music.length) final.push('[music]');
   }
   if (byRole.sfx.length) final.push('[sfx]');
-  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,atrim=0:${duration}${loudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : ''}[aout]`);
+  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,atrim=0:${duration}${loudnorm ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : ''}[aout]`);
   return { inArgs, filter: chains.join(';'), map: '[aout]' };
 }
