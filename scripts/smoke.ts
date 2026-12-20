@@ -129,6 +129,10 @@ async function main() {
     check(countClips(afterSplit.text) === clipsBefore + 1, 'timeline has one more clip after the split');
     const frame = await call('capture_frame', { time: 2 });
     check(frame.ok && frame.res.content.some((c) => c.type === 'image'), 'MCP capture_frame returns an image');
+    const thumbs = await call('thumbnail_candidates', { count: 2, samples: 6 });
+    check(thumbs.ok && thumbs.res.content.some((c) => c.type === 'image'), 'MCP thumbnail_candidates scores frames (face detection loads)');
+    const reframe = await call('auto_reframe', { aspectRatio: '9:16' });
+    check(!reframe.ok && reframe.text.includes('Nothing to reframe'), 'MCP auto_reframe explains when there is no footage to follow');
     await call('undo');
     const afterUndo = await call('get_timeline');
     check(countClips(afterUndo.text) === clipsBefore, 'MCP undo restores the clip count');

@@ -79,6 +79,9 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `list_voices` | Shows the free voices: Piper (English by default, Hindi too; downloaded once) and the computer's own voices, and which engines are installed |
 | `add_voiceover` | Speaks a script with a free local voice onto a "Voiceover" track (one clip per sentence), adds captions of the exact words and lowers the music under the voice; one undo step |
 | `script_to_video` | From scenes Claude writes (narration, optional photos/clips, headline): records the voice, times every scene to its words, adds title, captions, music and end card, then runs `review_video`; one undo step |
+| `auto_reframe` | Turns a wide video into 9:16 or 1:1 by following faces (free offline MediaPipe) or movement with a smooth virtual camera; sets the aspect ratio, writes the camera as keyframes (one undo step) and checks that the subject stayed in frame |
+| `thumbnail_candidates` | Scores frames across the video as thumbnails (clear face, sharpness, exposure, colour; not mid-transition) and shows the best few in one image |
+| `make_thumbnail` | Makes YouTube (1280x720), vertical (1080x1920) and square thumbnails as PNG from a frame, with a big bold title in a title style placed away from the face; saved in the exports folder |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
 
@@ -217,6 +220,32 @@ new animations work on any text: `word-by-word`, `bounce`, `glow` and `wipe`.
 The typewriter animation splits Hindi by letter clusters, so conjuncts and
 vowel signs are never cut in half. The fonts and designs are also in the
 editor's Text tool.
+
+## Auto reframe and thumbnails (free, offline)
+
+**Auto reframe.** `auto_reframe` makes a Reel/Short from a wide video. It looks at
+4 frames a second of every video clip, finds faces with Google's MediaPipe face
+detector (full-range BlazeFace; the WebAssembly runtime comes from the npm package
+and the models are in `public/models`, so nothing is downloaded and no key is
+needed), and follows movement when there is no face. A dead zone keeps the camera
+still while a talking head moves a little, a two-way smoother removes jitter
+without lag, and the crop never shows the edge of the picture. The camera is
+written as ordinary keyframes on each clip (steady, linear motion between them),
+so preview, `capture_frame` and export all show it, splitting a clip keeps the
+camera continuous, and undo removes it. The result reports, per clip, how often
+the subject was found and stayed in the middle of the new frame, and a contact
+sheet. `zoom` above 1 crops tighter and lets the camera tilt; `follow: "center"`
+is a plain centre crop. Captions are not moved, so run `review_video` afterwards.
+
+**Thumbnails.** `thumbnail_candidates` scores frames (without captions) and shows
+the best ones. `make_thumbnail` takes a frame time (or picks the best) and a short
+title, crops the frame around the face for each size, boosts it a little, and draws
+the title as big as it fits (up to 3 lines) on the side away from the face, with a
+thick outline and a dark fade behind it, in the font and colours of a title style
+(`desi-pop` by default; `bold-impact` and the others work too). `highlightWords`
+colours chosen words. PNGs are saved next to exported videos and listed on
+`/exports`; checks flag a title over the face, text too small for a phone, or a
+face cut off.
 
 ## How it works
 
