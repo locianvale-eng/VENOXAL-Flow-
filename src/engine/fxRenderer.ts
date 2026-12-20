@@ -17,7 +17,8 @@ export interface FxSpot extends Timed {
 }
 export interface FxLogo extends Timed { type: 'logo'; src?: string; url?: string; position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'; size?: number; opacity?: number; margin?: number }
 export interface FxBanner extends Timed { type: 'banner'; text: string; sub?: string; bg?: string; color?: string; accent?: string; font?: string }
-export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner;
+export interface FxTitle extends Timed { type: 'title'; text: string; at?: P; size?: number; color?: string; stroke?: string; strokeWidth?: number; glow?: string; font?: string; align?: 'left' | 'center' | 'right'; maxWidth?: number; lineHeight?: number; bg?: string }
+export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle;
 export interface FxSpec { items: FxItem[] }
 
 const imgs = new Map<string, HTMLImageElement>();
@@ -133,6 +134,20 @@ export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, sp
       const fs = W * 0.1; ctx.font = `800 ${fs}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.text, W / 2, H * 0.46 + (1 - e) * H * 0.04, W * 0.9);
       if (b.sub) { ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.font = `700 ${W * 0.05}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.sub, W / 2, H * 0.46 + fs * 0.9 + (1 - e) * H * 0.04, W * 0.9); }
       ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.fillRect(W * 0.5 - W * 0.12 * e, H * 0.46 + fs * 0.45, W * 0.24 * e, Math.max(3, W * 0.006));
+      ctx.restore(); continue;
+    }
+    if (it.type === 'title') {
+      const ti = it as FxTitle, fs0 = ((ti.size ?? 11) / 100) * W, lines = ti.text.split('\n'), font = `${800} {S}px ${ti.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`;
+      ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = ti.align ?? 'center'; ctx.font = font.replace('{S}', String(fs0));
+      const maxW = ((ti.maxWidth ?? 88) / 100) * W, wide = Math.max(...lines.map((l) => ctx.measureText(l).width)), fs = fs0 * Math.min(1, maxW / Math.max(1, wide));
+      ctx.font = font.replace('{S}', String(fs)); const lh = fs * (ti.lineHeight ?? 1.12), cx = ((ti.at?.[0] ?? 50) / 100) * W, cy = ((ti.at?.[1] ?? 30) / 100) * H, y0 = cy - ((lines.length - 1) * lh) / 2;
+      ctx.globalAlpha *= a; ctx.lineJoin = 'round';
+      lines.forEach((l, i) => {
+        const y = y0 + i * lh;
+        if (ti.glow) { ctx.shadowColor = ti.glow; ctx.shadowBlur = fs * 0.35; }
+        ctx.lineWidth = (ti.strokeWidth ?? 0.14) * fs; ctx.strokeStyle = ti.stroke ?? '#000'; ctx.strokeText(l, cx, y); ctx.shadowBlur = 0;
+        ctx.fillStyle = ti.color ?? '#fff'; ctx.fillText(l, cx, y);
+      });
       ctx.restore(); continue;
     }
     if (it.type === 'spotlight') { drawSpot(ctx, it, t, W, H, a * clamp01(p / 0.3)); continue; }
