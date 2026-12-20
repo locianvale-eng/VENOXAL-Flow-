@@ -13,6 +13,12 @@ npm run dev            # http://localhost:3000, MCP at http://localhost:3000/mcp
 
 Open http://localhost:3000 in a browser and open a project. Claude edits that tab.
 
+You don't have to open one: if no tab is open, the server starts a hidden
+browser (your Chrome or Edge, or Playwright's Chromium) with the app, and Claude
+edits and exports there. It keeps its own projects in `.venoxal-headless/` and
+closes after 10 minutes without calls (`VENOXAL_HEADLESS_IDLE_MIN`). Set
+`VENOXAL_HEADLESS=0` to turn it off. A normal tab you open always wins.
+
 ## Connect Claude Code (included with Claude Pro/Max)
 
 ```bash
@@ -38,7 +44,11 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
 | `capture_frame` | Renders a frame at a time and returns the image |
 | `undo` / `redo` | Same as the editor buttons |
-| `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/`. `full: false` gives a quick 5 s preview |
+| `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/` (listed at `/exports`). `full: false` gives a quick 5 s preview |
+| `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
+| `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
+
+A saved project renders from the command line with `npm run render -- projects/<name>.json`.
 
 Edit types: `split_clip`, `add_caption`, `set_transition`, `apply_grade`,
 `reframe`, `delete_clip`, `move_clip`.
@@ -47,4 +57,6 @@ Edit types: `split_clip`, `add_caption`, `set_transition`, `apply_grade`,
 
 Claude → `/mcp` on the app server → Server-Sent Events → the open tab applies the
 command through the editor's normal undo history → result goes back to Claude.
-The most recently opened tab is the one Claude drives.
+The most recently opened tab is the one Claude drives, then the hidden tab.
+`/mcp` and the bridge only answer this computer (not the phone link or other
+devices) unless `VENOXAL_ALLOW_REMOTE=1`.

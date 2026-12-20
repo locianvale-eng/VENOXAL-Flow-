@@ -15,7 +15,10 @@ export function connectClaudeBridge(
   onStatus?: (connected: boolean) => void
 ): () => void {
   if (typeof EventSource === 'undefined') return () => {};
-  const source = new EventSource('/api/bridge/events');
+  // The server's hidden tab opens the app with ?bridge=headless so a visible tab wins.
+  const headless =
+    typeof location !== 'undefined' && new URLSearchParams(location.search).get('bridge') === 'headless';
+  const source = new EventSource(`/api/bridge/events${headless ? '?mode=headless' : ''}`);
   source.onopen = () => onStatus?.(true);
   source.onerror = () => onStatus?.(false); // EventSource retries by itself
 

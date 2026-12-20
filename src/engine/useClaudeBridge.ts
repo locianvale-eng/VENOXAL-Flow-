@@ -15,6 +15,7 @@ import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor
 import { exportTimelineVideo } from './videoExporter';
 import { getCanvasDimensions } from './exportEstimator';
 import { blobToBase64, connectClaudeBridge } from './claudeBridgeClient';
+import { hydrateProject } from './projectStorage';
 
 export interface ClaudeBridgeDeps {
   project: StudioProject;
@@ -145,6 +146,26 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
             fps: result.fps,
             durationSec: result.durationSec,
           };
+        }
+
+        case 'get_project':
+          return { project: d.project };
+
+        case 'load_project': {
+          const raw = args.project as Partial<StudioProject> | undefined;
+          if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tracks)) {
+            throw new Error('Not a Venoxal Flow project: it has no "tracks" list.');
+          }
+          const loaded = hydrateProject(raw);
+          d.commitProject(() => loaded);
+          d.notify(`Claude opened ${loaded.title}`);
+          const missingMedia = loaded.tracks
+            .flatMap((t) => t.clips)
+            .filter((c) => c.assetId && !d.assets[c.assetId])
+            .map((c) => ({ clipId: c.id, name: c.name, assetId: c.assetId }));
+          await nextTick();
+          const n = ref.current;
+          return { timeline: timelineSnapshot(n.project, n.canUndo, n.canRedo), missingMedia };
         }
 
         default:

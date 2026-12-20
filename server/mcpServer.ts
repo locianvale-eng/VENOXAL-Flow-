@@ -17,6 +17,7 @@ import {
   DIRECTOR_TRANSITIONS,
 } from '../src/engine/aiDirector';
 import { callBrowser } from './browserBridge';
+import { registerProjectFileTools } from './projectFileTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -48,7 +49,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
       instructions:
         'Venoxal Flow is a browser video editor. These tools drive the tab the user has open. ' +
         'Start with get_timeline to learn clip ids and times, make changes with apply_edits ' +
-        '(each call is one undo step), check the look with capture_frame, and export_video when done.',
+        '(each call is one undo step), check the look with capture_frame, and export_video when done. ' +
+        'If no tab is open, the server runs the editor in a hidden browser, so the person does not need to open one. ' +
+        'save_project / open_project keep work in JSON files.',
     }
   );
 
@@ -171,6 +174,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
       }
     }
   );
+
+  registerProjectFileTools(server);
 
   return server;
 }
