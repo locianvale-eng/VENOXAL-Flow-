@@ -61,10 +61,10 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `search_music` | Finds copyright-safe music by mood (happy, sad, epic, lofi, indian, devotional, ...) on Openverse; no key needed |
 | `add_music` | Downloads a track into `media/music/`, keeps its license and puts it on an audio track (optional volume) |
 | `get_credits` | Every stock item and song used, with its license, plus credit text ready to paste in the video description |
-| `list_title_styles` | Animated title designs and the free bundled Hindi (Devanagari) fonts |
+| `list_title_styles` | Animated title designs and the free bundled fonts (English and Hindi letters) |
 | `add_title` | Adds a title in a style (Bollywood Gold, Desi Pop, Breaking News, Devotional, Festival, Shayari, Reel Caption, ...) |
 | `style_text` | Gives existing captions or titles a style; `"all"` restyles every text clip |
-| `list_voices` | Shows the free voices: Piper (Hindi and English, downloaded once) and the computer's own voices, and which engines are installed |
+| `list_voices` | Shows the free voices: Piper (English by default, Hindi too; downloaded once) and the computer's own voices, and which engines are installed |
 | `add_voiceover` | Speaks a script with a free local voice onto a "Voiceover" track (one clip per sentence), adds captions of the exact words and lowers the music under the voice; one undo step |
 | `script_to_video` | From scenes Claude writes (narration, optional photos/clips, headline): records the voice, times every scene to its words, adds title, captions, music and end card, then runs `review_video`; one undo step |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
@@ -99,9 +99,10 @@ Typical loop: `review_video` → pass the `fixEdits` to `apply_edits` → look a
 browser tab with [Transformers.js](https://huggingface.co/docs/transformers.js)
 (WebGPU when the browser has it, otherwise WebAssembly). The first run downloads
 the model from huggingface.co (tiny about 40 MB, base about 80 MB, small about
-250 MB) and the browser keeps it, so later runs work offline. Pass
-`language: "hindi"` (or any Whisper language) for non-English speech; `small`
-is the most accurate for Hindi. `translate: true` gives English captions for
+250 MB) and the browser keeps it, so later runs work offline. Captions are
+English by default; pass `language: "hindi"` (or any Whisper language) for other
+speech, or `"auto"` to detect it. `small` is the most accurate for accents and
+non-English speech. `translate: true` gives English captions for
 speech in any language.
 
 Templates:
@@ -142,31 +143,32 @@ Claude writes the words; the voice is made on your computer, so nothing is paid 
 - **Best voice: Piper.** Install it once with `pip install piper-tts` (needs Python),
   then restart `npm run dev`. The first time a voice is used it downloads by itself
   (about 60 MB, from the free rhasspy/piper-voices library) into `.venoxal-voices/`
-  (change with `VENOXAL_VOICES_DIR`). Hindi voices: `hi_IN-priyamvada-medium` (female),
-  `hi_IN-pratham-medium` and `hi_IN-rohan-medium` (male). English: `en_US-lessac-medium`,
-  `en_US-ryan-medium`, `en_GB-alan-medium` and more. Any other Piper voice name works
-  too, or a path to your own `.onnx` voice file.
-- **Without Piper** the computer's own voice is used: Windows (System.Speech; for Hindi
-  add the Hindi speech pack), macOS (`say`; Lekha / Kiyara speak Hindi) or espeak-ng on
-  Linux (`sudo apt install espeak-ng`, robotic but offline).
-- Write Hindi in Devanagari (हिंदी) for a Hindi voice. Roman-script Hindi sounds better
-  with an English voice.
+  (change with `VENOXAL_VOICES_DIR`). The default is English: `en_US-lessac-medium`
+  (female), `en_US-ryan-medium` (male), and `en_US-amy-medium`, `en_GB-alan-medium`,
+  `en_GB-cori-medium`. Hindi works too when asked for: `hi_IN-priyamvada-medium`,
+  `hi_IN-pratham-medium`, `hi_IN-rohan-medium`. Any other Piper voice name works,
+  or a path to your own `.onnx` voice file.
+- **Without Piper** the computer's own English voice is used: Windows (System.Speech),
+  macOS (`say`) or espeak-ng on Linux (`sudo apt install espeak-ng`, robotic but offline).
+- Scripts, voice, titles and captions are English unless you ask for another language.
+  For Hindi, ask for it: Claude writes the script in Devanagari (हिंदी) and uses a Hindi
+  voice (on Windows add the Hindi speech pack; on macOS the Lekha / Kiyara voices).
 - Recordings are kept as WAV files in `voiceovers/` (change with `VENOXAL_VOICEOVER_DIR`).
 
-Ask Claude, for example: "Use venoxal: make a 30 second Hindi Reel about why Goa is worth
+Ask Claude, for example: "Use venoxal: make a 30 second Reel about why Goa is worth
 visiting, use the photos in ~/Pictures/goa and ~/Music/song.mp3." Claude writes the
 scenes and calls `script_to_video`, then fixes anything `review_video` lists, looks at a
 `contact_sheet` and runs `export_video`. To narrate an edit you already made, it uses
 `add_voiceover` instead.
 
-## Free stock media, music and Hindi titles
+## Free stock media, music and title styles
 
-Ask Claude, for example: "Use venoxal: make a 20 s Hindi reel about Mumbai
-monsoon with free stock clips and happy music, title it 'बारिश का मौसम', then
+Ask Claude, for example: "Use venoxal: make a 20 s reel about the Mumbai
+monsoon with free stock clips and happy music, title it 'Monsoon Magic', then
 export." Claude will call `search_stock_media` (orientation `portrait`),
 `add_stock_media` with the clips it picked (`replace: true`), `search_music`
 with a mood and `add_music`, then `apply_template` and `add_title` /
-`style_text` for the Hindi text, and `get_credits` for the description.
+`style_text` for the text, and `get_credits` for the description.
 
 **Stock clips and photos (Pexels, Pixabay).** Free to use in any video, with no
 credit required. Each needs a free account and key, set up once by the owner:
@@ -193,10 +195,12 @@ credit line and license link are what you use to dispute such a claim.
 change it) and recorded with its creator, page and license in
 `media/credits.json` and `media/CREDITS.txt`.
 
-**Hindi titles.** Twelve free Devanagari fonts are bundled (Noto Sans
-Devanagari, Mukta, Hind, Baloo 2, Khand, Teko, Martel, Tiro Devanagari Hindi,
-Rozha One, Yatra One, Kalam, Amita; all SIL Open Font License), so they work
-offline and in exports. `add_title` adds a title in one of twelve designs, and
+**Title styles.** Twelve free fonts are bundled (Noto Sans Devanagari, Mukta,
+Hind, Baloo 2, Khand, Teko, Martel, Tiro Devanagari Hindi, Rozha One, Yatra One,
+Kalam, Amita; all SIL Open Font License), each with English and Hindi letters, so
+they work offline and in exports. `add_title` adds a title in one of fourteen
+designs (English by default: `clean-title`, `reel-caption`, `bold-impact`,
+`quote-card`...; Hindi-flavoured ones like `bollywood-gold` and `festival` too), and
 new animations work on any text: `word-by-word`, `bounce`, `glow` and `wipe`.
 The typewriter animation splits Hindi by letter clusters, so conjuncts and
 vowel signs are never cut in half. The fonts and designs are also in the

@@ -30,11 +30,11 @@ export function voiceoverDir(): string {
 }
 
 const voiceArgs = {
-  language: z.string().optional().describe('Language of the script, e.g. "hindi" or "english". Default: guessed from the letters (Devanagari = Hindi).'),
+  language: z.string().optional().describe('Language of the script. Default English; "hindi" for a Hindi voice (a script in Devanagari letters is also spoken in Hindi).'),
   voice: z
     .string()
     .optional()
-    .describe('Voice name from list_voices: a Piper voice such as "hi_IN-priyamvada-medium", or a Windows/macOS voice name. Default: a natural voice for the language.'),
+    .describe('Voice name from list_voices: a Piper voice such as "en_US-lessac-medium", or a Windows/macOS voice name. Default: a natural English voice.'),
   gender: z.enum(['female', 'male']).optional().describe('Preferred voice gender when no voice is named.'),
   engine: z.enum(TTS_ENGINES).default('auto').describe('auto: Piper if installed, else the computer\'s own voice.'),
   speed: z.number().min(0.5).max(2).default(1).describe('Speaking speed, 1 = normal.'),
@@ -82,7 +82,7 @@ export function registerVoiceoverTools(server: McpServer): void {
     {
       title: 'List voices',
       description:
-        'Lists the free voices this computer can use for voiceovers: Piper neural voices (Hindi and English; downloaded once, then offline) and the computer\'s own voices, plus which engines are installed and how to add a missing one.',
+        'Lists the free voices this computer can use for voiceovers: Piper neural voices (English, plus Hindi; downloaded once, then offline) and the computer\'s own voices, plus which engines are installed and how to add a missing one.',
       inputSchema: {},
     },
     async () => {
@@ -94,7 +94,7 @@ export function registerVoiceoverTools(server: McpServer): void {
           otherDownloadedPiperVoices: installed.filter((id) => !PIPER_VOICES.some((v) => v.id === id)),
           systemVoices: system,
           voicesFolder: voicesDir(),
-          tip: 'For a Hindi voice write the script in Devanagari (हिंदी). Roman-script Hindi sounds better with an English voice.',
+          tip: 'Voiceovers are English by default. For a Hindi voice pass language "hindi" and write the script in Devanagari (हिंदी).',
         });
       } catch (err) {
         return fail(err);
@@ -110,7 +110,7 @@ export function registerVoiceoverTools(server: McpServer): void {
         'Speaks a script you write with a free voice on this computer (no API key, no cost) and puts it on a "Voiceover" audio track, one clip per sentence, as ONE undo step. ' +
         'Also adds captions of the exact spoken words (no speech recognition needed) and lowers the music under the voice. ' +
         'Running it again replaces the earlier voiceover. Returns each line\'s start time and length, so you can time cuts and text to the words. ' +
-        'Write Hindi in Devanagari for a Hindi voice. Then check with review_video.',
+        'Write the script in English unless the user asks for another language. Then check with review_video.',
       inputSchema: {
         script: z.string().min(1).max(8000).describe('What to say. Each sentence becomes one voice clip; a blank line or new line also starts a new clip.'),
         ...voiceArgs,
@@ -173,7 +173,7 @@ export function registerVoiceoverTools(server: McpServer): void {
       title: 'Script to video',
       description:
         'Builds a complete narrated video from a script in ONE step (one undo step). Use it when the user gives an idea or a single line: ' +
-        'YOU write the script as scenes (each with what is said and, if you have them, the user\'s photos or clips for it; Hindi in Devanagari for a Hindi voice), ' +
+        'YOU write the script as scenes (each with what is said and, if you have them, the user\'s photos or clips for it; in English unless the user asks for another language), ' +
         'then this tool records the voiceover with a free local voice, times every scene to its words, lays out the pictures (gentle zoom on photos, ' +
         'a colour background when a scene has none), adds the title, on-screen headlines, captions of the spoken words and music under the voice, ' +
         'sets the shape (9:16 for Reels/Shorts), grade and transitions, and finally runs review_video. ' +

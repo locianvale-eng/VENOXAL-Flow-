@@ -36,12 +36,12 @@ const SPEECH_TIMEOUT_MS = 15 * 60_000;
 const speechArgs = {
   language: z
     .string()
-    .optional()
-    .describe('Spoken language in English, e.g. "english", "hindi", "spanish". Leave out to auto-detect.'),
+    .default('english')
+    .describe('Spoken language in English, e.g. "english" (default), "hindi", "spanish", or "auto" to detect it.'),
   model: z
     .enum(['tiny', 'base', 'small'])
     .default('base')
-    .describe('Whisper model size. tiny is fastest (~40 MB), base is the default (~80 MB), small is most accurate (~250 MB, best for Hindi and other non-English speech).'),
+    .describe('Whisper model size. tiny is fastest (~40 MB), base is the default (~80 MB), small is most accurate (~250 MB, best for accents and non-English speech).'),
   translate: z.boolean().default(false).describe('true writes English text for speech in any language.'),
 };
 
