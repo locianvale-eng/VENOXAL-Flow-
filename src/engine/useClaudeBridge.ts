@@ -18,6 +18,8 @@ import { blobToBase64, connectClaudeBridge } from './claudeBridgeClient';
 import { hydrateProject } from './projectStorage';
 import { handleReviewCommand } from './reviewBridge';
 import { isMediaCommand, runMediaCommand } from './claudeMediaCommands';
+import { isTitleCommand, runTitleCommand } from './claudeTitleCommands';
+import { ensureProjectFonts } from './fontLoader';
 
 export interface ClaudeBridgeDeps {
   project: StudioProject;
@@ -125,6 +127,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
           canvas.height = Math.round(dims.height * scale);
           const ctx = canvas.getContext('2d');
           if (!ctx) throw new Error('Could not create a canvas to render the frame.');
+          await ensureProjectFonts(d.project);
           // First pass starts any video seeks, second pass draws the settled frame.
           renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
           await waitForVideoSeeks(d.mediaCache);
@@ -184,6 +187,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
 
         default:
           if (isMediaCommand(command)) return runMediaCommand(command, args, d);
+          if (isTitleCommand(command)) return runTitleCommand(command, args, d);
           // contact_sheet, audio_overview, transcribe_audio, auto_captions, review_video
           return handleReviewCommand(command, args, d);
       }

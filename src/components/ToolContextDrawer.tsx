@@ -28,6 +28,9 @@ import type {
   TimelineClip,
 } from '../types/studio';
 import { SPEED_CURVE_PRESETS } from '../engine/timelineEngine';
+import { findFont, HINDI_FONTS } from '../engine/hindiFonts';
+import { TEXT_ANIMATIONS } from '../engine/textAnimation';
+import { presetTextStyle, TITLE_STYLES } from '../engine/titleStyles';
 import {
   SFX_CATALOG,
   SFX_CATEGORIES,
@@ -66,12 +69,17 @@ const TEXT_FONTS = [
   { value: 'Georgia', label: 'Cinema Serif' },
   { value: 'JetBrains Mono', label: 'Tech Mono' },
   { value: 'Impact', label: 'Bold Impact' },
+  ...HINDI_FONTS.map((f) => ({ value: f.family, label: f.label })),
 ];
 
-const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
+/** Weight to use when switching to a font: the bundled title weight, else bold. */
+const weightForFont = (family: string) => findFont(family)?.titleWeight ?? 700;
+
+const BASIC_TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
   {
     label: 'Cinematic',
     style: {
+      fontWeight: 700,
       fontFamily: 'Georgia',
       fontSize: 44,
       color: '#F8FAFC',
@@ -83,6 +91,7 @@ const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
   {
     label: 'Bold Title',
     style: {
+      fontWeight: 700,
       fontFamily: 'Impact',
       fontSize: 58,
       color: '#FF4D33',
@@ -94,6 +103,7 @@ const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
   {
     label: 'Lower Third',
     style: {
+      fontWeight: 700,
       fontFamily: 'Plus Jakarta Sans',
       fontSize: 32,
       color: '#FFFFFF',
@@ -106,6 +116,7 @@ const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
   {
     label: 'Typewriter',
     style: {
+      fontWeight: 700,
       fontFamily: 'JetBrains Mono',
       fontSize: 34,
       color: '#38BDF8',
@@ -115,6 +126,12 @@ const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
       animation: 'typewriter',
     },
   },
+];
+
+const TEXT_PRESETS: Array<{ label: string; style: Partial<TextStyle> }> = [
+  ...BASIC_TEXT_PRESETS,
+  // Hindi (Devanagari) title designs with the bundled free fonts.
+  ...TITLE_STYLES.map((t) => ({ label: t.name, style: { ...presetTextStyle(t), y: t.y } })),
 ];
 
 const AUDIO_LIBRARY: Array<{
@@ -715,7 +732,7 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
                       (c) => ({
                         ...c,
                         textStyle: c.textStyle
-                          ? { ...c.textStyle, fontFamily: e.target.value }
+                          ? { ...c.textStyle, fontFamily: e.target.value, fontWeight: weightForFont(e.target.value) }
                           : undefined,
                       }),
                       true
@@ -763,11 +780,11 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
                   }
                   className="bg-[#181B21] border border-[#262A34] rounded-lg px-2 py-1.5 text-xs text-white"
                 >
-                  <option value="none">Static</option>
-                  <option value="fade">Fade</option>
-                  <option value="slide-up">Slide Up</option>
-                  <option value="scale-pop">Scale Pop</option>
-                  <option value="typewriter">Typewriter</option>
+                  {TEXT_ANIMATIONS.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
                 </select>
               </>
             ) : (

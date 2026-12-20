@@ -20,6 +20,7 @@ import { callBrowser } from './browserBridge';
 import { registerProjectFileTools } from './projectFileTools';
 import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
+import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 
 const text = (value: unknown) => ({
@@ -65,6 +66,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'audio_overview shows the soundtrack. ' +
         'To build a video from the user\'s own files: list_media_files, import_media (replace=true on the first import to start from a clean timeline), ' +
         'then apply_template (Reel, YouTube Short, Teaser...) which cuts on the music\'s beats, or beat_sync / detect_beats for manual control. ' +
+        'No footage or music of their own? search_stock_media + add_stock_media get free clips and photos (Pexels, Pixabay), ' +
+        'search_music + add_music get copyright-safe music by mood; get_credits gives the credit text for the description. ' +
+        'For Hindi titles use list_title_styles, add_title and style_text (free bundled Devanagari fonts, animated). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free Hindi and English voices.',
     }
@@ -193,6 +197,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerProjectFileTools(server);
   registerReviewTools(server);
   registerMediaTools(server);
+  registerFreeAssetTools(server);
   registerVoiceoverTools(server);
 
   return server;

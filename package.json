@@ -17,6 +17,18 @@
     "test": "tsx --test \"src/**/*.test.ts\" \"server/**/*.test.ts\""
   },
   "dependencies": {
+    "@fontsource/amita": "^5.3.1",
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/hind": "^5.3.1",
+    "@fontsource/kalam": "^5.3.1",
+    "@fontsource/khand": "^5.3.1",
+    "@fontsource/martel": "^5.3.1",
+    "@fontsource/mukta": "^5.3.1",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
+    "@fontsource/rozha-one": "^5.3.1",
+    "@fontsource/teko": "^5.3.1",
+    "@fontsource/tiro-devanagari-hindi": "^5.3.1",
+    "@fontsource/yatra-one": "^5.3.1",
     "@google/genai": "^2.4.0",
     "@huggingface/transformers": "4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.3",

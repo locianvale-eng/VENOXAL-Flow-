@@ -30,6 +30,8 @@ export type BridgeCommand =
   | 'detect_beats'
   | 'beat_sync'
   | 'apply_template'
+  | 'add_title'
+  | 'style_text'
   | 'place_voiceover'
   | 'build_script_video';
 
