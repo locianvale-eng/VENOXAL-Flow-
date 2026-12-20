@@ -41,11 +41,29 @@ export const REVIEW_COMMANDS = ['contact_sheet', 'audio_overview', 'transcribe_a
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
+/** Waits for seeking videos, and for videos and photos just added (e.g. by script_to_video) that have no frame yet. */
 async function waitForVideoSeeks(cache: MediaElementCache, timeoutMs = 1500): Promise<void> {
-  const seeking = [...cache.videos.values()].filter((v) => v.seeking);
-  if (seeking.length === 0) return;
+  const videos = [...cache.videos.values()].filter((v) => v.seeking || (v.readyState < 2 && !v.error));
+  const images = [...cache.images.values()].filter((img) => !img.complete);
+  if (videos.length === 0 && images.length === 0) return;
   await Promise.race([
-    Promise.all(seeking.map((v) => new Promise<void>((r) => v.addEventListener('seeked', () => r(), { once: true })))),
+    Promise.all([
+      ...videos.map(
+        (v) =>
+          new Promise<void>((r) => {
+            v.addEventListener('seeked', () => r(), { once: true });
+            v.addEventListener('loadeddata', () => r(), { once: true });
+            v.addEventListener('error', () => r(), { once: true });
+          })
+      ),
+      ...images.map(
+        (img) =>
+          new Promise<void>((r) => {
+            img.addEventListener('load', () => r(), { once: true });
+            img.addEventListener('error', () => r(), { once: true });
+          })
+      ),
+    ]),
     new Promise((r) => setTimeout(r, timeoutMs)),
   ]);
 }
