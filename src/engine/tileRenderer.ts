@@ -116,14 +116,18 @@ void main(){
   // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
   // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
   float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 5.5).a);
+  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 7.5).a);           // open ocean (no land within ~180 px) -> deep
   float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
-  vec3 deep = vec3(0.045,0.21,0.35), mid = vec3(0.09,0.37,0.50), shallow = vec3(0.16,0.58,0.64);
-  vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.35, 1.0, shore));
-  sea += (l - lb) * 0.35 + (lb - 0.17) * 0.25;
+  vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.32,0.46), shallow = vec3(0.15,0.58,0.64);
+  vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
+  sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
+  // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
+  sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
   float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp);
-  vec3 g = mix(c, sea, k * 0.92);
+  vec3 g = mix(c, sea, k * 0.88);
   g *= (1.0 - u_dim);
-  if (u_haze > 0.0) { float far = smoothstep(0.0, 1.0, (1.0 - v_p.y) * u_hz); g = mix(g, vec3(0.60,0.72,0.84) * (1.0 - u_dim), far * u_haze); }
+  // haze grows toward the TOP of the screen (v_p.y = 1, the horizon side)
+  if (u_haze > 0.0) { float far = smoothstep(0.35, 1.0, v_p.y) * u_hz; g = mix(g, vec3(0.60,0.72,0.84) * (1.0 - u_dim), far * u_haze); }
   o = vec4(g, 1.0);
 }`;
 
@@ -228,7 +232,9 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
   gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0);
-  gl.uniform1f(U(g.p3, 'u_haze'), cfg.haze ?? Math.min(0.6, v.sinP * 0.7)); gl.uniform1f(U(g.p3, 'u_hz'), 1.0 + v.sinP * 0.6);
+  // distance haze only for clearly tilted views: none below ~15 deg pitch, up to 0.55 at 45 deg+
+  const pitchDeg = Math.asin(Math.min(1, v.sinP)) * 180 / Math.PI;
+  gl.uniform1f(U(g.p3, 'u_haze'), cfg.haze ?? 0.55 * Math.min(1, Math.max(0, (pitchDeg - 15) / 30))); gl.uniform1f(U(g.p3, 'u_hz'), 1.0 + v.sinP * 0.6);
   gl.viewport(0, 0, v.W, v.H);
   gl.uniform1f(U(g.p3, 'u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6);
   if (!landMask || landMask.width !== v.W || landMask.height !== v.H) { landMask = document.createElement('canvas'); landMask.width = v.W; landMask.height = v.H; }
