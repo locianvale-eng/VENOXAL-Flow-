@@ -1,0 +1,250 @@
+/**
+ * WebGL2 renderer for a tilted slippy-map (Web-Mercator XYZ tiles) under a View from mapCamera.ts. Deterministic.
+ *
+ * Pipeline (all offscreen, then one canvas):
+ *   1. tiles -> FBO "T".  Every level is drawn with a zoom cross-fade; a missing tile is replaced by the nearest loaded
+ *      ancestor (z-1..z-5) up-scaled, so there is never an empty patch.  Fine tiles are gain-matched to their parent.
+ *   2. water weight: W = (rgb*w, w) with w = "this pixel is sea-coloured"; mip-mapped.
+ *   3. final: normalised convolution  sum(c*w)/sum(w)  (a mip lookup of W) low-pass-filters the SEA only, so tile edges,
+ *      mixed zoom levels and acquisition-date seams disappear.  Only LARGE water bodies are treated (lakes stay natural),
+ *      the edge is feathered, and distance haze is applied for tilted views.
+ *   4. a land mask (1 = land) is exposed so 2D overlays (country fills) can be clipped to the real coast.
+ */
+import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
+
+export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; haze?: number }
+const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
+const images = new Map<string, HTMLImageElement | null>();
+
+// ---- harmonise: every fine tile is gain-matched to the mean colour its area has in the coarser tile ----
+let mc: CanvasRenderingContext2D | null = null;
+function meanRgb(im: HTMLImageElement, sx = 0, sy = 0, sw = im.naturalWidth, sh = im.naturalHeight): [number, number, number] {
+  if (!mc) { const c = document.createElement('canvas'); c.width = c.height = 8; mc = c.getContext('2d', { willReadFrequently: true })!; }
+  mc.clearRect(0, 0, 8, 8); mc.drawImage(im, sx, sy, sw, sh, 0, 0, 8, 8);
+  const d = mc.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4 * 255; return [r / n, g / n, b / n];
+}
+const gains = new Map<string, [number, number, number]>();
+function gainFor(cfg: TileCfg, t: TileKey): [number, number, number] {
+  const strength = cfg.harmonise ?? 0.8; if (strength <= 0) return [1, 1, 1];
+  const key = keyOf(cfg.source, t), hit = gains.get(key); if (hit) return hit;
+  let out: [number, number, number] = [1, 1, 1];
+  const im = images.get(key);
+  if (im && im.naturalWidth) {
+    for (let d = 1; d <= 3 && t.z - d >= (cfg.minZoom ?? 0); d++) {
+      const pz = t.z - d, px = Math.floor(t.x / 2 ** d), py = Math.floor(t.y / 2 ** d), par = images.get(keyOf(cfg.source, { z: pz, x: px, y: py }));
+      if (!par || !par.naturalWidth) continue;
+      const sz = par.naturalWidth / 2 ** d, ex = meanRgb(par, (t.x - px * 2 ** d) * sz, (t.y - py * 2 ** d) * sz, sz, sz), me = meanRgb(im);
+      out = ex.map((e, i) => { const g = Math.max(0.7, Math.min(1.4, e / Math.max(0.02, me[i]))); return 1 + (g - 1) * strength; }) as [number, number, number];
+      break;
+    }
+  }
+  gains.set(key, out); return out;
+}
+
+/** All tile keys a camera path needs. Includes 3 coarser ancestor levels of the lowest level, so a failed tile can fall back to one. */
+export function planTiles(cfg: TileCfg, views: View[]): string[] {
+  const set = new Set<string>(), minZ = cfg.minZoom ?? 0, maxZ = cfg.maxZoom ?? 13;
+  for (const v of views) {
+    const zs = layersFor(v, minZ, maxZ);
+    for (const z of zs) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t));
+    for (let d = 1; d <= 3; d++) { const z = zs[0] - d; if (z >= minZ) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t)); }
+  }
+  return [...set];
+}
+export function preloadTiles(keys: string[]): Promise<number> {
+  let missing = 0;
+  const jobs = keys.filter((k) => !images.has(k)).map((k) => new Promise<void>((res) => {
+    const im = new Image();
+    im.onload = () => { images.set(k, im); res(); };
+    im.onerror = () => { images.set(k, null); missing++; res(); };
+    im.src = `/__tiles/${k}.jpg`;
+  }));
+  return Promise.all(jobs).then(() => missing);
+}
+/** nearest loaded ancestor of tile t (up to 5 levels up): the image + the sub-rect (in 0..1 of the ancestor) that t covers */
+function ancestorOf(source: string, t: TileKey): { im: HTMLImageElement; u0: number; v0: number; s: number } | null {
+  for (let d = 1; d <= 5 && t.z - d >= 0; d++) {
+    const n = 2 ** d, ax = Math.floor(t.x / n), ay = Math.floor(t.y / n), im = images.get(keyOf(source, { z: t.z - d, x: ax, y: ay }));
+    if (im && im.naturalWidth) return { im, u0: (t.x - ax * n) / n, v0: (t.y - ay * n) / n, s: 1 / n };
+  }
+  return null;
+}
+
+const VS = `#version 300 es
+in vec2 a_uw; in vec2 a_uv; uniform float u_f; uniform vec2 u_half; uniform float u_sinP; uniform float u_cosP;
+out vec2 v_uv; out float v_depth;
+void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
+  gl_Position = vec4(u_f*a_uw.x/u_half.x, -u_f*a_uw.y*u_cosP/u_half.y, 0.0, depth); }`;
+// pass 1: tile -> colour (gain, saturation, contrast), zoom cross-fade alpha
+const FS1 = `#version 300 es
+precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base;
+uniform float u_sat; uniform float u_con; uniform vec3 u_gain;
+void main(){ vec4 c = texture(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
+  float r = u_dz + log2(u_f / v_depth);
+  float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
+  float l = dot(c.rgb, vec3(0.299,0.587,0.114));
+  vec3 g = mix(vec3(l), c.rgb, u_sat); g = (g - 0.5) * u_con + 0.5;
+  o = vec4(clamp(g,0.0,1.0), a); }`;
+const VSQ = `#version 300 es
+in vec2 a_p; out vec2 v_p; void main(){ v_p = a_p*0.5+0.5; gl_Position = vec4(a_p,0.0,1.0); }`;
+const WATER_FN = `
+float waterW(vec3 c){
+  float l = dot(c, vec3(0.299,0.587,0.114));
+  float blueDom = c.b - max(c.r, c.g * 0.92);
+  return smoothstep(-0.02, 0.05, blueDom) * (1.0 - smoothstep(0.26, 0.45, l)) * smoothstep(-0.10, -0.01, c.b - max(c.r, c.g));
+}`;
+// pass 2: premultiplied water weight
+const FS2 = `#version 300 es
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_FN}
+void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
+// pass 3: final composite;  u_mode 0 = picture, 1 = land mask
+const FS3 = `#version 300 es
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz;
+${WATER_FN}
+void main(){
+  vec3 c = texture(u_t, v_p).rgb;
+  float wp = waterW(c);
+  vec4 s4 = textureLod(u_w, v_p, 4.0);  float frac4 = s4.a;                       // ~16 px neighbourhood
+  vec4 s6 = textureLod(u_w, v_p, 6.5);  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
+  vec4 s1 = textureLod(u_w, v_p, 1.5);  float fine = s1.a;
+  float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, 4.5).a);                // straits / bays > ~20 px wide (ponds stay land)
+  if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med)); o = vec4(vec3(1.0 - water), 1.0); return; }
+  vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
+  float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
+  // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
+  // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
+  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 5.5).a);
+  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 7.5).a);           // open ocean (no land within ~180 px) -> deep
+  float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
+  vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.32,0.46), shallow = vec3(0.15,0.58,0.64);
+  vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
+  sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
+  // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
+  sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
+  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp);
+  vec3 g = mix(c, sea, k * 0.88);
+  g *= (1.0 - u_dim);
+  // haze grows toward the TOP of the screen (v_p.y = 1, the horizon side)
+  if (u_haze > 0.0) { float far = smoothstep(0.35, 1.0, v_p.y) * u_hz; g = mix(g, vec3(0.60,0.72,0.84) * (1.0 - u_dim), far * u_haze); }
+  o = vec4(g, 1.0);
+}`;
+
+class GL {
+  c: HTMLCanvasElement; gl: WebGL2RenderingContext;
+  p1: WebGLProgram; p2: WebGLProgram; p3: WebGLProgram; buf: WebGLBuffer; quad: WebGLBuffer;
+  tex = new Map<string, WebGLTexture>();
+  T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer;
+  constructor(public W: number, public H: number) {
+    this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H;
+    const gl = this.c.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error('WebGL2 unavailable in this browser (needed for tile maps)');
+    this.gl = gl;
+    const sh = (t: number, s: string) => { const o = gl.createShader(t)!; gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o) ?? 'shader'); return o; };
+    const prog = (vs: string, fs: string) => { const p = gl.createProgram()!; gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link'); return p; };
+    this.p1 = prog(VS, FS1); this.p2 = prog(VSQ, FS2); this.p3 = prog(VSQ, FS3);
+    this.buf = gl.createBuffer()!; this.quad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    const mk = (mip: boolean) => {
+      const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fb = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      return { t, fb };
+    };
+    const a = mk(false), b = mk(true); this.T = a.t; this.fbT = a.fb; this.Wt = b.t; this.fbW = b.fb;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.getExtension('EXT_color_buffer_float');
+  }
+  texture(k: string, im: HTMLImageElement): WebGLTexture {
+    const gl = this.gl; let t = this.tex.get(k);
+    if (t) { this.tex.delete(k); this.tex.set(k, t); return t; }
+    t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+    if (im.naturalWidth === TILE && im.naturalHeight === TILE) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+    else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); // clamp-to-edge: no borders
+    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    this.tex.set(k, t);
+    if (this.tex.size > 600) { const old = this.tex.keys().next().value as string; gl.deleteTexture(this.tex.get(old)!); this.tex.delete(old); }
+    return t;
+  }
+}
+let glr: GL | null = null;
+let landMask: HTMLCanvasElement | null = null;
+
+/** 2D canvas, white where land / opaque = land (1), 0 over sea — valid after the last renderTiles(). Used to clip overlays to the coast. */
+export function getLandMask(): HTMLCanvasElement | null { return landMask; }
+
+/** Draws the tile map for `v`; returns the (shared) WebGL canvas. */
+export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
+  if (!glr || glr.W !== v.W || glr.H !== v.H) { glr = new GL(v.W, v.H); landMask = null; }
+  const g = glr, gl = g.gl;
+  const U = (p: WebGLProgram, n: string) => gl.getUniformLocation(p, n);
+  // ---- pass 1: tiles ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbT); gl.viewport(0, 0, v.W, v.H); gl.clearColor(0.05, 0.16, 0.27, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  gl.useProgram(g.p1);
+  gl.uniform1f(U(g.p1, 'u_f'), v.f); gl.uniform2f(U(g.p1, 'u_half'), v.W / 2, v.H / 2);
+  gl.uniform1f(U(g.p1, 'u_sinP'), v.sinP); gl.uniform1f(U(g.p1, 'u_cosP'), v.cosP);
+  gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08);
+  gl.uniform1i(U(g.p1, 'u_tex'), 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+  const aUw = gl.getAttribLocation(g.p1, 'a_uw'), aUv = gl.getAttribLocation(g.p1, 'a_uv');
+  gl.enableVertexAttribArray(aUw); gl.enableVertexAttribArray(aUv);
+  gl.vertexAttribPointer(aUw, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 16, 8);
+  const layers = layersFor(v, cfg.minZoom ?? 0, cfg.maxZoom ?? 13);
+  layers.forEach((z, li) => {
+    gl.uniform1f(U(g.p1, 'u_dz'), v.cam.zoom - z); gl.uniform1f(U(g.p1, 'u_base'), li === 0 ? 1 : 0);
+    const k = Math.pow(2, v.cam.zoom - z);
+    for (const t of tilesFor(v, z)) {
+      const key = keyOf(cfg.source, t);
+      let im = images.get(key) ?? null, u0 = 0, v0 = 0, s = 1, texKey = key, gn = li === 0 ? [1, 1, 1] : gainFor(cfg, t);
+      if (!im || !im.naturalWidth) {                         // missing tile -> nearest ancestor, up-scaled
+        const an = ancestorOf(cfg.source, t); if (!an) continue;
+        im = an.im; u0 = an.u0; v0 = an.v0; s = an.s; gn = [1, 1, 1]; texKey = `${key}#anc`;
+        texKey = keyOfImage(im);
+      }
+      const corners: number[][] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => {
+        const wx = (t.x + i) * TILE * k, wy = (t.y + j) * TILE * k, dx = wx - v.cx, dy = wy - v.cy;
+        return [dx * v.cosB + dy * v.sinB, -dx * v.sinB + dy * v.cosB, u0 + i * s, v0 + j * s];
+      });
+      if (corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
+      gl.uniform3f(U(g.p1, 'u_gain'), gn[0], gn[1], gn[2]);
+      gl.bindTexture(gl.TEXTURE_2D, g.texture(texKey, im));
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...corners[0], ...corners[1], ...corners[2], ...corners[0], ...corners[2], ...corners[3]]), gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+  });
+  gl.disable(gl.BLEND);
+  gl.disableVertexAttribArray(aUw); gl.disableVertexAttribArray(aUv);
+  // ---- pass 2: water weights (mip-mapped) ----
+  const aP = (p: WebGLProgram) => { gl.bindBuffer(gl.ARRAY_BUFFER, g.quad); const a = gl.getAttribLocation(p, 'a_p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0); return a; };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbW); gl.useProgram(g.p2); const a2 = aP(g.p2);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p2, 'u_t'), 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.generateMipmap(gl.TEXTURE_2D);
+  // ---- pass 3: land mask (to a 2D canvas) then the picture ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.p3); const a3 = aP(g.p3);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
+  gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0);
+  // distance haze only for clearly tilted views: none below ~15 deg pitch, up to 0.55 at 45 deg+
+  const pitchDeg = Math.asin(Math.min(1, v.sinP)) * 180 / Math.PI;
+  gl.uniform1f(U(g.p3, 'u_haze'), cfg.haze ?? 0.55 * Math.min(1, Math.max(0, (pitchDeg - 15) / 30))); gl.uniform1f(U(g.p3, 'u_hz'), 1.0 + v.sinP * 0.6);
+  gl.viewport(0, 0, v.W, v.H);
+  gl.uniform1f(U(g.p3, 'u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  if (!landMask || landMask.width !== v.W || landMask.height !== v.H) { landMask = document.createElement('canvas'); landMask.width = v.W; landMask.height = v.H; }
+  const mctx = landMask.getContext('2d')!; mctx.globalCompositeOperation = 'copy'; mctx.drawImage(g.c, 0, 0); mctx.globalCompositeOperation = 'source-over';
+  // red channel (1 = land) -> alpha so the canvas can be used with destination-in / destination-out
+  const id = mctx.getImageData(0, 0, v.W, v.H), d = id.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; } mctx.putImageData(id, 0, 0);
+  gl.uniform1f(U(g.p3, 'u_mode'), 0); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.disableVertexAttribArray(a2); gl.disableVertexAttribArray(a3);
+  gl.activeTexture(gl.TEXTURE0);
+  return g.c;
+}
+const imgIds = new WeakMap<HTMLImageElement, string>(); let imgN = 0;
+function keyOfImage(im: HTMLImageElement) { let k = imgIds.get(im); if (!k) { k = `img#${imgN++}`; imgIds.set(im, k); } return k; }

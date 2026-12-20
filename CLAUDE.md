@@ -1,0 +1,168 @@
+# Venoxal Flow — guide for Claude
+
+Make a video without opening the app: write a **job file**, validate it, render it.
+
+```
+npm run doctor                      # checks ffmpeg, Chrome, keys, library — run this first
+node scripts/validate.mjs job.json
+node scripts/render.mjs job.json out.mp4 [--fps 30] [--max-seconds 5]   # Chrome is auto-detected
+```
+(`npm run validate -- job.json`, `npm run render:job -- job.json out.mp4`.) First render runs `vite build`.
+Chrome is found automatically (override with `CHROMIUM_PATH`); ffmpeg must be on PATH. Fresh checkout: `npm run setup:jobs` (`npm run setup` is the app's one-click setup).
+Speed: ~6 s of render per second of 1080p video (frame-by-frame, deterministic, audio mixed by ffmpeg).
+
+## Job file
+```jsonc
+{
+  "project": { /* StudioProject, see src/types/studio.ts; missing fields get defaults */ },
+  "assets":  { "id": { "id":"id", "kind":"video|image|audio|procedural-shrine|procedural-petals",
+                       "duration": 3, "src": "/abs/path/or/https-url" } },
+  "audio":   [ { "file": "/abs/music.wav", "start": 0.5, "volume": 0.4 } ]   // mixed by ffmpeg
+}
+```
+- `project.tracks[]`: `video`, `overlay`, `text`, `audio`, `camera`; each has `clips[]` (startTime, duration, assetId, mediaOffset, speed, keyframes, textStyle, transitions…).
+- Start from `examples/shrine.job.json` (regenerate: `bun scripts/make-example.ts`); copy an existing clip object and edit it rather than writing one from scratch.
+- `exportSettings`: resolution (720p/1080p/2K/4K), aspectRatio (16:9, 9:16, 1:1, 2.39:1), frameRate.
+
+## Make a whole video from a story (fastest path)
+```
+node scripts/story.mjs story.json out.job.json   # scenes -> clips, captions, timings (synced to voice.wav if given)
+node scripts/preview.mjs out.job.json sheet.png --grid 8 --cols 4 --scale 0.5   # then Read the PNG: you can SEE the frames
+node scripts/render.mjs out.job.json out.mp4 && node scripts/inspect.mjs out.mp4   # audio/black/cut report + frame sheets
+node scripts/sync.mjs script.txt voice.wav       # per-sentence timings only
+```
+Example: `examples/story-india.json` (title, geo map, route, infographic; Hindi captions). Scene visuals: `geo` (src/engine/geoRenderer.ts GeoSpec:
+countries/routes/pins/flags/camera, `node --import tsx scripts/geo.ts find|frame`), `infographic` (counter/bars/timeline/compare/bullets),
+`title`, `image`, `video`, library items. Always preview and look at the sheet before rendering. Audio: top-level `audio` entries take
+`role: voice|music|sfx`; music auto-ducks under voice, output is loudness-matched to -14 LUFS (two-pass gain + true-peak limiter). Text animations added: word-by-word, slide-left, bounce.
+
+## Photo-real basemap (like satellite-style explainers)
+`node scripts/basemap.mjs` (once; needs internet for ~320 MB, public-domain Natural Earth relief) builds `library/media/basemap-ne1-12k.jpg`.
+Then add `"basemap": {"dim":0.15,"highlightAlpha":0.6}` to a geo spec: the raster is drawn (mercator) under the country highlights/routes/pins.
+Good to ~zoom 8 (country level). City-level satellite and 3D tilt are NOT implemented.
+
+## Satellite tile map with tilted camera (GeoGlobeTales look) — NEW
+Real Sentinel-2 cloudless imagery (EOX, CC BY 4.0, needs `tiles.maps.eox.at`), perspective camera, WebGL, headless-deterministic.
+```
+node scripts/preview.mjs examples/geo-halifax-tiles.job.json sheet.png --at 0.2,1.8,3,4.2,5,5.9 --cols 6 --scale 0.5
+node scripts/render.mjs examples/geo-halifax-tiles.job.json out.mp4
+```
+Geo spec: `"basemap": {"source":"eox","maxZoom":13,"sat":1.15,"contrast":1.1}` and camera keys
+`{t, center:[lon,lat]|"Place", zoom:<real mercator zoom 0-13>, pitch:0-55, bearing, ease:"kick"|"inOut"|"linear"|"out", dur:<kick seconds>, drift:{zoom,lon,lat,bearing,pitch}}`.
+`kick` = move happens in [t-dur, t] (fast start, long settle); zoom changes glide in scale-space so the target stays put.
+Tiles needed by the camera path are pre-downloaded automatically into `library/tiles/` (gitignored; curl, 8 parallel).
+Country polygons (Natural Earth 50m) fade out above zoom ~10.5 because they no longer match the satellite coast.
+Credit line for the description: `Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)`.
+Test source without internet: `python3 scripts/dev/make-ne-tiles.py 5` then `"source":"ne","maxZoom":5`.
+Sea smoothing + tile colour harmonising are on by default (`basemap.harmonise` 0..1, `water:false` disables the sea grade).
+NOT done: hi-res city imagery (EOX is ~z13-14, blurry at city zoom), OSM live fetch untested in the cloud sandbox, polygon boolean ops.
+
+## Auto SFX, overlays, QA, 3D (NEW)
+- `node scripts/sfx.mjs make` builds an original cc0 synth SFX pack (whoosh s/m/l, pop, click, tick, thud, boom, ding, riser, splash). `story.mjs` places them automatically
+  (cuts, camera kicks sized by move, pins/labels/props/glow lines/year pills); real Freesound items tagged `sfx` + the tag (whoosh, pop...) win over synth. `"sfx": false` or `{volume}` in story.json.
+- Voice: `"voice": "gemini"` (or `{gemini:true,name:"Kore"}`) in story.json synthesises the narration (needs GEMINI_API_KEY), cached in library/media/audio.
+- Scene `overlays`: `{type:"year"|"typed"|"count"|"text", text, t:{word}|sec, dur, y}` (year pill, typewriter with key clicks, counting number with ticks).
+- Geo spec extras (src/engine/mapOverlays.ts): `glowLines` (draw-on, tip glow, `morph` elastic reshape, `widthM` metres), `decals` (text lying on ground), `tints` (terrain-preserving
+  multiply/overlay, `dimOutside`), `props` (ship|plane|tree|star|burst|house|pin, pop-in bounce), `clouds`, `paper` (crossfade to paper map), `osm` layers. Demo: examples/story-overlays.json.
+- OSM: `node scripts/osm.mjs fetch halifax --bbox W,S,E,N --layers coast,buildings,roads` -> library/osm/halifax.geojson; spec `"osm":[{"file":"halifax","layer":"buildings","rise":true}]`. Credit auto-added (ODbL).
+- 3D: asset kind `procedural-3d` / story visual `{"type":"3d","spec":{...}}` (src/engine/scene3dRenderer.ts): terrain, water, tree/house/walker, GLB (`library`/`url`), camera keys incl. `map` key
+  that matches the satellite camera (hand-off), `snap` to terrain. Demo: examples/story-3d.json.
+- `node scripts/qa.mjs job.json [video.mp4]`: text overlap/off-screen/Shorts safe zone, files, licences, loudness (-14 LUFS), cuts, black, loop PSNR, credits list.
+- Render: `--blur [N]` motion blur on fast camera moves; `--segment-seconds S` resumable pieces joined by ffmpeg. Credits: `node scripts/library.mjs credits job.json`.
+
+## Word-level sync + karaoke captions — NEW
+`story.json` captions are now karaoke phrases (<=4 words, spoken word turns yellow & pops, Montserrat ExtraBold, auto-fit width).
+Word times: real ASR if `"words": "/abs/whisper.json"` (faster-whisper `word_timestamps=True` output, or `[{word,start,end}]`),
+else the script words are placed on the voice file (silence detection), else estimated from text length.
+Cue anything to a spoken word: scene `"cue": {"word":"Halifax","occ":0,"offset":0.05}` (scene starts there) and any `t` inside a geo/infographic
+spec may be `{"word":"Canada"}` (becomes scene-local seconds). Example: `examples/story-halifax.json`
+(`node scripts/story.mjs examples/story-halifax.json job.json`). `captions:{mode:"fade"}` keeps sentence captions; `{maxWords,y,fontSize,highlight}` tune style.
+
+## Map layers added in this round (all headless + deterministic)
+Spec keys on a `geo` visual (types in `src/engine/{geoRenderer,mapSprites,mapModels,mapOverlays}.ts`):
+- `countries[]`: `alpha` (default 0.4), `glow`, `stroke`, `wipe` (left|right|up|down|none), `clipToLand` (fill clipped to the real coast via the tile land mask), `fadeZoom`. Labels sit at the pole of inaccessibility of the *visible* part and hide below ~12% visibility; `captionBand` (default `[0.6,0.74]` portrait) keeps pills out of the caption area.
+- `sprites[]` `{src|library, at|path:[{t,at}], t, size|sizeM, heading:true|deg, pop, label, bob}` upright billboards; `callouts[]` `{at,title,value,t,typeCps}` typed cards;
+  `areas[]` `{polygon, style:hatch|split|cross|solid, colors, alpha, t, clipToLand, edge}`; `inserts[]` `{bbox:[w,s,e,n], src|urls("seq_%04d.png"), fadeZoom:[z0,z1], matchWater}` georeferenced close-ups above the tiles (no rectangle edge);
+  `models[]` `{file|url|library, at|path, t, sizeM, heading, heightM, animSpeed}` GLB with AnimationMixer set per frame + soft contact shadow; `sun:{azimuth,elevation}`;
+  `atmosphere:{vignette,grain,sky:{top,strength},haze}` (distance haze is automatic when pitch>20).
+- Tiles: failed downloads retry 3x (1 s, 3 s); a still-missing tile is drawn from the nearest coarser ancestor (z-1..z-4). Sea is smoothed only over large water (lakes stay natural), per-tile gain harmonised, shore-distance sea colour.
+- Cache: `node scripts/tiles.mjs stats | prune [--max-mb N]` (LRU); renders auto-prune to `VENOXAL_TILE_CAP_MB` (default 2000).
+- Alpha overlay clips: asset kind `image-seq` (`"src":"/abs/seq_%04d.png"`, ProRes 4444 `.mov` is converted to PNGs automatically).
+
+## Keys, voice, credits, QA (new)
+- Keys: env vars OR files outside the repo: `$VENOXAL_KEYS_DIR/<name>` (default `~/.venoxal/keys/`), names `pixabay pexels freesound gemini sketchfab nasa datagov maptiler`. `npm run doctor` shows which are found and tests each with one request. Never paste keys in chat, never commit them.
+- Voice: `node scripts/gen.mjs voice "<script>" [--voice Puck] [--style "calm documentary, warm"]` -> wav + `<name>.words.json` (faster-whisper word times; `--no-words` skips). In story.json `"voice":"gemini"` does this and syncs captions to the real words. Default voice Puck; model via `GEMINI_TTS_MODEL` (falls back through known TTS models on 400/404).
+- story.json defaults: 9:16, 1080x1920 @ 30 fps for Shorts.
+- `node scripts/credits.mjs job.json [--out credits.txt]`: YouTube description credits (EOX, (c) OpenStreetMap contributors when OSM is used, Freesound/Pixabay/Sketchfab authors + licence + link, Incompetech music line). Exit 1 if any asset is NC/ND/unknown licence.
+- `node --import tsx scripts/geo.ts osm "<place>" [--bbox W,S,E,N] [--layers coast,buildings]`: Nominatim bbox + Overpass -> `library/osm/<place>.geojson`, then `"osm":[{"file":"<place>","layer":"coast"}]`. Needs internet to nominatim.openstreetmap.org and overpass-api.de.
+- `node scripts/inspect.mjs video.mp4`: also reports scene cuts (scene>0.3), flat/empty patches (missing tiles), EBU R128 loudness + true peak (target -14 LUFS, peak < -1 dBFS), black frames, silence; plus contact sheets to Read. Caption-vs-label overlap: `node scripts/qa.mjs job.json`.
+- Auto SFX now also covers areas, sprites, callouts (typing ticks), inserts and models. Full demo: `examples/story-full.json`.
+
+
+## Part 2 features (scene cache, safe zones, camera, transitions, fx, brand, loop, thumb, 2 languages, pack, review)
+Demo: `sh scripts/dev/make-demo-assets.sh` once, then `node scripts/story.mjs examples/story-full-v2.json job.json` (imported clip + safe captions + camera + transitions + card + spotlight + brand + loop).
+- **Scene cache**: `render.mjs job.json out.mp4 --cache` renders per scene (`project.segments`, else 4 s) into `<out>.cache/<hash>_<a>-<b>.mp4`, joins with `-c copy`, mixes audio once. Only scenes whose clips/assets/globals changed are re-rendered (60 s video, 1 caption word changed: ~12% of full time). Limit: without a voice file, a caption word with a different length shifts later scenes (text-timed), so they re-render too.
+- **Caption placement** (scene fields): `"caption":"top"|"middle"|"bottom"|<y%>`, `"avoid":[{"x":..,"y":..,"w":..,"h":..}]` (% boxes caption must not cover). Default stays inside the Shorts safe area (`scripts/lib/safezone.mjs`: top bar <10%, right rail x>86% y 40-85%, bottom >82%). 9:16 captions use x=45, `maxWidth` 76 (TextStyle `maxWidth`, %). `preview.mjs ... --safe-guide` draws the zones.
+- **Camera on imported video/images** (scene fields): `"cam":[{"t":0,"zoom":1},{"t":2,"zoom":1.1,"x":-4,"y":0,"rot":0,"ease":"linear|in|out|inOut|kick"}]` (zoom log-space, x/y in %); `"speedRamp":[{"at":0,"speed":1},{"at":1.5,"speed":0.5}]`, `"freeze":[{"at":2.2,"dur":1}]`, `"reverse":true`; `render.mjs --blur [N]` blurs fast moves.
+- **Transitions**: scene `"transition":"whip|zoom|flash|dip|glitch|luma|punch|dissolve"` or `{"type":"whip","dur":0.45,"dir":"left"}`; story-level `"transition"` is the default. Auto SFX per type. Previous clip is extended by the transition length (video gets a hold remap).
+- **fx overlays** (scene `fx:[...]`, scene-local seconds, % positions; `src/engine/fxRenderer.ts`): `card` `{src, at:[x,y], w, t, dur, tilt, border, shadow, caption, pop|slide, pointTo:[x,y]}` (video src is turned into a 12 fps PNG sequence <=640 px), `arrow|circle|underline|box` (draw-on), `spotlight` `{keys:[{t,at,r}], polygon, feather, dim, desat, pulse, ring}` (dims everything drawn before it in the fx list), `logo`, `banner`, `title` `{text, stroke, glow}`.
+- **Brand kit**: `brands/<name>.json` (+ `brands/<name>/logo.png`); story `"brand":"venoxal-geo"`, `"brandOverrides":{...}`; applies caption style, logo watermark (below the Shorts top bar), intro banner, end card. Disable with `"endcard":false`, `"intro":false`, `"logo":false`.
+- **Seamless loop**: story/project `"loop": true | seconds | {"xfade":0.4}` or `render.mjs --loop`: last L s blend into the first L s (video and audio), output is D-L long. `inspect.mjs` prints a "loop seam score" (<=2.5 ok).
+- **Thumbnail**: `node scripts/thumb.mjs job.json --at 12.4 out.png [--title "..."] [--arrow x,y] [--circle x,y] [--size 1280x720]`.
+- **Two languages**: story fields may be `{"en":"..","hi":".."}`; `node scripts/multi.mjs story.json outdir --langs en,hi` -> `out_en.mp4` + `out_hi.mp4` (per-language voice/words files, Noto Sans Devanagari captions, `geo spec.lang` for map labels).
+- **Upload pack**: `node scripts/pack.mjs job.json [--video out.mp4] [--out upload.txt]` -> title (<100, template `story.upload.title` with `{title}` `{places}`), description + credits, tags, pinned comment, checklist (licences, safe-zone captions, -14 LUFS, black frames). Exit 1 if a licence is bad. story `"upload":{title,intro,tags,pinned,hashtags}`.
+- **Phone review**: `node scripts/review.mjs job.json review.html [--seconds 4 --fps 6 --width 360]` -> ONE self-contained HTML (looping preview per scene, narration, OK/needs-change, comment, "Export feedback" JSON). Open it on the phone, export, paste the JSON back to Claude. Comments are kept in localStorage.
+- Tests: `npm run test:jobs` = `bun test scripts` (segcache, safe-zone placement, sync). Known limits: card video is a low-fps PNG sequence; spotlight only dims items drawn before it in the same `fx`; intro banner may sit under captions.
+
+
+## Real Blender renders (bpy) + map line fixes
+- `node scripts/blender.mjs spec.json out.mp4 [--seconds 6 --fps 30 --res 540x960 --samples 24 --alpha]` renders the SAME spec as the in-app `"type":"3d"` scene (terrain, water, tree/house/walker/primitives, GLB, camera `orbit`/`pos+look`/`fov`, `sun:{azimuth,elevation}`, `sky`) with real Blender (Cycles, soft shadows, AgX). In story.json use `"visual":{"type":"blender","res":"540x960","samples":24,"spec":{...}}`: it is rendered once, cached in `library/media/blender/<hash>.mp4`, and used like an imported video (captions, transitions, fx, brand all apply). Example: `examples/story-blender.json`.
+- Setup (once): `python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy` (or `BLENDER_PYTHON=/path/python`). `doctor` checks it (A7). Speed on CPU: ~1.5-2 s/frame at 360x640; use the in-app `3d` type for drafts, Blender for the hero shot. Limits: `fog` ignored in Blender; `map` camera key (satellite hand-off) is not supported there; terrain is procedural noise (no real DEM); walker is a simple figure.
+- `glowLines.widthM` is now clamped to 3..14 px (`maxWidth` overrides) and the halo to 2.2x the width, so road-width lines no longer turn into fat ribbons at low zoom. Country fill default alpha on photo maps is 0.3. Karaoke caption clips no longer overlap.
+
+## Known limits (v1)
+- Colour grade is applied to the whole frame (text included), not per video clip.
+- Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.
+- Phone timeline / in-app panels / undo-redo are NOT built; everything is driven from job files.
+- Fetchers need network access to each source's host (blocked in the cloud sandbox; run on a machine with internet).
+
+## Asset library (library/)
+Index `library/index.json` (committed), files in `library/media/` (gitignored — big files stay out of git).
+```
+node scripts/library.mjs fetch pixabay "mount everest" --type video --limit 5     # list candidates
+node scripts/library.mjs fetch pixabay "mount everest" --type video --pick 1,2    # download + record licence
+node scripts/library.mjs search everest          # find what we already have
+node scripts/library.mjs add my.png --type image --title "..." --license cc0 --source "self-made"
+node scripts/library.mjs verify                  # must pass before publishing a video
+node scripts/library.mjs credits job.json        # attribution lines for the YouTube description
+```
+Sources: pixabay, pexels, freesound (free keys), openverse, polyhaven (no key; Poly Haven = CC0 3D models).
+Use in a job: `"assets": { "bg": { "id": "bg", "library": "pixabay-i123" } }` (kind/src filled in automatically).
+Rules: NC / ND / unknown licences are refused; share-alike is hidden unless `--all` / `--allow-sa`; CC-BY items need the credit line.
+
+## AI generation (Gemini, needs GEMINI_API_KEY)
+```
+node scripts/gen.mjs image "a red torii gate at dusk, anime style" --aspect 16:9   # -> library item gen-image-xxxx
+node scripts/gen.mjs voice "Namaste dosto, aaj hum..." --voice Kore               # -> library item gen-voice-xxxx (wav)
+```
+Outputs are stored as `ai-generated` library items; put the voice file in the job's top-level `audio` array. Model names can be
+overridden with `--model` / `GEMINI_IMAGE_MODEL` / `GEMINI_TTS_MODEL` (Gemini model names change; free-tier limits apply).
+
+## Free API keys (put in `.env`, never commit)
+`PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY` (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply), `GEMINI_API_KEY` (aistudio.google.com/apikey).
+
+Do not commit API keys; `.env*` is gitignored.
+
+## Part 3: map/caption fixes + real-place Blender (this round)
+- Offline test map: basemap `"source":"dem"` builds satellite-like tiles (hillshade, depth-shaded sea, REAL coastline) from public AWS Terrarium elevation tiles (`terrarium` source, also used by Blender `place`). Use it when tiles.maps.eox.at is blocked; final renders still use `eox`.
+- Country outline (A1): with `clipToLand` (default on tile maps) fill AND stroke/glow come from the polygon clipped to the land mask; the stroke is the edge of that clipped shape, so it sits on the real coast. The 50m polygon is first grown by `coastSlackM` (default 2500 m) so land it misses is still covered. Land mask: large water + straits/bays > ~20 px count as sea, ponds stay land.
+- Areas (A2): default `clipToLand:true`, hatch `spacing` 18 / `width` 3 (px at 1080 wide), `alpha` 0.35, `edge` is a thin line (`edgeWidth` 2) along the CLIPPED shape, `reveal: grow|wipe-left|wipe-right|wipe-up|wipe-down|fade|none` (default grow, `dur` 0.8).
+- Labels (A3): country labels avoid keep-out boxes: every glow line (full extent incl. morph target, so the label never jumps when the line starts), route, pin (+ its label) and the caption band. If the pole of inaccessibility is blocked, the label moves to the nearest free spot inside the visible country (least overlap if none is free). `src/engine/labelAnchor.ts` `freeLabelSpot`.
+- Captions (A4): karaoke captions share `fitGroup:"captions"`: ONE font size per video (the size at which ~80 % of phrases fit), a phrase shrinks only if it cannot fit at that size. Captions pop per phrase (opaque from frame 1, 92->100 % scale, no fade) and are drawn AFTER transitions, colour grade and motion blur (`renderTextLayer`), so they never ghost or get graded. The end card starts >= 0.3 s after the last spoken word and captions are cut at the end card. Portrait intro banner is centred at x 45.5 % and <= 74 % wide (clear of the right button rail).
+- QA (A5): `qa.mjs` and `pack.mjs` use the same `textBoxPx` / `textZoneProblems` (scripts/lib/safezone.mjs), which mirrors the compositor (font px = fontSize/1080 x max(W,H), width capped at maxWidth). Off-screen = error, Shorts UI zone = warning in qa / unchecked box in pack. Intentional transition overlaps between video clips are not reported.
+- Sea + haze (A6): distance haze was upside down (strongest at the bottom = near the camera); now it grows toward the horizon (top) and is off below 15 deg pitch (0.55 at 45 deg+, `basemap.haze` overrides). Sea colour = shallow turquoise near shore -> mid -> dark deep water far from land, plus the picture's own local texture (only tile seams are smoothed).
+- doctor (A7): NASA key is tested on `https://api.nasa.gov/EPIC/api/natural`; any 5xx answer is reported as "service down, key not tested" (not "key wrong"). New row: Blender (bpy) version + which python.
+
+## Two ways to render (after merging main)
+- Job files (this guide): `npm run render:job -- job.json out.mp4`, `npm run preview:job`, `npm run test:jobs`, `npm run setup:jobs`.
+- The editor app from main: `npm run dev` (Express + MCP), `npm run render -- projects/x.json` (hidden editor), `npm run setup` (one-click), `npm test` (tsx tests).

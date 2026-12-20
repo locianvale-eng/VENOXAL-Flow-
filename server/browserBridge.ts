@@ -37,7 +37,11 @@ export type BridgeCommand =
   | 'auto_reframe'
   | 'thumbnail_candidates'
   | 'make_thumbnail'
-  | 'shorts_analyze';
+  | 'shorts_analyze'
+  | 'apply_brand_kit'
+  | 'remove_brand'
+  | 'apply_translated_captions'
+  | 'restore_captions';
 
 interface Pending {
   resolve: (data: unknown) => void;

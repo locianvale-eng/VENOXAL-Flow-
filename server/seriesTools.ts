@@ -24,6 +24,7 @@ import { TITLE_STYLE_IDS } from '../src/engine/titleStyles';
 import { VIDEO_TEMPLATE_IDS } from '../src/engine/videoTemplates';
 import { callBrowser } from './browserBridge';
 import { exportVideoToFile } from './exportFile';
+import { thumbnailBrandArgs } from './brandKit';
 import { serveMediaFile } from './mediaFiles';
 import { downloadMusic, MUSIC_MOOD_IDS, searchMusic } from './musicLibrary';
 import { PROJECTS_DIR } from './projectFileTools';
@@ -360,6 +361,7 @@ export function registerSeriesTools(server: McpServer, exportDir: string): void 
                 title: args.thumbnailText ?? args.title,
                 sizes: style.aspectRatio === '9:16' ? ['vertical'] : ['youtube'],
                 styleId: style.titleStyleId,
+                brand: thumbnailBrandArgs(),
               },
               10 * MINUTE
             );

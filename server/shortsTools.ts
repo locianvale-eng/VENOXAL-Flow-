@@ -17,6 +17,7 @@ import { buildShortProject } from '../src/engine/shorts/shortProject';
 import { TITLE_STYLE_IDS } from '../src/engine/titleStyles';
 import { callBrowser } from './browserBridge';
 import { exportVideoToFile } from './exportFile';
+import { thumbnailBrandArgs } from './brandKit';
 import { PROJECTS_DIR } from './projectFileTools';
 import { saveThumbnails, slugify } from './visionTools';
 
@@ -276,7 +277,7 @@ export function registerShortsTools(server: McpServer, exportDir: string): void 
               const thumbTitle = (p.hook ?? name).trim();
               const res = await callBrowser<{ files: { size: string; base64: string }[] }>(
                 'make_thumbnail',
-                { title: thumbTitle, sizes: ['vertical'], styleId: args.thumbnailStyleId, uppercase: true, placement: 'auto', enhance: true },
+                { title: thumbTitle, sizes: ['vertical'], styleId: args.thumbnailStyleId, uppercase: true, placement: 'auto', enhance: true, brand: thumbnailBrandArgs() },
                 10 * MINUTE
               );
               out.thumbnails = saveThumbnails(exportDir, `${base}`, res.files);
