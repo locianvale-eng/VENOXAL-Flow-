@@ -7,6 +7,8 @@
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
+import '@fontsource/montserrat/800.css';
+import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import { prepareGeoSpec, geoTileViews, type GeoSpec } from '../engine/geoRenderer';
@@ -62,7 +64,7 @@ async function setup(job: RenderJob, scale = 1) {
   scratch.height = height;
   sctx = scratch.getContext('2d')!;
   document.body.appendChild(canvas);
-  await Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"', '800 20px "Noto Sans"', '700 20px "Noto Sans Devanagari"'].map((f) => document.fonts.load(f, 'Aअ')));
+  await Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"', '800 20px "Noto Sans"', '700 20px "Noto Sans Devanagari"', '800 20px "Montserrat"', '700 20px "Montserrat"'].map((f) => document.fonts.load(f, 'Aअ')));
   for (const a of Object.values(assets)) {
     if (a.kind === 'procedural-geo' && a.spec) {
       await prepareGeoSpec(a.spec as never);

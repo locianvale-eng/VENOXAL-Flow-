@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { splitSentences, weightOf, detectSpeech, alignSentences } from './lib/sync.mjs';
+import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [inFile, outFile] = process.argv.slice(2);
@@ -40,6 +40,12 @@ if (story.voice) {
   });
   total = t + (story.tail ?? 0.5);
 }
+// ---- word timeline (real ASR words if story.words points to a Whisper JSON, else script words placed on the voice) ----
+let allWords = [];
+if (story.words) allWords = wordsFromAsr(JSON.parse(fs.readFileSync(story.words, 'utf8')));
+else if (story.voice) allWords = alignWords(scenes.map((s) => s.narration ?? '').join(' '), detectSpeech(story.voice).segs);
+else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.text), tot = ws.reduce((a, w) => a + weightOf(w), 0); let t = s.start; return ws.map((w) => { const d = ((s.end - s.start) * weightOf(w)) / tot; const r = { text: w, start: t, end: t + d }; t += d; return r; }); });
+const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
 for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = starts[i - 1] + (scenes[i - 1].duration ?? 3);
@@ -48,6 +54,7 @@ for (let i = 1; i < starts.length; i++) {
   const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0];
   if (prev && next) starts[i] = +((prev.end + next.start) / 2).toFixed(3);
 }
+for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 // ---- job ----
@@ -64,7 +71,10 @@ j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };
 j.project.exportSettings = { ...(j.project.exportSettings ?? {}), resolution: story.resolution ?? '1080p', aspectRatio: aspect, frameRate: story.fps ?? 30 };
 if (story.grade) Object.assign(j.project.adjustments, story.grade);
 
+// any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
+const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 scenes.forEach((s, i) => {
+  if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
   const id = `scene${i + 1}`, v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   let asset;
@@ -77,14 +87,21 @@ scenes.forEach((s, i) => {
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: i ? (s.transition ?? story.transition ?? 'none') : 'none', transitionOut: 'none', transitionDuration: 0.4 });
 });
 
-// captions: one text clip per sentence
-const cap = story.captions === false ? null : { y: aspect === '9:16' ? 72 : 88, fontSize: aspect === '9:16' ? 46 : 44, color: '#FFFFFF', animation: 'fade', ...(typeof story.captions === 'object' ? story.captions : {}) };
-if (cap) sentenceTimes.flat().forEach((s, i) => {
-  const next = sentenceTimes.flat()[i + 1];
-  const end = Math.min(s.end + 0.15, next ? next.start : total);
-  ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: s.start, duration: +(end - s.start).toFixed(3), mediaOffset: 0, sourceDuration: end - s.start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0.15, fadeOut: 0.15, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
-    textStyle: { content: s.text, fontFamily: 'Noto Sans', fontSize: cap.fontSize, color: cap.color, backgroundColor: 'rgba(0,0,0,0.55)', x: 50, y: cap.y, textAlign: 'center', strokeColor: '#000', strokeWidth: 2, animation: cap.animation } });
-});
+// captions: karaoke phrases (<=4 words, break at punctuation / pauses) with the spoken word highlighted
+const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, fontSize: aspect === '9:16' ? 54 : 46, color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', maxWords: 4, ...(typeof story.captions === 'object' ? story.captions : {}) };
+if (cap) {
+  const phrases = []; let cur = [];
+  allWords.forEach((w, i) => {
+    cur.push(w); const n = allWords[i + 1];
+    if (!n || cur.length >= cap.maxWords || /[.!?,;:।]$/.test(w.text) || n.start - w.end > 0.35) { phrases.push(cur); cur = []; }
+  });
+  phrases.forEach((ws, i) => {
+    const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.[0].start ?? total;
+    const end = Math.min(ws.at(-1).end + 0.22, nextStart + 0.02, total);
+    ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: +start.toFixed(3), duration: +(end - start).toFixed(3), mediaOffset: 0, sourceDuration: end - start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
+      textStyle: { content: ws.map((w) => w.text).join(' '), fontFamily: 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: 50, y: cap.y, textAlign: 'center', strokeColor: '#000', strokeWidth: 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
+  });
+}
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
 if (story.music) j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...story.music, file: path.resolve(story.music.file) });

@@ -45,3 +45,22 @@ export function alignSentences(sentences, segs, { snap = 0.7 } = {}) {
   });
   return sentences.map((text, i) => ({ text, start: +toReal(i ? snapped[i - 1] : 0, true).toFixed(3), end: +toReal(snapped[i], false).toFixed(3) }));
 }
+
+export const splitWords = (text) => text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+const normWord = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/** Whisper / faster-whisper JSON -> [{text,start,end}]. Accepts [{word,start,end}], {words:[...]}, {segments:[{words}]}. */
+export function wordsFromAsr(json) {
+  const arr = Array.isArray(json) ? json : json.words ?? (json.segments ?? []).flatMap((s) => s.words ?? []);
+  return arr.map((w) => ({ text: String(w.word ?? w.text).trim(), start: +w.start, end: +w.end })).filter((w) => w.text);
+}
+/** Words of the script placed on the voice: proportional to letters inside real speech, snapped to pauses. */
+export function alignWords(script, segs) {
+  const words = splitWords(script);
+  return alignSentences(words, segs, { snap: 0.12 });
+}
+/** find the n-th (occ) occurrence of `word` (punctuation/case ignored). */
+export function findWord(words, word, occ = 0) {
+  const n = normWord(word); let seen = 0;
+  for (const w of words) if (normWord(w.text) === n && seen++ === occ) return w;
+  return null;
+}

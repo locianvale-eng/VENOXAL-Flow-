@@ -405,6 +405,8 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     const words = style.content.split(/(\s+)/); const per = Math.min(0.28, (clip.duration * 0.7) / Math.max(1, words.length / 2));
     let shown = 0; visibleText = ''; for (const w of words) { if (/^\s+$/.test(w)) { visibleText += w; continue; } if (relTime >= shown * per) visibleText += w; shown++; }
     alpha *= Math.min(1, timeLeft / 0.3);
+  } else if (style.animation === 'karaoke') {
+    alpha *= Math.min(1, relTime / 0.08, timeLeft / 0.12);
   } else if (style.animation === 'slide-left') {
     const p = Math.min(1, relTime / 0.5); offsetX = (1 - (1 - Math.pow(1 - p, 3))) * -120; alpha *= Math.min(p, Math.min(1, timeLeft / 0.3));
   } else if (style.animation === 'bounce') {
@@ -428,7 +430,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   ctx.rotate(rotationRad);
   ctx.scale(scale, scale);
 
-  ctx.font = `700 ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `${style.animation === 'karaoke' ? 800 : 700} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = style.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
@@ -460,6 +462,25 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
         : 0;
   const startY = -((lines.length - 1) * lineHeight) / 2;
 
+  if (style.animation === 'karaoke' && style.words?.length) {
+    // whole phrase visible; the word being spoken turns highlightColor and pops slightly
+    const ws = style.words, gap = scaledFontSize * 0.3;
+    const widths = ws.map((w) => ctx.measureText(w.text).width);
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
+    const fit = Math.min(1, (width * 0.9) / Math.max(1, total)); ctx.scale(fit, fit);
+    let cx0 = -total / 2;
+    ws.forEach((w, i) => {
+      const active = time >= w.start && time < w.end + 0.02;
+      const pop = active ? 1 + 0.12 * Math.sin(Math.min(1, (time - w.start) / 0.12) * Math.PI / 2) : 1;
+      ctx.save(); ctx.translate(cx0 + widths[i] / 2, 0); ctx.scale(pop, pop);
+      if (style.strokeWidth && style.strokeWidth > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, (style.strokeWidth / 1080) * Math.max(width, height) * 2.2); ctx.strokeStyle = style.strokeColor || '#090A0E'; ctx.textAlign = 'center'; ctx.strokeText(w.text, 0, 0); }
+      ctx.textAlign = 'center'; ctx.fillStyle = active ? (style.highlightColor || '#FFD60A') : style.color; ctx.fillText(w.text, 0, 0);
+      ctx.restore();
+      cx0 += widths[i] + gap;
+    });
+    ctx.restore();
+    return;
+  }
   lines.forEach((line, idx) => {
     const ly = startY + idx * lineHeight;
     if (style.strokeWidth && style.strokeWidth > 0) {

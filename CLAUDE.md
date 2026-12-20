@@ -54,7 +54,15 @@ Tiles needed by the camera path are pre-downloaded automatically into `library/t
 Country polygons (Natural Earth 50m) fade out above zoom ~10.5 because they no longer match the satellite coast.
 Credit line for the description: `Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)`.
 Test source without internet: `python3 scripts/dev/make-ne-tiles.py 5` then `"source":"ne","maxZoom":5`.
-NOT done yet: sea smoothing/harmonise grade, hi-res inserts, OSM fetch, glow-line morph, ground decals, word-level sync events, auto SFX, 3D.
+NOT done yet: sea smoothing/harmonise grade, hi-res inserts, OSM fetch, glow-line morph, ground decals, auto SFX, 3D.
+
+## Word-level sync + karaoke captions — NEW
+`story.json` captions are now karaoke phrases (<=4 words, spoken word turns yellow & pops, Montserrat ExtraBold, auto-fit width).
+Word times: real ASR if `"words": "/abs/whisper.json"` (faster-whisper `word_timestamps=True` output, or `[{word,start,end}]`),
+else the script words are placed on the voice file (silence detection), else estimated from text length.
+Cue anything to a spoken word: scene `"cue": {"word":"Halifax","occ":0,"offset":0.05}` (scene starts there) and any `t` inside a geo/infographic
+spec may be `{"word":"Canada"}` (becomes scene-local seconds). Example: `examples/story-halifax.json`
+(`node scripts/story.mjs examples/story-halifax.json job.json`). `captions:{mode:"fade"}` keeps sentence captions; `{maxWords,y,fontSize,highlight}` tune style.
 
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.

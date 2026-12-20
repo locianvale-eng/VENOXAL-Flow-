@@ -117,7 +117,7 @@ export interface Scene3DState {
   props: Prop3DItem[];
 }
 
-export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'slide-left' | 'bounce';
+export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'karaoke' | 'slide-left' | 'bounce';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -186,6 +186,9 @@ export interface TextStyle {
   strokeWidth?: number; // 0 to 8 px
   textAlign?: 'left' | 'center' | 'right';
   animation: TextAnimation;
+  /** karaoke captions: absolute timeline seconds per word */
+  words?: { text: string; start: number; end: number }[];
+  highlightColor?: string;
 }
 
 export interface MediaAsset {
