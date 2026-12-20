@@ -217,8 +217,8 @@ export interface TimelineClip {
   opacity: number; // 0 to 1
   blendMode: BlendMode;
   maskShape?: MaskShape;
-  pipX?: number; // -50 to 50%
-  pipY?: number; // -50 to 50%
+  pipX?: number; // 0 to 100% of the canvas, 50 = centered
+  pipY?: number; // 0 to 100% of the canvas, 50 = centered
   pipScale?: number; // 0.2 to 2.5
   pipRotation?: number; // -180 to 180 deg
   volume: number; // 0 to 1

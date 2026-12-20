@@ -201,7 +201,8 @@ export function collectAudioEvents(
         duration,
         offset: Math.max(0, clip.mediaOffset),
         speed: Math.max(0.25, Math.min(4, clip.speed || 1)),
-        volume: Math.max(0, Math.min(1, clip.volume)),
+        // Up to 2x so Claude can boost quiet sources (set_volume); the mix limiter stops clipping.
+        volume: Math.max(0, Math.min(2, clip.volume)),
         fadeIn: Math.max(0, clip.fadeIn),
         fadeOut: Math.max(0, clip.fadeOut),
         clipDuration: clip.duration,

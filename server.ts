@@ -17,6 +17,7 @@ import { registerMcpRoutes } from './server/mcpServer';
 import { closeHeadlessBrowser, configureHeadless } from './server/headlessBrowser';
 import { registerExportsPage } from './server/exportsPage';
 import { localOnly } from './server/localOnly';
+import { registerMediaRoutes } from './server/mediaFiles';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -55,6 +56,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   app.use('/mcp', express.json({ limit: '4mb' }));
 
   registerBridgeRoutes(app);
+  registerMediaRoutes(app);
   registerMcpRoutes(app, exportDir);
   registerExportsPage(app, exportDir);
 

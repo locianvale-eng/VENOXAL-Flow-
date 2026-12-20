@@ -16,6 +16,8 @@ import { exportTimelineVideo } from './videoExporter';
 import { getCanvasDimensions } from './exportEstimator';
 import { blobToBase64, connectClaudeBridge } from './claudeBridgeClient';
 import { hydrateProject } from './projectStorage';
+import { handleReviewCommand } from './reviewBridge';
+import { isMediaCommand, runMediaCommand } from './claudeMediaCommands';
 
 export interface ClaudeBridgeDeps {
   project: StudioProject;
@@ -27,6 +29,8 @@ export interface ClaudeBridgeDeps {
   undo: () => void;
   redo: () => void;
   notify: (message: string) => void;
+  /** Adds an imported file to the media bin (import_media). */
+  addAsset?: (asset: MediaAsset) => void;
 }
 
 const FRAME_MAX_WIDTH = 960;
@@ -41,10 +45,20 @@ function nextTick(): Promise<void> {
 }
 
 async function waitForVideoSeeks(cache: MediaElementCache, timeoutMs = 1500): Promise<void> {
-  const seeking = [...cache.videos.values()].filter((v) => v.seeking);
+  // Seeking videos, and videos just created for newly imported files that have no frame yet.
+  const seeking = [...cache.videos.values()].filter((v) => v.seeking || (v.readyState < 2 && !v.error));
   if (seeking.length === 0) return;
   await Promise.race([
-    Promise.all(seeking.map((v) => new Promise<void>((r) => v.addEventListener('seeked', () => r(), { once: true })))),
+    Promise.all(
+      seeking.map(
+        (v) =>
+          new Promise<void>((r) => {
+            v.addEventListener('seeked', () => r(), { once: true });
+            v.addEventListener('loadeddata', () => r(), { once: true });
+            v.addEventListener('error', () => r(), { once: true });
+          })
+      )
+    ),
     new Promise((r) => setTimeout(r, timeoutMs)),
   ]);
 }
@@ -169,7 +183,9 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
         }
 
         default:
-          throw new Error(`Unknown command "${command}".`);
+          if (isMediaCommand(command)) return runMediaCommand(command, args, d);
+          // contact_sheet, audio_overview, transcribe_audio, auto_captions, review_video
+          return handleReviewCommand(command, args, d);
       }
     };
     return connectClaudeBridge(handler, setConnected);
