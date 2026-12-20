@@ -17,6 +17,7 @@ import {
   DIRECTOR_TRANSITIONS,
 } from '../src/engine/aiDirector';
 import { callBrowser } from './browserBridge';
+import { registerReviewTools } from './reviewTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -30,11 +31,15 @@ const fail = (err: unknown) => ({
 const editSchema = z.object({
   type: z.enum(DIRECTOR_SUGGESTION_TYPES).describe('Kind of edit.'),
   reason: z.string().optional().describe('Why (shown to the person watching the editor).'),
-  clipId: z.string().optional().describe('Target clip id from get_timeline (split_clip, set_transition, delete_clip, move_clip).'),
+  clipId: z.string().optional().describe('Target clip id from get_timeline (split_clip, set_transition, delete_clip, move_clip, update_text, set_volume).'),
   atTime: z.number().optional().describe('split_clip: absolute timeline seconds, strictly inside the clip.'),
   startTime: z.number().optional().describe('add_caption / move_clip: absolute timeline seconds.'),
-  duration: z.number().optional().describe('add_caption: seconds on screen (0.5-10). set_transition: transition seconds.'),
-  text: z.string().optional().describe('add_caption: caption text (keep under ~60 characters).'),
+  duration: z.number().optional().describe('add_caption: seconds on screen (0.5-10). set_transition: transition seconds. set_duration: new total video length in seconds.'),
+  text: z.string().optional().describe('add_caption / update_text: caption text (keep under ~60 characters; use \\n for a second line).'),
+  x: z.number().optional().describe('update_text: horizontal centre, 0-100 % of the frame width.'),
+  y: z.number().optional().describe('update_text: vertical centre, 0-100 % of the frame height.'),
+  fontSize: z.number().optional().describe('update_text: font size (36 is the default caption size).'),
+  volume: z.number().optional().describe('set_volume: clip volume, 0-2 (1 = as recorded, above 1 boosts quiet sound in the export).'),
   transition: z.enum(DIRECTOR_TRANSITIONS as [string, ...string[]]).optional(),
   presetId: z.enum(DIRECTOR_GRADE_IDS as [string, ...string[]]).optional().describe('apply_grade: color grade preset.'),
   intensity: z.number().optional().describe('apply_grade: 0-100.'),
@@ -48,7 +53,11 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
       instructions:
         'Venoxal Flow is a browser video editor. These tools drive the tab the user has open. ' +
         'Start with get_timeline to learn clip ids and times, make changes with apply_edits ' +
-        '(each call is one undo step), check the look with capture_frame, and export_video when done.',
+        '(each call is one undo step), check the look with capture_frame, and export_video when done. ' +
+        'To add subtitles from speech use auto_captions. Before exporting, run review_video: it watches every ' +
+        'frame and listens to the sound, lists mistakes with ready-made fixEdits for apply_edits; fix them and ' +
+        'run it again until it says looks_good. contact_sheet shows the whole video in one image and ' +
+        'audio_overview shows the soundtrack.',
     }
   );
 
@@ -172,6 +181,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     }
   );
 
+  registerReviewTools(server);
   return server;
 }
 

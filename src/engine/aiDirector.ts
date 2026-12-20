@@ -34,6 +34,9 @@ export const DIRECTOR_SUGGESTION_TYPES = [
   'reframe',
   'delete_clip',
   'move_clip',
+  'update_text',
+  'set_volume',
+  'set_duration',
 ] as const;
 export type DirectorSuggestionType = (typeof DIRECTOR_SUGGESTION_TYPES)[number];
 
@@ -62,7 +65,19 @@ export type DirectorSuggestion =
   | { id: string; type: 'apply_grade'; reason: string; presetId: string; intensity: number }
   | { id: string; type: 'reframe'; reason: string; aspectRatio: AspectRatioOption }
   | { id: string; type: 'delete_clip'; reason: string; clipId: string }
-  | { id: string; type: 'move_clip'; reason: string; clipId: string; startTime: number };
+  | { id: string; type: 'move_clip'; reason: string; clipId: string; startTime: number }
+  | {
+      id: string;
+      type: 'update_text';
+      reason: string;
+      clipId: string;
+      text?: string;
+      x?: number;
+      y?: number;
+      fontSize?: number;
+    }
+  | { id: string; type: 'set_volume'; reason: string; clipId: string; volume: number }
+  | { id: string; type: 'set_duration'; reason: string; duration: number };
 
 export interface DirectorClipSummary {
   id: string;
@@ -257,6 +272,33 @@ export function parseDirectorSuggestions(raw: unknown, project: StudioProject): 
         out.push({ id, type: 'move_clip', reason, clipId: r.clipId, startTime: round(Math.max(0, r.startTime), 3) });
         return;
       }
+      case 'update_text': {
+        if (!isStr(r.clipId)) return;
+        const hit = findClip(project, r.clipId);
+        if (!hit || hit.track.locked || !hit.clip.textStyle) return;
+        const s: Extract<DirectorSuggestion, { type: 'update_text' }> = { id, type: 'update_text', reason, clipId: r.clipId };
+        if (typeof r.text === 'string' && r.text.trim()) s.text = r.text.trim().slice(0, 240);
+        if (isNum(r.x)) s.x = round(clampNum(r.x, 0, 100), 1);
+        if (isNum(r.y)) s.y = round(clampNum(r.y, 0, 100), 1);
+        if (isNum(r.fontSize)) s.fontSize = Math.round(clampNum(r.fontSize, 12, 160));
+        if (s.text === undefined && s.x === undefined && s.y === undefined && s.fontSize === undefined) return;
+        out.push(s);
+        return;
+      }
+      case 'set_volume': {
+        if (!isStr(r.clipId) || !isNum(r.volume)) return;
+        const hit = findClip(project, r.clipId);
+        if (!hit || hit.track.locked) return;
+        out.push({ id, type: 'set_volume', reason, clipId: r.clipId, volume: round(clampNum(r.volume, 0, 2)) });
+        return;
+      }
+      case 'set_duration': {
+        if (!isNum(r.duration) || r.duration < 0.5) return;
+        const duration = round(Math.min(r.duration, 3600), 2);
+        if (Math.abs(duration - project.duration) < 0.01) return;
+        out.push({ id, type: 'set_duration', reason, duration });
+        return;
+      }
       default:
         return;
     }
@@ -282,6 +324,12 @@ export function describeDirectorSuggestion(s: DirectorSuggestion): string {
       return `Delete clip ${s.clipId}`;
     case 'move_clip':
       return `Move clip ${s.clipId} to ${s.startTime.toFixed(2)}s`;
+    case 'update_text':
+      return s.text !== undefined ? `Edit text: “${s.text.replace(/\n/g, ' ')}”` : `Reposition text ${s.clipId}`;
+    case 'set_volume':
+      return `Volume of ${s.clipId} to ${Math.round(s.volume * 100)}%`;
+    case 'set_duration':
+      return `Video length ${s.duration.toFixed(2)}s`;
   }
 }
 
@@ -389,6 +437,28 @@ export function applyDirectorSuggestion(project: StudioProject, s: DirectorSugge
           : t
       );
       return { ...project, tracks, duration: computeProjectDuration(tracks, project.duration) };
+    }
+    case 'set_duration':
+      // Clips past the new end are kept but no longer play or export.
+      return { ...project, duration: s.duration };
+    case 'update_text':
+    case 'set_volume': {
+      const hit = findClip(project, s.clipId);
+      if (!hit || hit.track.locked) return project;
+      const update = (c: TimelineClip): TimelineClip => {
+        if (s.type === 'set_volume') return { ...c, volume: s.volume, muted: s.volume === 0 ? c.muted : false };
+        if (!c.textStyle) return c;
+        const textStyle = { ...c.textStyle };
+        if (s.text !== undefined) textStyle.content = s.text;
+        if (s.x !== undefined) textStyle.x = s.x;
+        if (s.y !== undefined) textStyle.y = s.y;
+        if (s.fontSize !== undefined) textStyle.fontSize = s.fontSize;
+        return { ...c, textStyle, name: s.text !== undefined ? s.text.replace(/\n/g, ' ').slice(0, 18) : c.name };
+      };
+      const tracks = project.tracks.map((t) =>
+        t.id === hit.track.id ? { ...t, clips: t.clips.map((c) => (c.id === s.clipId ? update(c) : c)) } : t
+      );
+      return { ...project, tracks };
     }
   }
 }

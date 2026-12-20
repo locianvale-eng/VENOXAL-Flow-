@@ -16,7 +16,12 @@ export type BridgeCommand =
   | 'undo'
   | 'redo'
   | 'capture_frame'
-  | 'export_video';
+  | 'export_video'
+  | 'contact_sheet'
+  | 'audio_overview'
+  | 'transcribe_audio'
+  | 'auto_captions'
+  | 'review_video';
 
 interface Pending {
   resolve: (data: unknown) => void;
