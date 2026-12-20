@@ -1,4 +1,5 @@
 // Shared headless renderer: opens a job in Chromium and returns frame(t) -> PNG Buffer.
+import { ensureTiles } from './tiles.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -34,7 +35,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   const assets = {};
   for (const [id, a] of Object.entries(job.assets ?? {})) {
     const { src, ...rest } = a;
-    const bm = a.kind === 'procedural-geo' && a.spec?.basemap;
+    const bm = a.kind === 'procedural-geo' && a.spec?.basemap && !a.spec.basemap.source ? a.spec.basemap : null;
     if (bm) {
       const f = bm.file ?? path.join(root, 'library/media', `${bm.library ?? 'basemap-ne1-12k'}.jpg`);
       if (!bm.url) { if (!fs.existsSync(f)) throw new Error(`basemap image missing: ${f}\nRun: node scripts/basemap.mjs`); files.push(path.resolve(f)); rest.spec = { ...a.spec, basemap: { ...bm, url: `/__files/${files.length - 1}.jpg` } }; }
@@ -47,8 +48,8 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   }
   const server = http.createServer((req, res) => {
     const u = decodeURIComponent(req.url.split('?')[0]);
-    const m = u.match(/^\/__files\/(\d+)/);
-    const f = m ? files[Number(m[1])] : path.join(root, 'dist', u === '/' ? 'index.html' : u);
+    const m = u.match(/^\/__files\/(\d+)/) || (u.startsWith('/__tiles/') && !u.includes('..') ? [u, 'tile'] : null);
+    const f = m ? (m[1] === 'tile' ? path.join(root, 'library/tiles', u.slice(9)) : files[Number(m[1])]) : path.join(root, 'dist', u === '/' ? 'index.html' : u);
     if (!f || (!m && !f.startsWith(path.join(root, 'dist'))) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
     const size = fs.statSync(f).size, ct = mime[path.extname(f)] ?? 'application/octet-stream';
     const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
@@ -67,6 +68,9 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
   await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
   await page.waitForFunction('window.venoxal');
+  const jobArg = { job: { project: job.project, assets }, scale };
+  const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
+  if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable (first: ${r.failed[0]}). Is the tile host reachable?`); }
   const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
   return {
     job, info, pageErrors,

@@ -9,7 +9,8 @@ import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
-import { prepareGeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoTileViews, type GeoSpec } from '../engine/geoRenderer';
+import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
 import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
 import { getCanvasDimensions } from '../engine/exportEstimator';
@@ -34,6 +35,20 @@ let sctx: CanvasRenderingContext2D;
 const once = (el: EventTarget, ev: string) =>
   new Promise<void>((res) => el.addEventListener(ev, () => res(), { once: true }));
 
+function tileKeys(a: MediaAsset, width: number, height: number): string[] {
+  const spec = a.spec as GeoSpec | undefined, bm = spec?.basemap;
+  if (a.kind !== 'procedural-geo' || !spec || !bm?.source) return [];
+  return planTiles({ source: bm.source, minZoom: bm.minZoom, maxZoom: bm.maxZoom }, geoTileViews(spec, a.duration, width, height));
+}
+/** tile keys ("source/z/x/y") the job needs -- the CLI downloads the missing ones before setup(). */
+function plan(job: RenderJob, scale = 1): string[] {
+  const p = hydrateProject(job.project);
+  const { width, height } = getCanvasDimensions(p.exportSettings.resolution, p.exportSettings.aspectRatio, scale);
+  const set = new Set<string>();
+  for (const a of Object.values(job.assets ?? {})) tileKeys(a, width, height).forEach((k) => set.add(k));
+  return [...set];
+}
+
 async function setup(job: RenderJob, scale = 1) {
   project = hydrateProject(job.project);
   assets = job.assets ?? {};
@@ -49,7 +64,11 @@ async function setup(job: RenderJob, scale = 1) {
   document.body.appendChild(canvas);
   await Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"', '800 20px "Noto Sans"', '700 20px "Noto Sans Devanagari"'].map((f) => document.fonts.load(f, 'Aअ')));
   for (const a of Object.values(assets)) {
-    if (a.kind === 'procedural-geo' && a.spec) await prepareGeoSpec(a.spec as never);
+    if (a.kind === 'procedural-geo' && a.spec) {
+      await prepareGeoSpec(a.spec as never);
+      const keys = tileKeys(a, width, height);
+      if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
+    }
     const el = ensureMediaLoaded(a, cache);
     if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
     else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
@@ -85,4 +104,4 @@ async function frame(t: number) {
   return url;
 }
 
-(window as any).venoxal = { setup, frame };
+(window as any).venoxal = { setup, frame, plan };

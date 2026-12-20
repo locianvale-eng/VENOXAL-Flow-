@@ -3,14 +3,16 @@
  * Pure function of (spec, t) -> deterministic, so it renders identically in the app and in the headless CLI.
  * All times in the spec are seconds relative to the start of the clip.
  */
+import { cameraAtKeys, makeView, projectLonLat, type View } from './mapCamera';
+import { renderTiles } from './tileRenderer';
 import {
-  geoPath, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
+  geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
 } from 'd3-geo';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
-export type GeoEase = 'linear' | 'inOut' | 'out';
-export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase }
+export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
+export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase; pitch?: number; bearing?: number; dur?: number; drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number } }
 export interface GeoCountry { name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi' }
 export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number; color?: string; width?: number; dashed?: boolean; arrow?: boolean; label?: string; straight?: boolean }
 export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
@@ -28,7 +30,9 @@ export interface GeoSpec {
   borders?: boolean;
   font?: string;
   /** Photo-real raster basemap (equirectangular image, e.g. Natural Earth shaded relief). Forces mercator. */
-  basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number };
+  basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number;
+    /** satellite tile pyramid (perspective camera: zoom is real Web-Mercator zoom, pitch/bearing in camera keys) */
+    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean };
 }
 
 export const THEMES = {
@@ -97,6 +101,15 @@ function drawBasemap(ctx: CanvasRenderingContext2D, im: HTMLImageElement, proj: 
     ctx.drawImage(im, sx, sy0, sw, sy1 - sy0, dx, y, dw, step + 0.5);
   }
 }
+function tilesCamKeys(spec: GeoSpec) {
+  return [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
+}
+/** camera samples for pre-downloading tiles (CLI): views every `dt` s over [0,duration]. */
+export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: number, dt = 0.1): View[] {
+  const keys = tilesCamKeys(spec), out: View[] = [];
+  for (let t = 0; t <= duration + 1e-6; t += dt) out.push(makeView(cameraAtKeys(keys, t), W, H));
+  return out;
+}
 const placeCache = new Map<string, LonLat>();
 function resolvePoint(p: LonLat | string): LonLat {
   if (Array.isArray(p)) return p;
@@ -160,16 +173,28 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
 
 export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
   const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
-  const cam = cameraAt(spec.camera, t);
-  const proj = makeProjection(spec.basemap ? 'mercator' : spec.projection);
+  const tiled = !!spec.basemap?.source;
+  let view: View | undefined;
+  let cam = tiled ? { center: [0, 0] as LonLat, zoom: 1 } : cameraAt(spec.camera, t);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let proj: any;
   const sphere = { type: 'Sphere' } as const;
-  proj.translate([width / 2, height / 2]);
-  if (!spec.basemap && spec.projection === 'orthographic') {
-    proj.rotate([-cam.center[0], -cam.center[1]]).scale((Math.min(width, height) / 2) * 0.95 * cam.zoom);
+  if (tiled) {
+    const c = cameraAtKeys(tilesCamKeys(spec), t);
+    const v = makeView(c, width, height); view = v;
+    cam = { center: [c.lon, c.lat], zoom: Math.pow(2, c.zoom - 3) };
+    proj = Object.assign((p: LonLat) => { const r = projectLonLat(v, p[0], p[1]); return r[2] > 0.2 * v.f ? [r[0], r[1]] : null; },
+      { stream: geoTransform({ point(x: number, y: number) { const r = projectLonLat(v, x, y); (this as any).stream.point(r[0], r[1]); } }).stream });
   } else {
-    proj.fitWidth(width, sphere);
-    const s0 = proj.scale();
-    proj.rotate([0, 0]).scale(s0 * cam.zoom).center(cam.center).translate([width / 2, height / 2]);
+    proj = makeProjection(spec.basemap ? 'mercator' : spec.projection);
+    proj.translate([width / 2, height / 2]);
+    if (!spec.basemap && spec.projection === 'orthographic') {
+      proj.rotate([-cam.center[0], -cam.center[1]]).scale((Math.min(width, height) / 2) * 0.95 * cam.zoom);
+    } else {
+      proj.fitWidth(width, sphere);
+      const s0 = proj.scale();
+      proj.rotate([0, 0]).scale(s0 * cam.zoom).center(cam.center).translate([width / 2, height / 2]);
+    }
   }
   const path = geoPath(proj, ctx);
   const px = Math.max(1, width / 1920); // resolution-independent line widths
@@ -178,16 +203,18 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
-  if (spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
+  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water }), 0, 0);
+  if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
+  if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land
-  const bm = basemapImage(spec);
+  const bm = tiled ? null : basemapImage(spec);
   if (bm) {
     drawBasemap(ctx, bm, proj, width, height);
     if (spec.basemap!.dim) { ctx.fillStyle = `rgba(0,0,0,${spec.basemap!.dim})`; ctx.fillRect(0, 0, width, height); }
     if (spec.borders !== false) { ctx.beginPath(); for (const f of feats) path(f); ctx.lineWidth = Math.max(0.6 * px, 0.7 * px * Math.sqrt(cam.zoom)); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke(); }
-  } else { ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = theme.land; ctx.fill(); }
-  if (!bm && spec.borders !== false) { ctx.lineWidth = Math.max(0.5 * px, 0.8 * px * Math.min(2, Math.sqrt(cam.zoom))); ctx.strokeStyle = theme.border; ctx.lineJoin = 'round'; ctx.stroke(); }
+  } else if (!tiled) { ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = theme.land; ctx.fill(); }
+  else if (spec.borders === true) { ctx.beginPath(); for (const f of feats) path(f); ctx.lineWidth = 1.2 * px; ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke(); }
+  if (!bm && !tiled && spec.borders !== false) { ctx.lineWidth = Math.max(0.5 * px, 0.8 * px * Math.min(2, Math.sqrt(cam.zoom))); ctx.strokeStyle = theme.border; ctx.lineJoin = 'round'; ctx.stroke(); }
 
   // highlighted countries
   const placed: Rect[] = [];
@@ -200,7 +227,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);
     const col = c.color ?? theme.highlight;
     ctx.beginPath(); path(hit.feature);
-    ctx.fillStyle = hex2rgba(col, (bm ? (spec.basemap!.highlightAlpha ?? 0.6) : 0.9) * a); ctx.fill();
+    ctx.fillStyle = hex2rgba(col, ((bm || tiled) ? (spec.basemap!.highlightAlpha ?? 0.5) : 0.9) * a); ctx.fill();
     ctx.lineWidth = 2 * px * (0.6 + 0.4 * a); ctx.strokeStyle = hex2rgba('#ffffff', 0.9 * a); ctx.stroke();
     if (c.label) {
       const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? 'en', hit.feature.properties.name);
