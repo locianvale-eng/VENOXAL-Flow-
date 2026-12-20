@@ -5,8 +5,6 @@
  * Claude Code:     claude mcp add --transport http venoxal http://localhost:3000/mcp
  */
 import type { Express } from 'express';
-import fs from 'fs';
-import path from 'path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -23,6 +21,9 @@ import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 import { registerVisionTools } from './visionTools';
+import { exportVideoToFile } from './exportFile';
+import { registerShortsTools } from './shortsTools';
+import { registerSeriesTools } from './seriesTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -74,7 +75,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
-        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs.',
+        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
+        'To turn one long video into many Shorts: find_shorts (best moments from the speech), write a hook for each, then make_shorts (cut, reframe, captions, hook, export, cover). ' +
+        'For a channel series: save_series once (look, intro/outro, music mood, voice), then make_episode for every episode so they all match.',
     }
   );
 
@@ -172,26 +175,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     },
     async ({ full }) => {
       try {
-        const res = await callBrowser<{
-          base64: string;
-          fileName: string;
-          mimeType: string;
-          sizeBytes: number;
-          width?: number;
-          height?: number;
-          fps?: number;
-          durationSec?: number;
-        }>(
-          'export_video',
-          { full },
-          15 * 60_000
-        );
-        fs.mkdirSync(exportDir, { recursive: true });
-        const safeName = path.basename(res.fileName).replace(/[^\w.\-]/g, '_') || 'export.webm';
-        const filePath = path.join(exportDir, `${Date.now()}_${safeName}`);
-        fs.writeFileSync(filePath, Buffer.from(res.base64, 'base64'));
-        const { base64: _omit, ...info } = res;
-        return text({ savedTo: filePath, ...info });
+        return text(await exportVideoToFile(exportDir, { full }));
       } catch (err) {
         return fail(err);
       }
@@ -204,6 +188,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
   registerVisionTools(server, exportDir);
+  registerShortsTools(server, exportDir);
+  registerSeriesTools(server, exportDir);
 
   return server;
 }
