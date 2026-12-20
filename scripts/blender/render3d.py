@@ -8,7 +8,7 @@ Units are metres. Blender frame: X east, Y north, Z up. Old metre positions [x, 
 Geo positions are [lon, lat] (anything with `at`, or path points close to the origin) and use Web Mercator scaled by
 cos(origin lat), i.e. exactly the 2D satellite map's pixels.
 
-Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [--samples 12] [--engine cycles|eevee]
+Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [--samples 8] [--engine cycles|eevee]
        [--alpha] [--frames a-b] [--resume] [--threads N] [--tiles library/tiles] [--cache library/media/blender/place]
 Writes outdir/f0001.png ... and prints one timing line per frame. Deterministic (fixed seeds). Needs `pip install bpy`.
 """
@@ -22,7 +22,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('spec'); ap.add_argument('out')
 ap.add_argument('--fps', type=float, default=30); ap.add_argument('--seconds', type=float, default=0)
-ap.add_argument('--res', default='540x960'); ap.add_argument('--samples', type=int, default=12)
+ap.add_argument('--res', default='540x960'); ap.add_argument('--samples', type=int, default=8)
 ap.add_argument('--engine', default='cycles'); ap.add_argument('--alpha', action='store_true')
 ap.add_argument('--frames', default='')          # "a-b" render only this frame range (1-based)
 ap.add_argument('--resume', action='store_true')  # skip frames whose PNG already exists
@@ -59,7 +59,7 @@ else:
     try: cy.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
     except Exception: pass
     cy.seed = 7; cy.use_animated_seed = False
-    cy.max_bounces = 4; cy.diffuse_bounces = 2; cy.glossy_bounces = 2; cy.transmission_bounces = 2; cy.transparent_max_bounces = 6; cy.volume_bounces = 0
+    cy.max_bounces = 3; cy.diffuse_bounces = 1; cy.glossy_bounces = 1; cy.transmission_bounces = 1; cy.transparent_max_bounces = 3; cy.volume_bounces = 0
     cy.caustics_reflective = False; cy.caustics_refractive = False; cy.blur_glossy = 1.0
     cy.texture_limit_render = '4096'
     sc.render.use_persistent_data = True
@@ -288,11 +288,11 @@ def build_place(o, name='place', lower=0.0, segs=None):
     ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob)
     # material: satellite drape (+ a little emission so the colours stay close to the 2D map) + micro bump
     m = bpy.data.materials.new(name + '_m'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
-    tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = 'Cubic'; tex.extension = 'EXTEND'
+    tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = o.get('interp', 'Linear'); tex.extension = 'EXTEND'
     hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 1.1); hsv.inputs['Value'].default_value = o.get('value', 1.0)
     t.links.new(tex.outputs[0], hsv.inputs['Color']); t.links.new(hsv.outputs[0], b.inputs['Base Color'])
     b.inputs['Roughness'].default_value = 0.92
-    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 6
+    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 2
     bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
     t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
     em = t.nodes.new('ShaderNodeEmission'); t.links.new(hsv.outputs[0], em.inputs[0]); em.inputs[1].default_value = 1.0
@@ -323,7 +323,7 @@ def build_water(o):
     ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
     e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid
     noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.02)
-    noise.inputs['Detail'].default_value = 8; noise.name = 'waves'
+    noise.inputs['Detail'].default_value = 3; noise.name = 'waves'
     tc = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tc.outputs['Object'], noise.inputs['Vector'])
     bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('waves', 0.25); bump.inputs['Distance'].default_value = 0.4
     t.links.new(noise.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
@@ -910,7 +910,7 @@ for f in (FLIST or range(fa, fb + 1)):
     if a.resume and os.path.exists(fn) and os.path.getsize(fn) > 1000: continue
     t1 = time.time(); sc.frame_set(f)
     if water_noise is not None: water_noise.inputs['W'].default_value = (f - 1) / a.fps * 0.25
-    if PITCH_MIX and f in CAM_STATE:
+    if PITCH_MIX and f in CAM_STATE and not os.environ.get('VENOXAL_NO_DYN'):
         kp = smooth(CAM_STATE[f][1] / 30.0)
         for sock, v0, v1 in PITCH_MIX: sock.default_value = v0 + (v1 - v0) * kp
     if HAZE_NODES and f in CAM_STATE:

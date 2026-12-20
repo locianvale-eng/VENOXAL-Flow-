@@ -134,7 +134,7 @@ scenes.forEach((s, i) => {
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 24 }); }
+    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 }); }
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
