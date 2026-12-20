@@ -88,6 +88,11 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `list_caption_languages` | Languages captions can be translated into (30+) and the free model each uses |
 | `translate_captions` | Translates English captions with a free local model; burns one language in (`replace` or `dual`) and saves an SRT per language in the exports folder |
 | `restore_original_captions` | Puts the English captions back (one undo step) |
+| `find_shorts` | For a long video (podcast, talk, vlog): transcribes it (free in-browser Whisper), scores every 15-60 s stretch that starts and ends on a full sentence, and returns the best non-overlapping moments with text, reasons, a suggested hook and a picture of each |
+| `make_shorts` | Turns chosen moments (or the top `find_shorts` picks) into finished 9:16 Shorts: cut, face-follow reframe, captions, hook title, export and a vertical cover thumbnail per Short, each saved as a project too; the long video is put back in the editor afterwards |
+| `save_series` | Saves a reusable series look in `series/`: shape, grade, title and caption style, music mood, voice, template, intro and outro cards, episode title format |
+| `list_series` | Lists saved series, their next episode number and the episodes made |
+| `make_episode` | Makes the next episode in the series look, from scenes (narrated, like `script_to_video`) or from the open video; adds intro/outro, music, numbering, review, export and thumbnail, and records the episode |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
 
@@ -299,6 +304,47 @@ its own wording for any caption in `lines` (used as is), or fix words everywhere
 with `glossary` (e.g. keep a brand name). Lines faster than ~20 characters a
 second are flagged. Hindi uses the bundled Devanagari fonts; other scripts use the
 computer's fonts.
+
+## Long video to many Shorts
+
+1. Import the long video (`import_media`, `replace: true`).
+2. `find_shorts` listens to the whole video once (about as long as the video
+   with the `base` model; use `tiny` for very long videos) and returns the best
+   moments. Each one starts and ends on a whole sentence. The score likes a
+   strong first line (a question, a number, a bold claim), lively talk, few
+   pauses and filler words, a complete ending, and more energy than the rest.
+3. Claude reads the moment texts, drops weak ones and writes a short hook
+   (3-7 words) for each, then calls `make_shorts` with `[{ start, end, hook }]`.
+4. For each Short, `make_shorts` cuts the range out of the long project, makes it
+   9:16, follows the speaker (`auto_reframe`), adds captions from the transcript
+   (no second listen) and the hook at the top for the first 3 s, exports
+   `exports/shorts_<time>_<nn>_<hook>.mp4`, makes a vertical cover with the hook,
+   and saves the Short in `projects/shorts_<time>/` so it can be reopened and fixed.
+   The long video is restored in the editor at the end (a backup JSON is saved first).
+
+Each Short takes a few minutes, mostly the export; for 8-10 Shorts call it 2-3
+at a time. Without speech (music or action videos) pick the moments by eye with
+`contact_sheet` and pass them to `make_shorts`; they get no captions.
+
+## Series mode
+
+`save_series` keeps one look for a channel series in `series/<name>.json`: shape,
+colour grade, title style, caption look, music mood (free, Openverse), voice,
+optional template for the person's own footage, an intro card and an outro card,
+and the title format (`{series} #{n}: {title}` by default). With nothing else
+given it starts from the open video's look.
+
+`make_episode` makes the next episode in that look. With `scenes` it builds a
+narrated episode like `script_to_video` in the series voice and music; without
+them it styles the video already open (applying the series template if any).
+The intro and outro cards sit on the first and last seconds of the video (no
+blank lead-in), sized and wrapped to fit the frame; `{series}`, `{n}` and
+`{title}` are filled in. Then it runs `review_video`, saves the project in
+`projects/series/<name>/`, exports `series_<name>_ep<nnn>.mp4` and a thumbnail,
+and records the episode so the next one gets the next number. A saved brand kit
+with autoApply goes on every Short and episode too (logo, watermark, thumbnail
+font). Running it again
+on the same video replaces the cards instead of stacking them.
 
 ## How it works
 

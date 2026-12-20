@@ -5,8 +5,6 @@
  * Claude Code:     claude mcp add --transport http venoxal http://localhost:3000/mcp
  */
 import type { Express } from 'express';
-import fs from 'fs';
-import path from 'path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -23,7 +21,10 @@ import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 import { registerVisionTools } from './visionTools';
-import { autoApplyBrand, registerBrandTools } from './brandKit';
+import { exportVideoToFile } from './exportFile';
+import { registerShortsTools } from './shortsTools';
+import { registerSeriesTools } from './seriesTools';
+import { registerBrandTools } from './brandKit';
 import { registerTranslationTools } from './translationTools';
 
 const text = (value: unknown) => ({
@@ -79,7 +80,10 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
         'Brand kit: get_brand_kit shows the saved logo, watermark, colours and fonts; set_brand_kit saves them once (ask the person for their logo file and @handle); ' +
         'apply_brand_kit puts them on the open video, and with autoApply on export_video and make_thumbnail use them automatically. ' +
-        'Captions in other languages: translate_captions translates the English captions with a free local model (Hindi, Spanish and 30+ more), burns one language in and saves SRT files; restore_original_captions puts English back.',
+        'Captions in other languages: translate_captions translates the English captions with a free local model (Hindi, Spanish and 30+ more), burns one language in and saves SRT files; restore_original_captions puts English back. ' +
+
+        'To turn one long video into many Shorts: find_shorts (best moments from the speech), write a hook for each, then make_shorts (cut, reframe, captions, hook, export, cover). ' +
+        'For a channel series: save_series once (look, intro/outro, music mood, voice), then make_episode for every episode so they all match.',
     }
   );
 
@@ -180,27 +184,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     },
     async ({ full, brand }) => {
       try {
-        const brandNote = await autoApplyBrand(!brand);
-        const res = await callBrowser<{
-          base64: string;
-          fileName: string;
-          mimeType: string;
-          sizeBytes: number;
-          width?: number;
-          height?: number;
-          fps?: number;
-          durationSec?: number;
-        }>(
-          'export_video',
-          { full },
-          15 * 60_000
-        );
-        fs.mkdirSync(exportDir, { recursive: true });
-        const safeName = path.basename(res.fileName).replace(/[^\w.\-]/g, '_') || 'export.webm';
-        const filePath = path.join(exportDir, `${Date.now()}_${safeName}`);
-        fs.writeFileSync(filePath, Buffer.from(res.base64, 'base64'));
-        const { base64: _omit, ...info } = res;
-        return text({ savedTo: filePath, ...info, ...(brandNote ? { brand: brandNote } : {}) });
+        const res = await exportVideoToFile(exportDir, { full, brand });
+        return text(res);
       } catch (err) {
         return fail(err);
       }
@@ -215,6 +200,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerVisionTools(server, exportDir);
   registerBrandTools(server);
   registerTranslationTools(server, exportDir);
+  registerShortsTools(server, exportDir);
+  registerSeriesTools(server, exportDir);
 
   return server;
 }
