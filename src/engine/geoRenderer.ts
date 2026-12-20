@@ -11,6 +11,7 @@ import {
   type GeoProjection,
 } from 'd3-geo';
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
+import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
 import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
@@ -36,6 +37,8 @@ export interface GeoPin { at: LonLat | string; t: number; label?: string; color?
 export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
 export interface GeoTheme { water: string; land: string; border: string; highlight: string; text: string; graticule?: string }
 export interface GeoSpec extends OverlaySpec, SpriteSpec {
+  /** 3D GLB models standing on the satellite map (tile maps only); `sun` sets the light direction to match the imagery */
+  models?: MapModel[]; sun?: Sun;
   /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
   paper?: { t: number; dur?: number; until?: number };
   /** vertical band (fractions of the height) kept free of labels/pills for captions; default [0.6, 0.74] on portrait */
@@ -99,6 +102,7 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   const bu = spec.basemap?.url;
   if (bu) { const im = new Image(); im.src = bu; baseImgs.set(bu, im); jobs.push(im.decode().catch(() => { throw new Error('geo: basemap image failed to load: ' + bu); })); }
   jobs.push(prepareSprites(spec));
+  if (spec.models?.length) jobs.push(prepareModels(spec.models));
   return Promise.all(jobs).then(() => undefined);
 }
 
@@ -384,6 +388,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
+  if (tiled && spec.models?.length) { const mc = renderModels(view!, spec.models, t, resolvePoint, spec.sun); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
   if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT);
 

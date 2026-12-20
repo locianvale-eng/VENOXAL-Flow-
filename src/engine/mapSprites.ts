@@ -191,30 +191,32 @@ function bbox(rs: LL[][], proj: Proj): [number, number, number, number] {
 }
 
 // ---------------------------------------------------------------- inserts (georeferenced high-res images)
-interface Prep { base: HTMLCanvasElement; water: HTMLCanvasElement; meanWater: [number, number, number] | null }
+interface Prep { base: HTMLCanvasElement; mask: HTMLCanvasElement; water: HTMLCanvasElement; meanWater: [number, number, number] | null }
 const prep = new Map<string, Prep>();
-/** one-off per image: base layer with a soft alpha edge (3x wider over water) + a white-on-alpha water mask + mean water colour */
+/** one-off per image: opaque colour, a grey "alpha" mask (soft edge, 3x wider over water) and a grey water mask + mean water colour.
+ *  Colour and masks are warped separately and combined per pixel, so triangle seams never double-blend semi-transparent edges. */
 function prepared(url: string, ins: Insert): Prep | null {
   const hit = prep.get(url); if (hit) return hit;
   const im = imageFor(url); if (!im) return null;
   const k = Math.min(1, 2048 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(2, Math.round(im.naturalWidth * k)), h = Math.max(2, Math.round(im.naturalHeight * k));
-  const base = document.createElement('canvas'); base.width = w; base.height = h;
-  const water = document.createElement('canvas'); water.width = w; water.height = h;
+  const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const base = mk(), mask = mk(), water = mk();
   const bc = base.getContext('2d', { willReadFrequently: true })!; bc.drawImage(im, 0, 0, w, h);
-  const id = bc.getImageData(0, 0, w, h), d = id.data, wd = new Uint8ClampedArray(d.length), f = ins.feather ?? 0.1;
+  const id = bc.getImageData(0, 0, w, h), d = id.data, md = new Uint8ClampedArray(d.length), wd = new Uint8ClampedArray(d.length), f = ins.feather ?? 0.1;
   let sr = 0, sg = 0, sb = 0, sn = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4, r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, l = 0.299 * r + 0.587 * g + 0.114 * b;
     const ws = smooth((b - Math.max(r, g * 0.92) + 0.02) / 0.07) * (1 - smooth((l - 0.26) / 0.19));
     const edge = Math.min(x + 0.5, w - x - 0.5, y + 0.5, h - y - 0.5) / Math.max(w, h);
     const a = smooth(edge / (f * (1 + 2 * ws))) * (d[i + 3] / 255);
-    wd[i] = wd[i + 1] = wd[i + 2] = 255; wd[i + 3] = Math.round(ws * 255 * a);
-    d[i + 3] = Math.round(a * 255);
+    md[i] = md[i + 1] = md[i + 2] = Math.round(a * 255); md[i + 3] = 255;
+    wd[i] = wd[i + 1] = wd[i + 2] = Math.round(ws * a * 255); wd[i + 3] = 255;
+    d[i + 3] = 255;
     if (ws > 0.6 && a > 0.9) { sr += r; sg += g; sb += b; sn++; }
   }
   bc.putImageData(id, 0, 0);
-  water.getContext('2d')!.putImageData(new ImageData(wd, w, h), 0, 0);
-  const p: Prep = { base, water, meanWater: sn > 50 ? [sr / sn, sg / sn, sb / sn] : null };
+  mask.getContext('2d')!.putImageData(new ImageData(md, w, h), 0, 0); water.getContext('2d')!.putImageData(new ImageData(wd, w, h), 0, 0);
+  const p: Prep = { base, mask, water, meanWater: sn > 50 ? [sr / sn, sg / sn, sb / sn] : null };
   prep.set(url, p); return p;
 }
 const merc = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360));
@@ -241,7 +243,7 @@ function warp(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, bbox: Inser
     tri(p00, p10, p11, [u0, v0], [u1, v0], [u1, v1]); tri(p00, p11, p01, [u0, v0], [u1, v1], [u0, v1]);
   }
 }
-let insC: HTMLCanvasElement | null = null, insW: HTMLCanvasElement | null = null;
+let insC: HTMLCanvasElement | null = null, insM: HTMLCanvasElement | null = null, insW: HTMLCanvasElement | null = null;
 export function drawInserts(ctx: CanvasRenderingContext2D, proj: Proj, inserts: Insert[], t: number, zoom: number, W: number, H: number) {
   for (const ins of inserts) {
     const t0 = ins.t ?? 0; if (t < t0 || (ins.dur != null && t > t0 + ins.dur)) continue;
@@ -249,21 +251,26 @@ export function drawInserts(ctx: CanvasRenderingContext2D, proj: Proj, inserts: 
     if (ins.fadeOut) a *= 1 - smooth((zoom - ins.fadeOut[0]) / Math.max(0.05, ins.fadeOut[1] - ins.fadeOut[0]));
     a *= ins.alpha ?? 1; if (a <= 0.003) continue;
     const urls = insertUrls(ins), url = urls[urls.length > 1 ? seqIndex(ins, t, urls.length) : 0], pr = url ? prepared(url, ins) : null; if (!pr) continue;
-    if (!insC) { insC = document.createElement('canvas'); insW = document.createElement('canvas'); }
-    if (insC.width !== W || insC.height !== H) { insC.width = insW!.width = W; insC.height = insW!.height = H; }
-    const lc = insC.getContext('2d')!; lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, W, H); warp(lc, pr.base, ins.bbox, proj);
+    if (!insC) { insC = document.createElement('canvas'); insM = document.createElement('canvas'); insW = document.createElement('canvas'); }
+    for (const c of [insC, insM!, insW!]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const c1 = insC.getContext('2d', { willReadFrequently: true })!, c2 = insM!.getContext('2d', { willReadFrequently: true })!, c3 = insW!.getContext('2d', { willReadFrequently: true })!;
+    c1.setTransform(1, 0, 0, 1, 0, 0); c1.clearRect(0, 0, W, H); warp(c1, pr.base, ins.bbox, proj);
+    for (const [c, src] of [[c2, pr.mask], [c3, pr.water]] as const) { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'lighten'; warp(c, src, ins.bbox, proj); c.globalCompositeOperation = 'source-over'; }
+    // target = sea colour of the satellite just under the insert's border (sampled before the insert is drawn)
+    let tr = -1, tg = 0, tb = 0;
     if (ins.matchWater !== false && pr.meanWater) {
-      // target = sea colour of the satellite just under the insert's border (sampled before the insert is drawn)
       const [w, s, e, n] = ins.bbox, probes: LL[] = [[w, s], [e, s], [w, n], [e, n], [(w + e) / 2, s], [(w + e) / 2, n], [w, (s + n) / 2], [e, (s + n) / 2]];
       let r = 0, g = 0, b = 0, k = 0;
       for (const p of probes) { const q = proj(p); if (!q || q[0] < 3 || q[1] < 3 || q[0] > W - 4 || q[1] > H - 4) continue; const d = ctx.getImageData(Math.round(q[0]) - 1, Math.round(q[1]) - 1, 3, 3).data; let pr0 = 0, pg = 0, pb = 0; for (let i = 0; i < 36; i += 4) { pr0 += d[i]; pg += d[i + 1]; pb += d[i + 2]; } pr0 /= 9 * 255; pg /= 9 * 255; pb /= 9 * 255; if (pb > pr0 + 0.04 && pb >= pg * 0.9) { r += pr0; g += pg; b += pb; k++; } }
-      if (k) {
-        const wc = insW!.getContext('2d')!; wc.setTransform(1, 0, 0, 1, 0, 0); wc.clearRect(0, 0, W, H); warp(wc, pr.water, ins.bbox, proj);
-        wc.globalCompositeOperation = 'source-in'; wc.fillStyle = `rgb(${Math.round((r / k) * 255)},${Math.round((g / k) * 255)},${Math.round((b / k) * 255)})`; wc.fillRect(0, 0, W, H); wc.globalCompositeOperation = 'source-over';
-        // recolour the insert's water towards the satellite sea: the target colour replaces ~85 % of the water pixels' colour, keeping their wave detail
-        lc.globalCompositeOperation = 'source-atop'; lc.globalAlpha = 0.95; lc.drawImage(insW!, 0, 0); lc.globalAlpha = 1; lc.globalCompositeOperation = 'source-over';
-      }
+      if (k) { tr = (r / k) * 255; tg = (g / k) * 255; tb = (b / k) * 255; }
     }
+    const A = c1.getImageData(0, 0, W, H), M = c2.getImageData(0, 0, W, H).data, Wd = tr >= 0 ? c3.getImageData(0, 0, W, H).data : null, D = A.data;
+    for (let i = 0; i < D.length; i += 4) {
+      const al = M[i]; if (al === 0) { D[i + 3] = 0; continue; }
+      if (Wd) { const wm = (Wd[i] / Math.max(1, al)) * 0.95; if (wm > 0) { D[i] += (tr - D[i]) * wm; D[i + 1] += (tg - D[i + 1]) * wm; D[i + 2] += (tb - D[i + 2]) * wm; } }  // water -> satellite sea colour
+      D[i + 3] = al;
+    }
+    c1.putImageData(A, 0, 0);
     ctx.save(); ctx.globalAlpha *= a; ctx.drawImage(insC, 0, 0); ctx.restore();
   }
 }
