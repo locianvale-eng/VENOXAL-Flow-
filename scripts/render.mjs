@@ -8,6 +8,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { validateJob } from './validate.mjs';
 import { Library, resolveJobAssets } from './lib/library.mjs';
+import { findChromium } from './lib/chromium.mjs';
 
 const [jobFile, outFile] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : undefined; };
@@ -57,7 +58,7 @@ const server = http.createServer((req, res) => {
 const port = server.address().port;
 
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || undefined,
+  executablePath: findChromium(),
   args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage();

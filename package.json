@@ -12,7 +12,10 @@
     "validate": "node scripts/validate.mjs",
     "render": "node scripts/render.mjs",
     "test": "bun test",
-    "library": "node scripts/library.mjs"
+    "library": "node scripts/library.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "gen": "node scripts/gen.mjs",
+    "setup": "npm install && vite build && node scripts/doctor.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

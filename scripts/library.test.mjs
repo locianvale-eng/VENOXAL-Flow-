@@ -58,3 +58,25 @@ test('openverse, polyhaven, freesound normalisation', async () => {
   const fs2 = await sources.freesound({ query: 'rain' }, { env: { FREESOUND_API_KEY: 'k' }, f: fake({ 'search/text': { results: [{ id: 5, name: 'Rain', url: 'u', username: 'U', duration: 3, tags: [], license: 'http://creativecommons.org/publicdomain/zero/1.0/', previews: { 'preview-hq-mp3': 'https://x/r.mp3' } }] } }) });
   expect(fs2[0]).toMatchObject({ license: 'cc0', download_url: 'https://x/r.mp3' });
 });
+
+import { generateImage, generateSpeech, pcmToWav } from './lib/gemini.mjs';
+const gem = (parts, ok = true) => async (url, init) => ({ ok, status: ok ? 200 : 400, json: async () => (ok ? { candidates: [{ content: { parts } }] } : { error: { message: 'bad' } }), _url: url, _init: init });
+
+test('gemini image + speech', async () => {
+  let seen;
+  const f1 = async (url, init) => { seen = { url, body: JSON.parse(init.body), key: init.headers['x-goog-api-key'] }; return gem([{ inlineData: { mimeType: 'image/png', data: Buffer.from('PNG').toString('base64') } }])(); };
+  const img = await generateImage({ prompt: 'torii', aspect: '16:9' }, { f: f1, env: { GEMINI_API_KEY: 'k' } });
+  expect(img.ext).toBe('.png'); expect(img.data.toString()).toBe('PNG');
+  expect(seen.body.generationConfig.imageConfig.aspectRatio).toBe('16:9'); expect(seen.key).toBe('k'); expect(seen.url).toContain('gemini-2.5-flash-image');
+  const pcm = Buffer.alloc(48000); // 1 s @ 24 kHz 16-bit mono
+  const sp = await generateSpeech({ text: 'hi' }, { f: gem([{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcm.toString('base64') } }]), env: { GEMINI_API_KEY: 'k' } });
+  expect(sp.data.subarray(0, 4).toString()).toBe('RIFF'); expect(Math.round(sp.seconds)).toBe(1);
+  expect(pcmToWav(pcm).length).toBe(48044);
+  await expect(generateImage({ prompt: 'x' }, { f: gem([{ text: 'refused' }]), env: { GEMINI_API_KEY: 'k' } })).rejects.toThrow(/no media/);
+  await expect(generateImage({ prompt: 'x' }, { f: gem([], false), env: { GEMINI_API_KEY: 'k' } })).rejects.toThrow(/HTTP 400/);
+  await expect(generateImage({ prompt: 'x' }, { env: {} })).rejects.toThrow(/GEMINI_API_KEY/);
+});
+
+test('ai-generated licence is usable without credit', () => {
+  expect(classifyLicense('ai-generated')).toMatchObject({ risk: 'none', commercial_ok: true, attribution_required: false });
+});

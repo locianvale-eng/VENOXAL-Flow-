@@ -3,11 +3,12 @@
 Make a video without opening the app: write a **job file**, validate it, render it.
 
 ```
+npm run doctor                      # checks ffmpeg, Chrome, keys, library — run this first
 node scripts/validate.mjs job.json
-CHROMIUM_PATH=<chrome path> node scripts/render.mjs job.json out.mp4 [--fps 30] [--max-seconds 5]
+node scripts/render.mjs job.json out.mp4 [--fps 30] [--max-seconds 5]   # Chrome is auto-detected
 ```
 (`npm run validate -- job.json`, `npm run render -- job.json out.mp4`.) First render runs `vite build`.
-In the cloud sandbox Chromium is at `/opt/pw-browsers/chromium-*/chrome-linux64/chrome`; ffmpeg is on PATH.
+Chrome is found automatically (override with `CHROMIUM_PATH`); ffmpeg must be on PATH. Fresh checkout: `npm run setup`.
 Speed: ~6 s of render per second of 1080p video (frame-by-frame, deterministic, audio mixed by ffmpeg).
 
 ## Job file
@@ -43,7 +44,15 @@ Sources: pixabay, pexels, freesound (free keys), openverse, polyhaven (no key; P
 Use in a job: `"assets": { "bg": { "id": "bg", "library": "pixabay-i123" } }` (kind/src filled in automatically).
 Rules: NC / ND / unknown licences are refused; share-alike is hidden unless `--all` / `--allow-sa`; CC-BY items need the credit line.
 
+## AI generation (Gemini, needs GEMINI_API_KEY)
+```
+node scripts/gen.mjs image "a red torii gate at dusk, anime style" --aspect 16:9   # -> library item gen-image-xxxx
+node scripts/gen.mjs voice "Namaste dosto, aaj hum..." --voice Kore               # -> library item gen-voice-xxxx (wav)
+```
+Outputs are stored as `ai-generated` library items; put the voice file in the job's top-level `audio` array. Model names can be
+overridden with `--model` / `GEMINI_IMAGE_MODEL` / `GEMINI_TTS_MODEL` (Gemini model names change; free-tier limits apply).
+
 ## Free API keys (put in `.env`, never commit)
-`PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY` (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply).
+`PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY` (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply), `GEMINI_API_KEY` (aistudio.google.com/apikey).
 
 Do not commit API keys; `.env*` is gitignored.

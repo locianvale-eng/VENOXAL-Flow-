@@ -9,7 +9,7 @@ const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm'
 /** Licence safety. risk: none (no conditions) | attribution (must credit) | share-alike | blocked (NC/ND/unknown). */
 export function classifyLicense(slug) {
   const s = String(slug || '').toLowerCase().replace(/^cc[ -]/, '').replace(/\s+/g, '-');
-  if (['cc0', '0', 'pdm', 'publicdomain', 'public-domain', 'pixabay', 'pexels', 'polyhaven'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
+  if (['cc0', '0', 'pdm', 'publicdomain', 'public-domain', 'pixabay', 'pexels', 'polyhaven', 'ai-generated'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
   if (s === 'by') return { risk: 'attribution', commercial_ok: true, attribution_required: true };
   if (s === 'by-sa') return { risk: 'share-alike', commercial_ok: true, attribution_required: true };
   return { risk: 'blocked', commercial_ok: false, attribution_required: true };
