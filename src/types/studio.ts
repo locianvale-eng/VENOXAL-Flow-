@@ -144,6 +144,8 @@ export interface KeyframeTransform {
   scale: number; // 0.2 to 3.0
   rotation: number; // -180 to 180 deg
   opacity: number; // 0 to 1
+  /** How to move to the next keyframe: 'smooth' (eased, the default) or 'linear' (steady; used by auto reframe's dense camera paths). */
+  ease?: 'smooth' | 'linear';
 }
 
 export interface CameraCurveNode {

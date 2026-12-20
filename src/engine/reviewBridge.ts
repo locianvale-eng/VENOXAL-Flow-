@@ -68,7 +68,7 @@ async function waitForVideoSeeks(cache: MediaElementCache, timeoutMs = 1500): Pr
   ]);
 }
 
-function makeCanvas(w: number, h: number) {
+export function makeCanvas(w: number, h: number) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w));
   canvas.height = Math.max(1, Math.round(h));
@@ -78,7 +78,7 @@ function makeCanvas(w: number, h: number) {
 }
 
 /** Renders one finished frame (grading, captions, overlays) at a width. */
-async function renderFrame(d: ReviewDeps, time: number, width: number) {
+export async function renderFrame(d: ReviewDeps, time: number, width: number) {
   const dims = getCanvasDimensions(d.project.exportSettings.resolution, d.project.exportSettings.aspectRatio);
   const scale = Math.min(1, width / dims.width);
   const { canvas, ctx } = makeCanvas(dims.width * scale, dims.height * scale);
@@ -88,7 +88,7 @@ async function renderFrame(d: ReviewDeps, time: number, width: number) {
   return { canvas, ctx };
 }
 
-function toImage(canvas: HTMLCanvasElement, quality = 0.82): ImageResult {
+export function toImage(canvas: HTMLCanvasElement, quality = 0.82): ImageResult {
   const url = canvas.toDataURL('image/jpeg', quality);
   return { base64: url.split(',')[1], mimeType: 'image/jpeg', width: canvas.width, height: canvas.height };
 }
@@ -100,7 +100,7 @@ const fmt = (t: number) => {
 };
 
 /** A grid of frames with their times, so Claude sees the whole video in one image. */
-async function contactSheetAt(d: ReviewDeps, times: number[], columns: number, labels?: string[]): Promise<ImageResult> {
+export async function contactSheetAt(d: ReviewDeps, times: number[], columns: number, labels?: string[]): Promise<ImageResult> {
   const dims = getCanvasDimensions(d.project.exportSettings.resolution, d.project.exportSettings.aspectRatio);
   const cols = Math.max(1, Math.min(columns, times.length));
   const rows = Math.ceil(times.length / cols);

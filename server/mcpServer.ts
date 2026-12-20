@@ -22,6 +22,7 @@ import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
+import { registerVisionTools } from './visionTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -71,7 +72,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'search_music + add_music get copyright-safe music by mood; get_credits gives the credit text for the description. ' +
         'For styled, animated titles use list_title_styles, add_title and style_text (free bundled fonts; Hindi works too). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
-        'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices.',
+        'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
+        'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
+        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs.',
     }
   );
 
@@ -200,6 +203,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerMediaTools(server);
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
+  registerVisionTools(server, exportDir);
 
   return server;
 }

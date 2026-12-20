@@ -33,7 +33,10 @@ export type BridgeCommand =
   | 'add_title'
   | 'style_text'
   | 'place_voiceover'
-  | 'build_script_video';
+  | 'build_script_video'
+  | 'auto_reframe'
+  | 'thumbnail_candidates'
+  | 'make_thumbnail';
 
 interface Pending {
   resolve: (data: unknown) => void;

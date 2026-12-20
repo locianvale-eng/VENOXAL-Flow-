@@ -1,5 +1,5 @@
 /**
- * /exports: a simple page listing the videos Claude exported, so they can be
+ * /exports: a simple page listing the videos and thumbnails Claude exported, so they can be
  * watched or downloaded, also from a phone through the share link.
  */
 import type { Express } from 'express';
@@ -7,7 +7,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 
-const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm', '.gif']);
+const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm', '.gif', '.png', '.jpg']);
+const IMAGE_EXT = /\.(gif|png|jpg)$/i;
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -36,7 +37,7 @@ export function renderExportsPage(entries: ExportEntry[]): string {
       const href = `/exports/files/${encodeURIComponent(e.name)}`;
       const mb = (e.sizeBytes / 1024 / 1024).toFixed(1);
       const when = new Date(e.modifiedAt).toLocaleString();
-      const media = e.name.toLowerCase().endsWith('.gif')
+      const media = IMAGE_EXT.test(e.name)
         ? `<img src="${href}" alt="">`
         : `<video src="${href}" controls playsinline preload="metadata"></video>`;
       return `<li>${media}<div><a href="${href}" download>${escapeHtml(e.name)}</a><span>${mb} MB · ${escapeHtml(when)}</span></div></li>`;
@@ -51,7 +52,7 @@ h1{font-size:20px;margin:0 0 12px}a{color:#a78bfa}ul{list-style:none;padding:0;m
 li{background:#16161f;border-radius:12px;padding:10px}video,img{width:100%;max-height:70vh;border-radius:8px;background:#000}
 li div{display:flex;flex-direction:column;gap:2px;margin-top:6px;word-break:break-all}span{color:#999;font-size:13px}
 </style></head><body>
-<h1>Exported videos</h1><p><a href="/">Open the editor</a></p>
+<h1>Exported videos and thumbnails</h1><p><a href="/">Open the editor</a></p>
 ${entries.length ? `<ul>${items}</ul>` : '<p>No exports yet. Ask Claude to export a video, or use Export in the editor.</p>'}
 </body></html>`;
 }
