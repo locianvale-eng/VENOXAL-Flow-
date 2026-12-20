@@ -11,6 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerBridgeRoutes } from './server/browserBridge';
 import { registerMcpRoutes } from './server/mcpServer';
+import { registerMediaRoutes } from './server/mediaFiles';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -24,6 +25,7 @@ async function main() {
   app.use('/mcp', express.json({ limit: '4mb' }));
 
   registerBridgeRoutes(app);
+  registerMediaRoutes(app);
   registerMcpRoutes(app, EXPORT_DIR);
 
   if (isProd) {

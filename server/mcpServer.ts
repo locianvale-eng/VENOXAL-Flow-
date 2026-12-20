@@ -18,6 +18,7 @@ import {
 } from '../src/engine/aiDirector';
 import { callBrowser } from './browserBridge';
 import { registerReviewTools } from './reviewTools';
+import { registerMediaTools } from './mcpMediaTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -57,7 +58,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'To add subtitles from speech use auto_captions. Before exporting, run review_video: it watches every ' +
         'frame and listens to the sound, lists mistakes with ready-made fixEdits for apply_edits; fix them and ' +
         'run it again until it says looks_good. contact_sheet shows the whole video in one image and ' +
-        'audio_overview shows the soundtrack.',
+        'audio_overview shows the soundtrack. ' +
+        'To build a video from the user\'s own files: list_media_files, import_media (replace=true on the first import to start from a clean timeline), ' +
+        'then apply_template (Reel, YouTube Short, Teaser...) which cuts on the music\'s beats, or beat_sync / detect_beats for manual control.',
     }
   );
 
@@ -182,6 +185,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   );
 
   registerReviewTools(server);
+  registerMediaTools(server);
   return server;
 }
 
