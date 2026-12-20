@@ -1,14 +1,23 @@
 #!/usr/bin/env node
-// Headless frame-by-frame render:  node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5]
+// Headless frame-by-frame render.
+//   node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5]
+//        [--blur [N]]                 motion blur on fast camera moves (N = max sub-frames, default 8)
+//        [--segment-seconds S]        render in S-second pieces (resumable: finished pieces are kept in out.parts/) then join
+//        [--no-resume]                with segments: ignore pieces from an earlier run
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import { openJob } from './lib/renderer.mjs';
 import { buildAudioTwoPass, collectAudio } from './lib/audio.mjs';
-import { spawnSync } from 'node:child_process';
 
-const [jobFile, outFile] = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
-const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : undefined; };
-if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5]'); process.exit(2); }
+const argv = process.argv.slice(2);
+const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds']);
+const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1]?.startsWith('--') && (flagWithValue.has(argv[i - 1].slice(2)) || (argv[i - 1] === '--blur' && /^\d+$/.test(a)))));
+const [jobFile, outFile] = pos;
+const opt = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? Number(argv[i + 1]) : undefined; };
+if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--segment-seconds S]'); process.exit(2); }
+const blurIdx = argv.indexOf('--blur');
+const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
 
 let r;
 try { r = await openJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')), { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
@@ -16,20 +25,58 @@ const { info, job } = r;
 const fps = opt('fps') ?? info.fps;
 const duration = Math.min(info.duration, opt('max-seconds') ?? Infinity);
 const total = Math.round(duration * fps);
-console.log(`rendering ${total} frames ${info.width}x${info.height} @ ${fps}fps -> ${outFile}`);
+const segSec = opt('segment-seconds');
+console.log(`rendering ${total} frames ${info.width}x${info.height} @ ${fps}fps -> ${outFile}${blur ? ` (motion blur ≤${blur} samples)` : ''}${segSec ? `, segments of ${segSec}s` : ''}`);
 
-const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-'];
-const aud = buildAudioTwoPass(collectAudio(job), duration, (a) => { const p = spawnSync('ffmpeg', a, { encoding: 'utf8' }); return p.stderr; });
-if (aud) args.push(...aud.inArgs, '-filter_complex', aud.filter, '-map', '0:v', '-map', aud.map, '-c:a', 'aac', '-b:a', '192k', '-t', String(duration));
-args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', outFile);
-const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
-const done = new Promise((res) => ff.on('close', res));
-for (let i = 0; i < total; i++) {
-  if (!ff.stdin.write(await r.frame(i / fps))) await new Promise((res) => ff.stdin.once('drain', res));
-  if (i % 60 === 0) console.log(`frame ${i}/${total}`);
+let blurred = 0;
+const grab = async (i) => {
+  if (!blur) return r.frame(i / fps);
+  const o = await r.frameBlur(i / fps, fps, blur, 0.5); blurred += o.n > 1 ? 1 : 0; return o.png;
+};
+const VIDEO = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '18', '-g', String(Math.round(fps * 2))];
+const audio = buildAudioTwoPass(collectAudio(job), duration, (a) => spawnSync('ffmpeg', a, { encoding: 'utf8' }).stderr);
+
+async function encode(from, to, out, withAudio) {
+  const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-'];
+  if (withAudio && audio) args.push(...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-t', String(duration));
+  args.push(...VIDEO, '-movflags', '+faststart', out);
+  const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
+  const done = new Promise((res) => ff.on('close', res));
+  for (let i = from; i < to; i++) {
+    if (!ff.stdin.write(await grab(i))) await new Promise((res) => ff.stdin.once('drain', res));
+    if (i % 60 === 0) console.log(`frame ${i}/${total}`);
+  }
+  ff.stdin.end();
+  return done;
 }
-ff.stdin.end();
-const code = await done;
+
+let code;
+if (!segSec) {
+  code = await encode(0, total, outFile, true);
+} else {
+  const per = Math.max(1, Math.round(segSec * fps)), dir = outFile.replace(/\.mp4$/i, '') + '.parts';
+  fs.mkdirSync(dir, { recursive: true });
+  const parts = [];
+  for (let from = 0, k = 0; from < total; from += per, k++) {
+    const to = Math.min(total, from + per), file = path.join(dir, `part${String(k).padStart(3, '0')}_${from}-${to}.mp4`);
+    parts.push(file);
+    if (!argv.includes('--no-resume') && fs.existsSync(file) && fs.statSync(file).size > 1000) { console.log(`segment ${k}: reuse ${path.basename(file)}`); continue; }
+    console.log(`segment ${k}: frames ${from}-${to}`);
+    const c = await encode(from, to, file + '.tmp.mp4', false);
+    if (c !== 0) { code = c; break; }
+    fs.renameSync(file + '.tmp.mp4', file);
+  }
+  if (code === undefined) {
+    const list = path.join(dir, 'list.txt');
+    fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
+    const tail = audio
+      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration), '-movflags', '+faststart', outFile]
+      : ['-c', 'copy', '-movflags', '+faststart', outFile];
+    code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
+    if (code === 0) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 await r.close();
+if (blur) console.log(`motion blur applied on ${blurred}/${total} frames`);
 console.log(code === 0 ? `done: ${outFile}` : 'ffmpeg failed');
 process.exit(code || (r.pageErrors.length ? 3 : 0));

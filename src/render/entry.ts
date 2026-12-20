@@ -11,7 +11,7 @@ import '@fontsource/montserrat/800.css';
 import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
-import { prepareGeoSpec, geoTileViews, type GeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
 import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
@@ -78,7 +78,7 @@ async function setup(job: RenderJob, scale = 1) {
   return { width, height, duration: project.duration, fps: project.exportSettings.frameRate };
 }
 
-async function frame(t: number) {
+async function draw(t: number) {
   // Seek every active video clip exactly, then draw.
   for (const track of project.tracks) {
     if (!track.visible) continue;
@@ -102,8 +102,40 @@ async function frame(t: number) {
   ctx.filter = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
   ctx.drawImage(scratch, 0, 0);
   ctx.filter = 'none';
-  const url = canvas.toDataURL('image/png');
-  return url;
 }
 
-(window as any).venoxal = { setup, frame, plan };
+async function frame(t: number) {
+  await draw(t);
+  return canvas.toDataURL('image/png');
+}
+
+/** screen-space camera motion (px per frame) of the busiest map clip at time t */
+function motion(t: number, fps: number): number {
+  let m = 0;
+  for (const track of project.tracks) {
+    if (!track.visible) continue;
+    for (const clip of track.clips) {
+      if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
+      const a = assets[clip.assetId];
+      if (a?.kind === 'procedural-geo' && a.spec) m = Math.max(m, geoMotionPx(a.spec as GeoSpec, t - clip.startTime, 1 / fps, canvas.width, canvas.height));
+    }
+  }
+  return m;
+}
+
+/** motion blur: average `maxSamples` sub-frames across a `shutter` fraction of the frame time, only when the camera moves fast */
+async function frameBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5) {
+  const n = Math.max(1, Math.min(maxSamples, Math.round(motion(t, fps) / pxPerSample)));
+  if (n < 2) return { url: await frame(t), n: 1 };
+  const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
+  const actx = acc.getContext('2d')!;
+  for (let k = 0; k < n; k++) {
+    await draw(Math.max(0, t + (k / (n - 1) - 0.5) * (shutter / fps)));
+    actx.globalAlpha = 1 / (k + 1);          // progressive average == exact mean of the samples
+    actx.drawImage(canvas, 0, 0);
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
+  return { url: canvas.toDataURL('image/png'), n };
+}
+
+(window as any).venoxal = { setup, frame, plan, frameBlur };

@@ -35,7 +35,7 @@ export interface GeoSpec extends OverlaySpec {
   /** Photo-real raster basemap (equirectangular image, e.g. Natural Earth shaded relief). Forces mercator. */
   basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number;
     /** satellite tile pyramid (perspective camera: zoom is real Web-Mercator zoom, pitch/bearing in camera keys) */
-    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean };
+    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number };
 }
 
 export const THEMES = {
@@ -112,6 +112,14 @@ export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: numb
   const keys = tilesCamKeys(spec), out: View[] = [];
   for (let t = 0; t <= duration + 1e-6; t += dt) out.push(makeView(cameraAtKeys(keys, t), W, H));
   return out;
+}
+/** how many screen pixels the camera moves between t and t+dt (0 for non-tiled / static): used to pick motion-blur samples */
+export function geoMotionPx(spec: GeoSpec, t: number, dt: number, W: number, H: number): number {
+  if (!spec.basemap?.source) return 0;
+  const keys = tilesCamKeys(spec), a = cameraAtKeys(keys, t), b = cameraAtKeys(keys, t + dt), va = makeView(a, W, H);
+  const r = projectLonLat(va, b.lon, b.lat);
+  const shift = r[2] > 0 ? Math.hypot(r[0] - W / 2, r[1] - H / 2) : W;
+  return shift + Math.abs(b.zoom - a.zoom) * H * 0.5 + Math.abs(b.bearing - a.bearing) * (W / 90) + Math.abs(b.pitch - a.pitch) * (H / 90);
 }
 const placeCache = new Map<string, LonLat>();
 function resolvePoint(p: LonLat | string): LonLat {
@@ -206,7 +214,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water }), 0, 0);
+  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land

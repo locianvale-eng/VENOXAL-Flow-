@@ -1,12 +1,40 @@
 /** WebGL renderer for a tilted slippy-map (Web-Mercator XYZ tiles) under a View from mapCamera.ts. Deterministic. */
 import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
 
-export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean }
+export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number }
 const tileUrl = (src: string, z: number, x: number, y: number) => `/__tiles/${src}/${z}/${x}/${y}.jpg`;
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
 const images = new Map<string, HTMLImageElement | null>();
 
 /** All tile keys a camera path needs (used by the CLI to pre-download before rendering). */
+// ---- harmonise: every fine tile is gain-matched to the mean colour its area has in the coarser (parent) tile, so mosaic
+// seams (different acquisition dates / grades between neighbouring tiles) vanish while real detail is untouched ----
+let mc: CanvasRenderingContext2D | null = null;
+function meanRgb(im: HTMLImageElement, sx = 0, sy = 0, sw = im.naturalWidth, sh = im.naturalHeight): [number, number, number] {
+  if (!mc) { const c = document.createElement('canvas'); c.width = c.height = 8; mc = c.getContext('2d', { willReadFrequently: true })!; }
+  mc.clearRect(0, 0, 8, 8); mc.drawImage(im, sx, sy, sw, sh, 0, 0, 8, 8);
+  const d = mc.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4 * 255; return [r / n, g / n, b / n];
+}
+const gains = new Map<string, [number, number, number]>();
+function gainFor(cfg: TileCfg, t: TileKey): [number, number, number] {
+  const strength = cfg.harmonise ?? 0.8; if (strength <= 0) return [1, 1, 1];
+  const key = keyOf(cfg.source, t), hit = gains.get(key); if (hit) return hit;
+  let out: [number, number, number] = [1, 1, 1];
+  const im = images.get(key);
+  if (im && im.naturalWidth) {
+    for (let d = 1; d <= 3 && t.z - d >= (cfg.minZoom ?? 0); d++) {                    // nearest loaded ancestor
+      const pz = t.z - d, px = Math.floor(t.x / 2 ** d), py = Math.floor(t.y / 2 ** d), par = images.get(keyOf(cfg.source, { z: pz, x: px, y: py }));
+      if (!par || !par.naturalWidth) continue;
+      const sz = par.naturalWidth / 2 ** d, ex = meanRgb(par, (t.x - px * 2 ** d) * sz, (t.y - py * 2 ** d) * sz, sz, sz), me = meanRgb(im);
+      out = ex.map((e, i) => { const g = Math.max(0.7, Math.min(1.4, e / Math.max(0.02, me[i]))); return 1 + (g - 1) * strength; }) as [number, number, number];
+      break;
+    }
+  }
+  gains.set(key, out); return out;
+}
+
 export function planTiles(cfg: TileCfg, views: View[]): string[] {
   const set = new Set<string>(), minZ = cfg.minZoom ?? 0, maxZ = cfg.maxZoom ?? 13;
   for (const v of views) for (const z of layersFor(v, minZ, maxZ)) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t));
@@ -28,15 +56,24 @@ varying vec2 v_uv; varying float v_depth;
 void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
   gl_Position = vec4(u_f*a_uw.x/u_half.x, -u_f*a_uw.y*u_cosP/u_half.y, 0.0, depth); }`;
 const FS = `precision highp float; varying vec2 v_uv; varying float v_depth; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base;
-uniform float u_sat; uniform float u_con; uniform float u_dim; uniform float u_water;
-void main(){ vec4 c = texture2D(u_tex, v_uv);
+uniform float u_sat; uniform float u_con; uniform float u_dim; uniform float u_water; uniform vec3 u_gain;
+void main(){ vec4 c = texture2D(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
   float r = u_dz + log2(u_f / v_depth);
   float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
   vec3 g = mix(vec3(l), c.rgb, u_sat);
   g = (g - 0.5) * u_con + 0.5;
-  if (u_water > 0.5) { float w = step(g.g + 0.01, g.b) * step(g.r + 0.05, g.b) * (1.0 - smoothstep(0.20, 0.38, l)); vec3 deep = vec3(0.05,0.24,0.38); vec3 shallow = vec3(0.10,0.55,0.60);
-    g = mix(g, mix(deep, shallow, smoothstep(0.06, 0.26, l)), w * 0.8); }
+  if (u_water > 0.5) {
+    // sea smoothing: classify water on a heavily blurred sample (mip bias) so the mask has no tile-sized flips,
+    // paint a smooth depth gradient from the blurred luminance and keep only a little of the original detail
+    vec3 cb = texture2D(u_tex, v_uv, 5.0).rgb; cb = clamp(cb * u_gain, 0.0, 1.0);
+    float lb = dot(cb, vec3(0.299,0.587,0.114));
+    float blueDom = cb.b - max(cb.r, cb.g * 0.92);
+    float w = smoothstep(-0.015, 0.05, blueDom) * (1.0 - smoothstep(0.24, 0.42, lb));
+    vec3 deep = vec3(0.05,0.24,0.38), shallow = vec3(0.10,0.55,0.60);
+    vec3 sea = mix(deep, shallow, smoothstep(0.05, 0.24, lb)) + (l - lb) * 0.55;
+    g = mix(g, sea, w * 0.9);
+  }
   g *= (1.0 - u_dim);
   gl_FragColor = vec4(g, a); }`;
 
@@ -51,7 +88,7 @@ class GL {
     const sh = (t: number, s: string) => { const o = gl.createShader(t)!; gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o) ?? 'shader'); return o; };
     this.prog = gl.createProgram()!; gl.attachShader(this.prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(this.prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(this.prog);
     gl.useProgram(this.prog);
-    for (const u of ['u_f', 'u_half', 'u_sinP', 'u_cosP', 'u_tex', 'u_dz', 'u_base', 'u_sat', 'u_con', 'u_dim', 'u_water']) this.loc[u] = gl.getUniformLocation(this.prog, u)!;
+    for (const u of ['u_f', 'u_half', 'u_sinP', 'u_cosP', 'u_tex', 'u_dz', 'u_base', 'u_sat', 'u_con', 'u_dim', 'u_water', 'u_gain']) this.loc[u] = gl.getUniformLocation(this.prog, u)!;
     this.loc.a_uw = gl.getAttribLocation(this.prog, 'a_uw'); this.loc.a_uv = gl.getAttribLocation(this.prog, 'a_uv');
     this.buf = gl.createBuffer()!;
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -101,6 +138,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
       });
       if (corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
       const q = (c: number[]) => [c[0], c[1], c[2], c[3]];
+      const gn = li === 0 ? [1, 1, 1] : gainFor(cfg, t); gl.uniform3f(L.u_gain as WebGLUniformLocation, gn[0], gn[1], gn[2]);
       gl.bindTexture(gl.TEXTURE_2D, g.texture(key, im));
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...q(corners[0]), ...q(corners[1]), ...q(corners[2]), ...q(corners[0]), ...q(corners[2]), ...q(corners[3])]), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

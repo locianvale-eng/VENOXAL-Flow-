@@ -8,7 +8,7 @@
         "camera": [
           { "t": 0, "center": [-63.4, 44.5], "zoom": 8.5, "pitch": 48, "bearing": 10 },
           { "t": 4.5, "center": [-64.5, 43.6], "zoom": 7.3, "pitch": 50, "bearing": -10, "ease": "kick", "dur": 2 }],
-        "tints": [{ "country": "Canada", "color": "#d94b3d", "alpha": 0.55, "t": 0.2, "dimOutside": 0.0 }],
+        "tints": [{ "country": "Canada", "color": "#d94b3d", "alpha": 0.5, "t": 0.2, "mode": "overlay" }],
         "clouds": { "alpha": 0.3, "speed": 0.03 },
         "glowLines": [{
           "points": [[-63.57, 44.65], [-63.9, 44.2], [-64.8, 43.7]], "t": 0.6, "dur": 2.2, "color": "#00e5ff", "widthM": 1400, "glow": 1.2,
