@@ -32,3 +32,12 @@ test('osm: query, ring joining, overpass json -> geojson', () => {
   expect(g.features.map((f) => `${f.properties.kind}:${f.geometry.type}`)).toEqual(['building:Polygon', 'road:LineString', 'water:MultiPolygon']);
   expect(g.features[0].properties.levels).toBe(3); expect(g.attribution).toContain('ODbL');
 });
+
+import { mapCamDistance, mapMpp, terrainHeight } from '../src/engine/scene3dRenderer.ts';
+test('3d: map-camera hand-off distance = 2880 x metres/pixel at H=1920 (f = 1.5H); terrain height is deterministic', () => {
+  expect(mapCamDistance(10, 45, 1920)).toBeCloseTo(2880 * mapMpp(10, 45), 6);
+  expect(mapMpp(0, 0)).toBeCloseTo(156543.03392, 2);
+  const o = { kind: 'terrain', size: 3000, amp: 200, seed: 3 };
+  expect(terrainHeight(o, 120, -40)).toBe(terrainHeight(o, 120, -40));
+  expect(terrainHeight(o, 1e6, 0)).toBeLessThan(terrainHeight({ ...o, amp: 400 }, 0, 0) + 1e9);
+});

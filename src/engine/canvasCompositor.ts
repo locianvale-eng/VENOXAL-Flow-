@@ -1,3 +1,4 @@
+import { renderScene3D, type Scene3DSpec } from './scene3dRenderer';
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
 import { getCanvasDimensions } from './exportEstimator';
@@ -217,6 +218,8 @@ function renderVisualClip(
     renderShrineScene(ctx, width, height, sourceTime, cameraPan);
   } else if (asset.kind === 'procedural-geo' && asset.spec) {
     renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
+  } else if (asset.kind === 'procedural-3d' && asset.spec) {
+    renderScene3D(ctx, width, height, asset.spec as Scene3DSpec, sourceTime);
   } else if (asset.kind === 'procedural-infographic' && asset.spec) {
     renderInfographic(ctx, width, height, asset.spec as InfoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {

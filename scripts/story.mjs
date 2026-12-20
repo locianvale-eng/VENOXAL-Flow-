@@ -99,6 +99,7 @@ scenes.forEach((s, i) => {
   const dur = +(ends[i] - starts[i]).toFixed(3);
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
+  else if (v.type === '3d') asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
   else if (v.type === 'infographic') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: v.spec };
   else if (v.type === 'title') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: { theme: v.theme ?? 'dark', items: [{ kind: 'title', t: 0, text: v.text ?? '', sub: v.sub, rect: [0.06, 0.3, 0.88, 0.4] }] } };
   else if (v.library) asset = { id, library: v.library, duration: dur };

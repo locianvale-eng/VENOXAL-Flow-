@@ -43,6 +43,15 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     if (a.kind === 'procedural-geo' && a.spec?.osm?.length) {   // inline OSM GeoJSON (library/osm/<name>.geojson) into the spec
       rest.spec = { ...(rest.spec ?? a.spec), osm: a.spec.osm.map((o) => { if (o.data) return o; const f = path.join(root, 'library/osm', `${o.file}.geojson`); if (!fs.existsSync(f)) throw new Error(`osm data missing: ${f}\nRun: node scripts/osm.mjs fetch ${o.file} --bbox W,S,E,N`); return { ...o, data: JSON.parse(fs.readFileSync(f, 'utf8')) }; }) };
     }
+    if (a.kind === 'procedural-3d' && a.spec?.objects?.some((o) => o.library || (o.url && !/^https?:|^data:|^\/__/.test(o.url)))) {   // GLB files -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      rest.spec = { ...a.spec, objects: a.spec.objects.map((o) => {
+        let f = o.url; if (o.library) { const it = lib.get(o.library); if (!it) throw new Error(`3d: library item "${o.library}" not found`); f = lib.filePath(it); }
+        if (!f || /^https?:|^data:|^\/__/.test(f)) return o;
+        if (!fs.existsSync(f)) throw new Error(`3d model missing: ${f}`);
+        files.push(path.resolve(f)); const { library, ...r2 } = o; return { ...r2, url: `/__files/${files.length - 1}${path.extname(f)}` };
+      }) };
+    }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
       if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;

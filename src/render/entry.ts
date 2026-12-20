@@ -12,6 +12,7 @@ import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import { prepareGeoSpec, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
+import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
 import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
@@ -71,6 +72,7 @@ async function setup(job: RenderJob, scale = 1) {
       const keys = tileKeys(a, width, height);
       if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
     }
+    if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
     const el = ensureMediaLoaded(a, cache);
     if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
     else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
