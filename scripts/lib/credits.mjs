@@ -13,6 +13,7 @@ export function usedLibraryIds(job, lib) {
   for (const a of Object.values(job.assets ?? {})) {
     for (const x of [...(a.spec?.sprites ?? []), ...(a.spec?.models ?? []), ...(a.spec?.objects ?? [])]) if (x.library) ids.push(x.library);
     if (a.src && byFile.has(path.resolve(a.src))) ids.push(byFile.get(path.resolve(a.src)));
+    for (const id of a.credits?.library ?? []) ids.push(id);   // e.g. GLBs inside a Blender scene
   }
   return [...new Set(ids)];
 }
@@ -41,6 +42,8 @@ export function jobCredits(job, lib) {
     const src = sp.basemap?.source;
     if (src === 'eox' || src === 'eox2021') lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
     if (sp.basemap && !src) lines.add('Map relief: Natural Earth (public domain) - naturalearthdata.com');
+    if (a.credits?.eox) lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
+    if (a.credits?.osm) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
     if (sp.osm?.length || sp.osmUsed) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
   }
   if ((job.audio ?? []).some((a) => /gen-voice-/.test(a.file ?? ''))) notes.push('Voice is AI-generated (Gemini TTS): tick "altered or synthetic content" in YouTube Studio if it sounds like a real person.');

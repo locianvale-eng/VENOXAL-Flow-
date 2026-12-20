@@ -135,7 +135,11 @@ scenes.forEach((s, i) => {
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
     if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 24 }); }
-    v = { type: 'video', file: mp4 };
+    const objs = v.spec.objects ?? [];
+    // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
+    const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
+      eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+    v = { type: 'video', file: mp4, credits };
   }
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
@@ -144,6 +148,7 @@ scenes.forEach((s, i) => {
   else if (v.type === 'title') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: { theme: v.theme ?? 'dark', items: [{ kind: 'title', t: 0, text: v.text ?? '', sub: v.sub, rect: [0.06, 0.3, 0.88, 0.4] }] } };
   else if (v.library) asset = { id, library: v.library, duration: dur };
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
+  if (v.credits) asset.credits = v.credits;
   j.assets[id] = asset;
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });

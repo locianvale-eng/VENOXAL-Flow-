@@ -315,6 +315,8 @@ def build_water(o):
     ob.location = (0, 0, WATER_LEVEL)
     m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
+    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.3)   # less mirror-white at grazing angles
+    except Exception: pass
     # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
     deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep

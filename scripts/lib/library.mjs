@@ -4,11 +4,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 export const TYPES = ['image', 'video', 'audio', 'model3d', 'map'];
-const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'] };
+const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'] };
 
 /** Licence safety. risk: none (no conditions) | attribution (must credit) | share-alike | blocked (NC/ND/unknown). */
 export function classifyLicense(slug) {
   const s = String(slug || '').toLowerCase().replace(/^cc[ -]/, '').replace(/\s+/g, '-');
+  const v = s.replace(/-\d+(\.\d+)*$/, '').replace(/-international$/, '');   // "CC-BY-4.0", "CC0 1.0" -> by, cc0
+  if (v !== s) return classifyLicense(v);
   if (['cc0', '0', 'pdm', 'publicdomain', 'public-domain', 'pixabay', 'pexels', 'polyhaven', 'ai-generated'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
   if (s === 'by') return { risk: 'attribution', commercial_ok: true, attribution_required: true };
   if (s === 'by-sa') return { risk: 'share-alike', commercial_ok: true, attribution_required: true };
