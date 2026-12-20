@@ -4,6 +4,7 @@
  *   await window.venoxal.frame(t)    -> draws timeline time `t` (seconds), returns PNG data URL
  * Frame-by-frame (not real time), so output is deterministic and independent of machine speed.
  */
+import { prepareFx } from '../engine/fxRenderer';
 import { clipSourceTime, camMotionPx } from '../engine/clipFx';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
@@ -74,6 +75,7 @@ async function setup(job: RenderJob, scale = 1) {
       const keys = tileKeys(a, width, height);
       if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
     }
+    if (a.kind === 'procedural-fx' && a.spec) await prepareFx(a.spec as never);
     if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
     const el = ensureMediaLoaded(a, cache);
     if (el instanceof HTMLImageElement) await el.decode().catch(() => {});

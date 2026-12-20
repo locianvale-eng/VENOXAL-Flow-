@@ -198,7 +198,7 @@ export interface TextStyle {
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic' | 'procedural-3d' | 'image-seq';
+  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic' | 'procedural-3d' | 'procedural-fx' | 'image-seq';
   objectUrl?: string;
   duration: number;
   width?: number;

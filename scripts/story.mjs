@@ -126,6 +126,17 @@ scenes.forEach((s, i) => {
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });
 
+const fxEvents = [];
+// scene `fx`: overlay graphics (photo cards, arrow/circle/underline/box, spotlight) -> one overlay clip per scene on top of the picture
+const otrack = j.project.tracks.find((t) => t.type === 'overlay');
+scenes.forEach((s, i) => {
+  if (!s.fx?.length) return;
+  const id = `fx${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3);
+  resolveCues(s.fx, starts[i]);
+  j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items: s.fx } };
+  otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  for (const it of s.fx) { const t0 = starts[i] + (it.t ?? 0); fxEvents.push({ t: t0, kind: it.type === 'card' ? 'pop' : it.type === 'spotlight' ? 'move:s' : 'move:s' }); }
+});
 // scene transitions blend with the outgoing picture: the previous scene's clip runs on under the incoming one for the transition time
 vtrack.clips.forEach((c, k) => {
   if (!c.trans || k === 0) return;
@@ -188,7 +199,7 @@ if (story.sfx !== false) {
   const events = [];
   const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dissolve: 'move:s' };
   scenes.forEach((s, i) => { const tr = transOf(i, s); if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); events.push(...sceneEvents(s.visual, starts[i])); });
-  events.push(...overlayEvents);
+  events.push(...overlayEvents, ...fxEvents);
   const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1 });
   j.audio.push(...entries); sfxCount = entries.length;
 }

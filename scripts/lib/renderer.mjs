@@ -42,6 +42,13 @@ function sequenceFrames(a, id) {
   return { files: fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)), fps };
 }
 
+/** frames of a card video (png, <=640 px wide, cached) */
+function cardVideoFrames(file, fps) {
+  const st = fs.statSync(file), key = `card-${path.basename(file)}-${st.size}-${Math.round(st.mtimeMs)}-${fps}`.replace(/[^\w.-]/g, '_'), dir = path.join(root, 'library/media/seq', key);
+  if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) { fs.mkdirSync(dir, { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `fps=${fps},scale='min(640,iw)':-2`, path.join(dir, 'f_%05d.png')], { stdio: 'inherit' }); }
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f));
+}
+
 /** opts.scale: 1 = full export size, 0.25 = quick preview. */
 export async function openJob(jobIn, { scale = 1 } = {}) {
   const job = JSON.parse(JSON.stringify(jobIn));
@@ -93,6 +100,18 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         if (!f || /^https?:|^data:|^\/__/.test(f)) return o;
         if (!fs.existsSync(f)) throw new Error(`3d model missing: ${f}`);
         files.push(path.resolve(f)); const { library, ...r2 } = o; return { ...r2, url: `/__files/${files.length - 1}${path.extname(f)}` };
+      }) };
+    }
+    if (a.kind === 'procedural-fx' && a.spec?.items?.some((it) => it.type === 'card')) {   // card images / videos -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      const serve = (f) => { if (/^https?:|^data:|^\/__/.test(f)) return f; if (!fs.existsSync(f)) throw new Error(`fx card: file missing: ${f}`); files.push(path.resolve(f)); return `/__files/${files.length - 1}${path.extname(f)}`; };
+      rest.spec = { ...a.spec, items: a.spec.items.map((it) => {
+        if (it.type !== 'card') return it;
+        let f = it.src ?? it.url; if (it.library) { const li = lib.get(it.library); if (!li) throw new Error(`fx card: library item "${it.library}" not found`); f = lib.filePath(li); }
+        if (!f) throw new Error('fx card needs src, url or library');
+        const { src, library, url, ...r2 } = it;
+        if (/\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)) return { ...r2, urls: cardVideoFrames(f, it.fps ?? 12).map(serve), fps: it.fps ?? 12 };
+        return { ...r2, url: serve(f) };
       }) };
     }
     assets[id] = { ...rest, id, name: a.name ?? id };

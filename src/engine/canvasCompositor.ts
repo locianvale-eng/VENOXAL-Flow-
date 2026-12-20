@@ -7,6 +7,7 @@ import { renderGeoScene, type GeoSpec } from './geoRenderer';
 import { imageFor, seqFrame, type SeqSpec } from './mapSprites';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evalCam, clipSourceTime } from './clipFx';
+import { renderFx, type FxSpec } from './fxRenderer';
 import { composeTransition, TRANS_DEFAULT_DUR } from './transitions';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
@@ -244,6 +245,8 @@ function renderVisualClip(
     renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
   } else if (asset.kind === 'procedural-3d' && asset.spec) {
     renderScene3D(ctx, width, height, asset.spec as Scene3DSpec, sourceTime);
+  } else if (asset.kind === 'procedural-fx' && asset.spec) {
+    renderFx(ctx, width, height, asset.spec as FxSpec, sourceTime, asset.duration);
   } else if (asset.kind === 'procedural-infographic' && asset.spec) {
     renderInfographic(ctx, width, height, asset.spec as InfoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {
