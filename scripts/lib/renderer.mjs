@@ -43,6 +43,24 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     if (a.kind === 'procedural-geo' && a.spec?.osm?.length) {   // inline OSM GeoJSON (library/osm/<name>.geojson) into the spec
       rest.spec = { ...(rest.spec ?? a.spec), osm: a.spec.osm.map((o) => { if (o.data) return o; const f = path.join(root, 'library/osm', `${o.file}.geojson`); if (!fs.existsSync(f)) throw new Error(`osm data missing: ${f}\nRun: node scripts/osm.mjs fetch ${o.file} --bbox W,S,E,N`); return { ...o, data: JSON.parse(fs.readFileSync(f, 'utf8')) }; }) };
     }
+    if (a.kind === 'procedural-geo' && (a.spec?.sprites?.length || a.spec?.inserts?.length)) {   // icons + georeferenced inserts -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      const serve = (f) => { if (!f || /^https?:|^data:|^\/__/.test(f)) return f; if (!fs.existsSync(f)) throw new Error(`geo: file missing: ${f}`); files.push(path.resolve(f)); return `/__files/${files.length - 1}${path.extname(f)}`; };
+      const libFile = (id) => { const it = lib.get(id); if (!it) throw new Error(`geo: library item "${id}" not found`); return lib.filePath(it); };
+      const spec2 = { ...(rest.spec ?? a.spec) };
+      spec2.sprites = (a.spec.sprites ?? []).map((sp) => { const { library, file, src, ...r2 } = sp; return { ...r2, url: serve(library ? libFile(library) : (file ?? src)) }; });
+      spec2.inserts = (a.spec.inserts ?? []).map((ins) => {
+        const { src, ...r2 } = ins; if (!src) return ins;
+        if (/%0?\d*d/.test(src)) {   // PNG sequence "/abs/seq_%04d.png": every existing frame, in order
+          const m = /%0?(\d*)d/.exec(src), pad = m[1] ? Number(m[1]) : 0, urls = [];
+          for (let i = Number(ins.startFrame ?? 0); ; i++) { const f = src.replace(m[0], String(i).padStart(pad, '0')); if (!fs.existsSync(f)) break; urls.push(serve(f)); }
+          if (!urls.length) throw new Error(`geo insert: no frames match ${src}`);
+          return { ...r2, urls };
+        }
+        return { ...r2, src: serve(src) };
+      });
+      rest.spec = spec2;
+    }
     if (a.kind === 'procedural-3d' && a.spec?.objects?.some((o) => o.library || (o.url && !/^https?:|^data:|^\/__/.test(o.url)))) {   // GLB files -> served URLs
       const lib = new Library(path.join(root, 'library'));
       rest.spec = { ...a.spec, objects: a.spec.objects.map((o) => {

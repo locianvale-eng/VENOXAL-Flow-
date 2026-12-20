@@ -10,7 +10,8 @@ import {
   geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
 } from 'd3-geo';
-import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, type OverlaySpec, type LL as OLL } from './mapOverlays';
+import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
+import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
 export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
@@ -34,7 +35,7 @@ export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number;
 export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
 export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
 export interface GeoTheme { water: string; land: string; border: string; highlight: string; text: string; graticule?: string }
-export interface GeoSpec extends OverlaySpec {
+export interface GeoSpec extends OverlaySpec, SpriteSpec {
   /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
   paper?: { t: number; dur?: number; until?: number };
   /** vertical band (fractions of the height) kept free of labels/pills for captions; default [0.6, 0.74] on portrait */
@@ -97,6 +98,7 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   }
   const bu = spec.basemap?.url;
   if (bu) { const im = new Image(); im.src = bu; baseImgs.set(bu, im); jobs.push(im.decode().catch(() => { throw new Error('geo: basemap image failed to load: ' + bu); })); }
+  jobs.push(prepareSprites(spec));
   return Promise.all(jobs).then(() => undefined);
 }
 
@@ -127,6 +129,7 @@ function tilesCamKeys(spec: GeoSpec) {
   return [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
 }
 /** camera samples for pre-downloading tiles (CLI): views every `dt` s over [0,duration]. */
+export { geoFrameReady } from './mapSprites';
 export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: number, dt = 0.1): View[] {
   const keys = tilesCamKeys(spec), out: View[] = [];
   for (let t = 0; t <= duration + 1e-6; t += dt) out.push(makeView(cameraAtKeys(keys, t), W, H));
@@ -234,6 +237,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
   if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
+  if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.cam.zoom, width, height);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land
@@ -295,6 +299,14 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       labels.push({ text, polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
     }
   }
+
+  if (spec.areas?.length) drawAreas(ctx, proj, spec.areas, t, px, width, height, (ar) => {
+    if (ar.polygon) { const pg = ar.polygon as any[]; return (Array.isArray(pg[0]?.[0]) ? pg : [pg]) as OLL[][]; }
+    const hit = ar.country ? findCountry(ar.country, cam.zoom > 2.2 ? 'high' : 'low') : null;
+    if (!hit) throw new Error(`geo: area needs polygon or a known country (got "${ar.country}")`);
+    const g = hit.feature.geometry as { type: string; coordinates: any };
+    return (g.type === 'Polygon' ? g.coordinates : g.coordinates.flat()) as OLL[][];
+  }, tiled ? getLandMask() : null);
 
   // terrain-preserving tints, paper-map crossfade, clouds
   if (spec.tints?.length) drawTints(ctx, proj, spec.tints, t, width, height, (tn) => {
@@ -372,6 +384,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
+  if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
+  if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT);
 
   // free labels
   for (const l of spec.labels ?? []) {
@@ -384,5 +398,6 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     ctx.lineWidth = size * 0.28; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.strokeText(l.text, xy[0], xy[1] - (1 - a) * 10 * px);
     ctx.fillStyle = l.color ?? theme.text; ctx.fillText(l.text, xy[0], xy[1] - (1 - a) * 10 * px); ctx.restore();
   }
+    if (spec.atmosphere) drawAtmosphere(ctx, spec.atmosphere, t, width, height, view ? view.sinP : 0);
   ctx.restore();
 }

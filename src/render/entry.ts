@@ -11,7 +11,7 @@ import '@fontsource/montserrat/800.css';
 import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
-import { prepareGeoSpec, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
@@ -81,6 +81,15 @@ async function setup(job: RenderJob, scale = 1) {
 }
 
 async function draw(t: number) {
+  // sequence inserts (Blender renders): decode the frame needed now before the synchronous draw
+  for (const track of project.tracks) {
+    if (!track.visible) continue;
+    for (const clip of track.clips) {
+      if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
+      const asset = assets[clip.assetId];
+      if (asset?.kind === 'procedural-geo' && (asset.spec as { inserts?: unknown[] } | undefined)?.inserts?.length) await geoFrameReady(asset.spec as never, Math.max(0, t - clip.startTime));
+    }
+  }
   // Seek every active video clip exactly, then draw.
   for (const track of project.tracks) {
     if (!track.visible) continue;

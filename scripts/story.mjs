@@ -77,6 +77,7 @@ for (let i = 1; i < starts.length; i++) {
   if (prev && next) starts[i] = +((prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
+if (scenes.at(-1).duration) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 // ---- job ----
