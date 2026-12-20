@@ -7,6 +7,7 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { validateJob } from './validate.mjs';
+import { Library, resolveJobAssets } from './lib/library.mjs';
 
 const [jobFile, outFile] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : undefined; };
@@ -14,6 +15,7 @@ if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.js
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const job = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+resolveJobAssets(job, new Library(path.join(root, 'library')));
 const errs = validateJob(job);
 if (errs.length) { console.error('INVALID job:\n- ' + errs.join('\n- ')); process.exit(1); }
 

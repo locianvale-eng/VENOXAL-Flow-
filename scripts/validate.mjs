@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Validates a Venoxal job file: { project, assets?, audio? }.  Usage: node scripts/validate.mjs job.json
 import fs from 'node:fs';
+import path from 'node:path';
+import { Library, resolveJobAssets } from './lib/library.mjs';
 export function validateJob(job) {
   const errs = [];
   const p = job?.project;
@@ -31,7 +33,9 @@ export function validateJob(job) {
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const f = process.argv[2];
   if (!f) { console.error('usage: node scripts/validate.mjs job.json'); process.exit(2); }
-  const errs = validateJob(JSON.parse(fs.readFileSync(f, 'utf8')));
+  const job = JSON.parse(fs.readFileSync(f, 'utf8'));
+  try { resolveJobAssets(job, new Library(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'library'))); } catch (e) { console.error('INVALID:\n- ' + e.message); process.exit(1); }
+  const errs = validateJob(job);
   if (errs.length) { console.error('INVALID:\n- ' + errs.join('\n- ')); process.exit(1); }
   console.log('OK');
 }

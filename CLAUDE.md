@@ -27,6 +27,23 @@ Speed: ~6 s of render per second of 1080p video (frame-by-frame, deterministic, 
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - `audio` clips inside the project are not mixed yet — pass audio via the top-level `audio` array.
 - 3D scene (three.js) is not rendered headlessly yet; the 2D shrine scene is.
-- No library / asset fetchers yet (see PLAN.md phases 3-4).
+- Fetchers need network access to each source's host (blocked in the cloud sandbox; run on a machine with internet).
+
+## Asset library (library/)
+Index `library/index.json` (committed), files in `library/media/` (gitignored — big files stay out of git).
+```
+node scripts/library.mjs fetch pixabay "mount everest" --type video --limit 5     # list candidates
+node scripts/library.mjs fetch pixabay "mount everest" --type video --pick 1,2    # download + record licence
+node scripts/library.mjs search everest          # find what we already have
+node scripts/library.mjs add my.png --type image --title "..." --license cc0 --source "self-made"
+node scripts/library.mjs verify                  # must pass before publishing a video
+node scripts/library.mjs credits job.json        # attribution lines for the YouTube description
+```
+Sources: pixabay, pexels, freesound (free keys), openverse, polyhaven (no key; Poly Haven = CC0 3D models).
+Use in a job: `"assets": { "bg": { "id": "bg", "library": "pixabay-i123" } }` (kind/src filled in automatically).
+Rules: NC / ND / unknown licences are refused; share-alike is hidden unless `--all` / `--allow-sa`; CC-BY items need the credit line.
+
+## Free API keys (put in `.env`, never commit)
+`PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY` (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply).
 
 Do not commit API keys; `.env*` is gitignored.

@@ -1,0 +1,60 @@
+import { test, expect } from 'bun:test';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { Library, classifyLicense, resolveJobAssets } from './lib/library.mjs';
+import { sources } from './lib/sources.mjs';
+
+const tmp = () => new Library(fs.mkdtempSync(path.join(os.tmpdir(), 'lib-')));
+const fake = (map) => async (url) => { const k = Object.keys(map).find((m) => url.includes(m)); return { ok: !!k, status: k ? 200 : 404, json: async () => map[k] }; };
+
+test('licence classification', () => {
+  expect(classifyLicense('cc0').risk).toBe('none');
+  expect(classifyLicense('CC BY').risk).toBe('attribution');
+  expect(classifyLicense('by-sa').risk).toBe('share-alike');
+  for (const l of ['by-nc', 'by-nd', 'by-nc-sa', 'mystery', '']) expect(classifyLicense(l).commercial_ok).toBe(false);
+});
+
+test('add / search / verify / credits / blocked licence', () => {
+  const lib = tmp();
+  lib.add({ id: 'a', type: 'image', title: 'Red torii gate', file: 'media/image/a.jpg', license: 'cc0', source: 'test', tags: ['japan'] }, Buffer.from('x'));
+  lib.add({ id: 'b', type: 'audio', title: 'Rain', file: 'media/audio/b.mp3', license: 'by', source: 'test', creator: 'Ann', attribution: '"Rain" by Ann (CC BY)' }, Buffer.from('y'));
+  lib.add({ id: 'c', type: 'image', title: 'SA pic', file: 'media/image/c.jpg', license: 'by-sa', source: 'test', attribution: 'c' }, Buffer.from('z'));
+  expect(() => lib.add({ id: 'd', type: 'image', file: 'media/image/d.jpg', license: 'by-nc', source: 't' }, Buffer.from('q'))).toThrow(/not safe/);
+  expect(lib.search('torii').map((i) => i.id)).toEqual(['a']);
+  expect(lib.search('sa pic').length).toBe(0);                       // share-alike hidden by default
+  expect(lib.search('sa pic', { safe: false }).length).toBe(1);
+  expect(lib.credits(['a', 'b'])).toEqual(['"Rain" by Ann (CC BY)']); // cc0 needs none
+  expect(lib.verify()).toEqual([]);
+  fs.writeFileSync(lib.filePath(lib.get('a')), 'tampered');
+  fs.rmSync(lib.filePath(lib.get('b')));
+  expect(lib.verify().join('|')).toMatch(/a: file changed.*b: file missing/);
+  expect(new Library(lib.root).items.length).toBe(3);                // persisted
+});
+
+test('resolveJobAssets maps library ids to files', () => {
+  const lib = tmp();
+  lib.add({ id: 'pic', type: 'image', title: 't', file: 'media/image/pic.png', license: 'pexels', source: 'pexels' }, Buffer.from('p'));
+  const job = { assets: { bg: { id: 'bg', library: 'pic' } } };
+  expect(resolveJobAssets(job, lib)).toEqual(['pic']);
+  expect(job.assets.bg.src).toBe(lib.filePath(lib.get('pic'))); expect(job.assets.bg.kind).toBe('image');
+  expect(() => resolveJobAssets({ assets: { x: { library: 'nope' } } }, lib)).toThrow(/not found/);
+});
+
+test('pixabay + pexels normalisation, key required', async () => {
+  const env = { PIXABAY_API_KEY: 'k', PEXELS_API_KEY: 'k' };
+  const px = await sources.pixabay({ query: 'map', limit: 1 }, { env, f: fake({ 'pixabay.com/api/?': { hits: [{ id: 7, pageURL: 'p', tags: 'map, world', largeImageURL: 'https://x/a.jpg', imageWidth: 10, imageHeight: 5, user: 'u' }] } }) });
+  expect(px[0]).toMatchObject({ id: 'pixabay-i7', license: 'pixabay', type: 'image', tags: ['map', 'world'] });
+  const pv = await sources.pixabay({ query: 'map', type: 'video', limit: 1 }, { env, f: fake({ '/api/videos/': { hits: [{ id: 3, pageURL: 'p', tags: 'a', user: 'u', duration: 9, videos: { large: { url: 'https://x/v.mp4', width: 1920, height: 1080 } } }] } }) });
+  expect(pv[0]).toMatchObject({ type: 'video', download_url: 'https://x/v.mp4', duration: 9 });
+  const pe = await sources.pexels({ query: 'sea', type: 'video', limit: 1 }, { env, f: fake({ 'videos/search': { videos: [{ id: 1, url: 'u', user: { name: 'N' }, duration: 5, video_files: [{ file_type: 'video/mp4', link: 'https://x/s.mp4', width: 1280, height: 720 }, { file_type: 'video/mp4', link: 'https://x/b.mp4', width: 1920, height: 1080 }] }] } }) });
+  expect(pe[0].download_url).toBe('https://x/b.mp4');
+  await expect(sources.pixabay({ query: 'x' }, { env: {}, f: fake({}) })).rejects.toThrow(/PIXABAY_API_KEY/);
+});
+
+test('openverse, polyhaven, freesound normalisation', async () => {
+  const ov = await sources.openverse({ query: 'cat' }, { f: fake({ 'v1/images': { results: [{ id: 'i', title: 'Cat', url: 'https://x/c.jpg', foreign_landing_url: 'l', creator: 'C', license: 'by', license_url: 'lu', attribution: 'A', tags: [{ name: 'cat' }], width: 1, height: 2 }] } }) });
+  expect(ov[0]).toMatchObject({ id: 'openverse-i', license: 'by', attribution: 'A', tags: ['cat'] });
+  const ph = await sources.polyhaven({ query: 'chair' }, { f: fake({ 'assets?t=models': { old_chair: { name: 'Old Chair', categories: ['furniture'], tags: [] }, rock: { name: 'Rock', categories: [], tags: [] } }, 'files/old_chair': { gltf: { '1k': { gltf: { url: 'https://x/old_chair.gltf', include: { 'textures/d.jpg': { url: 'https://x/d.jpg' } } } } } } }) });
+  expect(ph.length).toBe(1); expect(ph[0].license).toBe('cc0'); expect(ph[0].download_files.map((f) => f.path)).toEqual(['old_chair.gltf', 'textures/d.jpg']);
+  const fs2 = await sources.freesound({ query: 'rain' }, { env: { FREESOUND_API_KEY: 'k' }, f: fake({ 'search/text': { results: [{ id: 5, name: 'Rain', url: 'u', username: 'U', duration: 3, tags: [], license: 'http://creativecommons.org/publicdomain/zero/1.0/', previews: { 'preview-hq-mp3': 'https://x/r.mp3' } }] } }) });
+  expect(fs2[0]).toMatchObject({ license: 'cc0', download_url: 'https://x/r.mp3' });
+});
