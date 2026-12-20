@@ -1,0 +1,262 @@
+{
+ "project": {
+  "id": "proj_shrine_01",
+  "title": "Geo demo - India",
+  "duration": 6,
+  "activeFilterPreset": "anime-vivid",
+  "filterIntensity": 0,
+  "adjustments": {
+   "exposure": 15,
+   "contrast": 12,
+   "saturation": 24,
+   "highlights": -8,
+   "shadows": 5,
+   "temperature": 18,
+   "sharpen": 10
+  },
+  "effects": {
+   "blur": 0,
+   "glow": 0,
+   "glitch": 0,
+   "vignette": 0,
+   "grain": 0
+  },
+  "chromaKey": {
+   "enabled": false,
+   "keyColor": "#00D26A",
+   "similarity": 35,
+   "smoothness": 15
+  },
+  "scene3D": {
+   "lightingMood": "golden-dusk",
+   "cameraPreset": "hero",
+   "sunElevation": 28,
+   "fogDensity": 35,
+   "autoOrbit": false,
+   "props": [
+    {
+     "id": "prop_torii_hero",
+     "kind": "torii-gate",
+     "name": "Torii Gate",
+     "visible": true,
+     "x": 0,
+     "y": 0,
+     "z": -0.4,
+     "scale": 1,
+     "rotationY": 0,
+     "accentColor": "#C84B31"
+    },
+    {
+     "id": "prop_lantern_left",
+     "kind": "stone-lantern",
+     "name": "Stone Lantern",
+     "visible": true,
+     "x": -2.15,
+     "y": 0,
+     "z": 1.1,
+     "scale": 0.9,
+     "rotationY": 18,
+     "accentColor": "#FFB347"
+    },
+    {
+     "id": "prop_katana_right",
+     "kind": "katana-stand",
+     "name": "Katana Stand",
+     "visible": true,
+     "x": 1.85,
+     "y": 0,
+     "z": 1.25,
+     "scale": 1,
+     "rotationY": -22,
+     "accentColor": "#E2E8F0"
+    }
+   ]
+  },
+  "exportSettings": {
+   "resolution": "720p",
+   "frameRate": 24,
+   "aspectRatio": "9:16",
+   "format": "MP4",
+   "bitrateMbps": 18,
+   "codec": "H.264"
+  },
+  "preferences": {
+   "autoSave": true,
+   "hardwareAcceleration": true,
+   "smartHdr": false,
+   "showGridLines": false
+  },
+  "updatedAt": 1797763079948,
+  "tracks": [
+   {
+    "id": "track_video_main",
+    "type": "video",
+    "label": "3D Video/Main",
+    "subtitle": "Scene_3D_Shrine",
+    "locked": false,
+    "visible": true,
+    "clips": [
+     {
+      "id": "clip_geo",
+      "trackId": "track_video_main",
+      "assetId": "geo",
+      "name": "Geo",
+      "kind": "video",
+      "startTime": 0,
+      "duration": 6,
+      "mediaOffset": 0,
+      "sourceDuration": 10,
+      "speed": 1,
+      "speedCurvePreset": "none",
+      "speedCurve": [],
+      "opacity": 1,
+      "blendMode": "source-over",
+      "volume": 1,
+      "muted": false,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "transitionIn": "none",
+      "transitionOut": "none",
+      "transitionDuration": 0.6,
+      "keyframes": []
+     }
+    ]
+   },
+   {
+    "id": "track_overlay_vfx",
+    "type": "overlay",
+    "label": "Overlay/VFX",
+    "subtitle": "VFX_Petals_Overlay",
+    "locked": false,
+    "visible": true,
+    "clips": []
+   },
+   {
+    "id": "track_text_subtitles",
+    "type": "text",
+    "label": "Text/Subtitles",
+    "subtitle": "Text_Title_01",
+    "locked": false,
+    "visible": true,
+    "clips": []
+   },
+   {
+    "id": "track_audio_music",
+    "type": "audio",
+    "label": "Audio/Music",
+    "subtitle": "Audio_BGM_Epic",
+    "locked": false,
+    "visible": true,
+    "muted": false,
+    "clips": []
+   },
+   {
+    "id": "track_camera_ai",
+    "type": "camera",
+    "label": "Camera/AI",
+    "subtitle": "Camera_Pan",
+    "locked": false,
+    "visible": true,
+    "clips": [],
+    "cameraNodes": [
+     {
+      "id": "cam_0",
+      "time": 0,
+      "value": 0.55
+     },
+     {
+      "id": "cam_1",
+      "time": 3.5,
+      "value": 0.32
+     },
+     {
+      "id": "cam_2",
+      "time": 9,
+      "value": 0.72
+     },
+     {
+      "id": "cam_3",
+      "time": 15.5,
+      "value": 0.48
+     }
+    ]
+   }
+  ]
+ },
+ "assets": {
+  "geo": {
+   "id": "geo",
+   "name": "Geo scene",
+   "kind": "procedural-geo",
+   "duration": 6,
+   "spec": {
+    "projection": "naturalEarth",
+    "theme": "paper",
+    "camera": [
+     {
+      "t": 0,
+      "center": [
+       -20,
+       50
+      ],
+      "zoom": 3.6,
+      "pitch": 0,
+      "bearing": 0
+     },
+     {
+      "t": 2.5,
+      "center": [
+       -63,
+       45
+      ],
+      "zoom": 6.5,
+      "pitch": 40,
+      "bearing": 15,
+      "ease": "kick",
+      "dur": 1.8,
+      "drift": {
+       "zoom": 0.05
+      }
+     },
+     {
+      "t": 5.5,
+      "center": [
+       -63.57,
+       44.65
+      ],
+      "zoom": 12.2,
+      "pitch": 45,
+      "bearing": -25,
+      "ease": "kick",
+      "dur": 2.0
+     }
+    ],
+    "countries": [
+     {
+      "name": "Canada",
+      "t": 1.0,
+      "color": "#c0392b",
+      "label": true
+     }
+    ],
+    "routes": [],
+    "pins": [
+     {
+      "at": [
+       -63.57,
+       44.65
+      ],
+      "t": 4.5,
+      "label": "Halifax"
+     }
+    ],
+    "basemap": {
+     "source": "eox",
+     "maxZoom": 13,
+     "sat": 1.15,
+     "contrast": 1.1
+    }
+   }
+  }
+ }
+}

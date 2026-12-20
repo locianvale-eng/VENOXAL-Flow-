@@ -6,6 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+library/media/
+inspect/
+library/tiles/
+library/osm/
 server.js
 exports/
 .venoxal-headless/

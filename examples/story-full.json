@@ -1,0 +1,41 @@
+{
+  "title": "Full feature demo: tilted satellite flight, glow border, icons, GLB walker, auto SFX",
+  "aspect": "9:16", "resolution": "1080p", "fps": 30,
+  "_voice": "For a real voice add  \"voice\": \"gemini\"  (needs GEMINI_API_KEY in ~/.venoxal/keys/gemini): story.mjs then writes the wav + words.json (faster-whisper) and syncs captions to real word times. Without it, word times are estimated from the text.",
+  "sfx": true,
+  "captions": { "maxWords": 4, "y": 66 },
+  "scenes": [
+    { "narration": "Far out in the Atlantic lies Nova Scotia, a long green peninsula of Canada.",
+      "visual": { "type": "geo", "spec": {
+        "basemap": { "source": "eox", "maxZoom": 13, "sat": 1.15, "contrast": 1.1 },
+        "atmosphere": { "vignette": 0.35, "grain": 0.1, "sky": { "top": "#a9c8ea", "strength": 0.45 } },
+        "camera": [
+          { "t": 0, "center": [-30, 48], "zoom": 3.4 },
+          { "t": 3.4, "center": [-63.2, 45.2], "zoom": 6.6, "pitch": 42, "bearing": 12, "ease": "kick", "dur": 2.2 }],
+        "countries": [{ "name": "Canada", "t": 1.2, "color": "#e74c3c", "alpha": 0.4, "label": true, "wipe": "left" }],
+        "glowLines": [{ "points": [[-64.35, 45.95], [-64.1, 45.7], [-64.0, 45.45], [-63.85, 45.3]], "t": 2.4, "dur": 1.0, "color": "#ffd60a", "widthM": 9000, "glow": 1, "tip": true }],
+        "sprites": [{ "src": "examples/assets/ship.png", "path": [{ "t": 1.5, "at": [-52, 46.2] }, { "t": 5, "at": [-61, 44.4] }], "t": 1.5, "size": 110, "heading": false, "label": "Ship" }]
+      } } },
+    { "narration": "Its capital, Halifax, guards one of the deepest natural harbours in the world.",
+      "visual": { "type": "geo", "spec": {
+        "basemap": { "source": "eox", "maxZoom": 13, "sat": 1.15, "contrast": 1.1 },
+        "atmosphere": { "vignette": 0.35, "grain": 0.1 },
+        "camera": [
+          { "t": 0, "center": [-63.3, 45.0], "zoom": 8.2, "pitch": 45, "bearing": 10 },
+          { "t": 3.2, "center": [-63.55, 44.64], "zoom": 12, "pitch": 50, "bearing": -25, "ease": "kick", "dur": 2.2 }],
+        "areas": [{ "polygon": [[-63.72, 44.72], [-63.46, 44.72], [-63.46, 44.58], [-63.72, 44.58]], "style": "hatch", "colors": ["#ffd60a", "rgba(255,255,255,0)"], "t": 1.0, "edge": "#ffd60a" }],
+        "pins": [{ "at": [-63.57, 44.65], "t": 2.2, "label": "Halifax" }],
+        "callouts": [{ "at": [-63.57, 44.65], "title": "Harbour depth", "value": "~ 24 m", "t": 3.6 }]
+      } } },
+    { "narration": "And in that harbour sits McNabs Island, where a lone walker crosses the shore.", "duration": 6.5,
+      "visual": { "type": "geo", "spec": {
+        "basemap": { "source": "eox", "maxZoom": 13, "sat": 1.15, "contrast": 1.1 },
+        "atmosphere": { "vignette": 0.3, "grain": 0.1 },
+        "camera": [
+          { "t": 0, "center": [-63.55, 44.62], "zoom": 12, "pitch": 45, "bearing": -25 },
+          { "t": 3.0, "center": [-63.519, 44.599], "zoom": 17.2, "pitch": 50, "bearing": 20, "ease": "kick", "dur": 2.6 }],
+        "inserts": [{ "bbox": [-63.5225, 44.5965, -63.5155, 44.6015], "src": "examples/assets/island.png", "fadeZoom": [14.5, 16.2] }],
+        "models": [{ "file": "examples/assets/walker.glb", "path": [{ "t": 3.4, "at": [-63.521, 44.5992] }, { "t": 6.3, "at": [-63.517, 44.599] }], "t": 3.4, "sizeM": 22, "animSpeed": 2.2 }]
+      } } }
+  ]
+}

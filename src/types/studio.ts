@@ -126,7 +126,10 @@ export type TextAnimation =
   | 'word-by-word'
   | 'bounce'
   | 'glow'
-  | 'wipe';
+  | 'wipe'
+  | 'karaoke'
+  | 'slide-left'
+  | 'count';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -186,6 +189,8 @@ export interface ChromaKeySettings {
 
 export interface TextStyle {
   content: string;
+  /** karaoke captions sharing a group get ONE font size for the whole video; a phrase shrinks only if it cannot fit at that size */
+  fitGroup?: string;
   fontFamily: string;
   /** CSS weight; 700 when unset. */
   fontWeight?: number;
@@ -199,12 +204,19 @@ export interface TextStyle {
   strokeWidth?: number; // 0 to 8 px
   textAlign?: 'left' | 'center' | 'right';
   animation: TextAnimation;
+  /** typewriter speed (characters per second); count animation: start value / duration; pill = fully rounded background (year badges) */
+  typeCps?: number; countFrom?: number; countDur?: number; pill?: boolean;
+  /** karaoke captions: absolute timeline seconds per word */
+  words?: { text: string; start: number; end: number }[];
+  highlightColor?: string;
+  /** max text width as % of the frame (default 90; 9:16 captions use 76 so they stay left of the Shorts button rail) */
+  maxWidth?: number;
 }
 
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio';
+  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic' | 'procedural-3d' | 'procedural-fx' | 'image-seq';
   objectUrl?: string;
   duration: number;
   width?: number;
@@ -212,6 +224,8 @@ export interface MediaAsset {
   waveform?: number[];
   thumbnails?: string[];
   audioStyle?: ProceduralAudioStyle;
+  /** Scene description for procedural scene kinds (e.g. 'procedural-geo' -> GeoSpec in engine/geoRenderer.ts). */
+  spec?: unknown;
 }
 
 export interface TimelineClip {
@@ -242,6 +256,12 @@ export interface TimelineClip {
   transitionOut: TransitionType;
   transitionDuration: number; // seconds
   keyframes: KeyframeTransform[];
+  /** Ken Burns camera on the clip: [{t (clip seconds), zoom (1=fit), x, y (% of frame), rot (deg), ease}] — see engine/clipFx.ts */
+  cam?: { t: number; zoom?: number; x?: number; y?: number; rot?: number; ease?: 'linear' | 'in' | 'out' | 'inOut' | 'kick' }[];
+  /** source-time map [{t (clip seconds), src (media seconds)}]: speed ramps, freeze frames, reverse */
+  remap?: { t: number; src: number }[];
+  /** transition into this clip: see engine/transitions.ts (type, direction, flash colour ...) */
+  trans?: { type: string; dur?: number; dir?: 'left' | 'right' | 'up' | 'down'; color?: string; softness?: number };
   textStyle?: TextStyle;
   waveform?: number[];
 }

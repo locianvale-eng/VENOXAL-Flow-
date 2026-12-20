@@ -1,0 +1,15 @@
+{
+  "title": "Halifax sample (word-synced)",
+  "aspect": "9:16", "resolution": "720p", "fps": 30,
+  "scenes": [
+    { "narration": "Why does Canada send Boston a giant tree every year? It all starts in the city of Halifax.",
+      "visual": { "type": "geo", "spec": {
+        "basemap": { "source": "eox", "maxZoom": 13, "sat": 1.15, "contrast": 1.1 },
+        "camera": [
+          { "t": 0, "center": [-20, 50], "zoom": 3.6 },
+          { "t": 2.6, "center": [-63, 45], "zoom": 6.5, "pitch": 40, "bearing": 15, "ease": "kick", "dur": 1.8 },
+          { "t": 5.6, "center": [-63.57, 44.65], "zoom": 12, "pitch": 45, "bearing": -25, "ease": "kick", "dur": 2.0 }],
+        "countries": [{ "name": "Canada", "t": { "word": "Canada" }, "color": "#c0392b", "label": true }],
+        "pins": [{ "at": [-63.57, 44.65], "t": { "word": "Halifax" }, "label": "Halifax" }] } } }
+  ]
+}
