@@ -43,6 +43,6 @@ The engine modules have no React dependencies, so they are the place to add unit
 
 ## Known limitations
 
-- Export needs a browser with WebCodecs (recent Chrome, Edge or Safari). GIF is capped at 15 fps and 960 px.
+- Export needs a browser with WebCodecs (a current Chrome, Edge, Safari or Firefox). GIF is capped at 15 fps and 960 px.
 - The "AI Director" is rule-based; `@google/genai` and `express` are installed but not used yet.
 - Cloud Drive and Plugins are local to the browser.
