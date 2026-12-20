@@ -4,6 +4,7 @@
  * atmosphere finishing (vignette, film grain, sky tint). Pure functions of (spec, t, projection) -> deterministic.
  */
 import { backOut, type LL } from './mapOverlays';
+import { maskEdge, poolC } from './maskOps';
 
 type Proj = (p: LL) => [number, number] | null;
 type Resolve = (p: LL | string) => LL;
@@ -41,7 +42,9 @@ export interface Area {
   colors?: [string, string];
   /** hatch: stripe angle (deg) / spacing + line width (px). split: the dividing line angle (deg, 0 = vertical) */
   angle?: number; spacing?: number; width?: number;
-  alpha?: number; t?: number; dur?: number; hold?: number; clipToLand?: boolean; edge?: string; edgeWidth?: number;
+  alpha?: number; t?: number; dur?: number; hold?: number; clipToLand?: boolean; edge?: string; edgeWidth?: number; edgeAlpha?: number;
+  /** how it appears: grow (default, radial from the centre), wipe-left|right|up|down, fade, none */
+  reveal?: 'grow' | 'fade' | 'none' | 'wipe-left' | 'wipe-right' | 'wipe-up' | 'wipe-down';
 }
 export interface Insert {
   bbox: [number, number, number, number];            // [west, south, east, north] degrees
@@ -154,34 +157,71 @@ export function drawCallouts(ctx: CanvasRenderingContext2D, proj: Proj, list: Ca
 
 // ---------------------------------------------------------------- areas (hatch / split)
 /** stripes (and optional cross-stripes) drawn straight onto the already-clipped layer: no tiled pattern, so no seams */
-function stripes(lc: CanvasRenderingContext2D, a: Area, px: number, W: number, H: number) {
-  const sp = Math.max(4, (a.spacing ?? 16) * px), R = Math.hypot(W, H);
+function stripes(lc: CanvasRenderingContext2D, a: Area, k: number, W: number, H: number) {
+  // defaults tuned at 1080 px wide: thin lines (~3 px) every ~18 px, so the satellite texture shows through
+  const sp = Math.max(4, (a.spacing ?? 18) * k), R = Math.hypot(W, H);
   if (a.colors?.[1] && a.colors[1] !== 'rgba(255,255,255,0)') { lc.fillStyle = a.colors[1]; lc.fillRect(0, 0, W, H); }
-  lc.strokeStyle = a.colors?.[0] ?? '#ff3b30'; lc.lineWidth = (a.width ?? 5) * px; lc.lineCap = 'butt';
-  const pass = (ang: number) => { lc.save(); lc.translate(W / 2, H / 2); lc.rotate(ang); lc.beginPath(); for (let k = -R; k <= R; k += sp) { lc.moveTo(-R, k); lc.lineTo(R, k); } lc.stroke(); lc.restore(); };
+  lc.strokeStyle = a.colors?.[0] ?? '#ff3b30'; lc.lineWidth = Math.max(1, (a.width ?? 3) * k); lc.lineCap = 'butt';
+  const pass = (ang: number) => { lc.save(); lc.translate(W / 2, H / 2); lc.rotate(ang); lc.beginPath(); for (let y = -R; y <= R; y += sp) { lc.moveTo(-R, y); lc.lineTo(R, y); } lc.stroke(); lc.restore(); };
   const ang = ((a.angle ?? 45) * Math.PI) / 180; pass(ang); if (a.style === 'cross') pass(ang + Math.PI / 2);
 }
 let areaC: HTMLCanvasElement | null = null;
+let edgeC: HTMLCanvasElement | null = null;
+/** areas: hatch/cross/split/solid fill of a polygon, clipped to the real land (tile land mask) by default, a thin edge along the
+ *  CLIPPED shape (so it follows the coast, not the polygon over the sea), and a grow (radial from the centre) or wipe reveal. */
 export function drawAreas(ctx: CanvasRenderingContext2D, proj: Proj, areas: Area[], t: number, px: number, W: number, H: number, rings: (a: Area) => LL[][], landMask: HTMLCanvasElement | null) {
+  const k = W / 1080;
   for (const a of areas) {
-    const t0 = a.t ?? 0, dur = a.dur ?? 0.6; let al = smooth((t - t0) / Math.max(0.01, dur)); if (a.hold != null) al *= c01((t0 + dur + a.hold - t) / 0.4 + 0);
-    if (al <= 0) continue;
+    const t0 = a.t ?? 0, dur = a.dur ?? 0.8; const u = c01((t - t0) / Math.max(0.01, dur)); let al = a.reveal === 'fade' ? smooth(u) : 1; if (a.hold != null) al *= c01((t0 + dur + a.hold - t) / 0.4 + 0);
+    if (u <= 0 || al <= 0) continue;
     if (!areaC) areaC = document.createElement('canvas'); if (areaC.width !== W || areaC.height !== H) { areaC.width = W; areaC.height = H; }
     const lc = areaC.getContext('2d')!; lc.clearRect(0, 0, W, H);
     lc.beginPath();
     for (const ring of rings(a)) { let first = true; for (const p of ring) { const q = proj(p); if (!q) continue; if (first) { lc.moveTo(q[0], q[1]); first = false; } else lc.lineTo(q[0], q[1]); } lc.closePath(); }
-    const style = a.style ?? 'hatch';
-    if (style === 'solid') { lc.fillStyle = rgba(a.colors?.[0] ?? '#ff3b30', 1); lc.fill('evenodd'); }
+    // 1. shape mask = polygon (∩ land)
+    lc.fillStyle = '#fff'; lc.fill('evenodd');
+    const clip = landMask && (a.clipToLand ?? true);
+    if (clip) { lc.globalCompositeOperation = 'destination-in'; lc.drawImage(landMask!, 0, 0); lc.globalCompositeOperation = 'source-over'; }
+    // 2. edge of the clipped shape (before the pattern replaces the white)
+    const ew = (a.edgeWidth ?? 2) * k;
+    let edge: HTMLCanvasElement | null = null;
+    if (a.edge && ew > 0) {
+      const e = maskEdge(areaC, ew, 'areaEdge');
+      if (!edgeC) edgeC = document.createElement('canvas'); if (edgeC.width !== W || edgeC.height !== H) { edgeC.width = W; edgeC.height = H; }
+      const ec = edgeC.getContext('2d')!; ec.globalCompositeOperation = 'copy'; ec.drawImage(e, 0, 0); ec.globalCompositeOperation = 'source-in'; ec.fillStyle = a.edge; ec.fillRect(0, 0, W, H); ec.globalCompositeOperation = 'source-over';
+      edge = edgeC;
+    }
+    // 3. pattern inside the shape
+    const pc = poolC('areaPat', W, H), style = a.style ?? 'hatch';
+    if (style === 'solid') { pc.fillStyle = rgba(a.colors?.[0] ?? '#ff3b30', 1); pc.fillRect(0, 0, W, H); }
     else if (style === 'split') {
-      lc.fillStyle = '#000'; lc.fill('evenodd'); lc.globalCompositeOperation = 'source-in';
       const ang = ((a.angle ?? 0) * Math.PI) / 180, b = bbox(rings(a), proj), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, R = Math.hypot(W, H);
-      lc.save(); lc.translate(cx, cy); lc.rotate(ang);
-      lc.fillStyle = a.colors?.[0] ?? '#ff3b30'; lc.fillRect(-R, -R, R, 2 * R); lc.fillStyle = a.colors?.[1] ?? '#1e6ef2'; lc.fillRect(0, -R, R, 2 * R); lc.restore();
-      lc.globalCompositeOperation = 'source-over';
-    } else { lc.save(); lc.clip('evenodd'); stripes(lc, a, px, W, H); lc.restore(); }
-    if (a.edge) { lc.strokeStyle = a.edge; lc.lineWidth = (a.edgeWidth ?? 3) * px; lc.lineJoin = 'round'; lc.stroke(); }
-    if (landMask && (a.clipToLand ?? true)) { lc.globalCompositeOperation = 'destination-in'; lc.drawImage(landMask, 0, 0); lc.globalCompositeOperation = 'source-over'; }
-    ctx.save(); ctx.globalAlpha *= al * (a.alpha ?? 0.7); ctx.drawImage(areaC, 0, 0); ctx.restore();
+      pc.save(); pc.translate(cx, cy); pc.rotate(ang);
+      pc.fillStyle = a.colors?.[0] ?? '#ff3b30'; pc.fillRect(-R, -R, R, 2 * R); pc.fillStyle = a.colors?.[1] ?? '#1e6ef2'; pc.fillRect(0, -R, R, 2 * R); pc.restore();
+    } else stripes(pc, a, k, W, H);
+    lc.globalCompositeOperation = 'source-in'; lc.drawImage(pc.canvas, 0, 0);
+    lc.globalCompositeOperation = 'source-over';
+    lc.save(); lc.globalAlpha = a.alpha ?? 0.35; lc.globalCompositeOperation = 'copy'; lc.drawImage(areaC, 0, 0); lc.restore();
+    if (edge) { lc.save(); lc.globalAlpha = a.edgeAlpha ?? 0.9; lc.drawImage(edge, 0, 0); lc.restore(); }
+    // 4. reveal: grow (radial from the polygon centre, soft front) or wipe (left/right/up/down)
+    const rv = a.reveal ?? 'grow';
+    if (u < 1 && (rv === 'grow' || rv.startsWith('wipe'))) {
+      const b = bbox(rings(a), proj), x0 = Math.max(0, b[0]), y0 = Math.max(0, b[1]), x1 = Math.min(W, b[2]), y1 = Math.min(H, b[3]);
+      const e = smooth(u), soft = 60 * k;
+      let g: CanvasGradient;
+      if (rv === 'grow') {
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = Math.hypot(x1 - x0, y1 - y0) / 2 + soft, r = e * R;
+        g = lc.createRadialGradient(cx, cy, Math.max(0, r - soft), cx, cy, Math.max(1, r));
+      } else {
+        const d = rv.slice(5) || 'left', horiz = d === 'left' || d === 'right', rev = d === 'right' || d === 'down';
+        const len = horiz ? x1 - x0 : y1 - y0, pos = e * (len + soft);
+        const sx = horiz ? (rev ? x1 - pos : x0 + pos) : 0, sy = horiz ? 0 : (rev ? y1 - pos : y0 + pos), dx = horiz ? (rev ? soft : -soft) : 0, dy = horiz ? 0 : (rev ? soft : -soft);
+        g = lc.createLinearGradient(sx + dx, sy + dy, sx, sy);
+      }
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = g; lc.fillRect(0, 0, W, H); lc.globalCompositeOperation = 'source-over';
+    }
+    ctx.save(); ctx.globalAlpha *= al; ctx.drawImage(areaC, 0, 0); ctx.restore();
   }
 }
 function bbox(rs: LL[][], proj: Proj): [number, number, number, number] {

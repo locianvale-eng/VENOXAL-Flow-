@@ -19,7 +19,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "08787499adc730449c82951fbd6ef7aed029c230985709cc2a9f9b49cfd82ae1",
+      "sha256": "95fc0a9fc7099ddabba843b12a2a25845d493355b24d8b9a8d680e0bc22719ee",
       "added": "2026-12-20"
     },
     {
@@ -41,7 +41,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "d6806b438a2773aaf3a569b52303ae20e0ba2cec630c2753e5b1430ed61b4725",
+      "sha256": "01536e6d9ce91a9fd5947d0c9409c02d4e130047b144741dd20d1de2a1c14d86",
       "added": "2026-12-20"
     },
     {
@@ -63,7 +63,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "b6d22fbe0d5e988ece8cc27d5c96bc867f5370144d57a65d516082bbd5ec73b4",
+      "sha256": "b6d3f6a787883bdb3761e12a8d08677ae20c0c60fb132ea442eb936e52cf5bc0",
       "added": "2026-12-20"
     },
     {
@@ -170,7 +170,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "0b63b1515e72aea7924c11c6d2b8818d3fffd65181cc63b9d564a1f3be17f8f9",
+      "sha256": "a05de51dfe44984306ca1c0a1cf5c43c675dfaedaa91d03a9b8420242b7defc2",
       "added": "2026-12-20"
     },
     {
@@ -213,7 +213,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "35a5c31a9dbfc0bd9421d18900801861456fc4b227e279043616fa2191d7fe6b",
+      "sha256": "dbe000c3747f6795fce457101650487e04e128837820c6f31d43ccd73565d0b5",
       "added": "2026-12-20"
     },
     {
@@ -233,7 +233,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "cb8cb2a69047ef59e7c27d72ae69732b6e64a0b66858bdf9b462135cf0bfc979",
+      "sha256": "8932314b5abdf07fcb7bd788f99dbe585cc256e99b6f48a0d6fd6204c7d8301b",
       "added": "2026-12-20"
     }
   ]

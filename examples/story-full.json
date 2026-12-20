@@ -23,7 +23,7 @@
         "camera": [
           { "t": 0, "center": [-63.3, 45.0], "zoom": 8.2, "pitch": 45, "bearing": 10 },
           { "t": 3.2, "center": [-63.55, 44.64], "zoom": 12, "pitch": 50, "bearing": -25, "ease": "kick", "dur": 2.2 }],
-        "areas": [{ "polygon": [[-63.72, 44.72], [-63.46, 44.72], [-63.46, 44.58], [-63.72, 44.58]], "style": "hatch", "colors": ["#ffd60a", "rgba(255,255,255,0)"], "t": 1.0, "alpha": 0.5, "edge": "#ffd60a" }],
+        "areas": [{ "polygon": [[-63.72, 44.72], [-63.46, 44.72], [-63.46, 44.58], [-63.72, 44.58]], "style": "hatch", "colors": ["#ffd60a", "rgba(255,255,255,0)"], "t": 1.0, "edge": "#ffd60a" }],
         "pins": [{ "at": [-63.57, 44.65], "t": 2.2, "label": "Halifax" }],
         "callouts": [{ "at": [-63.57, 44.65], "title": "Harbour depth", "value": "~ 24 m", "t": 3.6 }]
       } } },

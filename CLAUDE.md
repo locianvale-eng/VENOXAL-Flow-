@@ -152,3 +152,8 @@ overridden with `--model` / `GEMINI_IMAGE_MODEL` / `GEMINI_TTS_MODEL` (Gemini mo
 `PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY` (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply), `GEMINI_API_KEY` (aistudio.google.com/apikey).
 
 Do not commit API keys; `.env*` is gitignored.
+
+## Part 3: map/caption fixes + real-place Blender (this round)
+- Offline test map: basemap `"source":"dem"` builds satellite-like tiles (hillshade, depth-shaded sea, REAL coastline) from public AWS Terrarium elevation tiles (`terrarium` source, also used by Blender `place`). Use it when tiles.maps.eox.at is blocked; final renders still use `eox`.
+- Country outline (A1): with `clipToLand` (default on tile maps) fill AND stroke/glow come from the polygon clipped to the land mask; the stroke is the edge of that clipped shape, so it sits on the real coast. The 50m polygon is first grown by `coastSlackM` (default 2500 m) so land it misses is still covered. Land mask: large water + straits/bays > ~20 px count as sea, ponds stay land.
+- Areas (A2): default `clipToLand:true`, hatch `spacing` 18 / `width` 3 (px at 1080 wide), `alpha` 0.35, `edge` is a thin line (`edgeWidth` 2) along the CLIPPED shape, `reveal: grow|wipe-left|wipe-right|wipe-up|wipe-down|fade|none` (default grow, `dur` 0.8).
