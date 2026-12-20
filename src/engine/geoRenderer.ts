@@ -6,7 +6,7 @@
 import { cameraAtKeys, makeView, projectLonLat, type View } from './mapCamera';
 import { renderTiles, getLandMask } from './tileRenderer';
 import { maskEdge, poolC } from './maskOps';
-import { visibleAnchor } from './labelAnchor';
+import { visibleAnchor, freeLabelSpot, polylineBoxes, type Box } from './labelAnchor';
 import {
   geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
@@ -357,13 +357,29 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
 
   // (country labels are placed first so pins/routes slide around them). Anchored at the pole of inaccessibility of the
   // VISIBLE part of the country; hidden until enough of it is on screen, then fades in.
+  // keep-out boxes (A3): glow lines and pins of this scene (their FULL extent, so a label never jumps when a line starts drawing)
+  const keepOut: Box[] = [...placed];
+  if (labels.length) {
+    for (const gl of spec.glowLines ?? []) {
+      const scr: [number, number][] = []; for (const q of gl.points) { const s2 = proj(resolvePoint(q as any)); if (s2) scr.push([s2[0], s2[1]]); }
+      if (gl.morph) for (const q of gl.morph.points) { const s2 = proj(resolvePoint(q as any)); if (s2) scr.push([s2[0], s2[1]]); }
+      keepOut.push(...polylineBoxes(scr, Math.max(12 * px, 36 * width / 1080)));   // halo reaches ~2.2x the line width
+    }
+    for (const pin of spec.pins ?? []) { const s2 = proj(resolvePoint(pin.at)); if (s2) keepOut.push({ x: s2[0] - 26 * px, y: s2[1] - 70 * px, w: 52 * px, h: 96 * px }); }
+    for (const r of spec.routes ?? []) { const scr: [number, number][] = []; for (const q of r.points) { const s2 = proj(resolvePoint(q)); if (s2) scr.push([s2[0], s2[1]]); } keepOut.push(...polylineBoxes(scr, 14 * px)); }
+  }
   for (const lb of labels) {
     const an = visibleAnchor(lb.polys, (p) => proj(p), width, height, 6 * px);
     if (!an) continue;
     const vis = Math.max(an.fracOfPoly, an.fracOfView * 1.4);          // big countries: judge against the screen
     const f = clamp01((vis - 0.12) / 0.12);                            // hidden below ~12-15 %, full at ~24 %
     if (f <= 0) continue;
-    pill(ctx, placed, lb.text, an.x, an.y + 24 * px, 28 * px, theme, lb.flag, lb.a * smooth(f), lb.accent);
+    const size = 28 * px; ctx.save(); ctx.font = `700 ${size}px ${FONT}`;
+    const pw = ctx.measureText(lb.text).width + size * 1.2 + (lb.flag ? size * 2.1 : 0), ph = size * 1.7; ctx.restore();
+    // pill(...) draws with its bottom at y, so its centre is y - ph/2; the anchor itself is centred 24 px*px lower than the pole
+    const spot = freeLabelSpot(an.ring, { x: an.x, y: an.y + 24 * px - ph / 2 }, pw, ph, keepOut, width, height);
+    pill(ctx, placed, lb.text, spot.x, spot.y + ph / 2, size, theme, lb.flag, lb.a * smooth(f), lb.accent);
+    keepOut.push(placed[placed.length - 1]);
   }
   // routes
   for (const r of spec.routes ?? []) {
