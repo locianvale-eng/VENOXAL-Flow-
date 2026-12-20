@@ -52,7 +52,7 @@ Each step is one commit. After each: `npm run lint`, `npm test`, `npm run build`
 2. **Toast.** `useToast()` returns `{ notice, showToast }`, plus a `<Toast notice={notice} />` component replacing `toastNode`.
 3. **Project history.** `useProjectHistory(initial)` owns `history` and `gestureSnapshotRef`. Everything else reads `project` and the four update functions from it. This is the spine the later hooks depend on, so it goes early.
 4. **Autosave.** `useAutosave(project)` owns `projects`, `setProjects` and `saveStatus`. Keep the 450 ms debounce.
-5. **Playback.** `usePlayback({ project, assets, activeView, mediaCache })` owns playback state, the audio engine ref and the rAF loop. The "stop playback when leaving the editor" effect moves here too.
+5. **Playback.** `usePlayback({ project, assets, activeView })` owns playback state, the audio engine ref and the rAF loop. The "stop playback when leaving the editor" effect moves here too.
 6. **Screens, simplest first.** Photo Studio, then Blender 3D, then Hub Shell, then Video Editor. Each screen gets exactly the values it uses today as props. Pass handlers through unchanged.
 7. **Handler hooks.** Project library, Drive bridge, media ingest, timeline actions, AI Director, shortcuts. These take `commitProject`, `showToast`, `setSelectedClipId` and similar as arguments.
 8. **Clean up `App.tsx`.** What remains is navigation state, the hook calls and the view switch.
@@ -61,8 +61,8 @@ Each step is one commit. After each: `npm run lint`, `npm test`, `npm run build`
 
 - **Hook order.** `App` returns early for each screen. Today every hook is called before the first `if (activeView === ...)`, so that is safe. Keep all hook calls in `App` (or in hooks it calls) above the view switch; screen components can have their own hooks.
 - **`useCallback` dependency lists.** Copy them exactly when moving. A handler that captured a value from `App` must now take it as an argument or read it from the hook that owns it.
-- **Refs shared across concerns.** `mediaCacheRef` is used by playback, export and ingest; create it once in `App` and pass it down. `pendingUploadModeRef` and `fileInputRef` stay together in `useMediaIngest`.
-- **`preGradingSnapshotRef`** is used by the filters/grading panel flow; keep it with the editor screen or timeline actions, not in history.
+- **Refs shared across concerns.** `mediaCacheRef` is read by both the preview canvas and the export screen; create it once in `App` and pass it to `VideoEditorScreen`. `pendingUploadModeRef` and `fileInputRef` stay together in `useMediaIngest`.
+- **`preGradingSnapshotRef`** is set in `handleSelectBottomTool` and read when the grading panel is cancelled; keep both sides together (the bottom-tool handler and the grading panel live in the editor screen), not in history.
 - **Non-callback handlers.** `handleFileChange`, `handleSelectBottomTool`, `handleAddTextClip`, `handleAddBuiltInAudio`, `handleReorderTrack` and `triggerImport` are recreated each render. Keep them that way during the move; wrapping them in `useCallback` is a separate change.
 - **`data-testid`s** (`video-editor-view`, `blender-3d-view`) must stay on the same elements.
 
