@@ -92,7 +92,17 @@ async function loadPipeline(modelId: string, onProgress?: (m: string) => void) {
 export async function transcribeAudio(samples16k: Float32Array, options: TranscribeOptions = {}): Promise<TranscriptResult> {
   const modelId = WHISPER_MODELS[options.model ?? 'base'];
   const started = performance.now();
-  const { asr, device } = await loadPipeline(modelId, options.onProgress);
+  let loadedModel: { asr: AsrPipeline; device: string };
+  try {
+    loadedModel = await loadPipeline(modelId, options.onProgress);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Could not load the speech model ${modelId} (${why}). The first run downloads it from huggingface.co, ` +
+        'so the browser needs internet once; after that it is cached and works offline.'
+    );
+  }
+  const { asr, device } = loadedModel;
   options.onProgress?.('Listening…');
   const out = await asr(samples16k, {
     return_timestamps: options.wordTimestamps === false ? true : 'word',
