@@ -80,6 +80,15 @@ export function splitClipAtTime(
   const rightKeyframes = clip.keyframes
     .filter((k) => k.time > leftDuration)
     .map((k) => ({ ...k, time: Number((k.time - leftDuration).toFixed(3)) }));
+  // A steady camera path (auto reframe) continues across the cut: pin the
+  // camera's position at the cut on both halves so neither one jumps.
+  const prev = leftKeyframes[leftKeyframes.length - 1];
+  if (prev?.ease === 'linear' && rightKeyframes.length > 0) {
+    const at = evaluateClipTransform({ ...clip, opacity: 1 }, leftDuration);
+    const ease = prev.ease;
+    if (prev.time < leftDuration) leftKeyframes.push({ ...at, id: `${prev.id}_cut`, time: leftDuration, ease });
+    if (rightKeyframes[0].time > 0) rightKeyframes.unshift({ ...at, id: `${prev.id}_cut_b`, time: 0, ease });
+  }
 
   const leftClip: TimelineClip = {
     ...clip,
@@ -173,8 +182,8 @@ export function evaluateClipTransform(
     if (relativeTime >= a.time && relativeTime <= b.time) {
       const span = Math.max(1e-5, b.time - a.time);
       const rawT = (relativeTime - a.time) / span;
-      // Smoothstep cubic easing for cinematic keyframe motion
-      const t = rawT * rawT * (3 - 2 * rawT);
+      // Smoothstep cubic easing for cinematic keyframe motion; steady for dense camera paths.
+      const t = a.ease === 'linear' ? rawT : rawT * rawT * (3 - 2 * rawT);
       return {
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
