@@ -71,16 +71,19 @@ Things to know:
 | `npm run preview` | Serve the client build with Vite |
 | `npm run lint` | Type-check with `tsc --noEmit` |
 | `npm test` | Run the unit tests (`src/**/*.test.ts`, `server/**/*.test.ts`) with Node's test runner via `tsx` |
+| `npm run smoke` | Open the app in headless Chromium, visit every view, split and undo (keyboard and MCP); add `-- --shots <dir>` to save screenshots |
 
 ## Project layout
 
 ```
 server.ts          Express entry: serves the app, mounts /mcp and the browser bridge
 server/            MCP server, the SSE bridge to the open tab, the hidden browser, /exports page
-scripts/           render (headless export) and share (phone link)
+scripts/           render (headless export), share (phone link), smoke (browser smoke test)
 src/
-  App.tsx          top-level state, handlers and view routing
-  components/      UI panels and full-screen views
+  App.tsx          picks the screen for the current view
+  app/             state and action hooks; useStudio() combines them into one object
+  views/           the four screens: HubShell, VideoEditorScreen, PhotoStudioScreen, Blender3DScreen
+  components/      UI panels used by the screens
   engine/          pure logic: timeline, color grading, compositing, audio, storage, export
   types/studio.ts  shared types
 ```
