@@ -262,6 +262,13 @@ export default function App() {
     setHistory((h) => redoHistory(h));
   }, []);
 
+  const addAssetFromClaude = useCallback((asset: MediaAsset) => {
+    if (asset.kind === 'audio' && asset.objectUrl) {
+      audioEngineRef.current?.registerUploadedAudio(asset.id, asset.objectUrl);
+    }
+    setAssets((prev) => ({ ...prev, [asset.id]: asset }));
+  }, []);
+
   // Claude can drive this tab through the app server's MCP endpoint (/mcp).
   useClaudeBridge({
     project,
@@ -273,6 +280,7 @@ export default function App() {
     undo: handleUndo,
     redo: handleRedo,
     notify: showToast,
+    addAsset: addAssetFromClaude,
   });
 
   // Sync active project into projects list and auto-save to localStorage & IndexedDB

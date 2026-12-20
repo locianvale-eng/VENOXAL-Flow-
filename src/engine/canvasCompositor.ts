@@ -227,8 +227,9 @@ function renderVisualClip(
     ctx.filter = 'none';
   }
 
-  const pipX = clip.pipX ?? 0;
-  const pipY = clip.pipY ?? 0;
+  // pipX/pipY are 0-100 % of the canvas with 50 = centered (what the editor's sliders set).
+  const pipX = (clip.pipX ?? 50) - 50;
+  const pipY = (clip.pipY ?? 50) - 50;
   const pipScale = clip.pipScale ?? 1;
   const pipRot = clip.pipRotation ?? 0;
 

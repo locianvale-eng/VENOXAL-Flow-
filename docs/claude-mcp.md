@@ -44,6 +44,12 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `transcribe_audio` | What is said in the video, with timings (free Whisper model in the browser) |
 | `auto_captions` | Transcribes the speech and adds timed, wrapped captions on an "Auto captions" track as one undo step; returns SRT text too |
 | `review_video` | Watches every frame, listens to the mix and checks the timeline; returns a verdict, each issue with its time and ready-made `fixEdits` for `apply_edits`, and an image of the problem frames |
+| `list_media_files` | Lists the video, photo and audio files in a folder on your computer |
+| `import_media` | Imports files from your computer into the timeline (videos and photos in order on the video track, music on an audio track). `replace: true` starts from a clean timeline |
+| `detect_beats` | Finds the tempo (BPM) and every beat of the music on the timeline, in timeline seconds |
+| `beat_sync` | Makes the video cut on the beat: `montage` lays your clips out shot by shot on the beats, `cut` splits the existing clips on the beats |
+| `list_templates` | Shows the ready-made formats |
+| `apply_template` | Turns the imported media into a finished edit in one step: shape, cuts on the beat, transitions, grade, title, captions, end card |
 
 Edit types: `split_clip`, `add_caption`, `set_transition`, `apply_grade`,
 `reframe`, `delete_clip`, `move_clip`, `update_text` (change a caption's text,
@@ -76,6 +82,37 @@ the model from huggingface.co (tiny about 40 MB, base about 80 MB, small about
 `language: "hindi"` (or any Whisper language) for non-English speech; `small`
 is the most accurate for Hindi. `translate: true` gives English captions for
 speech in any language.
+
+Templates:
+
+| Id | Shape | Length | Style |
+| --- | --- | --- | --- |
+| `reel` | 9:16 | ~15 s | fast cuts every 2 beats, flash cuts, vivid grade, bold centered captions |
+| `youtube-short` | 9:16 | ~30 s | hook title at the top, cuts every 4 beats, whip pans, cinematic grade |
+| `teaser` | 2.39:1 | ~20 s | fade to black every 4 beats, strong cinematic grade, title cards, "Coming soon" |
+| `youtube-video` | 16:9 | ~60 s | relaxed cross-dissolves every 8 beats, warm grade, lower thirds |
+| `square-post` | 1:1 | ~12 s | cross-dissolves every 4 beats, golden grade |
+
+A template uses the music's beats when there is music on an audio track (your own
+music is preferred over the built-in demo music) and is shortened to the music if the
+music is shorter. Without music it cuts at the template's own rhythm.
+
+## Build a video from your own files
+
+Ask Claude, for example: "Use venoxal: take the clips in ~/Videos/goa and the song
+~/Music/song.mp3, make a Reel titled 'Goa trip' with three captions, check a few
+frames, then export." Claude will call:
+
+1. `list_media_files` on the folder,
+2. `import_media` with the clips (`replace: true`), then again with the song,
+3. `apply_template` with `templateId: "reel"`, the title and captions,
+4. `capture_frame` at a few times to check the result,
+5. `export_video`.
+
+Files are read from the computer that runs `npm run dev`. To limit Claude to one
+folder, start the server with `VENOXAL_MEDIA_ROOT=~/Videos npm run dev`.
+Beat detection runs in the browser tab on the decoded sound; it works best on music
+with a clear beat (it reports a low `confidence` when the beat is unclear).
 
 ## How it works
 

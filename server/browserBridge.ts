@@ -21,7 +21,11 @@ export type BridgeCommand =
   | 'audio_overview'
   | 'transcribe_audio'
   | 'auto_captions'
-  | 'review_video';
+  | 'review_video'
+  | 'import_media'
+  | 'detect_beats'
+  | 'beat_sync'
+  | 'apply_template';
 
 interface Pending {
   resolve: (data: unknown) => void;
