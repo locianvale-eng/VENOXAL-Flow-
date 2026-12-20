@@ -204,6 +204,13 @@ export interface TextStyle {
   strokeWidth?: number; // 0 to 8 px
   textAlign?: 'left' | 'center' | 'right';
   animation: TextAnimation;
+  /** Set when the caption shows a translation: the original (English) text, kept so it can be restored or translated again. */
+  originalText?: string;
+  /** Language code of the text shown, when it was translated (e.g. "hi"). */
+  language?: string;
+  /** Karaoke word timings and animation of the original, kept while a translation is shown. */
+  originalWords?: { text: string; start: number; end: number }[];
+  originalAnimation?: TextAnimation;
   /** typewriter speed (characters per second); count animation: start value / duration; pill = fully rounded background (year badges) */
   typeCps?: number; countFrom?: number; countDur?: number; pill?: boolean;
   /** karaoke captions: absolute timeline seconds per word */

@@ -297,7 +297,7 @@ function renderVisualClip(
   } else if (asset.kind === 'video' && videoFrames) {
     const frame = videoFrames.get(clip.id);
     if (frame) {
-      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled ? project : null;
+      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null;
       drawFittedMedia(ctx, frame.image, frame.width || width, frame.height || height, width, height, chroma);
     }
   } else if (asset.kind === 'video' || asset.kind === 'image') {
@@ -309,10 +309,10 @@ function renderVisualClip(
           if (Math.abs(el.currentTime - targetT) > 0.18) {
             el.currentTime = targetT;
           }
-          drawFittedMedia(ctx, el, el.videoWidth || width, el.videoHeight || height, width, height, clip.kind === 'overlay' && project.chromaKey.enabled ? project : null);
+          drawFittedMedia(ctx, el, el.videoWidth || width, el.videoHeight || height, width, height, clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null);
         }
       } else if (el.complete && el.naturalWidth > 0) {
-        drawFittedMedia(ctx, el, el.naturalWidth, el.naturalHeight, width, height, clip.kind === 'overlay' && project.chromaKey.enabled ? project : null);
+        drawFittedMedia(ctx, el, el.naturalWidth, el.naturalHeight, width, height, clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null);
       }
     }
   }
