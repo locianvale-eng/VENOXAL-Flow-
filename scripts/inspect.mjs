@@ -20,11 +20,31 @@ if (a) {
   const mean = /mean_volume: (-?[\d.]+) dB/.exec(vol)?.[1], max = /max_volume: (-?[\d.]+) dB/.exec(vol)?.[1];
   const sil = [...ff(['-i', video, '-af', 'silencedetect=n=-45dB:d=1.5', '-vn', '-f', 'null', '-']).matchAll(/silence_start: ([\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map((m) => `${(+m[1]).toFixed(1)}-${(+m[2]).toFixed(1)}s`);
   rep.push(`audio: ${a.codec_name}  mean ${mean} dB  peak ${max} dB${+max >= -0.1 ? '  ⚠ CLIPPING' : ''}${+mean < -28 ? '  ⚠ very quiet' : ''}`, `silence >1.5s: ${sil.length ? sil.join(', ') : 'none'}`);
+  const eb = ff(['-i', video, '-af', 'ebur128=peak=true', '-vn', '-f', 'null', '-']);
+  const sum = eb.slice(eb.lastIndexOf('Summary:'));
+  const lufs = /I:\s+(-?[\d.]+) LUFS/.exec(sum)?.[1], tp = /Peak:\s+(-?[\d.]+) dBFS/.exec(sum)?.[1];
+  if (lufs) rep.push(`loudness: ${lufs} LUFS integrated (target -14)${Math.abs(+lufs + 14) > 1.5 ? '  ⚠ off target' : ''}   true peak: ${tp ?? '?'} dBFS${tp && +tp > -1 ? '  ⚠ above -1 dBFS' : ''}`);
 } else rep.push('audio: ⚠ NONE');
-const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.35)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
+const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.3)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
 rep.push(`hard cuts/scene changes: ${cuts.length}${cuts.length ? ' at ' + cuts.slice(0, 30).map((t) => t.toFixed(1)).join(', ') + 's' : ''}`);
 const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${m[1]}-${m[2]}s`);
 rep.push(`black frames: ${black.length ? '⚠ ' + black.join(', ') : 'none'}`);
+{
+  // flat/empty patch detector: 1 frame/2s, 8x8 grid on a 256px-wide grayscale copy; flag cells with ~zero variance next to textured ones
+  const w = 256, h = Math.round(256 * v.height / v.width);
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', video, '-vf', `fps=0.5,scale=${w}:${h},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 29 }).stdout;
+  const fsz = w * h, flats = [];
+  for (let f = 0; f * fsz + fsz <= raw.length; f++) {
+    const cw = w / 8, ch = h / 8; let flat = 0, rich = 0;
+    for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 8; cx++) {
+      let sm = 0, sq = 0, n = 0;
+      for (let y = Math.floor(cy * ch); y < Math.floor((cy + 1) * ch); y++) for (let x = Math.floor(cx * cw); x < Math.floor((cx + 1) * cw); x++) { const p = raw[f * fsz + y * w + x]; sm += p; sq += p * p; n++; }
+      const vr = sq / n - (sm / n) ** 2; if (vr < 1.2) flat++; else if (vr > 40) rich++;
+    }
+    if (flat >= 6 && rich >= 12) flats.push(`${(f * 2).toFixed(0)}s(${flat} cells)`);
+  }
+  rep.push(`flat/empty patches (possible missing tiles): ${flats.length ? '⚠ ' + flats.join(', ') : 'none'}`);
+}
 const every = opt('every', Math.max(2, Math.ceil(dur / 48))), cols = opt('cols', 4), perSheet = cols * 3;
 const stamp = (n) => { const t = n * every; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
 const total = Math.floor(dur / every) + 1;
