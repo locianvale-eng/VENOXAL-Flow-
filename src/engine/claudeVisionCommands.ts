@@ -13,6 +13,8 @@ import { detectFaces, type DetectedFace } from './faceDetection';
 import { ensureFontsLoaded } from './fontLoader';
 import { contactSheetAt, makeCanvas, renderFrame, type ImageResult } from './reviewBridge';
 import { findTitleStyle, TITLE_STYLE_IDS } from './titleStyles';
+import { brandThumbnailLook, type BrandPosition } from './brand/brandKit';
+import { loadBrandFonts, loadBrandImage, type BrandPayload, type LoadedBrandImage } from './claudeBrandCommands';
 import { motionCentroid, pickPrimary, planReframe, type ReframePlan, type SubjectSample } from './reframe/reframePath';
 import { applyReframe, reframeTargets, sampleTimes, REFRAME_ASPECTS, type ReframeAspect } from './reframe/reframeProject';
 import {
@@ -237,8 +239,39 @@ function pictureSpan(project: StudioProject): [number, number] {
 }
 
 /** The project without text tracks, so frames are clean for a thumbnail. */
+/** The picture only: no captions or titles, and no brand logo/watermark (the thumbnail draws its own). */
 function cleanProject(project: StudioProject): StudioProject {
-  return { ...project, tracks: project.tracks.map((t) => (t.type === 'text' ? { ...t, visible: false } : t)) };
+  return {
+    ...project,
+    tracks: project.tracks.map((t) =>
+      t.type === 'text' ? { ...t, visible: false } : { ...t, clips: t.clips.filter((c) => !c.id.startsWith('clip_brand_')) }
+    ),
+  };
+}
+
+/** Logo corner that does not clash with where the title went. */
+export function thumbnailLogoCorner(wanted: BrandPosition, titlePlacement: string): BrandPosition {
+  let [v, h] = wanted.split('-') as ['top' | 'bottom', 'left' | 'right'];
+  if (titlePlacement === v) v = v === 'top' ? 'bottom' : 'top';
+  if (titlePlacement === h) h = h === 'left' ? 'right' : 'left';
+  return `${v}-${h}` as BrandPosition;
+}
+
+function drawLogo(ctx: CanvasRenderingContext2D, W: number, H: number, logo: LoadedBrandImage, corner: BrandPosition, sizePct: number, opacity: number) {
+  const short = Math.min(W, H);
+  const target = (Math.max(sizePct, 10) / 100) * short;
+  const r = logo.width / Math.max(1, logo.height);
+  const w = r >= 1 ? target : target * r;
+  const h = r >= 1 ? target / r : target;
+  const m = short * 0.04;
+  const x = corner.endsWith('left') ? m : W - m - w;
+  const y = corner.startsWith('top') ? m : H - m - h;
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = short * 0.015;
+  ctx.drawImage(logo.image, x, y, w, h);
+  ctx.restore();
 }
 
 function inTransition(project: StudioProject, time: number): boolean {
@@ -398,9 +431,27 @@ async function makeThumbnail(args: Record<string, unknown>, d: VisionDeps) {
   );
   if (sizes.length === 0) throw new Error(`sizes must list some of: ${THUMBNAIL_SIZE_IDS.join(', ')}.`);
   const uppercase = args.uppercase !== false;
-  const color = typeof args.textColor === 'string' && args.textColor ? args.textColor : style.color;
-  const stroke = style.strokeColor && style.strokeColor !== color ? style.strokeColor : '#000000';
-  const accent = typeof args.accentColor === 'string' && args.accentColor ? args.accentColor : lumaOf(color) > 0.8 && color.toUpperCase() !== '#FFFFFF' ? '#FFFFFF' : '#FFE600';
+  const brand = args.brand && typeof args.brand === 'object' ? (args.brand as BrandPayload) : undefined;
+  const look = brand?.kit ? brandThumbnailLook(brand.kit) : undefined;
+  const color = typeof args.textColor === 'string' && args.textColor ? args.textColor : (look?.color ?? style.color);
+  const stroke = look && look.stroke !== color ? look.stroke : style.strokeColor && style.strokeColor !== color ? style.strokeColor : '#000000';
+  const accent =
+    typeof args.accentColor === 'string' && args.accentColor
+      ? args.accentColor
+      : look && look.accent.toUpperCase() !== color.toUpperCase()
+        ? look.accent
+        : lumaOf(color) > 0.8 && color.toUpperCase() !== '#FFFFFF'
+          ? '#FFFFFF'
+          : '#FFE600';
+  const brandNotes: string[] = [];
+  let logo: LoadedBrandImage | undefined;
+  if (brand?.kit?.logo && brand.files?.[brand.kit.logo.file]) {
+    try {
+      logo = await loadBrandImage(brand.files[brand.kit.logo.file]);
+    } catch (err) {
+      brandNotes.push(err instanceof Error ? err.message : String(err));
+    }
+  }
   const highlight = new Set(
     (Array.isArray(args.highlightWords) ? (args.highlightWords as unknown[]).map(String) : []).map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
   );
@@ -423,9 +474,11 @@ async function makeThumbnail(args: Record<string, unknown>, d: VisionDeps) {
   const { faces, note } = await facesIn(det.canvas);
   const face = pickPrimary(faces, null);
 
-  const weight = style.fontWeight;
-  await ensureFontsLoaded([{ family: style.fontFamily, weight }]);
-  const font = (size: number) => `${weight} ${size}px "${style.fontFamily}", "Noto Sans Devanagari", sans-serif`;
+  const weight = look?.fontWeight ?? style.fontWeight;
+  const family = look?.fontFamily ?? style.fontFamily;
+  if (brand && look) brandNotes.push(...(await loadBrandFonts(brand)));
+  else await ensureFontsLoaded([{ family, weight }]);
+  const font = (size: number) => `${weight} ${size}px "${family}", "Noto Sans Devanagari", sans-serif`;
   const text = uppercase ? title.toLocaleUpperCase('en') : title;
 
   const outputs: Record<string, unknown>[] = [];
@@ -461,6 +514,9 @@ async function makeThumbnail(args: Record<string, unknown>, d: VisionDeps) {
     });
     scrim(ctx, W, H, layout.placement);
     drawTitle(ctx, layout, font, color, stroke, highlight, accent);
+    if (logo && brand?.kit.logo) {
+      drawLogo(ctx, W, H, logo, thumbnailLogoCorner(brand.kit.logo.position, layout.placement), brand.kit.logo.size, Math.max(0.85, brand.kit.logo.opacity));
+    }
     const checks: string[] = [];
     if (layout.faceOverlap >= 0.05) checks.push(`Title covers ${pct(layout.faceOverlap)}% of the face: shorten it or set placement.`);
     if (layout.fontSize < H * (W > H ? 0.1 : 0.05)) checks.push('Title is small for a phone screen: use fewer words.');
@@ -480,7 +536,18 @@ async function makeThumbnail(args: Record<string, unknown>, d: VisionDeps) {
     });
   }
   d.notify(`Claude made ${sizes.length} thumbnail${sizes.length === 1 ? '' : 's'}`);
-  return { time, picked, style: style.id, font: style.fontFamily, outputs, note, files, images };
+  return {
+    time,
+    picked,
+    style: look ? `brand kit "${brand!.kit.name}"` : style.id,
+    font: family,
+    logo: logo ? 'brand logo added' : undefined,
+    brandNotes: brandNotes.length ? brandNotes : undefined,
+    outputs,
+    note,
+    files,
+    images,
+  };
 }
 
 export async function runVisionCommand(command: string, args: Record<string, unknown>, d: VisionDeps): Promise<unknown> {

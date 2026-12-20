@@ -199,6 +199,10 @@ export interface TextStyle {
   strokeWidth?: number; // 0 to 8 px
   textAlign?: 'left' | 'center' | 'right';
   animation: TextAnimation;
+  /** Set when the caption shows a translation: the original (English) text, kept so it can be restored or translated again. */
+  originalText?: string;
+  /** Language code of the text shown, when it was translated (e.g. "hi"). */
+  language?: string;
 }
 
 export interface MediaAsset {

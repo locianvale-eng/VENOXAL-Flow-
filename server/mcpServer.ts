@@ -23,6 +23,8 @@ import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 import { registerVisionTools } from './visionTools';
+import { autoApplyBrand, registerBrandTools } from './brandKit';
+import { registerTranslationTools } from './translationTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -74,7 +76,10 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
-        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs.',
+        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
+        'Brand kit: get_brand_kit shows the saved logo, watermark, colours and fonts; set_brand_kit saves them once (ask the person for their logo file and @handle); ' +
+        'apply_brand_kit puts them on the open video, and with autoApply on export_video and make_thumbnail use them automatically. ' +
+        'Captions in other languages: translate_captions translates the English captions with a free local model (Hindi, Spanish and 30+ more), burns one language in and saves SRT files; restore_original_captions puts English back.',
     }
   );
 
@@ -167,11 +172,15 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     {
       title: 'Export video',
       description:
-        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Full exports can take a few minutes.',
-      inputSchema: { full: z.boolean().default(true) },
+        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Full exports can take a few minutes. When a brand kit is saved with autoApply on, its logo, watermark and fonts are put on the video first (brand=false to skip).',
+      inputSchema: {
+        full: z.boolean().default(true),
+        brand: z.boolean().default(true).describe('Apply the saved brand kit first (only when it is set to apply automatically).'),
+      },
     },
-    async ({ full }) => {
+    async ({ full, brand }) => {
       try {
+        const brandNote = await autoApplyBrand(!brand);
         const res = await callBrowser<{
           base64: string;
           fileName: string;
@@ -191,7 +200,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         const filePath = path.join(exportDir, `${Date.now()}_${safeName}`);
         fs.writeFileSync(filePath, Buffer.from(res.base64, 'base64'));
         const { base64: _omit, ...info } = res;
-        return text({ savedTo: filePath, ...info });
+        return text({ savedTo: filePath, ...info, ...(brandNote ? { brand: brandNote } : {}) });
       } catch (err) {
         return fail(err);
       }
@@ -204,6 +213,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
   registerVisionTools(server, exportDir);
+  registerBrandTools(server);
+  registerTranslationTools(server, exportDir);
 
   return server;
 }
