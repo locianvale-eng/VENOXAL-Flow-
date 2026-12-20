@@ -1,0 +1,221 @@
+{
+ "title": "Halifax harbour: from satellite to street level",
+ "_about": "Part 3 demo: satellite map flight into Halifax harbour, seamless hand-off to a real Blender render of the same place (Terrarium heights + EOX drape), a walking Mixamo GLB and a boat on the water. Put a rigged GLB with a 'Walk' action at library/media/models/walker.glb (e.g. a Mixamo character exported as GLB) and run python3 scripts/dev/make-boat-glb.py once. Offline test: replace every \"eox\" source with \"dem\".",
+ "aspect": "9:16",
+ "resolution": "1080p",
+ "fps": 30,
+ "sfx": true,
+ "captions": {
+  "maxWords": 4
+ },
+ "scenes": [
+  {
+   "narration": "Halifax harbour, on Canada's Atlantic coast, is one of the deepest natural harbours in the world.",
+   "duration": 5.5,
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "source": "eox",
+      "maxZoom": 14,
+      "sat": 1.15,
+      "contrast": 1.1
+     },
+     "atmosphere": {
+      "vignette": 0.3,
+      "grain": 0.08
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -63.35,
+        44.95
+       ],
+       "zoom": 9,
+       "pitch": 45,
+       "bearing": -15
+      },
+      {
+       "t": 5.0,
+       "center": [
+        -63.562,
+        44.641
+       ],
+       "zoom": 14,
+       "pitch": 0,
+       "bearing": 0,
+       "ease": "kick",
+       "dur": 3.6
+      }
+     ],
+     "labels": [
+      {
+       "at": [
+        -63.575,
+        44.648
+       ],
+       "text": "Halifax",
+       "t": 1.0,
+       "dur": 3.0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "narration": "Down on the waterfront, a walker heads for the water as a small boat crosses the harbour.",
+   "duration": 10,
+   "transition": {
+    "type": "dissolve",
+    "dur": 0.4
+   },
+   "visual": {
+    "type": "blender",
+    "res": "540x960",
+    "samples": 6,
+    "spec": {
+     "sun": {
+      "azimuth": 150,
+      "elevation": 32
+     },
+     "objects": [
+      {
+       "kind": "place",
+       "center": [
+        -63.562,
+        44.641
+       ],
+       "sizeM": 4000,
+       "aspect": 1.6,
+       "segments": 360,
+       "drape": {
+        "source": "eox"
+       }
+      },
+      {
+       "kind": "glb",
+       "name": "boat",
+       "file": "library/media/models/boat.glb",
+       "sizeM": 14,
+       "onWater": true,
+       "speed": 4,
+       "path": [
+        [
+         -63.5646,
+         44.6384
+        ],
+        [
+         -63.5645,
+         44.6402
+        ]
+       ]
+      },
+      {
+       "kind": "glb",
+       "name": "soldier",
+       "file": "library/media/models/walker.glb",
+       "anim": "Walk",
+       "heightM": 1.75,
+       "path": [
+        [
+         -63.5666,
+         44.639
+        ],
+        [
+         -63.5662,
+         44.63905
+        ],
+        [
+         -63.5658,
+         44.6391
+        ]
+       ],
+       "t": 0
+      }
+     ],
+     "camera": [
+      {
+       "t": 0,
+       "map": {
+        "center": [
+         -63.562,
+         44.641
+        ],
+        "zoom": 14,
+        "pitch": 0
+       }
+      },
+      {
+       "t": 3.2,
+       "ease": "inOut",
+       "map": {
+        "center": [
+         -63.5664,
+         44.639
+        ],
+        "zoom": 16.3,
+        "pitch": 55,
+        "bearing": 70
+       }
+      },
+      {
+       "t": 5.4,
+       "ease": "inOut",
+       "orbit": {
+        "target": {
+         "follow": "soldier",
+         "offset": [
+          0,
+          0,
+          1.0
+         ]
+        },
+        "radius": 45,
+        "azimuth": 250,
+        "elevation": 30
+       },
+       "fov": 40
+      },
+      {
+       "t": 7.6,
+       "ease": "inOut",
+       "orbit": {
+        "target": {
+         "follow": "soldier",
+         "offset": [
+          0,
+          0,
+          1.0
+         ]
+        },
+        "radius": 9,
+        "azimuth": 255,
+        "elevation": 14
+       },
+       "fov": 40
+      },
+      {
+       "t": 10,
+       "ease": "inOut",
+       "orbit": {
+        "target": {
+         "follow": "soldier",
+         "offset": [
+          0,
+          0,
+          1.0
+         ]
+        },
+        "radius": 7,
+        "azimuth": 285,
+        "elevation": 10
+       },
+       "fov": 40
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

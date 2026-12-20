@@ -185,7 +185,7 @@ elif spec.get('skyModel', 'physical') == 'physical' and not spec.get('sky'):
         except Exception: pass
     try:
         sky.sun_elevation = SUN_EL; sky.sun_rotation = math.pi / 2 - SUN_AZ + math.pi; sky.sun_disc = False
-        sky.altitude = 200; sky.air_density = 1.0; sky.dust_density = spec.get('dust', 1.5)
+        sky.altitude = 200; sky.air_density = 1.0; sky.dust_density = spec.get('dust', 1.0)
     except Exception: pass
     nt.links.new(sky.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = spec.get('skyStrength', 0.35)
 else:
@@ -228,7 +228,7 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v3', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v4', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
@@ -255,8 +255,15 @@ def build_place(o, name='place', lower=0.0, segs=None):
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
     water = box_blur(water.astype(np.float32), 1)
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
-    far = 1 - box_blur(1 - water, max(2, Dw // 22)); far = box_blur(far, max(2, Dw // 40))
-    depth = np.clip((far - 0.5) * 2.4, 0, 1)
+    # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
+    # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
+    sz = 2.0 ** (zs - o.get('seaZoom', 14))
+    sst = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
+    wf_near = box_blur(water, max(1, int(2 ** 5.5 * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
+    shore = np.clip((1 - sst(0, 1, wf_near)) * 2 - 0.15, 0, 1)
+    depth = 0.8 - 0.45 * sst(0, 0.35, shore) - 0.35 * sst(0.4, 1, shore)
+    depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
+    depth = np.clip(depth, 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
     land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
@@ -290,12 +297,28 @@ def build_place(o, name='place', lower=0.0, segs=None):
     m = bpy.data.materials.new(name + '_m'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = o.get('interp', 'Linear'); tex.extension = 'EXTEND'
     hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 1.1); hsv.inputs['Value'].default_value = o.get('value', 1.0)
-    t.links.new(tex.outputs[0], hsv.inputs['Color']); t.links.new(hsv.outputs[0], b.inputs['Base Color'])
+    t.links.new(tex.outputs[0], hsv.inputs['Color'])
+    # close-range detail: metre-scale colour variation so the low-res drape is not a flat colour when the camera is on the
+    # ground (it averages out from above, so the top-down hand-off frame is unchanged)
+    col_out = hsv.outputs[0]; dk = o.get('detail', 0.35)
+    if dk > 0:
+        oc = t.nodes.new('ShaderNodeTexCoord')
+        n1 = t.nodes.new('ShaderNodeTexNoise'); n1.inputs['Scale'].default_value = 0.45; n1.inputs['Detail'].default_value = 6; n1.inputs['Roughness'].default_value = 0.6
+        n2 = t.nodes.new('ShaderNodeTexNoise'); n2.inputs['Scale'].default_value = 0.035; n2.inputs['Detail'].default_value = 3
+        t.links.new(oc.outputs['Object'], n1.inputs['Vector']); t.links.new(oc.outputs['Object'], n2.inputs['Vector'])
+        mxn = t.nodes.new('ShaderNodeMath'); mxn.operation = 'MULTIPLY_ADD'; mxn.inputs[1].default_value = 0.6
+        t.links.new(n1.outputs['Fac'], mxn.inputs[0]); t.links.new(n2.outputs['Fac'], mxn.inputs[2])   # n1*0.6 + n2
+        rmp = t.nodes.new('ShaderNodeMapRange'); rmp.inputs[1].default_value = 0.45; rmp.inputs[2].default_value = 1.15
+        rmp.inputs[3].default_value = 1 - dk; rmp.inputs[4].default_value = 1 + dk * 0.6
+        t.links.new(mxn.outputs[0], rmp.inputs[0])
+        mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
+        t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
+    t.links.new(col_out, b.inputs['Base Color'])
     b.inputs['Roughness'].default_value = 0.92
     nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 2
     bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
     t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
-    em = t.nodes.new('ShaderNodeEmission'); t.links.new(hsv.outputs[0], em.inputs[0]); em.inputs[1].default_value = 1.0
+    em = t.nodes.new('ShaderNodeEmission'); t.links.new(col_out, em.inputs[0]); em.inputs[1].default_value = 1.0
     mix = t.nodes.new('ShaderNodeMixShader'); mix.inputs[0].default_value = o.get('drapeEmission', 0.5)
     PITCH_MIX.append((mix.inputs[0], o.get('handoffEmission', 1.0), o.get('drapeEmission', 0.5)))
     t.links.new(b.outputs[0], mix.inputs[1]); t.links.new(em.outputs[0], mix.inputs[2])
@@ -315,7 +338,7 @@ def build_water(o):
     ob.location = (0, 0, WATER_LEVEL)
     m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
-    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.3)   # less mirror-white at grazing angles
+    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.2)   # less mirror-white at grazing angles
     except Exception: pass
     # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
     deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
@@ -902,7 +925,7 @@ FLIST = None
 if a.frames and ',' in a.frames:      # explicit list, e.g. a 12-frame check sheet: "30,80,130"
     FLIST = [min(nframes, max(1, int(x))) for x in a.frames.split(',') if x.strip()]; fa, fb = min(FLIST), max(FLIST)
 elif a.frames:
-    fa, fb = [int(x) for x in a.frames.split('-')]; fb = min(fb, nframes)
+    fa, fb = [int(x) for x in (a.frames.split('-') + [a.frames])[:2]]; fb = min(fb, nframes)
 log(f'scene built in {time.time() - T0:.1f}s; rendering frames {fa}-{fb} of {nframes} at {W}x{H}, {sc.render.engine} {a.samples} spp')
 times = []
 for f in (FLIST or range(fa, fb + 1)):
@@ -912,7 +935,8 @@ for f in (FLIST or range(fa, fb + 1)):
     if water_noise is not None: water_noise.inputs['W'].default_value = (f - 1) / a.fps * 0.25
     if PITCH_MIX and f in CAM_STATE and not os.environ.get('VENOXAL_NO_DYN'):
         kp = smooth(CAM_STATE[f][1] / 30.0)
-        for sock, v0, v1 in PITCH_MIX: sock.default_value = v0 + (v1 - v0) * kp
+        kn = 0.35 + 0.65 * smooth(min(1.0, max(0.0, (CAM_STATE[f][0] - 40) / 400)))   # close to the ground: real shading wins
+        for sock, v0, v1 in PITCH_MIX: sock.default_value = (v0 + (v1 - v0) * kp) * kn
     if HAZE_NODES and f in CAM_STATE:
         d_, pd_ = CAM_STATE[f]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
         for mr in HAZE_NODES:

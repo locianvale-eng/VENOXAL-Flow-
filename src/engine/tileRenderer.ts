@@ -104,19 +104,22 @@ const FS3 = `#version 300 es
 precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz;
 ${WATER_FN}
 void main(){
+  // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
+  float lodK = log2(max(min(u_res.x, u_res.y), 1.0) / 1080.0);
+  #define LO(x) max(0.0, (x) + lodK)
   vec3 c = texture(u_t, v_p).rgb;
   float wp = waterW(c);
-  vec4 s4 = textureLod(u_w, v_p, 4.0);  float frac4 = s4.a;                       // ~16 px neighbourhood
-  vec4 s6 = textureLod(u_w, v_p, 6.5);  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
-  vec4 s1 = textureLod(u_w, v_p, 1.5);  float fine = s1.a;
-  float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, 4.5).a);                // straits / bays > ~20 px wide (ponds stay land)
+  vec4 s4 = textureLod(u_w, v_p, LO(4.0));  float frac4 = s4.a;                       // ~16 px neighbourhood
+  vec4 s6 = textureLod(u_w, v_p, LO(6.5));  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
+  vec4 s1 = textureLod(u_w, v_p, LO(1.5));  float fine = s1.a;
+  float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, LO(4.5)).a);                // straits / bays > ~20 px wide (ponds stay land)
   if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med)); o = vec4(vec3(1.0 - water), 1.0); return; }
   vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
   float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
   // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
   // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
-  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 5.5).a);
-  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, 7.5).a);           // open ocean (no land within ~180 px) -> deep
+  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(5.5)).a);
+  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(7.5)).a);           // open ocean (no land within ~180 px) -> deep
   float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
   vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.32,0.46), shallow = vec3(0.15,0.58,0.64);
   vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
@@ -231,7 +234,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.p3); const a3 = aP(g.p3);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
-  gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0);
+  gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0); gl.uniform2f(U(g.p3, 'u_res'), v.W, v.H);
   // distance haze only for clearly tilted views: none below ~15 deg pitch, up to 0.55 at 45 deg+
   const pitchDeg = Math.asin(Math.min(1, v.sinP)) * 180 / Math.PI;
   gl.uniform1f(U(g.p3, 'u_haze'), cfg.haze ?? 0.55 * Math.min(1, Math.max(0, (pitchDeg - 15) / 30))); gl.uniform1f(U(g.p3, 'u_hz'), 1.0 + v.sinP * 0.6);
