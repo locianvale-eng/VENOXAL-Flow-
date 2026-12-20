@@ -1,0 +1,24 @@
+TITLE
+Full feature demo: tilted satellite flight, glow border, icons, GLB walker, auto SFX #shorts
+
+DESCRIPTION
+Full feature demo: tilted satellite flight, glow border, icons, GLB walker, auto SFX.
+
+#shorts #geography #Canada #Halifax
+
+TAGS
+geography, shorts, explained, canada, halifax, full, feature, demo, tilted, satellite, flight, glow, border, icons, walker
+
+PINNED COMMENT
+Which place should we cover next? Tell me in the comments 👇
+
+CHECKLIST
+[x] licences verified (no NC/ND/unknown assets)
+[x] captions in the Shorts safe zone
+[ ] ? loudness -14 LUFS, true peak < -1 dBFS - not checked: pass --video out.mp4
+[ ] ? no black frames - not checked: pass --video out.mp4
+[x] title length 92/100
+[x] credit lines present in the description
+
+NOTES
+- Some sound effects are synthesized by Venoxal Flow (original, CC0): no credit needed.

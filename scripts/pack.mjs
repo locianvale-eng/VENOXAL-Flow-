@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { jobCredits, creditProblems } from './lib/credits.mjs';
-import { SHORTS_ZONES, captionBox } from './lib/safezone.mjs';
+import { textZoneProblems } from './lib/safezone.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2), flag = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : undefined; };
@@ -44,10 +44,9 @@ const mark = (ok, text, detail = '') => items.push(`${ok === true ? '[x]' : ok =
 mark(bad.length === 0, 'licences verified (no NC/ND/unknown assets)', bad.join('; '));
 // captions inside the Shorts safe zone (from the job: every caption clip vs the UI zones)
 const W = 1080, H = 1920, vertical = (job.project?.exportSettings?.aspectRatio ?? '9:16') === '9:16', capProblems = [];
-if (vertical) for (const tr of job.project.tracks) if (tr.type === 'text') for (const c of tr.clips) {
-  const st = c.textStyle; if (!st || st.animation !== 'karaoke') continue;
-  const b = captionBox(st.content.length, st.fontSize, st.y, { W, H, x: st.x ?? 45 }), box = { x: b.x / 100, y: b.y / 100, w: b.w / 100, h: b.h / 100 };
-  for (const z of SHORTS_ZONES) if (box.x < z.x + z.w && box.x + box.w > z.x && box.y < z.y + z.h && box.y + box.h > z.y) { capProblems.push(`"${st.content.slice(0, 18)}" @${c.startTime.toFixed(1)}s in ${z.name}`); break; }
+if (vertical) for (const tr of job.project.tracks) if (tr.type === 'text' && tr.visible !== false) for (const c of tr.clips) {
+  const st = c.textStyle; if (!st) continue;
+  const p = textZoneProblems(st, W, H); if (p.length) capProblems.push(`"${st.content.slice(0, 18)}" @${c.startTime.toFixed(1)}s in ${p.join(', ')}`);
 }
 mark(vertical ? capProblems.length === 0 : true, 'captions in the Shorts safe zone', capProblems.slice(0, 3).join('; '));
 const video = flag('video');

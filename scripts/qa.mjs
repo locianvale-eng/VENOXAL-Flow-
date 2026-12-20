@@ -4,6 +4,7 @@
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
 import fs from 'node:fs';
 import path from 'node:path';
+import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
@@ -31,16 +32,10 @@ const dims = { '720p': 720, '1080p': 1080, '2K': 1440, '4K': 2160 }[res] ?? 1080
 const [aw, ah] = asp.split(':').map(Number);
 const H = vertical ? dims * (ah / aw) : dims, W = vertical ? dims : dims * (aw / ah);
 const textClips = job.project.tracks.filter((t) => t.type === 'text' && t.visible !== false).flatMap((t) => t.clips.filter((c) => c.textStyle));
-const box = (c) => {
-  const s = c.textStyle, fs_ = Math.max(12, Math.round((s.fontSize / 1080) * Math.max(W, H)));
-  const lines = s.content.split('\n'), w = Math.min(W * 0.92, Math.max(...lines.map((l) => l.length)) * fs_ * 0.6 + fs_ * 1.04), h = lines.length * fs_ * 1.24 + fs_ * 0.45;
-  const cx = (s.x / 100) * W, cy = (s.y / 100) * H;
-  return { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2 };
-};
+const box = (c) => textBoxPx(c.textStyle, W, H);   // same estimate as pack.mjs (scripts/lib/safezone.mjs)
 for (const c of textClips) {
-  const b = box(c), nm = `"${c.textStyle.content.slice(0, 24)}" @${c.startTime.toFixed(1)}s`;
-  if (b.x0 < -2 || b.x1 > W + 2 || b.y0 < 0 || b.y1 > H) bad(`text off-screen: ${nm}`);
-  if (vertical) { if (b.y1 > H * 0.82) warn(`text in Shorts bottom UI zone (y>${Math.round(H * 0.82)}px): ${nm}`); if (b.y0 < H * 0.06) warn(`text near top edge: ${nm}`); }
+  const nm = `"${c.textStyle.content.slice(0, 24)}" @${c.startTime.toFixed(1)}s`;
+  for (const p of textZoneProblems(c.textStyle, W, H)) (p === 'off-screen' ? bad : warn)(p === 'off-screen' ? `text off-screen: ${nm}` : `text in Shorts ${p} zone: ${nm}`);
 }
 // overlap of simultaneously visible text (karaoke phrase clips never overlap each other by design)
 for (let i = 0; i < textClips.length; i++) for (let k = i + 1; k < textClips.length; k++) {
@@ -52,7 +47,11 @@ for (let i = 0; i < textClips.length; i++) for (let k = i + 1; k < textClips.len
 }
 const vt = job.project.tracks.find((t) => t.type === 'video');
 const vc = [...(vt?.clips ?? [])].sort((a, b) => a.startTime - b.startTime);
-vc.forEach((c, i) => { const prev = vc[i - 1]; if (prev && Math.abs(prev.startTime + prev.duration - c.startTime) > 0.05) bad(`gap/overlap between video clips ${i} and ${i + 1} at ${c.startTime.toFixed(2)}s`); if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); });
+vc.forEach((c, i) => { const prev = vc[i - 1];
+  // a scene transition overlaps the clips on purpose: the previous clip runs on under the incoming one for the transition time
+  const ov = prev ? prev.startTime + prev.duration - c.startTime : 0, trans = c.trans && c.trans.type !== 'none' ? (c.trans.dur ?? 0.6) : 0;
+  if (prev && trans && ov > 0 && ov <= trans + 0.05) { if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); return; }
+  if (prev && Math.abs(ov) > 0.05) bad(`gap/overlap between video clips ${i} and ${i + 1} at ${c.startTime.toFixed(2)}s`); if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); });
 if (vc.length && Math.abs(vc.at(-1).startTime + vc.at(-1).duration - job.project.duration) > 0.3) warn('last video clip does not reach project end');
 if (vertical && job.project.duration > 60) warn(`Short is ${job.project.duration.toFixed(0)}s (>60s: YouTube may not treat it as a Short)`);
 const cps = vc.length ? (vc.length - 1) / job.project.duration : 0;

@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { test, expect, describe } from 'bun:test';
 import { splitSentences, alignSentences } from './lib/sync.mjs';
 import { buildAudio } from './lib/audio.mjs';
 test('splits Hindi and English sentences', () => {
@@ -67,10 +67,18 @@ test('segment cache: only the changed scene gets a new hash', () => {
   expect(hs(A)[0]).toBe(hs(B)[0]); expect(hs(A)[1]).not.toBe(hs(B)[1]); expect(hs(A)[2]).toBe(hs(B)[2]);
 });
 
-import { placeCaption, captionBox, SAFE_Y } from './lib/safezone.mjs';
+import { placeCaption, captionBox, SAFE_Y, textZoneProblems, textBoxPx } from './lib/safezone.mjs';
 test('placeCaption: stays in the safe band and moves away from avoid boxes', () => {
   expect(placeCaption({ want: 'bottom' })).toBeLessThanOrEqual(SAFE_Y[1] * 100);
   expect(placeCaption({ want: 'top' })).toBeGreaterThanOrEqual(SAFE_Y[0] * 100);
   const avoid = [{ x: 0, y: 55, w: 100, h: 20 }], y = placeCaption({ want: 66, avoid });
   const b = captionBox(20, 54, y); expect(b.y + b.h <= 55 || b.y >= 75).toBe(true);
+});
+
+describe('textZoneProblems (shared by qa.mjs and pack.mjs)', () => {
+  const st = (o) => ({ content: 'a long green peninsula', fontSize: 54, x: 45, y: 66, maxWidth: 76, animation: 'karaoke', ...o });
+  test('default karaoke caption is inside the safe area', () => { expect(textZoneProblems(st(), 1080, 1920)).toEqual([]); });
+  test('caption pushed right touches the button rail', () => { expect(textZoneProblems(st({ x: 70 }), 1080, 1920)).toContain('right buttons'); });
+  test('caption low on screen hits the bottom zone', () => { expect(textZoneProblems(st({ y: 86 }), 1080, 1920)).toContain('bottom title/description'); });
+  test('box is capped at maxWidth like the compositor', () => { const b = textBoxPx(st({ content: 'x'.repeat(80) }), 1080, 1920); expect(b.x1 - b.x0).toBeLessThanOrEqual(1080 * 0.76 + 1); });
 });
