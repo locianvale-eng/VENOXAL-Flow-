@@ -461,7 +461,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   if (style.animation !== 'karaoke') {
     // fit wide text (measured on the FULL content so typing/counting never jitters) into 92% of the frame
     let fullW = 0; for (const line of style.content.split('\n')) fullW = Math.max(fullW, ctx.measureText(line || ' ').width);
-    const fitAll = Math.min(1, (width * 0.92) / Math.max(1, fullW + scaledFontSize * 1.04));
+    const fitAll = Math.min(1, (width * Math.min(0.92, (style.maxWidth ?? 92) / 100)) / Math.max(1, fullW + scaledFontSize * 1.04));
     if (fitAll < 1) ctx.scale(fitAll, fitAll);
   }
   const padX = scaledFontSize * 0.52;
@@ -496,7 +496,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     ctx.textAlign = 'left';
     const ink = ws.map((w) => { const m = ctx.measureText(w.text); const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight; return { l, w: Math.max(1, l + r) }; });
     const total = ink.reduce((a, b) => a + b.w, 0) + gap * (ws.length - 1);
-    const fit = Math.min(1, (width * 0.9) / Math.max(1, total)); ctx.scale(fit, fit);
+    const fit = Math.min(1, (width * Math.min(0.9, (style.maxWidth ?? 90) / 100)) / Math.max(1, total)); ctx.scale(fit, fit);
     let cx0 = -total / 2;
     ws.forEach((w, i) => {
       const active = time >= w.start && time < w.end + 0.02;

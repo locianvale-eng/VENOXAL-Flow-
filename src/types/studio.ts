@@ -191,6 +191,8 @@ export interface TextStyle {
   /** karaoke captions: absolute timeline seconds per word */
   words?: { text: string; start: number; end: number }[];
   highlightColor?: string;
+  /** max text width as % of the frame (default 90; 9:16 captions use 76 so they stay left of the Shorts button rail) */
+  maxWidth?: number;
 }
 
 export interface MediaAsset {

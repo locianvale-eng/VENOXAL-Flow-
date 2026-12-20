@@ -66,3 +66,11 @@ test('segment cache: only the changed scene gets a new hash', () => {
   const hs = (j) => r.map(([a, b]) => segmentHash(j, a, b));
   expect(hs(A)[0]).toBe(hs(B)[0]); expect(hs(A)[1]).not.toBe(hs(B)[1]); expect(hs(A)[2]).toBe(hs(B)[2]);
 });
+
+import { placeCaption, captionBox, SAFE_Y } from './lib/safezone.mjs';
+test('placeCaption: stays in the safe band and moves away from avoid boxes', () => {
+  expect(placeCaption({ want: 'bottom' })).toBeLessThanOrEqual(SAFE_Y[1] * 100);
+  expect(placeCaption({ want: 'top' })).toBeGreaterThanOrEqual(SAFE_Y[0] * 100);
+  const avoid = [{ x: 0, y: 55, w: 100, h: 20 }], y = placeCaption({ want: 66, avoid });
+  const b = captionBox(20, 54, y); expect(b.y + b.h <= 55 || b.y >= 75).toBe(true);
+});
