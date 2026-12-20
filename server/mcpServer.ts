@@ -20,6 +20,7 @@ import { callBrowser } from './browserBridge';
 import { registerProjectFileTools } from './projectFileTools';
 import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
+import { registerVoiceoverTools } from './voiceoverTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -63,7 +64,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'run it again until it says looks_good. contact_sheet shows the whole video in one image and ' +
         'audio_overview shows the soundtrack. ' +
         'To build a video from the user\'s own files: list_media_files, import_media (replace=true on the first import to start from a clean timeline), ' +
-        'then apply_template (Reel, YouTube Short, Teaser...) which cuts on the music\'s beats, or beat_sync / detect_beats for manual control.',
+        'then apply_template (Reel, YouTube Short, Teaser...) which cuts on the music\'s beats, or beat_sync / detect_beats for manual control. ' +
+        'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
+        'To narrate an existing edit use add_voiceover; list_voices shows the free Hindi and English voices.',
     }
   );
 
@@ -190,6 +193,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerProjectFileTools(server);
   registerReviewTools(server);
   registerMediaTools(server);
+  registerVoiceoverTools(server);
 
   return server;
 }

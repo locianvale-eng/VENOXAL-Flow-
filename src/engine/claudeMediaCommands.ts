@@ -10,6 +10,9 @@ import { detectBeats, mixdownForAnalysis, proceduralBeatTimes, sourceBeatsToTime
 import { beatSyncProject, type BeatSyncOptions } from './beatSync';
 import { mediaKindFromName, placeImportedMedia, type ImportKind, type ImportPlacement } from './mediaImport';
 import { applyTemplate, type ApplyTemplateOptions } from './videoTemplates';
+import { placeVoiceover, type PlaceVoiceoverOptions } from './voiceover';
+import { buildScriptVideo, SCENE_BACKGROUNDS, type BuildScriptVideoOptions, type ScriptSceneInput } from './scriptVideo';
+import { getCanvasDimensions } from './exportEstimator';
 
 export interface MediaCommandDeps {
   project: StudioProject;
@@ -19,7 +22,7 @@ export interface MediaCommandDeps {
   notify: (message: string) => void;
 }
 
-export const MEDIA_COMMANDS = ['import_media', 'detect_beats', 'beat_sync', 'apply_template'] as const;
+export const MEDIA_COMMANDS = ['import_media', 'detect_beats', 'beat_sync', 'apply_template', 'place_voiceover', 'build_script_video'] as const;
 
 export function isMediaCommand(command: string): boolean {
   return (MEDIA_COMMANDS as readonly string[]).includes(command);
@@ -72,6 +75,43 @@ async function readAsset(file: IncomingFile, index: number, seed: string): Promi
   }
   const meta = await loadImageMeta(objectUrl);
   return { kind, asset: { id, name: file.name, kind: 'image', objectUrl, duration: 3600, ...meta } };
+}
+
+/** A soft two-colour gradient picture for a scene without footage. */
+async function backgroundAsset(aspect: StudioProject['exportSettings']['aspectRatio'], index: number, seed: string): Promise<MediaAsset> {
+  const dims = getCanvasDimensions('720p', aspect);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(dims.width);
+  canvas.height = Math.round(dims.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This browser cannot draw scene backgrounds.');
+  const [top, bottom] = SCENE_BACKGROUNDS[index % SCENE_BACKGROUNDS.length];
+  const g = ctx.createLinearGradient(0, 0, canvas.width * 0.4, canvas.height);
+  g.addColorStop(0, top);
+  g.addColorStop(1, bottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const glow = ctx.createRadialGradient(canvas.width * 0.7, canvas.height * 0.3, 0, canvas.width * 0.7, canvas.height * 0.3, Math.max(canvas.width, canvas.height) * 0.6);
+  glow.addColorStop(0, 'rgba(255,255,255,0.18)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not draw a background.'))), 'image/png'));
+  return {
+    id: `asset_bg_${seed}_${index}`,
+    name: `Background ${index + 1}`,
+    kind: 'image',
+    objectUrl: URL.createObjectURL(blob),
+    duration: 3600,
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
+
+interface IncomingVoiceLine extends IncomingFile {
+  text: string;
+  duration: number;
+  start?: number;
 }
 
 // ---------------------------------------------------------------- beats
@@ -237,6 +277,91 @@ export async function runMediaCommand(command: string, args: Record<string, unkn
         textClips: result.textClips,
         cutsOnBeat: result.usedBeats,
         ...(beatInfo ?? {}),
+        notes: result.notes,
+      };
+    }
+
+    case 'place_voiceover': {
+      if (!d.addAsset) throw new Error('This version of the editor cannot add media from Claude.');
+      const lines = Array.isArray(args.lines) ? (args.lines as IncomingVoiceLine[]) : [];
+      if (lines.length === 0) throw new Error('No recorded lines to place.');
+      const seed = Date.now().toString(36);
+      const items: { asset: MediaAsset; line: { text: string; start: number; duration: number } }[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const { asset } = await readAsset(lines[i], i, `vo${seed}`);
+        items.push({ asset, line: { text: lines[i].text, start: lines[i].start ?? 0, duration: lines[i].duration || asset.duration } });
+      }
+      const opts = (args.options ?? {}) as PlaceVoiceoverOptions;
+      const preview = placeVoiceover(d.project, items, opts, seed);
+      items.forEach(({ asset }) => d.addAsset!(asset));
+      d.commitProject((prev) => placeVoiceover(prev, items, opts, seed).project);
+      d.notify(`Claude added a voiceover (${items.length} line${items.length === 1 ? '' : 's'})`);
+      return {
+        voiceClipIds: preview.clipIds,
+        voiceEndSec: preview.voiceEnd,
+        captions: preview.captions.length,
+        projectDurationSec: preview.project.duration,
+        notes: preview.notes,
+      };
+    }
+
+    case 'build_script_video': {
+      if (!d.addAsset) throw new Error('This version of the editor cannot add media from Claude.');
+      const rawScenes = Array.isArray(args.scenes)
+        ? (args.scenes as { voice: IncomingVoiceLine[]; media: IncomingFile[]; onScreenText?: string; holdAfter?: number }[])
+        : [];
+      if (rawScenes.length === 0) throw new Error('No scenes to build.');
+      const opts = (args.options ?? {}) as BuildScriptVideoOptions;
+      const aspect = opts.aspectRatio ?? d.project.exportSettings.aspectRatio;
+      const seed = Date.now().toString(36);
+      const added: MediaAsset[] = [];
+      const scenes: ScriptSceneInput[] = [];
+      let k = 0;
+      for (let si = 0; si < rawScenes.length; si++) {
+        const raw = rawScenes[si];
+        const voice = [];
+        for (const line of raw.voice ?? []) {
+          const { asset } = await readAsset(line, k++, `sv${seed}`);
+          added.push(asset);
+          voice.push({ asset, text: line.text, duration: line.duration || asset.duration });
+        }
+        const media: MediaAsset[] = [];
+        for (const file of raw.media ?? []) {
+          const { asset, kind } = await readAsset(file, k++, `sv${seed}`);
+          if (kind === 'audio') throw new Error(`"${file.name}" is a sound file; scenes need videos or photos.`);
+          added.push(asset);
+          media.push(asset);
+        }
+        if (media.length === 0) {
+          const bg = await backgroundAsset(aspect, si, seed);
+          added.push(bg);
+          media.push(bg);
+        }
+        scenes.push({ voice, media, onScreenText: raw.onScreenText, holdAfter: raw.holdAfter });
+      }
+      const musicFile = args.music as IncomingFile | undefined;
+      if (musicFile) {
+        const { asset, kind } = await readAsset(musicFile, k++, `sv${seed}`);
+        if (kind !== 'audio') throw new Error(`"${musicFile.name}" is not a music file.`);
+        added.push(asset);
+        opts.music = asset;
+      }
+      const result = buildScriptVideo(d.project, scenes, opts, seed);
+      added.forEach((a) => d.addAsset!(a));
+      d.commitProject((prev) => buildScriptVideo(prev, scenes, opts, seed).project);
+      d.notify(`Claude built "${result.project.title}" from the script`);
+      return {
+        title: result.project.title,
+        durationSec: result.durationSec,
+        aspectRatio: result.project.exportSettings.aspectRatio,
+        scenes: result.scenes.map((s) => ({
+          scene: s.index + 1,
+          startSec: s.start,
+          durationSec: s.duration,
+          shots: s.shots,
+          lines: s.lines.map((l) => ({ text: l.text, startSec: l.start, durationSec: l.duration })),
+        })),
+        captions: result.captionCount,
         notes: result.notes,
       };
     }

@@ -11,3 +11,5 @@ exports/
 .venoxal-headless/
 .venoxal-headless-render/
 projects/
+voiceovers/
+.venoxal-voices/
