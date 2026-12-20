@@ -23,6 +23,8 @@ import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 import { registerVisionTools } from './visionTools';
+import { registerAudioHookTools } from './audioHookTools';
+import { registerYouTubeTools } from './youtube/tools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -74,7 +76,10 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
-        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs.',
+        'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
+        'Noisy camera or mic sound (fan, traffic, hum)? clean_audio removes it for free. ' +
+        'For Reels/Shorts make the first 3 seconds grab attention with add_hook (punch zoom, popping hook text, sound effects; list_hook_styles). ' +
+        'To post on YouTube: youtube_status, then prepare_youtube_upload (you write title, description, tags), show the person the preview and upload_to_youtube ONLY after they say yes.',
     }
   );
 
@@ -204,6 +209,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
   registerVisionTools(server, exportDir);
+  registerAudioHookTools(server);
+  registerYouTubeTools(server, exportDir);
 
   return server;
 }

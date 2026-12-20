@@ -244,6 +244,8 @@ export interface TimelineClip {
   keyframes: KeyframeTransform[];
   textStyle?: TextStyle;
   waveform?: number[];
+  /** Set by add_hook: the keyframes before the hook zoom, so it can be replaced or removed. */
+  hookBase?: { keyframes: KeyframeTransform[]; applied: string };
 }
 
 export interface TimelineTrack {

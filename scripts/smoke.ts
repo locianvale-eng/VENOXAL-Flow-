@@ -136,6 +136,15 @@ async function main() {
     await call('undo');
     const afterUndo = await call('get_timeline');
     check(countClips(afterUndo.text) === clipsBefore, 'MCP undo restores the clip count');
+    const hook = await call('add_hook', { style: 'impact', text: 'Watch this' });
+    check(hook.ok && hook.text.includes('zoomedClipIds') && hook.text.includes('clip_hooksfx_'), 'MCP add_hook zooms, adds a title and sound effects');
+    const unhook = await call('remove_hooks');
+    const afterUnhook = await call('get_timeline');
+    check(unhook.ok && countClips(afterUnhook.text) === clipsBefore, 'MCP remove_hooks takes the hook out again');
+    const clean = await call('clean_audio');
+    check(clean.ok && clean.text.includes('Nothing to clean'), 'MCP clean_audio skips the demo scene (no recorded sound)');
+    const yt = await call('youtube_status');
+    check(yt.ok && yt.text.includes('connected'), 'MCP youtube_status answers');
     await client.close().catch(() => {});
     await snap(page, 'editor-after-mcp');
 
