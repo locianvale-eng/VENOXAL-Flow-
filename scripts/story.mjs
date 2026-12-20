@@ -101,6 +101,7 @@ j.project.title = story.title ?? 'Story';
 if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
 j.project.duration = +total.toFixed(3);
 j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title' }));   // for review.mjs / pack.mjs
+if (story.loop) j.project.loop = story.loop;   // true | seconds | {xfade}: last part crossfades into the first (render.mjs)
 j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
 j.project.filterIntensity = 0;
 j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };

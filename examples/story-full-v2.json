@@ -1,0 +1,27 @@
+{
+  "title": "Full v2: imported clip, safe-zone captions, camera moves, transitions, photo card, spotlight, brand kit, loop",
+  "aspect": "9:16", "resolution": "1080p", "fps": 30,
+  "brand": "venoxal-geo", "loop": 0.4, "sfx": true,
+  "_needs": "run  sh scripts/dev/make-demo-assets.sh  once (creates examples/assets/demo-clip.mp4 + demo-photo.png)",
+  "captions": { "maxWords": 4 },
+  "upload": { "title": "{title} #shorts" },
+  "scenes": [
+    { "narration": "This clip pushes in ten percent, then freezes for a moment.",
+      "visual": { "type": "video", "file": "examples/assets/demo-clip.mp4", "assetDuration": 8 },
+      "cam": [ { "t": 0, "zoom": 1 }, { "t": 2, "zoom": 1.1, "ease": "kick" } ], "freeze": [ { "at": 2.2, "dur": 1 } ],
+      "caption": "bottom" },
+    { "narration": "A whip pan carries us to the photo, with a callout arrow.",
+      "transition": "whip",
+      "visual": { "type": "video", "file": "examples/assets/demo-clip.mp4", "assetDuration": 8, "offset": 3 },
+      "cam": [ { "t": 0, "zoom": 1.15, "x": -4 }, { "t": 3, "zoom": 1, "x": 4, "ease": "inOut" } ],
+      "fx": [ { "type": "card", "src": "examples/assets/demo-photo.png", "at": [50, 34], "w": 52, "t": 0.6, "tilt": -4, "caption": "Demo photo", "pop": true, "pointTo": [70, 62] },
+              { "type": "circle", "at": [70, 62], "r": 9, "t": 1.4, "color": "#ffd60a" } ],
+      "caption": "bottom" },
+    { "narration": "Then a spotlight sweeps over the scene, with a glitch cut.",
+      "transition": "glitch",
+      "visual": { "type": "video", "file": "examples/assets/demo-clip.mp4", "assetDuration": 8, "offset": 1 },
+      "speedRamp": [ { "at": 0, "speed": 1 }, { "at": 1.5, "speed": 0.5 } ],
+      "fx": [ { "type": "spotlight", "keys": [ { "t": 0.3, "at": [30, 45], "r": 16 }, { "t": 3, "at": [68, 55], "r": 22 } ], "dim": 0.65, "ring": true } ],
+      "caption": "middle" }
+  ]
+}
