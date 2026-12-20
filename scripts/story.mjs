@@ -89,6 +89,7 @@ for (const t of j.project.tracks) t.clips = [];
 j.assets = {}; j.audio = [];
 j.project.title = story.title ?? 'Story';
 j.project.duration = +total.toFixed(3);
+j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
 j.project.filterIntensity = 0;
 j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };
 j.project.exportSettings = { ...(j.project.exportSettings ?? {}), resolution: story.resolution ?? '1080p', aspectRatio: aspect, frameRate: story.fps ?? 30 };

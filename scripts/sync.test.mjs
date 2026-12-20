@@ -55,3 +55,14 @@ test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', 
   const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   expect(Number(/max_volume: (-?[\d.]+)/.exec(m)[1])).toBeLessThan(0);
 });
+
+import { segmentRanges, segmentHash } from './lib/segcache.mjs';
+test('segment cache: only the changed scene gets a new hash', () => {
+  const mk = (txt) => ({ project: { duration: 12, segments: [4, 8], tracks: [
+    { id: 'v', type: 'video', clips: [0, 4, 8].map((s) => ({ id: 'c' + s, assetId: 'a', startTime: s, duration: 4 })) },
+    { id: 't', type: 'text', clips: [{ id: 'x', startTime: 5, duration: 1, textStyle: { content: txt } }] }] }, assets: { a: { id: 'a' } } });
+  const A = mk('hello'), B = mk('hellp'), r = segmentRanges(A, 12);
+  expect(r.length).toBe(3);
+  const hs = (j) => r.map(([a, b]) => segmentHash(j, a, b));
+  expect(hs(A)[0]).toBe(hs(B)[0]); expect(hs(A)[1]).not.toBe(hs(B)[1]); expect(hs(A)[2]).toBe(hs(B)[2]);
+});

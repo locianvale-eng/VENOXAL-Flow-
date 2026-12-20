@@ -3,12 +3,14 @@
 //   node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5]
 //        [--blur [N]]                 motion blur on fast camera moves (N = max sub-frames, default 8)
 //        [--segment-seconds S]        render in S-second pieces (resumable: finished pieces are kept in out.parts/) then join
+//        [--cache]                    scene cache: render each scene to out.cache/<hash>.mp4, rebuild only scenes whose content changed, join with ffmpeg
 //        [--no-resume]                with segments: ignore pieces from an earlier run
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { openJob } from './lib/renderer.mjs';
 import { buildAudioTwoPass, collectAudio } from './lib/audio.mjs';
+import { segmentRanges, segmentHash } from './lib/segcache.mjs';
 
 const argv = process.argv.slice(2);
 const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds']);
@@ -25,7 +27,7 @@ const { info, job } = r;
 const fps = opt('fps') ?? info.fps;
 const duration = Math.min(info.duration, opt('max-seconds') ?? Infinity);
 const total = Math.round(duration * fps);
-const segSec = opt('segment-seconds');
+const segSec = opt('segment-seconds'), useCache = argv.includes('--cache');
 console.log(`rendering ${total} frames ${info.width}x${info.height} @ ${fps}fps -> ${outFile}${blur ? ` (motion blur ≤${blur} samples)` : ''}${segSec ? `, segments of ${segSec}s` : ''}`);
 
 let blurred = 0;
@@ -51,7 +53,32 @@ async function encode(from, to, out, withAudio) {
 }
 
 let code;
-if (!segSec) {
+if (useCache) {
+  const dir = outFile.replace(/\.mp4$/i, '') + '.cache';
+  fs.mkdirSync(dir, { recursive: true });
+  const ranges = segmentRanges(job, duration), parts = [], used = new Set();
+  const fx = { fps, blur, scale: opt('scale') ?? 1, w: info.width, h: info.height };
+  const t0 = Date.now(); let built = 0, reused = 0;
+  for (const [k, [a, b]] of ranges.entries()) {
+    const from = Math.round(a * fps), to = k === ranges.length - 1 ? total : Math.round(b * fps);
+    const h = segmentHash(job, a, b, fx), file = path.join(dir, `${h}_${from}-${to}.mp4`);
+    used.add(path.basename(file)); parts.push(file);
+    if (fs.existsSync(file) && fs.statSync(file).size > 1000) { reused++; console.log(`scene ${k + 1}/${ranges.length}: cached (${a.toFixed(1)}-${b.toFixed(1)}s)`); continue; }
+    console.log(`scene ${k + 1}/${ranges.length}: rendering ${a.toFixed(1)}-${b.toFixed(1)}s`);
+    const c = await encode(from, to, file + '.tmp.mp4', false); if (c !== 0) { code = c; break; }
+    fs.renameSync(file + '.tmp.mp4', file); built++;
+  }
+  if (code === undefined) {
+    for (const f of fs.readdirSync(dir)) if (f.endsWith('.mp4') && !used.has(f)) fs.rmSync(path.join(dir, f));   // drop stale scenes
+    const list = path.join(dir, 'list.txt');
+    fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
+    const tail = audio
+      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration), '-movflags', '+faststart', outFile]
+      : ['-c', 'copy', '-movflags', '+faststart', outFile];
+    code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
+    console.log(`scene cache: ${built} rendered, ${reused} reused, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  }
+} else if (!segSec) {
   code = await encode(0, total, outFile, true);
 } else {
   const per = Math.max(1, Math.round(segSec * fps)), dir = outFile.replace(/\.mp4$/i, '') + '.parts';
