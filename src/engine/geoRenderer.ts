@@ -272,7 +272,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const geom = hit.feature.geometry as { type: string; coordinates: any };
     const polys = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) as number[][][][];
     const photo = !!(bm || tiled);
-    const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.4) : 0.9);
+    const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.3) : 0.9);
     const glow = (c.glow ?? (photo ? 14 : 0)) * px;
     const sw = typeof c.stroke === 'object' ? (c.stroke.width ?? 2.5) : (c.stroke ?? 2.5), sc = typeof c.stroke === 'object' ? (c.stroke.color ?? '#ffffff') : '#ffffff';
     // draw on a scratch layer so the wipe / land clip apply to fill + glow + stroke together

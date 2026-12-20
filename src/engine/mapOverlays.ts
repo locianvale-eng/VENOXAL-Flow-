@@ -8,7 +8,7 @@ import { geoInterpolate } from 'd3-geo';
 export type LL = [number, number];
 type Proj = (p: LL) => [number, number] | null;
 export interface GlowLine {
-  points: (LL | string)[]; t: number; dur: number; color?: string; width?: number; widthM?: number; glow?: number; dashed?: boolean; tip?: boolean; straight?: boolean;
+  points: (LL | string)[]; t: number; dur: number; color?: string; width?: number; widthM?: number; maxWidth?: number; glow?: number; dashed?: boolean; tip?: boolean; straight?: boolean;
   /** after `morph.t` the line elastically reshapes into `morph.points` over `morph.dur` s */
   morph?: { points: (LL | string)[]; t: number; dur?: number };
   /** line fades out after t+dur+hold (seconds); omitted = stays */
@@ -74,13 +74,14 @@ export function drawGlowLines(ctx: CanvasRenderingContext2D, proj: Proj, lines: 
     for (const q of drawn) { const s = proj(q); if (s) scr.push(s); }
     if (scr.length < 2) continue;
     const col = gl.color ?? defColor;
-    const w = gl.widthM ? Math.max(1.5 * px, gl.widthM / metresPerPixel(proj, drawn[Math.floor(drawn.length / 2)])) : (gl.width ?? 6) * px;
+    // widthM is clamped to 3..14 px (at 1080 wide): a road-width line at low zoom used to become a fat ribbon across the map
+    const w = gl.widthM ? Math.min(gl.maxWidth ?? 14, Math.max(3, gl.widthM / metresPerPixel(proj, drawn[Math.floor(drawn.length / 2)]) / px)) * px : (gl.width ?? 6) * px;
     const path = () => { ctx.beginPath(); ctx.moveTo(scr[0][0], scr[0][1]); for (let i = 1; i < scr.length; i++) ctx.lineTo(scr[i][0], scr[i][1]); };
     ctx.save(); ctx.globalAlpha *= fade; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     const glow = (gl.glow ?? 1) * w;
     // soft halo (additive), then the core, then a white hot centre
     ctx.globalCompositeOperation = 'lighter';
-    for (const [k, a] of [[3.2, 0.10], [2.0, 0.18], [1.3, 0.35]] as const) { path(); ctx.strokeStyle = rgba(col, a); ctx.lineWidth = w + glow * k; if (gl.dashed) ctx.setLineDash([w * 2.4, w * 1.8]); ctx.stroke(); }
+    for (const [k, a] of [[3.2, 0.10], [2.0, 0.18], [1.3, 0.35]] as const) { path(); ctx.strokeStyle = rgba(col, a); ctx.lineWidth = w + Math.min(glow * k, w * 2.2); if (gl.dashed) ctx.setLineDash([w * 2.4, w * 1.8]); ctx.stroke(); }
     ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash(gl.dashed ? [w * 2.4, w * 1.8] : []);
     path(); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
     path(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(1, w * 0.32); ctx.stroke();
