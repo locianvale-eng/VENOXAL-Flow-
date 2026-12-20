@@ -66,7 +66,7 @@ else:
     sc.render.use_simplify = True; sc.render.simplify_subdivision_render = 1
 try: sc.render.threads_mode = 'FIXED' if a.threads else 'AUTO'; sc.render.threads = a.threads or 1
 except Exception: pass
-VIEW = spec.get('view', 'AgX')
+VIEW = spec.get('view', 'Standard' if any(o.get('kind') == 'place' for o in spec.get('objects', [])) else 'AgX')   # Standard keeps satellite colours = the 2D map
 try: sc.view_settings.view_transform = VIEW; sc.view_settings.look = spec.get('look', 'None') if VIEW == 'AgX' else 'None'
 except Exception: pass
 sc.view_settings.exposure = spec.get('exposure', 0.0)
@@ -199,12 +199,17 @@ sdir = Vector((math.sin(SUN_AZ) * math.cos(SUN_EL), math.cos(SUN_AZ) * math.cos(
 lo.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
 
 # distance haze for the big surfaces (terrain + water): mix toward the haze colour by camera distance
+# Like the 2D map: haze starts just past the look point and grows toward the horizon; it is OFF below 15 deg pitch and full at 45+.
+# Distances are relative to the camera->look distance, updated every frame (HAZE_NODES), so a high top-down shot stays clear.
 HZ = spec.get('haze', {}) if spec.get('haze') is not False else None
+HAZE_NODES = []
+# (socket, value at pitch 0, value at pitch >= 30): top-down frames look exactly like the flat 2D map, tilted ones get 3D light
+PITCH_MIX = []
 def add_haze(m, out_socket):
     if HZ is None: return out_socket
     t = m.node_tree; cam = t.nodes.new('ShaderNodeCameraData'); mr = t.nodes.new('ShaderNodeMapRange')
-    mr.inputs[1].default_value = HZ.get('start', 1500); mr.inputs[2].default_value = HZ.get('end', 14000)
-    mr.inputs[3].default_value = 0; mr.inputs[4].default_value = HZ.get('strength', 0.55)
+    mr.inputs[1].default_value = 1e9; mr.inputs[2].default_value = 2e9
+    mr.inputs[3].default_value = 0; mr.inputs[4].default_value = 0.0; HAZE_NODES.append(mr)
     t.links.new(cam.outputs['View Distance'], mr.inputs[0])
     em = t.nodes.new('ShaderNodeEmission'); em.inputs[0].default_value = lin(HZ.get('color', '#b9cde0')); em.inputs[1].default_value = HZ.get('brightness', 1.0)
     mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(mr.outputs[0], mx.inputs[0]); t.links.new(out_socket, mx.inputs[1]); t.links.new(em.outputs[0], mx.inputs[2])
@@ -218,7 +223,7 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4)]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v3', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
@@ -244,7 +249,10 @@ def build_place(o, name='place', lower=0.0, segs=None):
     water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
     water = box_blur(water.astype(np.float32), 1)
-    depth = np.clip(-hd, 0, 60) / 60.0
+    # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
+    far = 1 - box_blur(1 - water, max(2, Dw // 22)); far = box_blur(far, max(2, Dw // 40))
+    depth = np.clip((far - 0.5) * 2.4, 0, 1)
+    if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
     land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
     if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
@@ -283,7 +291,8 @@ def build_place(o, name='place', lower=0.0, segs=None):
     bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
     t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
     em = t.nodes.new('ShaderNodeEmission'); t.links.new(hsv.outputs[0], em.inputs[0]); em.inputs[1].default_value = 1.0
-    mix = t.nodes.new('ShaderNodeMixShader'); mix.inputs[0].default_value = o.get('drapeEmission', 0.3)
+    mix = t.nodes.new('ShaderNodeMixShader'); mix.inputs[0].default_value = o.get('drapeEmission', 0.5)
+    PITCH_MIX.append((mix.inputs[0], o.get('handoffEmission', 1.0), o.get('drapeEmission', 0.5)))
     t.links.new(b.outputs[0], mix.inputs[1]); t.links.new(em.outputs[0], mix.inputs[2])
     t.links.new(add_haze(m, mix.outputs[0]), t.nodes['Material Output'].inputs[0])
     ob.data.materials.append(m)
@@ -301,9 +310,11 @@ def build_water(o):
     ob.location = (0, 0, WATER_LEVEL)
     m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
-    deep, shallow = lin(o.get('deep', '#0a2a40')), lin(o.get('shallow', '#2b8a8a'))
+    # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
+    deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
-    ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.35
+    ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
+    e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid
     noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.02)
     noise.inputs['Detail'].default_value = 8; noise.name = 'waves'
     tc = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tc.outputs['Object'], noise.inputs['Vector'])
@@ -325,18 +336,21 @@ def build_water(o):
         # foam: near shore, broken up by noise
         fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
         fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(sep.outputs['Blue'], fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
-        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 1.6); t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
+        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 0.5); t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
         cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.85, 0.9, 0.9, 1)
         col_sock = cm.outputs['Result']
         # opacity: water mask (inside) or 1 (outside), times the global opacity
         am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(sep.outputs['Red'], am.inputs[0]); t.links.new(inv.outputs[0], am.inputs[1]); am.use_clamp = True
-        op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.7); t.links.new(am.outputs[0], op.inputs[0])
+        op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.88); t.links.new(am.outputs[0], op.inputs[0])
         alpha_sock = op.outputs[0]
     t.links.new(col_sock, b.inputs['Base Color'])
-    out_sock = b.outputs[0]
+    wem = t.nodes.new('ShaderNodeEmission'); t.links.new(col_sock, wem.inputs[0])
+    wmx = t.nodes.new('ShaderNodeMixShader'); t.links.new(b.outputs[0], wmx.inputs[1]); t.links.new(wem.outputs[0], wmx.inputs[2])
+    PITCH_MIX.append((wmx.inputs[0], o.get('handoffEmission', 1.0), o.get('emission', 0.15)))
+    out_sock = wmx.outputs[0]
     if alpha_sock is not None:
         tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader')
-        t.links.new(alpha_sock, mx.inputs[0]); t.links.new(tr.outputs[0], mx.inputs[1]); t.links.new(b.outputs[0], mx.inputs[2]); out_sock = mx.outputs[0]
+        t.links.new(alpha_sock, mx.inputs[0]); t.links.new(tr.outputs[0], mx.inputs[1]); t.links.new(wmx.outputs[0], mx.inputs[2]); out_sock = mx.outputs[0]
     t.links.new(add_haze(m, out_sock), t.nodes['Material Output'].inputs[0])
     try: m.surface_render_method = 'BLENDED'
     except Exception: pass
@@ -795,8 +809,10 @@ def key_pose(k):
     Lk = Vector((*to_xy(look), look[2] if len(look) > 2 else 0)) if is_ll(look) else P(look)
     fwd = (Lk - Pp).normalized(); right = fwd.cross(Vector((0, 0, 1))); right = right.normalized() if right.length > 1e-6 else Vector((1, 0, 0))
     return Pp, Lk, k.get('fov', 40), right
-keys = sorted(spec.get('camera') or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
+_cam = spec.get('camera'); _cam = _cam.get('keys') if isinstance(_cam, dict) else _cam
+keys = sorted(_cam or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
 poses = [key_pose(k) for k in keys]
+CAM_STATE = {}
 for f in range(1, nframes + 1):
     t = (f - 1) / a.fps
     i = max([n for n, k in enumerate(keys) if k['t'] <= t] or [0]); j = min(i + 1, len(keys) - 1)
@@ -815,6 +831,7 @@ for f in range(1, nframes + 1):
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
+    CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))))
 for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
     for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
 
@@ -830,6 +847,14 @@ for f in range(fa, fb + 1):
     if a.resume and os.path.exists(fn) and os.path.getsize(fn) > 1000: continue
     t1 = time.time(); sc.frame_set(f)
     if water_noise is not None: water_noise.inputs['W'].default_value = (f - 1) / a.fps * 0.25
+    if PITCH_MIX and f in CAM_STATE:
+        kp = smooth(CAM_STATE[f][1] / 30.0)
+        for sock, v0, v1 in PITCH_MIX: sock.default_value = v0 + (v1 - v0) * kp
+    if HAZE_NODES and f in CAM_STATE:
+        d_, pd_ = CAM_STATE[f]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
+        for mr in HAZE_NODES:
+            mr.inputs[1].default_value = d_ * HZ.get('startK', 1.1); mr.inputs[2].default_value = d_ * HZ.get('endK', 5.0)
+            mr.inputs[4].default_value = HZ.get('strength', 0.55) * k_
     sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)

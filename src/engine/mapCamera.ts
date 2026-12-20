@@ -31,11 +31,15 @@ export const metresPerPixel = (zoom: number, lat: number) => (40075016.686 * Mat
 export const FOV_TAN = Math.tan((36.87 / 2) * D2R); // = 1/3
 export const focal = (H: number) => H / 2 / FOV_TAN;
 
-export interface View { cam: Cam; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number }
-export function makeView(cam: Cam, W: number, H: number): View {
+export interface View { cam: Cam; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number }
+/** Framing is resolution-independent: `zoom` is the real mercator zoom at a 1080 px short side (1080x1920 / 1920x1080),
+ *  so a 0.35x preview or a 720p export shows the same area as the final 1080p frame (and the Blender `map` key). */
+export const zoomForRes = (zoom: number, W: number, H: number) => zoom + Math.log2(Math.max(1, Math.min(W, H)) / 1080);
+export function makeView(cam0: Cam, W: number, H: number): View {
+  const cam = { ...cam0, zoom: zoomForRes(cam0.zoom, W, H) };
   const [cx, cy] = lonLatToWorld(cam.lon, cam.lat, cam.zoom);
   const p = clamp(cam.pitch, 0, 70) * D2R, b = cam.bearing * D2R;
-  return { cam, W, H, f: focal(H), cx, cy, sinP: Math.sin(p), cosP: Math.cos(p), tanP: Math.tan(p), sinB: Math.sin(b), cosB: Math.cos(b) };
+  return { cam, zoom0: cam0.zoom, W, H, f: focal(H), cx, cy, sinP: Math.sin(p), cosP: Math.cos(p), tanP: Math.tan(p), sinB: Math.sin(b), cosB: Math.cos(b) };
 }
 /** world px (at cam.zoom) -> [screenX, screenY, depth]. */
 export function projectWorld(v: View, wx: number, wy: number): [number, number, number] {
