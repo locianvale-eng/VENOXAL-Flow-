@@ -90,6 +90,8 @@ for (let i = 1; i < starts.length; i++) {
   if (prev && next) starts[i] = +((prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
+// end card starts only after the last caption is over (last spoken word + the caption hold)
+{ const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
 if (scenes.at(-1).duration) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
@@ -186,9 +188,11 @@ if (cap) {
     const text = ws.map((w) => w.text).join(' ');
     const capY = (sc.caption !== undefined || sc.avoid) ? placeCaption({ want: sc.caption ?? cap.pos ?? cap.y, avoid: sc.avoid ?? [], chars: text.length, fontSize: cap.fontSize, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 }) : cap.y;
     const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.[0].start ?? total;
-    const end = Math.min(ws.at(-1).end + 0.22, nextStart - 0.04, total);
+    const endcardAt = scenes.findIndex((x) => x._endcard), capLimit = endcardAt >= 0 ? starts[endcardAt] - 0.02 : total;   // captions never run into the end card
+    const end = Math.min(ws.at(-1).end + 0.22, nextStart - 0.04, capLimit);
+    if (end - start < 0.15) return;
     ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: +start.toFixed(3), duration: +(end - start).toFixed(3), mediaOffset: 0, sourceDuration: end - start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
-      textStyle: { content: ws.map((w) => w.text).join(' '), fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
+      textStyle: { content: ws.map((w) => w.text).join(' '), fitGroup: 'captions', fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
   });
 }
 

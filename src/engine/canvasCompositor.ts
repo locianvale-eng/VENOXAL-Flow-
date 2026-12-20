@@ -87,7 +87,8 @@ export function renderCompositeFrame(
   cache: MediaElementCache,
   time: number,
   showGridOverride?: boolean,
-  applyCanvasFilter: boolean = true
+  applyCanvasFilter: boolean = true,
+  includeText: boolean = true
 ): void {
   const { width, height } = ctx.canvas;
 
@@ -140,14 +141,7 @@ export function renderCompositeFrame(
   applyPostProcessVFX(ctx, width, height, project, time);
 
   // Render Text / Subtitle Tracks (crisp, unblurred on top)
-  const textTracks = project.tracks.filter((t) => t.type === 'text' && t.visible);
-  for (const track of textTracks) {
-    for (const clip of track.clips) {
-      if (time >= clip.startTime && time <= clip.startTime + clip.duration) {
-        renderTextClip(ctx, clip, time);
-      }
-    }
-  }
+  if (includeText) renderTextLayer(ctx, project, time);
 
   // Rule-of-thirds Grid Overlay when Show Grid Lines is enabled
   const shouldShowGrid = showGridOverride ?? project.preferences.showGridLines;
@@ -408,7 +402,41 @@ function applyPostProcessVFX(
   }
 }
 
-function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time: number) {
+/** text / caption tracks only: drawn AFTER transitions, colour grade and motion blur so captions never fade, ghost or get graded */
+export function renderTextLayer(ctx: CanvasRenderingContext2D, project: StudioProject, time: number) {
+  const textTracks = project.tracks.filter((t) => t.type === 'text' && t.visible);
+  for (const track of textTracks) {
+    for (const clip of track.clips) {
+      if (time >= clip.startTime && time <= clip.startTime + clip.duration) renderTextClip(ctx, clip, time, project);
+    }
+  }
+}
+
+// one caption size per video (A4a): per fitGroup, the scale at which ~80 % of the phrases fit their maxWidth
+const groupFit = new Map<string, number>();
+function karaokeInk(ctx: CanvasRenderingContext2D, words: { text: string }[], fontSize: number) {
+  const gap = fontSize * 0.34;
+  return words.reduce((a, w) => { const m = ctx.measureText(w.text); return a + Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); }, 0) + gap * Math.max(0, words.length - 1);
+}
+function captionGroupFit(ctx: CanvasRenderingContext2D, project: StudioProject, group: string, width: number, height: number): number {
+  const key = `${project.id}|${group}|${width}x${height}|${project.tracks.reduce((n, t) => n + t.clips.length, 0)}`;
+  const hit = groupFit.get(key); if (hit !== undefined) return hit;
+  const fits: number[] = [];
+  ctx.save();
+  for (const t of project.tracks) for (const c of t.clips) {
+    const st = c.textStyle; if (!st || st.fitGroup !== group || !st.words?.length) continue;
+    const fs = Math.max(12, Math.round((st.fontSize / 1080) * Math.max(width, height)));
+    ctx.font = `800 ${fs}px "${st.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+    const avail = width * Math.min(0.9, (st.maxWidth ?? 90) / 100) * 0.96;     // 4 % room for the active-word pop + stroke
+    fits.push(Math.min(1, avail / Math.max(1, karaokeInk(ctx, st.words, fs) + fs * 0.12)));
+  }
+  ctx.restore();
+  fits.sort((a, b) => a - b);
+  const v = fits.length ? fits[Math.floor(fits.length * 0.2)] : 1;          // 80 % of phrases fit at this size
+  groupFit.set(key, v); return v;
+}
+
+function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time: number, project?: StudioProject) {
   const style = clip.textStyle;
   if (!style || !style.content.trim()) return;
 
@@ -439,7 +467,8 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     let shown = 0; visibleText = ''; for (const w of words) { if (/^\s+$/.test(w)) { visibleText += w; continue; } if (relTime >= shown * per) visibleText += w; shown++; }
     alpha *= Math.min(1, timeLeft / 0.3);
   } else if (style.animation === 'karaoke') {
-    alpha *= Math.min(1, relTime / 0.08, timeLeft / 0.12);
+    // pop per phrase (A4b): fully opaque from the first frame, a quick 92 -> 100 % scale pop, no fade-out
+    const p = Math.min(1, relTime / 0.1); scale = 0.92 + 0.08 * (1 - Math.pow(1 - p, 3));
   } else if (style.animation === 'slide-left') {
     const p = Math.min(1, relTime / 0.5); offsetX = (1 - (1 - Math.pow(1 - p, 3))) * -120; alpha *= Math.min(p, Math.min(1, timeLeft / 0.3));
   } else if (style.animation === 'bounce') {
@@ -522,7 +551,8 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     ctx.textAlign = 'left';
     const ink = ws.map((w) => { const m = ctx.measureText(w.text); const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight; return { l, w: Math.max(1, l + r) }; });
     const total = ink.reduce((a, b) => a + b.w, 0) + gap * (ws.length - 1);
-    const fit = Math.min(1, (width * Math.min(0.9, (style.maxWidth ?? 90) / 100)) / Math.max(1, total)); ctx.scale(fit, fit);
+    const own = Math.min(1, (width * Math.min(0.9, (style.maxWidth ?? 90) / 100) * 0.96) / Math.max(1, total + scaledFontSize * 0.12));
+    const fit = style.fitGroup && project ? Math.min(own, captionGroupFit(ctx, project, style.fitGroup, width, height)) : own; ctx.scale(fit, fit);
     let cx0 = -total / 2;
     ws.forEach((w, i) => {
       const active = time >= w.start && time < w.end + 0.02;

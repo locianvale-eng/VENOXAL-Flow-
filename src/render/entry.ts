@@ -18,7 +18,7 @@ import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, type GeoSpec 
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
-import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
+import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame, renderTextLayer } from '../engine/canvasCompositor';
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
@@ -84,7 +84,7 @@ async function setup(job: RenderJob, scale = 1) {
   return { width, height, duration: project.duration, fps: project.exportSettings.frameRate };
 }
 
-async function draw(t: number) {
+async function draw(t: number, withText = true) {
   // sequence inserts (Blender renders): decode the frame needed now before the synchronous draw
   for (const track of project.tracks) {
     if (!track.visible) continue;
@@ -115,10 +115,12 @@ async function draw(t: number) {
   }
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
-  renderCompositeFrame(sctx, project, assets, cache, t, false, false);
+  renderCompositeFrame(sctx, project, assets, cache, t, false, false, false);
   ctx.filter = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
   ctx.drawImage(scratch, 0, 0);
   ctx.filter = 'none';
+  // captions/text on top of the graded picture (never graded, blurred or blended by transitions)
+  if (withText) renderTextLayer(ctx, project, t);
 }
 
 async function frame(t: number) {
@@ -148,11 +150,12 @@ async function frameBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, 
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
   for (let k = 0; k < n; k++) {
-    await draw(Math.max(0, t + (k / (n - 1) - 0.5) * (shutter / fps)));
+    await draw(Math.max(0, t + (k / (n - 1) - 0.5) * (shutter / fps)), false);   // picture only
     actx.globalAlpha = 1 / (k + 1);          // progressive average == exact mean of the samples
     actx.drawImage(canvas, 0, 0);
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
+  renderTextLayer(ctx, project, t);                // sharp captions at the frame time
   return { url: canvas.toDataURL('image/png'), n };
 }
 

@@ -175,6 +175,8 @@ export interface ChromaKeySettings {
 
 export interface TextStyle {
   content: string;
+  /** karaoke captions sharing a group get ONE font size for the whole video; a phrase shrinks only if it cannot fit at that size */
+  fitGroup?: string;
   fontFamily: string;
   fontSize: number;
   color: string;

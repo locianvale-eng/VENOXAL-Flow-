@@ -131,9 +131,12 @@ export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, sp
       const b = it as FxBanner, out = clamp01((it.dur ?? 1) - p) < 0.35 ? clamp01((it.dur ?? 1) - p) / 0.35 : 1, e = outC(p / 0.5);
       ctx.save(); ctx.globalAlpha *= out; ctx.fillStyle = b.bg ?? '#0B1B2B'; ctx.fillRect(0, 0, W, H);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = b.color ?? '#fff';
-      const fs = W * 0.1; ctx.font = `800 ${fs}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.text, W / 2, H * 0.46 + (1 - e) * H * 0.04, W * 0.9);
-      if (b.sub) { ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.font = `700 ${W * 0.05}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`; ctx.fillText(b.sub, W / 2, H * 0.46 + fs * 0.9 + (1 - e) * H * 0.04, W * 0.9); }
-      ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.fillRect(W * 0.5 - W * 0.12 * e, H * 0.46 + fs * 0.45, W * 0.24 * e, Math.max(3, W * 0.006));
+      // portrait: keep the text inside the Shorts safe area (x 5-86 %, clear of the right button rail) -> centre 45.5 %, max 74 % wide
+      const port = H > W, cx = port ? W * 0.455 : W / 2, maxW = port ? W * 0.74 : W * 0.9, font = (w: number, s: number) => `${w} ${s}px ${b.font ?? 'Montserrat'}, "Noto Sans Devanagari", sans-serif`;
+      ctx.font = font(800, W * 0.1); const fs = W * 0.1 * Math.min(1, maxW / Math.max(1, ctx.measureText(b.text).width));
+      ctx.font = font(800, fs); ctx.fillText(b.text, cx, H * 0.46 + (1 - e) * H * 0.04);
+      if (b.sub) { ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.font = font(700, W * 0.05); const ss = W * 0.05 * Math.min(1, maxW / Math.max(1, ctx.measureText(b.sub).width)); ctx.font = font(700, ss); ctx.fillText(b.sub, cx, H * 0.46 + fs * 0.9 + (1 - e) * H * 0.04); }
+      ctx.fillStyle = b.accent ?? '#FFD60A'; ctx.fillRect(cx - W * 0.12 * e, H * 0.46 + fs * 0.45, W * 0.24 * e, Math.max(3, W * 0.006));
       ctx.restore(); continue;
     }
     if (it.type === 'title') {
