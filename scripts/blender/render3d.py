@@ -66,7 +66,7 @@ else:
     sc.render.use_simplify = True; sc.render.simplify_subdivision_render = 1
 try: sc.render.threads_mode = 'FIXED' if a.threads else 'AUTO'; sc.render.threads = a.threads or 1
 except Exception: pass
-VIEW = spec.get('view', 'Standard' if any(o.get('kind') == 'place' for o in spec.get('objects', [])) else 'AgX')   # Standard keeps satellite colours = the 2D map
+VIEW = spec.get('view', 'Khronos PBR Neutral' if any(o.get('kind') == 'place' for o in spec.get('objects', [])) else 'AgX')   # PBR Neutral keeps satellite colours (= the 2D map) and still rolls off bright sky + sun glints
 try: sc.view_settings.view_transform = VIEW; sc.view_settings.look = spec.get('look', 'None') if VIEW == 'AgX' else 'None'
 except Exception: pass
 sc.view_settings.exposure = spec.get('exposure', 0.0)
@@ -196,6 +196,8 @@ else:
     nt.links.new(ramp.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 1.1
 ld = bpy.data.lights.new('sun', 'SUN'); ld.energy = sun_spec.get('energy', 3.6); ld.angle = math.radians(sun_spec.get('softness', 2.0))
 ld.color = srgb2lin(hex2rgba(sun_spec.get('color', '#fff4e6')))[:3]
+try: ld.specular_factor = sun_spec.get('glint', 0.35)   # softer sun glint on water
+except Exception: pass
 lo = bpy.data.objects.new('sun', ld); sc.collection.objects.link(lo)
 # azimuth: compass degrees the sun shines FROM (0 = north, 90 = east)
 sdir = Vector((math.sin(SUN_AZ) * math.cos(SUN_EL), math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL)))
@@ -805,7 +807,9 @@ for mv in MOVERS:
                 want = math.atan2(y2 - y, x2 - x); head = want if head is None else head + max(-0.05, min(0.05, (want - head + math.pi) % (2 * math.pi) - math.pi))
         yaw = (head - math.pi / 2 if head is not None else -math.radians(o.get('heading', 0))) + fwd_offset(o)
         z = (WATER_LEVEL - o.get('draftM', mv['len'] * 0.04)) if o.get('onWater') else ground_z(x, y)
+        if o.get('onWater') and f % 30 == 1 and ground_z(x, y, WATER_LEVEL) > WATER_LEVEL + 0.5: log(f'WARN boat on land at f{f} ({x:.0f},{y:.0f}): ground {ground_z(x, y):.1f} m')
         z += bob * math.sin(2 * math.pi * t / per) - mv['zmin']
+        FOLLOW.setdefault(o.get('name', 'prop'), {})[f] = Vector((x, y, WATER_LEVEL if o.get('onWater') else ground_z(x, y)))
         root.location = (x, y, z); root.rotation_euler = (roll * math.sin(2 * math.pi * t / (per * 1.3)), 0.5 * roll * math.sin(2 * math.pi * t / per + 1), yaw)
         root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
         if wake is not None:
