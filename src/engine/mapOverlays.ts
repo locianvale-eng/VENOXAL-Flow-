@@ -19,7 +19,9 @@ export interface Tint { polygon?: LL[]; country?: string; color: string; alpha?:
 export type PropKind = 'ship' | 'plane' | 'tree' | 'star' | 'burst' | 'house' | 'flag' | 'pin';
 export interface Prop { at: LL | string; kind: PropKind; t: number; dur?: number; size?: number; color?: string; label?: string; bob?: boolean }
 export interface Clouds { alpha?: number; speed?: number; scale?: number; seed?: number; fromT?: number; toT?: number }
-export interface OverlaySpec { glowLines?: GlowLine[]; decals?: Decal[]; tints?: Tint[]; props?: Prop[]; clouds?: Clouds }
+/** OpenStreetMap layer (GeoJSON from scripts/osm.mjs). buildings can rise (extrude) with the camera pitch. */
+export interface OsmLayer { file?: string; data?: { features: { properties: { kind: string; height?: number; levels?: number }; geometry: { type: string; coordinates: any } }[] }; layer: 'coast' | 'water' | 'buildings' | 'roads' | 'borders' | 'parks'; color?: string; alpha?: number; width?: number; t?: number; dur?: number; rise?: boolean; glow?: boolean }
+export interface OverlaySpec { glowLines?: GlowLine[]; decals?: Decal[]; tints?: Tint[]; props?: Prop[]; clouds?: Clouds; osm?: OsmLayer[] }
 
 const c01 = (x: number) => Math.max(0, Math.min(1, x));
 const eio = (x: number) => { x = c01(x); return x * x * (3 - 2 * x); };
@@ -188,4 +190,39 @@ export function drawClouds(ctx: CanvasRenderingContext2D, W: number, H: number, 
     }
   }
   ctx.restore();
+}
+
+const KIND_OF: Record<OsmLayer['layer'], string> = { coast: 'coast', water: 'water', buildings: 'building', roads: 'road', borders: 'border', parks: 'park' };
+/** draws OSM features; buildings optionally extrude upward (sinP = camera pitch sine, mpp = metres per pixel) */
+export function drawOsm(ctx: CanvasRenderingContext2D, proj: Proj, layers: OsmLayer[], t: number, px: number, sinP: number, cap = 4000) {
+  for (const L of layers) {
+    const a = c01((t - (L.t ?? 0)) / Math.max(0.01, L.dur ?? 0.8)); if (a <= 0 || !L.data) continue;
+    const kind = KIND_OF[L.layer], col = L.color ?? (L.layer === 'buildings' ? '#f2efe6' : L.layer === 'roads' ? '#ffd166' : L.layer === 'water' ? '#2a7fb5' : L.layer === 'parks' ? '#3c9a55' : '#ffffff');
+    const feats = L.data.features.filter((f) => f.properties.kind === kind).slice(0, cap);
+    const ringsOf = (g: { type: string; coordinates: any }): LL[][] => g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map((p: LL[][]) => p[0]) : g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    const scr = (r: LL[]) => { const o: [number, number][] = []; for (const q of r) { const s = proj(q); if (s) o.push(s); } return o; };
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (L.layer === 'roads' || L.layer === 'coast' || L.layer === 'borders') {
+      const w = (L.width ?? (L.layer === 'roads' ? 2.2 : 3)) * px;
+      const run = (lw: number, style: string) => { ctx.beginPath(); for (const f of feats) for (const r of ringsOf(f.geometry)) { const s = scr(r); if (s.length < 2) continue; ctx.moveTo(s[0][0], s[0][1]); for (let i = 1; i < s.length; i++) ctx.lineTo(s[i][0], s[i][1]); } ctx.lineWidth = lw; ctx.strokeStyle = style; ctx.stroke(); };
+      if (L.glow !== false) { ctx.globalCompositeOperation = 'lighter'; run(w * 4, rgba(col, 0.10 * a * (L.alpha ?? 1))); run(w * 2, rgba(col, 0.2 * a * (L.alpha ?? 1))); ctx.globalCompositeOperation = 'source-over'; }
+      run(w, rgba(col, (L.alpha ?? 0.9) * a));
+    } else if (L.layer === 'buildings' && L.rise) {
+      const prog = a, pitchK = 0.35 + 0.65 * sinP;
+      const items = feats.map((f) => ({ f, y: Math.min(...ringsOf(f.geometry).flatMap((r) => scr(r).map((s) => s[1]))) })).sort((m, n) => m.y - n.y);
+      for (const { f } of items) for (const r of ringsOf(f.geometry)) {
+        const s = scr(r); if (s.length < 3) continue;
+        const mid = proj(r[0]); if (!mid) continue; const mpp = metresPerPixel(proj, r[0]);
+        const hm = f.properties.height ?? (f.properties.levels ? f.properties.levels * 3.2 : 9), dy = (hm / mpp) * pitchK * prog;
+        ctx.fillStyle = rgba(col, 0.55 * (L.alpha ?? 1)); // walls
+        for (let i = 0; i < s.length - 1; i++) { ctx.beginPath(); ctx.moveTo(s[i][0], s[i][1]); ctx.lineTo(s[i + 1][0], s[i + 1][1]); ctx.lineTo(s[i + 1][0], s[i + 1][1] - dy); ctx.lineTo(s[i][0], s[i][1] - dy); ctx.closePath(); ctx.fill(); }
+        ctx.beginPath(); s.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1] - dy) : ctx.moveTo(p[0], p[1] - dy))); ctx.closePath(); ctx.fillStyle = rgba(col, 0.95 * (L.alpha ?? 1)); ctx.fill();
+      }
+    } else {
+      ctx.beginPath(); for (const f of feats) for (const r of ringsOf(f.geometry)) { const s = scr(r); if (s.length < 3) continue; ctx.moveTo(s[0][0], s[0][1]); for (let i = 1; i < s.length; i++) ctx.lineTo(s[i][0], s[i][1]); ctx.closePath(); }
+      ctx.fillStyle = rgba(col, (L.alpha ?? 0.55) * a); ctx.fill();
+      if (L.layer === 'buildings') { ctx.lineWidth = 1 * px; ctx.strokeStyle = rgba('#000000', 0.25 * a); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
 }

@@ -17,3 +17,18 @@ test('sampleLine covers every vertex; metresPerPixel from a linear projection', 
   const proj = (p) => [p[0] * 100, -p[1] * 100]; // 100 px per degree
   expect(metresPerPixel(proj, [0, 0])).toBeCloseTo(1113.2, 0);
 });
+
+import { buildQuery, toGeoJSON, joinRings, ringArea, inRing } from './lib/osm.mjs';
+test('osm: query, ring joining, overpass json -> geojson', () => {
+  expect(buildQuery([-63.7, 44.6, -63.5, 44.7], ['buildings'])).toContain('way["building"](44.6,-63.7,44.7,-63.5)');
+  expect(() => buildQuery([0, 0, 1, 1], ['nope'])).toThrow(/unknown/);
+  const rings = joinRings([[[0, 0], [1, 0]], [[1, 1], [1, 0]], [[1, 1], [0, 1]], [[0, 1], [0, 0]]]);
+  expect(rings.length).toBe(1); expect(ringArea(rings[0])).toBeCloseTo(1);
+  expect(inRing([0.5, 0.5], rings[0])).toBe(true); expect(inRing([2, 2], rings[0])).toBe(false);
+  const g = toGeoJSON({ elements: [
+    { type: 'way', id: 1, tags: { building: 'yes', 'building:levels': '3' }, geometry: [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }, { lon: 1, lat: 1 }, { lon: 0, lat: 0 }] },
+    { type: 'way', id: 2, tags: { highway: 'primary' }, geometry: [{ lon: 0, lat: 0 }, { lon: 1, lat: 1 }] },
+    { type: 'relation', id: 3, tags: { natural: 'water' }, members: [{ role: 'outer', geometry: [{ lon: 0, lat: 0 }, { lon: 2, lat: 0 }, { lon: 2, lat: 2 }] }, { role: 'outer', geometry: [{ lon: 2, lat: 2 }, { lon: 0, lat: 2 }, { lon: 0, lat: 0 }] }] }] });
+  expect(g.features.map((f) => `${f.properties.kind}:${f.geometry.type}`)).toEqual(['building:Polygon', 'road:LineString', 'water:MultiPolygon']);
+  expect(g.features[0].properties.levels).toBe(3); expect(g.attribution).toContain('ODbL');
+});

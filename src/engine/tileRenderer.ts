@@ -66,10 +66,11 @@ void main(){ vec4 c = texture2D(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0,
   if (u_water > 0.5) {
     // sea smoothing: classify water on a heavily blurred sample (mip bias) so the mask has no tile-sized flips,
     // paint a smooth depth gradient from the blurred luminance and keep only a little of the original detail
-    vec3 cb = texture2D(u_tex, v_uv, 5.0).rgb; cb = clamp(cb * u_gain, 0.0, 1.0);
+    vec3 cb = texture2D(u_tex, v_uv, 3.0).rgb; cb = clamp(cb * u_gain, 0.0, 1.0);
     float lb = dot(cb, vec3(0.299,0.587,0.114));
     float blueDom = cb.b - max(cb.r, cb.g * 0.92);
-    float w = smoothstep(-0.015, 0.05, blueDom) * (1.0 - smoothstep(0.24, 0.42, lb));
+    float own = smoothstep(-0.08, 0.0, g.b - max(g.r, g.g));   // the pixel itself must not be clearly land-coloured
+    float w = smoothstep(-0.015, 0.05, blueDom) * (1.0 - smoothstep(0.24, 0.42, lb)) * own;
     vec3 deep = vec3(0.05,0.24,0.38), shallow = vec3(0.10,0.55,0.60);
     vec3 sea = mix(deep, shallow, smoothstep(0.05, 0.24, lb)) + (l - lb) * 0.55;
     g = mix(g, sea, w * 0.9);

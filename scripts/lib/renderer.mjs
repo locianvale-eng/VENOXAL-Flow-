@@ -40,6 +40,9 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
       const f = bm.file ?? path.join(root, 'library/media', `${bm.library ?? 'basemap-ne1-12k'}.jpg`);
       if (!bm.url) { if (!fs.existsSync(f)) throw new Error(`basemap image missing: ${f}\nRun: node scripts/basemap.mjs`); files.push(path.resolve(f)); rest.spec = { ...a.spec, basemap: { ...bm, url: `/__files/${files.length - 1}.jpg` } }; }
     }
+    if (a.kind === 'procedural-geo' && a.spec?.osm?.length) {   // inline OSM GeoJSON (library/osm/<name>.geojson) into the spec
+      rest.spec = { ...(rest.spec ?? a.spec), osm: a.spec.osm.map((o) => { if (o.data) return o; const f = path.join(root, 'library/osm', `${o.file}.geojson`); if (!fs.existsSync(f)) throw new Error(`osm data missing: ${f}\nRun: node scripts/osm.mjs fetch ${o.file} --bbox W,S,E,N`); return { ...o, data: JSON.parse(fs.readFileSync(f, 'utf8')) }; }) };
+    }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
       if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;

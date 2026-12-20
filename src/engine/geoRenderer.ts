@@ -9,7 +9,7 @@ import {
   geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
 } from 'd3-geo';
-import { drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, type OverlaySpec, type LL as OLL } from './mapOverlays';
+import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
 export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
@@ -263,6 +263,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = paper.land; ctx.fill(); ctx.lineWidth = Math.max(0.8 * px, 1.2 * px); ctx.strokeStyle = paper.border; ctx.stroke(); ctx.restore();
     }
   }
+  if (spec.osm?.length) drawOsm(ctx, proj, spec.osm, t, px, view ? view.sinP : 0.5);
   if (spec.clouds) drawClouds(ctx, width, height, spec.clouds, t);
 
   // (country labels are placed first so pins/routes slide around them)
