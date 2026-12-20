@@ -1,6 +1,5 @@
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
-import { getCanvasDimensions } from './exportEstimator';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
@@ -49,6 +48,19 @@ export function ensureMediaLoaded(
   return null;
 }
 
+// Reusable scratch layer for color-graded clips
+let gradeLayerCanvas: HTMLCanvasElement | null = null;
+
+function getGradeLayer(w: number, h: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!gradeLayerCanvas) gradeLayerCanvas = document.createElement('canvas');
+  if (gradeLayerCanvas.width !== w || gradeLayerCanvas.height !== h) {
+    gradeLayerCanvas.width = w;
+    gradeLayerCanvas.height = h;
+  }
+  return gradeLayerCanvas.getContext('2d');
+}
+
 // Reusable scratch canvas for chroma-key pixel processing
 let chromaScratchCanvas: HTMLCanvasElement | null = null;
 
@@ -64,6 +76,24 @@ function getChromaScratch(w: number, h: number): CanvasRenderingContext2D | null
   return chromaScratchCanvas.getContext('2d', { willReadFrequently: true });
 }
 
+/**
+ * A decoded video frame supplied by the exporter, keyed by clip id. When a frame map is passed to
+ * renderCompositeFrame, video clips draw from it instead of seeking the shared <video> elements.
+ */
+export interface ExternalVideoFrame {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
+/** Position (seconds) inside the source media that a clip shows at timeline time `time`. */
+export function computeClipSourceTime(clip: TimelineClip, time: number): number {
+  const relTime = Math.max(0, time - clip.startTime);
+  const normProgress = clip.duration > 0 ? relTime / clip.duration : 0;
+  const effectiveSpeed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, normProgress);
+  return clip.mediaOffset + relTime * effectiveSpeed;
+}
+
 export function renderCompositeFrame(
   ctx: CanvasRenderingContext2D,
   project: StudioProject,
@@ -71,7 +101,8 @@ export function renderCompositeFrame(
   cache: MediaElementCache,
   time: number,
   showGridOverride?: boolean,
-  applyCanvasFilter: boolean = true
+  applyCanvasFilter: boolean = true,
+  videoFrames?: Map<string, ExternalVideoFrame>
 ): void {
   const { width, height } = ctx.canvas;
 
@@ -105,7 +136,7 @@ export function renderCompositeFrame(
     );
 
     for (const clip of activeClips) {
-      renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project);
+      renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project, videoFrames);
     }
   }
 
@@ -139,13 +170,12 @@ function renderVisualClip(
   time: number,
   cameraPan: number,
   filterStr: string,
-  project: StudioProject
+  project: StudioProject,
+  videoFrames?: Map<string, ExternalVideoFrame>
 ): void {
   const { width, height } = ctx.canvas;
   const relTime = Math.max(0, time - clip.startTime);
-  const normProgress = clip.duration > 0 ? relTime / clip.duration : 0;
-  const effectiveSpeed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, normProgress);
-  const sourceTime = clip.mediaOffset + relTime * effectiveSpeed;
+  const sourceTime = computeClipSourceTime(clip, time);
 
   const transform = evaluateClipTransform(clip, relTime);
 
@@ -179,10 +209,23 @@ function renderVisualClip(
 
   const asset = clip.assetId ? assets[clip.assetId] : undefined;
 
+  // Color grading: draw the clip onto a scratch layer unfiltered, then composite that layer once
+  // with the filter. Filtering every draw call of a procedural scene is orders of magnitude slower.
+  const useGradeLayer = clip.kind === 'video' && filterStr !== 'none';
+  const layer = useGradeLayer ? getGradeLayer(width, height) : null;
+  const outerCtx = ctx;
+  if (layer) {
+    ctx = layer;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+  }
+
   ctx.save();
-  ctx.globalAlpha = finalAlpha;
-  ctx.globalCompositeOperation = clip.blendMode || 'source-over';
-  ctx.filter = clip.kind === 'video' ? filterStr : 'none';
+  if (!layer) {
+    ctx.globalAlpha = finalAlpha;
+    ctx.globalCompositeOperation = clip.blendMode || 'source-over';
+    ctx.filter = 'none';
+  }
 
   const pipX = clip.pipX ?? 0;
   const pipY = clip.pipY ?? 0;
@@ -215,6 +258,12 @@ function renderVisualClip(
     renderShrineScene(ctx, width, height, sourceTime, cameraPan);
   } else if (asset.kind === 'procedural-petals') {
     renderSakuraPetalsOverlay(ctx, width, height, sourceTime, 28);
+  } else if (asset.kind === 'video' && videoFrames) {
+    const frame = videoFrames.get(clip.id);
+    if (frame) {
+      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled ? project : null;
+      drawFittedMedia(ctx, frame.image, frame.width || width, frame.height || height, width, height, chroma);
+    }
   } else if (asset.kind === 'video' || asset.kind === 'image') {
     const el = ensureMediaLoaded(asset, cache);
     if (el) {
@@ -233,11 +282,20 @@ function renderVisualClip(
   }
 
   ctx.restore();
+
+  if (layer) {
+    outerCtx.save();
+    outerCtx.globalAlpha = finalAlpha;
+    outerCtx.globalCompositeOperation = clip.blendMode || 'source-over';
+    outerCtx.filter = filterStr;
+    outerCtx.drawImage(layer.canvas, 0, 0);
+    outerCtx.restore();
+  }
 }
 
 function drawFittedMedia(
   ctx: CanvasRenderingContext2D,
-  media: HTMLVideoElement | HTMLImageElement,
+  media: CanvasImageSource,
   mediaW: number,
   mediaH: number,
   canvasW: number,
@@ -493,18 +551,6 @@ function drawRuleOfThirdsGrid(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.restore();
 }
 
-export interface ExportResult {
-  blobUrl: string;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-}
-
-export interface ExportOptions {
-  fullDuration?: boolean;
-  signal?: AbortSignal;
-}
-
 /**
  * Extracts real filmstrip thumbnail data URLs from an uploaded HTML5 video file.
  */
@@ -550,118 +596,4 @@ export async function extractVideoThumbnails(objectUrl: string, count = 4): Prom
     };
     vid.onerror = () => resolve([]);
   });
-}
-
-/**
- * Renders the timeline to a downloadable video blob via HTMLCanvasElement.captureStream + MediaRecorder.
- */
-export async function exportTimelineVideo(
-  project: StudioProject,
-  assets: Record<string, MediaAsset>,
-  cache: MediaElementCache,
-  onProgress: (percent: number, stage: string) => void,
-  options: ExportOptions = {}
-): Promise<ExportResult> {
-  const { width, height } = getCanvasDimensions(
-    project.exportSettings.resolution,
-    project.exportSettings.aspectRatio,
-    0.55
-  );
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not initialize 2D export canvas.');
-  }
-
-  const fps = Math.min(30, project.exportSettings.frameRate);
-  const renderDuration = options.fullDuration ? Math.min(project.duration, 24) : Math.min(project.duration, 5);
-  const totalFrames = Math.max(24, Math.round(renderDuration * fps));
-
-  const preferredMimes = [
-    'video/mp4;codecs=avc1.42E01E',
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm',
-  ];
-  const supportedMime =
-    typeof MediaRecorder !== 'undefined'
-      ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-      : '';
-
-  if (!supportedMime || typeof canvas.captureStream !== 'function') {
-    onProgress(50, 'Capturing high-res master frame...');
-    renderCompositeFrame(ctx, project, assets, cache, 0, false, true);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), 'image/png');
-    });
-    const safeTitle = project.title.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const url = URL.createObjectURL(blob);
-    onProgress(100, 'Export complete');
-    return {
-      blobUrl: url,
-      fileName: `${safeTitle}_master.png`,
-      mimeType: 'image/png',
-      sizeBytes: blob.size,
-    };
-  }
-
-  const stream = canvas.captureStream(fps);
-  const recorder = new MediaRecorder(stream, {
-    mimeType: supportedMime,
-    videoBitsPerSecond: Math.max(1_000_000, project.exportSettings.bitrateMbps * 1_000_000 * 0.45),
-  });
-
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  };
-
-  const stopPromise = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: supportedMime }));
-    };
-  });
-
-  recorder.start(100);
-
-  const frameDelayMs = Math.max(16, Math.round(1000 / fps));
-  for (let frame = 0; frame < totalFrames; frame++) {
-    if (options.signal?.aborted) {
-      recorder.stop();
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error('Export cancelled');
-    }
-    const timelineTime = (frame / totalFrames) * project.duration;
-    renderCompositeFrame(ctx, project, assets, cache, timelineTime, false, true);
-    const pct = Math.min(96, Math.round(((frame + 1) / totalFrames) * 95));
-    onProgress(pct, `Rendering frame ${frame + 1} / ${totalFrames} (${project.exportSettings.resolution})`);
-    await new Promise((r) => setTimeout(r, Math.min(26, frameDelayMs)));
-  }
-
-  onProgress(98, 'Encoding & muxing video container...');
-  recorder.stop();
-  const blob = await stopPromise;
-  stream.getTracks().forEach((t) => t.stop());
-
-  const ext =
-    project.exportSettings.format === 'GIF'
-      ? 'webm'
-      : supportedMime.includes('mp4')
-        ? 'mp4'
-        : project.exportSettings.format === 'MOV'
-          ? 'mov'
-          : 'webm';
-  const safeTitle = project.title.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Venoxal_Export';
-  const blobUrl = URL.createObjectURL(blob);
-
-  onProgress(100, 'Export complete');
-  return {
-    blobUrl,
-    fileName: `${safeTitle}_${project.exportSettings.resolution}_${project.exportSettings.frameRate}fps.${ext}`,
-    mimeType: supportedMime,
-    sizeBytes: blob.size,
-  };
 }

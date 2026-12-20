@@ -1,3 +1,6 @@
+import type { ProceduralAudioStyle } from '../types/studio';
+import { proceduralStepSeconds } from './exportPlan';
+
 /**
  * Lightweight Web Audio API engine for Venoxal Studio:
  * - Synthesizes subtle atmospheric pentatonic shrine BGM when procedural audio is active
@@ -113,7 +116,7 @@ export class StudioAudioEngine {
       const effectiveGain = clip.volume * env * (this.isMuted ? 0 : this.masterVolume);
 
       if (clip.isProcedural) {
-        const stepDur = clip.audioStyle === 'lofi-beat' ? 0.5 : clip.audioStyle === 'taiko-hit' ? 0.85 : 0.75;
+        const stepDur = proceduralStepSeconds(clip.audioStyle || 'shrine-koto');
         const beatIndex = Math.floor(timelineTime / stepDur);
         if (beatIndex !== this.lastNoteTime && effectiveGain > 0.02) {
           this.lastNoteTime = beatIndex;
@@ -152,59 +155,73 @@ export class StudioAudioEngine {
   private triggerProceduralSound(
     beatIndex: number,
     gainLevel: number,
-    style: 'shrine-koto' | 'lofi-beat' | 'taiko-hit' | 'wind-chime'
+    style: ProceduralAudioStyle
   ): void {
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || ctx.state !== 'running') return;
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    if (style === 'taiko-hit') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(115, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(42, ctx.currentTime + 0.32);
-      gain.gain.setValueAtTime(Math.max(0.001, gainLevel * 1.6), ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.42);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.45);
-      return;
-    }
-
-    if (style === 'wind-chime') {
-      const notes = [1046.5, 1174.66, 1318.51, 1567.98, 1760];
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(notes[beatIndex % notes.length], ctx.currentTime);
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainLevel * 0.7), ctx.currentTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.92);
-      return;
-    }
-
-    const scale =
-      style === 'lofi-beat'
-        ? [196, 220, 261.63, 293.66, 329.63, 392]
-        : [220, 246.94, 261.63, 329.63, 349.23, 440, 493.88, 523.25];
-    const freq = scale[beatIndex % scale.length];
-
-    osc.type = style === 'lofi-beat' ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainLevel), ctx.currentTime + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.65);
-
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.68);
+    scheduleProceduralNote(ctx, this.masterGain, ctx.currentTime, beatIndex, gainLevel, style);
   }
+}
+
+/**
+ * Schedules one procedural note at `when` (context time) into `destination`.
+ * Works with a live AudioContext and with an OfflineAudioContext (export mixdown).
+ */
+export function scheduleProceduralNote(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  when: number,
+  beatIndex: number,
+  gainLevel: number,
+  style: ProceduralAudioStyle
+): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  if (style === 'taiko-hit') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, when);
+    osc.frequency.exponentialRampToValueAtTime(42, when + 0.32);
+    gain.gain.setValueAtTime(Math.max(0.001, gainLevel * 1.6), when);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.42);
+    osc.connect(gain);
+    gain.connect(destination);
+    osc.start(when);
+    osc.stop(when + 0.45);
+    return;
+  }
+
+  if (style === 'wind-chime') {
+    const notes = [1046.5, 1174.66, 1318.51, 1567.98, 1760];
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(notes[beatIndex % notes.length], when);
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainLevel * 0.7), when + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.9);
+    osc.connect(gain);
+    gain.connect(destination);
+    osc.start(when);
+    osc.stop(when + 0.92);
+    return;
+  }
+
+  const scale =
+    style === 'lofi-beat'
+      ? [196, 220, 261.63, 293.66, 329.63, 392]
+      : [220, 246.94, 261.63, 329.63, 349.23, 440, 493.88, 523.25];
+  const freq = scale[beatIndex % scale.length];
+
+  osc.type = style === 'lofi-beat' ? 'sine' : 'triangle';
+  osc.frequency.setValueAtTime(freq, when);
+
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainLevel), when + 0.025);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.65);
+
+  osc.connect(gain);
+  gain.connect(destination);
+  osc.start(when);
+  osc.stop(when + 0.68);
 }
 
 export async function extractAudioWaveform(file: File, bars = 96): Promise<{ waveform: number[]; duration: number }> {
