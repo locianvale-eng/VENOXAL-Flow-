@@ -7,8 +7,8 @@ npm run doctor                      # checks ffmpeg, Chrome, keys, library — r
 node scripts/validate.mjs job.json
 node scripts/render.mjs job.json out.mp4 [--fps 30] [--max-seconds 5]   # Chrome is auto-detected
 ```
-(`npm run validate -- job.json`, `npm run render -- job.json out.mp4`.) First render runs `vite build`.
-Chrome is found automatically (override with `CHROMIUM_PATH`); ffmpeg must be on PATH. Fresh checkout: `npm run setup`.
+(`npm run validate -- job.json`, `npm run render:job -- job.json out.mp4`.) First render runs `vite build`.
+Chrome is found automatically (override with `CHROMIUM_PATH`); ffmpeg must be on PATH. Fresh checkout: `npm run setup:jobs` (`npm run setup` is the app's one-click setup).
 Speed: ~6 s of render per second of 1080p video (frame-by-frame, deterministic, audio mixed by ffmpeg).
 
 ## Job file
@@ -112,7 +112,7 @@ Demo: `sh scripts/dev/make-demo-assets.sh` once, then `node scripts/story.mjs ex
 - **Two languages**: story fields may be `{"en":"..","hi":".."}`; `node scripts/multi.mjs story.json outdir --langs en,hi` -> `out_en.mp4` + `out_hi.mp4` (per-language voice/words files, Noto Sans Devanagari captions, `geo spec.lang` for map labels).
 - **Upload pack**: `node scripts/pack.mjs job.json [--video out.mp4] [--out upload.txt]` -> title (<100, template `story.upload.title` with `{title}` `{places}`), description + credits, tags, pinned comment, checklist (licences, safe-zone captions, -14 LUFS, black frames). Exit 1 if a licence is bad. story `"upload":{title,intro,tags,pinned,hashtags}`.
 - **Phone review**: `node scripts/review.mjs job.json review.html [--seconds 4 --fps 6 --width 360]` -> ONE self-contained HTML (looping preview per scene, narration, OK/needs-change, comment, "Export feedback" JSON). Open it on the phone, export, paste the JSON back to Claude. Comments are kept in localStorage.
-- Tests: `bun test` (segcache, safe-zone placement, sync). Known limits: card video is a low-fps PNG sequence; spotlight only dims items drawn before it in the same `fx`; intro banner may sit under captions.
+- Tests: `npm run test:jobs` = `bun test scripts` (segcache, safe-zone placement, sync). Known limits: card video is a low-fps PNG sequence; spotlight only dims items drawn before it in the same `fx`; intro banner may sit under captions.
 
 
 ## Real Blender renders (bpy) + map line fixes
@@ -162,3 +162,7 @@ Do not commit API keys; `.env*` is gitignored.
 - QA (A5): `qa.mjs` and `pack.mjs` use the same `textBoxPx` / `textZoneProblems` (scripts/lib/safezone.mjs), which mirrors the compositor (font px = fontSize/1080 x max(W,H), width capped at maxWidth). Off-screen = error, Shorts UI zone = warning in qa / unchecked box in pack. Intentional transition overlaps between video clips are not reported.
 - Sea + haze (A6): distance haze was upside down (strongest at the bottom = near the camera); now it grows toward the horizon (top) and is off below 15 deg pitch (0.55 at 45 deg+, `basemap.haze` overrides). Sea colour = shallow turquoise near shore -> mid -> dark deep water far from land, plus the picture's own local texture (only tile seams are smoothed).
 - doctor (A7): NASA key is tested on `https://api.nasa.gov/EPIC/api/natural`; any 5xx answer is reported as "service down, key not tested" (not "key wrong"). New row: Blender (bpy) version + which python.
+
+## Two ways to render (after merging main)
+- Job files (this guide): `npm run render:job -- job.json out.mp4`, `npm run preview:job`, `npm run test:jobs`, `npm run setup:jobs`.
+- The editor app from main: `npm run dev` (Express + MCP), `npm run render -- projects/x.json` (hidden editor), `npm run setup` (one-click), `npm test` (tsx tests).

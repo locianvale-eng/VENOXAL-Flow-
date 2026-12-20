@@ -10,3 +10,12 @@ library/media/
 inspect/
 library/tiles/
 library/osm/
+server.js
+exports/
+.venoxal-headless/
+.venoxal-headless-render/
+projects/
+media/
+voiceovers/
+.venoxal-voices/
+.venoxal-tools/

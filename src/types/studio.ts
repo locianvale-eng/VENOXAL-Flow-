@@ -117,7 +117,19 @@ export interface Scene3DState {
   props: Prop3DItem[];
 }
 
-export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop' | 'word-by-word' | 'karaoke' | 'slide-left' | 'bounce' | 'count';
+export type TextAnimation =
+  | 'none'
+  | 'fade'
+  | 'slide-up'
+  | 'typewriter'
+  | 'scale-pop'
+  | 'word-by-word'
+  | 'bounce'
+  | 'glow'
+  | 'wipe'
+  | 'karaoke'
+  | 'slide-left'
+  | 'count';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -135,6 +147,8 @@ export interface KeyframeTransform {
   scale: number; // 0.2 to 3.0
   rotation: number; // -180 to 180 deg
   opacity: number; // 0 to 1
+  /** How to move to the next keyframe: 'smooth' (eased, the default) or 'linear' (steady; used by auto reframe's dense camera paths). */
+  ease?: 'smooth' | 'linear';
 }
 
 export interface CameraCurveNode {
@@ -178,6 +192,8 @@ export interface TextStyle {
   /** karaoke captions sharing a group get ONE font size for the whole video; a phrase shrinks only if it cannot fit at that size */
   fitGroup?: string;
   fontFamily: string;
+  /** CSS weight; 700 when unset. */
+  fontWeight?: number;
   fontSize: number;
   color: string;
   backgroundColor: string;
@@ -228,8 +244,8 @@ export interface TimelineClip {
   opacity: number; // 0 to 1
   blendMode: BlendMode;
   maskShape?: MaskShape;
-  pipX?: number; // -50 to 50%
-  pipY?: number; // -50 to 50%
+  pipX?: number; // 0 to 100% of the canvas, 50 = centered
+  pipY?: number; // 0 to 100% of the canvas, 50 = centered
   pipScale?: number; // 0.2 to 2.5
   pipRotation?: number; // -180 to 180 deg
   volume: number; // 0 to 1

@@ -115,7 +115,7 @@ async function draw(t: number, withText = true) {
   }
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
-  renderCompositeFrame(sctx, project, assets, cache, t, false, false, false);
+  renderCompositeFrame(sctx, project, assets, cache, t, false, false, undefined, false);
   ctx.filter = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
   ctx.drawImage(scratch, 0, 0);
   ctx.filter = 'none';

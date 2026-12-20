@@ -1,0 +1,153 @@
+/**
+ * Bridge between the server (where Claude's MCP calls arrive) and the open
+ * Venoxal Flow tab (where the project, media and renderer live).
+ *
+ *   browser  --GET  /api/bridge/events  (SSE)-->  receives commands
+ *   browser  --POST /api/bridge/result        -->  returns each command's result
+ *
+ * Claude drives the most recently connected visible tab. When no tab is open,
+ * the server opens a hidden one (server/headlessBrowser.ts) and drives that.
+ */
+import type { Express, Response } from 'express';
+import { randomUUID } from 'crypto';
+import { ensureHeadlessBrowser, isHeadlessEnabled, touchHeadless } from './headlessBrowser';
+
+export type BridgeCommand =
+  | 'get_timeline'
+  | 'apply_edits'
+  | 'undo'
+  | 'redo'
+  | 'capture_frame'
+  | 'export_video'
+  | 'get_project'
+  | 'load_project'
+  | 'contact_sheet'
+  | 'audio_overview'
+  | 'transcribe_audio'
+  | 'auto_captions'
+  | 'review_video'
+  | 'import_media'
+  | 'detect_beats'
+  | 'beat_sync'
+  | 'apply_template'
+  | 'add_title'
+  | 'style_text'
+  | 'place_voiceover'
+  | 'build_script_video'
+  | 'auto_reframe'
+  | 'thumbnail_candidates'
+  | 'make_thumbnail';
+
+interface Pending {
+  resolve: (data: unknown) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface Client {
+  res: Response;
+  headless: boolean;
+}
+
+const clients: Client[] = [];
+const pending = new Map<string, Pending>();
+let connectWaiters: (() => void)[] = [];
+
+export function isBrowserConnected(): boolean {
+  return clients.length > 0;
+}
+
+/** The tab Claude drives: the newest visible tab, else the hidden one. */
+function pickClient(): Client | undefined {
+  for (let i = clients.length - 1; i >= 0; i--) if (!clients[i].headless) return clients[i];
+  return clients[clients.length - 1];
+}
+
+function waitForClient(timeoutMs: number): Promise<void> {
+  if (clients.length > 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      connectWaiters = connectWaiters.filter((w) => w !== done);
+      reject(new Error('The hidden editor tab did not connect in time.'));
+    }, timeoutMs);
+    connectWaiters.push(done);
+  });
+}
+
+async function getClient(): Promise<Client> {
+  let client = pickClient();
+  if (client) {
+    if (client.headless) touchHeadless();
+    return client;
+  }
+  if (!isHeadlessEnabled()) {
+    throw new Error('No Venoxal Flow tab is open. Open the app in a browser (npm run dev, then http://localhost:3000) and try again.');
+  }
+  await ensureHeadlessBrowser();
+  await waitForClient(60_000);
+  touchHeadless();
+  client = pickClient();
+  if (!client) throw new Error('The hidden editor tab disconnected.');
+  return client;
+}
+
+export async function callBrowser<T = unknown>(command: BridgeCommand, args: unknown = {}, timeoutMs = 20_000): Promise<T> {
+  const client = await getClient();
+  const requestId = randomUUID();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(requestId);
+      reject(new Error(`The app did not answer "${command}" within ${Math.round(timeoutMs / 1000)}s.`));
+    }, timeoutMs);
+    pending.set(requestId, { resolve: resolve as (d: unknown) => void, reject, timer });
+    client.res.write(`data: ${JSON.stringify({ requestId, command, args })}\n\n`);
+  });
+}
+
+export function registerBridgeRoutes(app: Express): void {
+  app.get('/api/bridge/events', (req, res) => {
+    res.set({
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.flushHeaders();
+    res.write(': connected\n\n');
+    const client: Client = { res, headless: req.query.mode === 'headless' };
+    clients.push(client);
+    const waiters = connectWaiters;
+    connectWaiters = [];
+    waiters.forEach((w) => w());
+    const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    req.on('close', () => {
+      clearInterval(ping);
+      const i = clients.indexOf(client);
+      if (i >= 0) clients.splice(i, 1);
+    });
+  });
+
+  app.post('/api/bridge/result', (req, res) => {
+    const { requestId, ok, data, error } = req.body ?? {};
+    const entry = typeof requestId === 'string' ? pending.get(requestId) : undefined;
+    if (!entry) {
+      res.status(404).json({ error: 'Unknown or expired request.' });
+      return;
+    }
+    pending.delete(requestId);
+    clearTimeout(entry.timer);
+    if (ok) entry.resolve(data);
+    else entry.reject(new Error(typeof error === 'string' ? error : 'The app reported an error.'));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/bridge/status', (_req, res) => {
+    res.json({
+      connectedTabs: clients.filter((c) => !c.headless).length,
+      headlessTab: clients.some((c) => c.headless),
+    });
+  });
+}

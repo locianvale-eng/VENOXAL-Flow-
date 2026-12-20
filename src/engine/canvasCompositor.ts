@@ -9,6 +9,7 @@ import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evalCam, clipSourceTime } from './clipFx';
 import { renderFx, type FxSpec } from './fxRenderer';
 import { composeTransition, TRANS_DEFAULT_DUR } from './transitions';
+import { textAnimationState } from './textAnimation';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
 export interface MediaElementCache {
@@ -56,6 +57,19 @@ export function ensureMediaLoaded(
   return null;
 }
 
+// Reusable scratch layer for color-graded clips
+let gradeLayerCanvas: HTMLCanvasElement | null = null;
+
+function getGradeLayer(w: number, h: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!gradeLayerCanvas) gradeLayerCanvas = document.createElement('canvas');
+  if (gradeLayerCanvas.width !== w || gradeLayerCanvas.height !== h) {
+    gradeLayerCanvas.width = w;
+    gradeLayerCanvas.height = h;
+  }
+  return gradeLayerCanvas.getContext('2d');
+}
+
 // Reusable scratch canvas for chroma-key pixel processing
 let chromaScratchCanvas: HTMLCanvasElement | null = null;
 
@@ -80,6 +94,24 @@ function offscreen(i: number, w: number, h: number): CanvasRenderingContext2D {
   return c;
 }
 
+/**
+ * A decoded video frame supplied by the exporter, keyed by clip id. When a frame map is passed to
+ * renderCompositeFrame, video clips draw from it instead of seeking the shared <video> elements.
+ */
+export interface ExternalVideoFrame {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
+/** Position (seconds) inside the source media that a clip shows at timeline time `time`. */
+export function computeClipSourceTime(clip: TimelineClip, time: number): number {
+  const relTime = Math.max(0, time - clip.startTime);
+  const normProgress = clip.duration > 0 ? relTime / clip.duration : 0;
+  const effectiveSpeed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, normProgress);
+  return clip.mediaOffset + relTime * effectiveSpeed;
+}
+
 export function renderCompositeFrame(
   ctx: CanvasRenderingContext2D,
   project: StudioProject,
@@ -88,6 +120,7 @@ export function renderCompositeFrame(
   time: number,
   showGridOverride?: boolean,
   applyCanvasFilter: boolean = true,
+  videoFrames?: Map<string, ExternalVideoFrame>,
   includeText: boolean = true
 ): void {
   const { width, height } = ctx.canvas;
@@ -128,12 +161,12 @@ export function renderCompositeFrame(
         const a = offscreen(0, width, height), b = offscreen(1, width, height);
         a.clearRect(0, 0, width, height); a.drawImage(ctx.canvas, 0, 0);
         b.clearRect(0, 0, width, height);
-        renderVisualClip(b, clip, assets, cache, time, cameraPan, filterStr, project);
+        renderVisualClip(b, clip, assets, cache, time, cameraPan, filterStr, project, videoFrames);
         ctx.clearRect(0, 0, width, height);
         composeTransition(ctx, a.canvas, b.canvas, tr, (time - clip.startTime) / tDur);
         continue;
       }
-      renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project);
+      renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project, videoFrames);
     }
   }
 
@@ -160,13 +193,12 @@ function renderVisualClip(
   time: number,
   cameraPan: number,
   filterStr: string,
-  project: StudioProject
+  project: StudioProject,
+  videoFrames?: Map<string, ExternalVideoFrame>
 ): void {
   const { width, height } = ctx.canvas;
   const relTime = Math.max(0, time - clip.startTime);
-  const normProgress = clip.duration > 0 ? relTime / clip.duration : 0;
-  const effectiveSpeed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, normProgress);
-  const sourceTime = clipSourceTime(clip, relTime, () => clip.mediaOffset + relTime * effectiveSpeed);
+  const sourceTime = clipSourceTime(clip, relTime, () => computeClipSourceTime(clip, time));
 
   const transform = evaluateClipTransform(clip, relTime);
 
@@ -200,13 +232,27 @@ function renderVisualClip(
 
   const asset = clip.assetId ? assets[clip.assetId] : undefined;
 
-  ctx.save();
-  ctx.globalAlpha = finalAlpha;
-  ctx.globalCompositeOperation = clip.blendMode || 'source-over';
-  ctx.filter = clip.kind === 'video' ? filterStr : 'none';
+  // Color grading: draw the clip onto a scratch layer unfiltered, then composite that layer once
+  // with the filter. Filtering every draw call of a procedural scene is orders of magnitude slower.
+  const useGradeLayer = clip.kind === 'video' && filterStr !== 'none';
+  const layer = useGradeLayer ? getGradeLayer(width, height) : null;
+  const outerCtx = ctx;
+  if (layer) {
+    ctx = layer;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+  }
 
-  const pipX = clip.pipX ?? 0;
-  const pipY = clip.pipY ?? 0;
+  ctx.save();
+  if (!layer) {
+    ctx.globalAlpha = finalAlpha;
+    ctx.globalCompositeOperation = clip.blendMode || 'source-over';
+    ctx.filter = 'none';
+  }
+
+  // pipX/pipY are 0-100 % of the canvas with 50 = centered (what the editor's sliders set).
+  const pipX = (clip.pipX ?? 50) - 50;
+  const pipY = (clip.pipY ?? 50) - 50;
   const pipScale = clip.pipScale ?? 1;
   const pipRot = clip.pipRotation ?? 0;
 
@@ -248,6 +294,12 @@ function renderVisualClip(
   } else if (asset.kind === 'image-seq' && asset.spec) {
     const sp = asset.spec as SeqSpec, im = imageFor(sp.urls[seqFrame(sp, sourceTime)]);
     if (im) drawFittedMedia(ctx, im, im.naturalWidth, im.naturalHeight, width, height, null);
+  } else if (asset.kind === 'video' && videoFrames) {
+    const frame = videoFrames.get(clip.id);
+    if (frame) {
+      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled ? project : null;
+      drawFittedMedia(ctx, frame.image, frame.width || width, frame.height || height, width, height, chroma);
+    }
   } else if (asset.kind === 'video' || asset.kind === 'image') {
     const el = ensureMediaLoaded(asset, cache);
     if (el) {
@@ -266,11 +318,20 @@ function renderVisualClip(
   }
 
   ctx.restore();
+
+  if (layer) {
+    outerCtx.save();
+    outerCtx.globalAlpha = finalAlpha;
+    outerCtx.globalCompositeOperation = clip.blendMode || 'source-over';
+    outerCtx.filter = filterStr;
+    outerCtx.drawImage(layer.canvas, 0, 0);
+    outerCtx.restore();
+  }
 }
 
 function drawFittedMedia(
   ctx: CanvasRenderingContext2D,
-  media: HTMLVideoElement | HTMLImageElement,
+  media: CanvasImageSource,
   mediaW: number,
   mediaH: number,
   canvasW: number,
@@ -442,42 +503,23 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
 
   const relTime = Math.max(0, time - clip.startTime);
   const timeLeft = Math.max(0, clip.duration - relTime);
-
-  let alpha = clip.opacity;
-  let offsetY = 0;
+  const anim = textAnimationState(style.animation, style.content, relTime, clip.duration);
+  let alpha = clip.opacity * anim.alpha;
+  let offsetY = anim.offsetY;
   let offsetX = 0;
-  let scale = 1;
-  let visibleText = style.content;
+  let scale = anim.scale;
+  let visibleText = anim.visibleText;
 
-  if (style.animation === 'fade') {
-    const fadeIn = Math.min(1, relTime / 0.5);
-    const fadeOut = Math.min(1, timeLeft / 0.5);
-    alpha *= Math.min(fadeIn, fadeOut);
-  } else if (style.animation === 'slide-up') {
-    const p = Math.min(1, relTime / 0.45);
-    const eased = 1 - Math.pow(1 - p, 3);
-    offsetY = (1 - eased) * 26;
-    alpha *= Math.min(p, Math.min(1, timeLeft / 0.35));
-  } else if (style.animation === 'scale-pop') {
-    const p = Math.min(1, relTime / 0.35);
-    scale = 0.72 + 0.28 * (1 - Math.pow(1 - p, 3));
-    alpha *= Math.min(p, Math.min(1, timeLeft / 0.35));
-  } else if (style.animation === 'word-by-word') {
-    const words = style.content.split(/(\s+)/); const per = Math.min(0.28, (clip.duration * 0.7) / Math.max(1, words.length / 2));
-    let shown = 0; visibleText = ''; for (const w of words) { if (/^\s+$/.test(w)) { visibleText += w; continue; } if (relTime >= shown * per) visibleText += w; shown++; }
-    alpha *= Math.min(1, timeLeft / 0.3);
-  } else if (style.animation === 'karaoke') {
+  // job-file animations (scripts/story.mjs) on top of the shared textAnimationState ones
+  if (style.animation === 'karaoke') {
     // pop per phrase (A4b): fully opaque from the first frame, a quick 92 -> 100 % scale pop, no fade-out
     const p = Math.min(1, relTime / 0.1); scale = 0.92 + 0.08 * (1 - Math.pow(1 - p, 3));
   } else if (style.animation === 'slide-left') {
     const p = Math.min(1, relTime / 0.5); offsetX = (1 - (1 - Math.pow(1 - p, 3))) * -120; alpha *= Math.min(p, Math.min(1, timeLeft / 0.3));
-  } else if (style.animation === 'bounce') {
-    const p = Math.min(1, relTime / 0.6); scale = p >= 1 ? 1 : 1 + Math.sin(p * Math.PI * 2.5) * 0.18 * (1 - p); alpha *= Math.min(Math.min(1, relTime / 0.15), Math.min(1, timeLeft / 0.3));
-  } else if (style.animation === 'typewriter') {
-    const span = style.typeCps ? style.content.length / style.typeCps : Math.min(1.8, clip.duration);
+  } else if (style.animation === 'typewriter' && style.typeCps) {
+    const span = style.content.length / style.typeCps;
     const chars = Math.max(1, Math.min(style.content.length, Math.floor((relTime / span) * style.content.length)));
-    visibleText = style.content.slice(0, chars) + (chars < style.content.length && Math.floor(relTime * 3) % 2 === 0 ? '▌' : '');
-    alpha *= Math.min(1, timeLeft / 0.25);
+    visibleText = style.content.slice(0, chars) + (chars < style.content.length && Math.floor(relTime * 3) % 2 === 0 ? '\u258C' : '');
   } else if (style.animation === 'count') {
     // first number in the text counts up from countFrom (default 0) with ease-out, thousands separators kept
     const m = /-?[\d][\d,]*(?:\.\d+)?/.exec(style.content);
@@ -490,6 +532,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     }
     const p2 = Math.min(1, relTime / 0.3); scale = 0.85 + 0.15 * (1 - Math.pow(1 - p2, 3)); alpha *= Math.min(p2, Math.min(1, timeLeft / 0.3));
   }
+  if (!visibleText) return;
 
   const { width, height } = ctx.canvas;
   const x = (style.x / 100) * width + offsetX * (width / 1920);
@@ -505,7 +548,8 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   ctx.rotate(rotationRad);
   ctx.scale(scale, scale);
 
-  ctx.font = `${style.animation === 'karaoke' ? 800 : 700} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+  // Devanagari fallback keeps Hindi readable if a font without Hindi letters is chosen.
+  ctx.font = `${style.fontWeight ?? (style.animation === 'karaoke' ? 800 : 700)} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = style.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
@@ -524,6 +568,12 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   const boxW = maxLineWidth + padX * 2;
   const boxH = lines.length * lineHeight + padY * 1.6;
 
+  if (anim.reveal < 1) {
+    ctx.beginPath();
+    ctx.rect(-boxW / 2 - 2, -boxH / 2 - scaledFontSize, (boxW + 4) * anim.reveal, boxH + scaledFontSize * 2);
+    ctx.clip();
+  }
+
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
     ctx.fillStyle = style.backgroundColor;
     ctx.beginPath();
@@ -531,9 +581,15 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     ctx.fill();
   }
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 2;
+  if (anim.glow > 0) {
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = scaledFontSize * (0.25 + 0.45 * anim.glow);
+    ctx.shadowOffsetY = 0;
+  } else {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 2;
+  }
 
   const textOffsetX =
     style.textAlign === 'left'
@@ -616,18 +672,6 @@ function drawRuleOfThirdsGrid(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.restore();
 }
 
-export interface ExportResult {
-  blobUrl: string;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-}
-
-export interface ExportOptions {
-  fullDuration?: boolean;
-  signal?: AbortSignal;
-}
-
 /**
  * Extracts real filmstrip thumbnail data URLs from an uploaded HTML5 video file.
  */
@@ -673,118 +717,4 @@ export async function extractVideoThumbnails(objectUrl: string, count = 4): Prom
     };
     vid.onerror = () => resolve([]);
   });
-}
-
-/**
- * Renders the timeline to a downloadable video blob via HTMLCanvasElement.captureStream + MediaRecorder.
- */
-export async function exportTimelineVideo(
-  project: StudioProject,
-  assets: Record<string, MediaAsset>,
-  cache: MediaElementCache,
-  onProgress: (percent: number, stage: string) => void,
-  options: ExportOptions = {}
-): Promise<ExportResult> {
-  const { width, height } = getCanvasDimensions(
-    project.exportSettings.resolution,
-    project.exportSettings.aspectRatio,
-    0.55
-  );
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not initialize 2D export canvas.');
-  }
-
-  const fps = Math.min(30, project.exportSettings.frameRate);
-  const renderDuration = options.fullDuration ? Math.min(project.duration, 24) : Math.min(project.duration, 5);
-  const totalFrames = Math.max(24, Math.round(renderDuration * fps));
-
-  const preferredMimes = [
-    'video/mp4;codecs=avc1.42E01E',
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm',
-  ];
-  const supportedMime =
-    typeof MediaRecorder !== 'undefined'
-      ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-      : '';
-
-  if (!supportedMime || typeof canvas.captureStream !== 'function') {
-    onProgress(50, 'Capturing high-res master frame...');
-    renderCompositeFrame(ctx, project, assets, cache, 0, false, true);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), 'image/png');
-    });
-    const safeTitle = project.title.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const url = URL.createObjectURL(blob);
-    onProgress(100, 'Export complete');
-    return {
-      blobUrl: url,
-      fileName: `${safeTitle}_master.png`,
-      mimeType: 'image/png',
-      sizeBytes: blob.size,
-    };
-  }
-
-  const stream = canvas.captureStream(fps);
-  const recorder = new MediaRecorder(stream, {
-    mimeType: supportedMime,
-    videoBitsPerSecond: Math.max(1_000_000, project.exportSettings.bitrateMbps * 1_000_000 * 0.45),
-  });
-
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  };
-
-  const stopPromise = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: supportedMime }));
-    };
-  });
-
-  recorder.start(100);
-
-  const frameDelayMs = Math.max(16, Math.round(1000 / fps));
-  for (let frame = 0; frame < totalFrames; frame++) {
-    if (options.signal?.aborted) {
-      recorder.stop();
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error('Export cancelled');
-    }
-    const timelineTime = (frame / totalFrames) * project.duration;
-    renderCompositeFrame(ctx, project, assets, cache, timelineTime, false, true);
-    const pct = Math.min(96, Math.round(((frame + 1) / totalFrames) * 95));
-    onProgress(pct, `Rendering frame ${frame + 1} / ${totalFrames} (${project.exportSettings.resolution})`);
-    await new Promise((r) => setTimeout(r, Math.min(26, frameDelayMs)));
-  }
-
-  onProgress(98, 'Encoding & muxing video container...');
-  recorder.stop();
-  const blob = await stopPromise;
-  stream.getTracks().forEach((t) => t.stop());
-
-  const ext =
-    project.exportSettings.format === 'GIF'
-      ? 'webm'
-      : supportedMime.includes('mp4')
-        ? 'mp4'
-        : project.exportSettings.format === 'MOV'
-          ? 'mov'
-          : 'webm';
-  const safeTitle = project.title.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Venoxal_Export';
-  const blobUrl = URL.createObjectURL(blob);
-
-  onProgress(100, 'Export complete');
-  return {
-    blobUrl,
-    fileName: `${safeTitle}_${project.exportSettings.resolution}_${project.exportSettings.frameRate}fps.${ext}`,
-    mimeType: supportedMime,
-    sizeBytes: blob.size,
-  };
 }
