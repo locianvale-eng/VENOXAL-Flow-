@@ -14,7 +14,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { readWavInfo } from './wav';
+import { readWavInfo, silentWav } from './wav';
 import {
   defaultPiperVoice,
   detectScriptLanguage,
@@ -25,7 +25,8 @@ import {
   SYSTEM_VOICE_HINTS,
 } from './voices';
 
-export const TTS_ENGINES = ['auto', 'piper', 'windows', 'mac', 'espeak'] as const;
+/** "silent" makes no sound: each line gets a quiet gap timed from its word count, so captions still play (used by the demo when no voice is installed). */
+export const TTS_ENGINES = ['auto', 'piper', 'windows', 'mac', 'espeak', 'silent'] as const;
 export type TtsEngineChoice = (typeof TTS_ENGINES)[number];
 export type TtsEngine = Exclude<TtsEngineChoice, 'auto'>;
 
@@ -237,6 +238,7 @@ export async function resolveVoice(req: Pick<SpeakRequest, 'engine' | 'voice' | 
       engine = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'espeak';
     }
   }
+  if (engine === 'silent') return { engine, voice: '', language, notes: ['No voice: the video is silent and shows captions only.'] };
   if (engine === 'espeak' && !(await findEspeak())) {
     throw new Error('No voice engine found. Install Piper (`pip install piper-tts`), or espeak-ng on Linux.');
   }
@@ -263,6 +265,13 @@ export async function speakLine(text: string, outFile: string, v: ResolvedVoice,
   let res: RunResult;
   try {
     switch (v.engine) {
+      case 'silent': {
+        // About 2.6 words a second, like a calm narrator, and at least 1.2 s.
+        const words = clean.split(' ').length;
+        fs.writeFileSync(outFile, silentWav(Math.max(1.2, words / 2.6 / rate)));
+        res = { code: 0, stdout: '', stderr: '' };
+        break;
+      }
       case 'piper': {
         const cmd = (await findPiper())!;
         const model = await ensurePiperVoice(v.voice);

@@ -14,7 +14,59 @@ A browser-based creative studio for editing video, built with React 19, Vite, Ta
 - **Cloud Drive** and **Plugins Hub**: local libraries kept in IndexedDB/`localStorage` (no real sync).
 - **Export**: renders every frame with WebCodecs (via Mediabunny) into real MP4/MOV (H.264, or H.265 where available) with mixed AAC/Opus audio, or an animated GIF.
 
-## Getting started
+## Easy setup (no programming needed)
+
+One file installs everything (all free), makes a short sample video so you can
+see it working, connects Claude, and opens the app.
+
+**1. Get the app on your computer**
+
+On the GitHub page of this project, click the green **Code** button, then
+**Download ZIP**. Open (unzip) the downloaded file. You get a folder called
+`VENOXAL-Flow--main`. Move it somewhere easy, like your Desktop or Documents.
+
+**2. Run the setup file inside that folder**
+
+- **Windows:** double-click **`setup.bat`**. If a blue box says "Windows protected
+  your PC", click **More info**, then **Run anyway**.
+- **Mac:** right-click **`Setup-Mac.command`** and choose **Open**, then **Open**
+  again (needed only the first time, because the file came from the internet).
+  If the Mac says you don't have permission, open the **Terminal** app, type
+  `bash ` (with a space), drag the `setup.sh` file into the Terminal window and
+  press Enter.
+
+A black window opens and shows each step. The first time takes about 5 to 10
+minutes. It needs the internet but no password, no account and no API key.
+Everything it downloads stays inside the app folder. It:
+
+1. Downloads Node.js (the engine the app runs on) if your computer doesn't have it.
+2. Installs the app's packages.
+3. Makes the settings file `.env` (you can add a free stock-video key there later).
+4. Checks for Google Chrome or Microsoft Edge to render videos (downloads a free
+   Chromium if neither is there).
+5. Installs a natural free voice (Piper) if Python is on the computer; otherwise
+   the computer's own voice is used.
+6. Connects Claude Desktop and Claude Code, if they are installed, so Claude can
+   use Venoxal Flow.
+7. Makes a 20-second sample video, `exports/venoxal-demo.mp4`.
+8. Starts the app and opens it in your browser, with your videos page.
+
+**3. Use it with Claude**
+
+Quit Claude Desktop completely and open it again once (so it sees Venoxal Flow).
+Then ask, for example: *"Use venoxal to make a 20 second video about morning tea,
+with voiceover and captions, then export it."* Claude starts the app by itself
+if it isn't running. Finished videos are in the `exports` folder and at
+http://localhost:3000/exports.
+
+**Next time**, double-click **`start.bat`** (Windows) or **`Start-Mac.command`**
+(Mac) to open the app. Keep its window open while you work; close it to stop.
+Running the setup file again is safe: it skips what is already done.
+
+If a step fails, the window says what to do and the rest still runs. Copy the
+text in the window and send it to Claude if you are stuck.
+
+## Getting started (for developers)
 
 Needs Node.js 22 or newer.
 
@@ -67,6 +119,9 @@ Things to know:
 | `npm run dev:client` | Vite only, without the server or MCP |
 | `npm run render` | Render a project to a video file in a hidden browser |
 | `npm run share` | Free Cloudflare link + QR code to open the app on your phone |
+| `npm run setup` | What the setup files run after Node.js is there: `.env`, browser, Piper, connect Claude, demo, start (`-- --start` only starts; `--no-demo`, `--no-start`) |
+| `npm run demo` | Make the English sample video `exports/venoxal-demo.mp4` (`-- --if-missing`, `-- --open`) |
+| `npm run mcp` | Venoxal Flow as a stdio MCP server for Claude Desktop/Code; starts the app server if it isn't running |
 | `npm run build` | Build the client into `dist/` and bundle the server into `server.js` |
 | `npm start` | Run the production server |
 | `npm run preview` | Serve the client build with Vite |
@@ -79,7 +134,7 @@ Things to know:
 ```
 server.ts          Express entry: serves the app, mounts /mcp and the browser bridge
 server/            MCP server, the SSE bridge to the open tab, the hidden browser, /exports page
-scripts/           render (headless export), share (phone link), smoke (browser smoke test)
+scripts/           setup + demo (one-click setup), mcp-stdio (Claude Desktop bridge), render, share, smoke
 src/
   App.tsx          picks the screen for the current view
   app/             state and action hooks; useStudio() combines them into one object

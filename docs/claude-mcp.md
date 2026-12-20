@@ -19,6 +19,18 @@ edits and exports there. It keeps its own projects in `.venoxal-headless/` and
 closes after 10 minutes without calls (`VENOXAL_HEADLESS_IDLE_MIN`). Set
 `VENOXAL_HEADLESS=0` to turn it off. A normal tab you open always wins.
 
+## Connect Claude automatically
+
+The setup files (`setup.bat` on Windows, `Setup-Mac.command` on a Mac, see the
+README) register Venoxal Flow with Claude Code (user scope) and Claude Desktop.
+Both start `scripts/mcp-stdio.ts`, a small stdio bridge that passes every tool
+through to `http://127.0.0.1:3000/mcp` and starts the app server itself when
+it isn't running. To do it by hand with that bridge:
+
+```bash
+claude mcp add --scope user venoxal -- node /path/to/app/node_modules/tsx/dist/cli.mjs /path/to/app/scripts/mcp-stdio.ts
+```
+
 ## Connect Claude Code (included with Claude Pro/Max)
 
 ```bash
