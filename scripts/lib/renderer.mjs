@@ -34,6 +34,11 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   const assets = {};
   for (const [id, a] of Object.entries(job.assets ?? {})) {
     const { src, ...rest } = a;
+    const bm = a.kind === 'procedural-geo' && a.spec?.basemap;
+    if (bm) {
+      const f = bm.file ?? path.join(root, 'library/media', `${bm.library ?? 'basemap-ne1-12k'}.jpg`);
+      if (!bm.url) { if (!fs.existsSync(f)) throw new Error(`basemap image missing: ${f}\nRun: node scripts/basemap.mjs`); files.push(path.resolve(f)); rest.spec = { ...a.spec, basemap: { ...bm, url: `/__files/${files.length - 1}.jpg` } }; }
+    }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
       if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;

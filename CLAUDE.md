@@ -36,6 +36,11 @@ countries/routes/pins/flags/camera, `node --import tsx scripts/geo.ts find|frame
 `title`, `image`, `video`, library items. Always preview and look at the sheet before rendering. Audio: top-level `audio` entries take
 `role: voice|music|sfx`; music auto-ducks under voice, output is loudness-normalised (-16 LUFS). Text animations added: word-by-word, slide-left, bounce.
 
+## Photo-real basemap (like satellite-style explainers)
+`node scripts/basemap.mjs` (once; needs internet for ~320 MB, public-domain Natural Earth relief) builds `library/media/basemap-ne1-12k.jpg`.
+Then add `"basemap": {"dim":0.15,"highlightAlpha":0.6}` to a geo spec: the raster is drawn (mercator) under the country highlights/routes/pins.
+Good to ~zoom 8 (country level). City-level satellite and 3D tilt are NOT implemented.
+
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.

@@ -27,6 +27,8 @@ export interface GeoSpec {
   graticule?: boolean;
   borders?: boolean;
   font?: string;
+  /** Photo-real raster basemap (equirectangular image, e.g. Natural Earth shaded relief). Forces mercator. */
+  basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number };
 }
 
 export const THEMES = {
@@ -69,9 +71,32 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
     const el = c.alpha2 ? flagImgs.get(c.alpha2) : undefined;
     if (el && !el.complete) jobs.push(el.decode().catch(() => {}));
   }
+  const bu = spec.basemap?.url;
+  if (bu) { const im = new Image(); im.src = bu; baseImgs.set(bu, im); jobs.push(im.decode().catch(() => { throw new Error('geo: basemap image failed to load: ' + bu); })); }
   return Promise.all(jobs).then(() => undefined);
 }
 
+const baseImgs = new Map<string, HTMLImageElement>();
+function basemapImage(spec: GeoSpec): HTMLImageElement | null {
+  const url = spec.basemap?.url; if (!url) return null;
+  let im = baseImgs.get(url);
+  if (!im) { im = new Image(); im.src = url; baseImgs.set(url, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+function drawBasemap(ctx: CanvasRenderingContext2D, im: HTMLImageElement, proj: GeoProjection, width: number, height: number) {
+  const W = im.naturalWidth, H = im.naturalHeight, step = 2;
+  const x0 = proj([0, 0])![0], b = proj([1, 0])![0] - x0; // px per degree of longitude (mercator is linear in x)
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const lonL = Math.max(-180, (0 - x0) / b), lonR = Math.min(180, (width - x0) / b);
+  if (lonR <= lonL) return;
+  const sx = ((lonL + 180) / 360) * W, sw = ((lonR - lonL) / 360) * W, dx = x0 + b * lonL, dw = b * (lonR - lonL);
+  for (let y = 0; y < height; y += step) {
+    const a = proj.invert!([width / 2, y])![1], c = proj.invert!([width / 2, y + step])![1];
+    const sy0 = Math.min(H, Math.max(0, ((90 - a) / 180) * H)), sy1 = Math.min(H, Math.max(0, ((90 - c) / 180) * H));
+    if (sy1 - sy0 < 0.01) continue;
+    ctx.drawImage(im, sx, sy0, sw, sy1 - sy0, dx, y, dw, step + 0.5);
+  }
+}
 const placeCache = new Map<string, LonLat>();
 function resolvePoint(p: LonLat | string): LonLat {
   if (Array.isArray(p)) return p;
@@ -136,10 +161,10 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
 export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
   const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
   const cam = cameraAt(spec.camera, t);
-  const proj = makeProjection(spec.projection);
+  const proj = makeProjection(spec.basemap ? 'mercator' : spec.projection);
   const sphere = { type: 'Sphere' } as const;
   proj.translate([width / 2, height / 2]);
-  if (spec.projection === 'orthographic') {
+  if (!spec.basemap && spec.projection === 'orthographic') {
     proj.rotate([-cam.center[0], -cam.center[1]]).scale((Math.min(width, height) / 2) * 0.95 * cam.zoom);
   } else {
     proj.fitWidth(width, sphere);
@@ -156,8 +181,13 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   if (spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land
-  ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = theme.land; ctx.fill();
-  if (spec.borders !== false) { ctx.lineWidth = Math.max(0.5 * px, 0.8 * px * Math.min(2, Math.sqrt(cam.zoom))); ctx.strokeStyle = theme.border; ctx.lineJoin = 'round'; ctx.stroke(); }
+  const bm = basemapImage(spec);
+  if (bm) {
+    drawBasemap(ctx, bm, proj, width, height);
+    if (spec.basemap!.dim) { ctx.fillStyle = `rgba(0,0,0,${spec.basemap!.dim})`; ctx.fillRect(0, 0, width, height); }
+    if (spec.borders !== false) { ctx.beginPath(); for (const f of feats) path(f); ctx.lineWidth = Math.max(0.6 * px, 0.7 * px * Math.sqrt(cam.zoom)); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke(); }
+  } else { ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = theme.land; ctx.fill(); }
+  if (!bm && spec.borders !== false) { ctx.lineWidth = Math.max(0.5 * px, 0.8 * px * Math.min(2, Math.sqrt(cam.zoom))); ctx.strokeStyle = theme.border; ctx.lineJoin = 'round'; ctx.stroke(); }
 
   // highlighted countries
   const placed: Rect[] = [];
@@ -170,7 +200,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);
     const col = c.color ?? theme.highlight;
     ctx.beginPath(); path(hit.feature);
-    ctx.fillStyle = hex2rgba(col, 0.9 * a); ctx.fill();
+    ctx.fillStyle = hex2rgba(col, (bm ? (spec.basemap!.highlightAlpha ?? 0.6) : 0.9) * a); ctx.fill();
     ctx.lineWidth = 2 * px * (0.6 + 0.4 * a); ctx.strokeStyle = hex2rgba('#ffffff', 0.9 * a); ctx.stroke();
     if (c.label) {
       const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? 'en', hit.feature.properties.name);
