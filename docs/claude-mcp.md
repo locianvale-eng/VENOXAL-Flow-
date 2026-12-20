@@ -56,6 +56,14 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `beat_sync` | Makes the video cut on the beat: `montage` lays your clips out shot by shot on the beats, `cut` splits the existing clips on the beats |
 | `list_templates` | Shows the ready-made formats |
 | `apply_template` | Turns the imported media into a finished edit in one step: shape, cuts on the beat, transitions, grade, title, captions, end card |
+| `search_stock_media` | Searches free stock videos or photos on Pexels and Pixabay (needs a free key in `.env`, see below) |
+| `add_stock_media` | Downloads the chosen stock clips/photos into `media/stock/` and puts them on the timeline, keeping their license |
+| `search_music` | Finds copyright-safe music by mood (happy, sad, epic, lofi, indian, devotional, ...) on Openverse; no key needed |
+| `add_music` | Downloads a track into `media/music/`, keeps its license and puts it on an audio track (optional volume) |
+| `get_credits` | Every stock item and song used, with its license, plus credit text ready to paste in the video description |
+| `list_title_styles` | Animated title designs and the free bundled Hindi (Devanagari) fonts |
+| `add_title` | Adds a title in a style (Bollywood Gold, Desi Pop, Breaking News, Devotional, Festival, Shayari, Reel Caption, ...) |
+| `style_text` | Gives existing captions or titles a style; `"all"` restyles every text clip |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
 
@@ -123,6 +131,49 @@ Files are read from the computer that runs `npm run dev`. To limit Claude to one
 folder, start the server with `VENOXAL_MEDIA_ROOT=~/Videos npm run dev`.
 Beat detection runs in the browser tab on the decoded sound; it works best on music
 with a clear beat (it reports a low `confidence` when the beat is unclear).
+
+## Free stock media, music and Hindi titles
+
+Ask Claude, for example: "Use venoxal: make a 20 s Hindi reel about Mumbai
+monsoon with free stock clips and happy music, title it 'बारिश का मौसम', then
+export." Claude will call `search_stock_media` (orientation `portrait`),
+`add_stock_media` with the clips it picked (`replace: true`), `search_music`
+with a mood and `add_music`, then `apply_template` and `add_title` /
+`style_text` for the Hindi text, and `get_credits` for the description.
+
+**Stock clips and photos (Pexels, Pixabay).** Free to use in any video, with no
+credit required. Each needs a free account and key, set up once by the owner:
+
+1. Pexels: sign up at https://www.pexels.com/api/ and click "Your API key".
+   Pixabay: sign up at https://pixabay.com/ and open https://pixabay.com/api/docs/;
+   your key is shown under "Parameters" when logged in. One of the two is enough.
+2. Make a file named `.env` next to `package.json` (copy `.env.example`) and add
+   `PEXELS_API_KEY=...` and/or `PIXABAY_API_KEY=...`.
+3. Restart `npm run dev`.
+
+Keys stay on your computer. Never paste a key into a chat.
+
+**Music.** `search_music` uses [Openverse](https://openverse.org), a free
+library of openly licensed music (Jamendo, Free Music Archive, ccMixter,
+Wikimedia and more). No account or key. It only returns CC0, public domain and
+CC BY tracks, which are allowed in any video, including monetised ones. CC BY
+tracks need the artist credited: `get_credits` gives the lines to paste in the
+video description. `noAttribution: true` returns only tracks that need no credit.
+Content ID systems can still flag openly licensed songs now and then; the
+credit line and license link are what you use to dispute such a claim.
+
+**Credits.** Every download is saved once in `media/` (`VENOXAL_ASSET_DIR` to
+change it) and recorded with its creator, page and license in
+`media/credits.json` and `media/CREDITS.txt`.
+
+**Hindi titles.** Twelve free Devanagari fonts are bundled (Noto Sans
+Devanagari, Mukta, Hind, Baloo 2, Khand, Teko, Martel, Tiro Devanagari Hindi,
+Rozha One, Yatra One, Kalam, Amita; all SIL Open Font License), so they work
+offline and in exports. `add_title` adds a title in one of twelve designs, and
+new animations work on any text: `word-by-word`, `bounce`, `glow` and `wipe`.
+The typewriter animation splits Hindi by letter clusters, so conjuncts and
+vowel signs are never cut in half. The fonts and designs are also in the
+editor's Text tool.
 
 ## How it works
 

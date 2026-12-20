@@ -1,6 +1,7 @@
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
+import { textAnimationState } from './textAnimation';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
 export interface MediaElementCache {
@@ -433,30 +434,12 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   if (!style || !style.content.trim()) return;
 
   const relTime = Math.max(0, time - clip.startTime);
-  const timeLeft = Math.max(0, clip.duration - relTime);
-
-  let alpha = clip.opacity;
-  let offsetY = 0;
-  let scale = 1;
-  let visibleText = style.content;
-
-  if (style.animation === 'fade') {
-    const fadeIn = Math.min(1, relTime / 0.5);
-    const fadeOut = Math.min(1, timeLeft / 0.5);
-    alpha *= Math.min(fadeIn, fadeOut);
-  } else if (style.animation === 'slide-up') {
-    const p = Math.min(1, relTime / 0.45);
-    const eased = 1 - Math.pow(1 - p, 3);
-    offsetY = (1 - eased) * 26;
-    alpha *= Math.min(p, Math.min(1, timeLeft / 0.35));
-  } else if (style.animation === 'scale-pop') {
-    const p = Math.min(1, relTime / 0.35);
-    scale = 0.72 + 0.28 * (1 - Math.pow(1 - p, 3));
-    alpha *= Math.min(p, Math.min(1, timeLeft / 0.35));
-  } else if (style.animation === 'typewriter') {
-    const chars = Math.max(1, Math.floor((relTime / Math.min(1.8, clip.duration)) * style.content.length));
-    visibleText = style.content.slice(0, chars);
-  }
+  const anim = textAnimationState(style.animation, style.content, relTime, clip.duration);
+  const alpha = clip.opacity * anim.alpha;
+  const offsetY = anim.offsetY;
+  const scale = anim.scale;
+  const visibleText = anim.visibleText;
+  if (!visibleText) return;
 
   const { width, height } = ctx.canvas;
   const x = (style.x / 100) * width;
@@ -472,7 +455,8 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   ctx.rotate(rotationRad);
   ctx.scale(scale, scale);
 
-  ctx.font = `700 ${scaledFontSize}px "${style.fontFamily}", "Plus Jakarta Sans", sans-serif`;
+  // Devanagari fallback keeps Hindi readable if a font without Hindi letters is chosen.
+  ctx.font = `${style.fontWeight ?? 700} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = style.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
@@ -485,6 +469,12 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   const boxW = maxLineWidth + padX * 2;
   const boxH = lines.length * lineHeight + padY * 1.6;
 
+  if (anim.reveal < 1) {
+    ctx.beginPath();
+    ctx.rect(-boxW / 2 - 2, -boxH / 2 - scaledFontSize, (boxW + 4) * anim.reveal, boxH + scaledFontSize * 2);
+    ctx.clip();
+  }
+
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
     ctx.fillStyle = style.backgroundColor;
     ctx.beginPath();
@@ -492,9 +482,15 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     ctx.fill();
   }
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 2;
+  if (anim.glow > 0) {
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = scaledFontSize * (0.25 + 0.45 * anim.glow);
+    ctx.shadowOffsetY = 0;
+  } else {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 2;
+  }
 
   const textOffsetX =
     style.textAlign === 'left'

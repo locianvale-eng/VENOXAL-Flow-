@@ -29,7 +29,9 @@ export type BridgeCommand =
   | 'import_media'
   | 'detect_beats'
   | 'beat_sync'
-  | 'apply_template';
+  | 'apply_template'
+  | 'add_title'
+  | 'style_text';
 
 interface Pending {
   resolve: (data: unknown) => void;

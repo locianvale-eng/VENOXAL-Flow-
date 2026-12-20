@@ -117,7 +117,16 @@ export interface Scene3DState {
   props: Prop3DItem[];
 }
 
-export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter' | 'scale-pop';
+export type TextAnimation =
+  | 'none'
+  | 'fade'
+  | 'slide-up'
+  | 'typewriter'
+  | 'scale-pop'
+  | 'word-by-word'
+  | 'bounce'
+  | 'glow'
+  | 'wipe';
 
 export type TransitionType = 'none' | 'cross-dissolve' | 'fade-black' | 'whip-pan' | 'zoom-blur' | 'flash-cut';
 
@@ -176,6 +185,8 @@ export interface ChromaKeySettings {
 export interface TextStyle {
   content: string;
   fontFamily: string;
+  /** CSS weight; 700 when unset. */
+  fontWeight?: number;
   fontSize: number;
   color: string;
   backgroundColor: string;

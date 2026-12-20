@@ -1,3 +1,4 @@
+import { ensureProjectFonts } from './fontLoader';
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -97,6 +98,7 @@ export async function exportTimelineVideo(
 
   onProgress(1, 'Loading media...');
   await preloadImages(project, assets, cache);
+  await ensureProjectFonts(project);
   checkAborted(options.signal);
 
   const frames = await openVideoFrameSources(project, assets, cache, plan);
