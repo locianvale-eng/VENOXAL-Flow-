@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 library/media/
+inspect/
