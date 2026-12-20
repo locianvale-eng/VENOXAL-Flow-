@@ -78,6 +78,26 @@ Cue anything to a spoken word: scene `"cue": {"word":"Halifax","occ":0,"offset":
 spec may be `{"word":"Canada"}` (becomes scene-local seconds). Example: `examples/story-halifax.json`
 (`node scripts/story.mjs examples/story-halifax.json job.json`). `captions:{mode:"fade"}` keeps sentence captions; `{maxWords,y,fontSize,highlight}` tune style.
 
+## Map layers added in this round (all headless + deterministic)
+Spec keys on a `geo` visual (types in `src/engine/{geoRenderer,mapSprites,mapModels,mapOverlays}.ts`):
+- `countries[]`: `alpha` (default 0.4), `glow`, `stroke`, `wipe` (left|right|up|down|none), `clipToLand` (fill clipped to the real coast via the tile land mask), `fadeZoom`. Labels sit at the pole of inaccessibility of the *visible* part and hide below ~12% visibility; `captionBand` (default `[0.6,0.74]` portrait) keeps pills out of the caption area.
+- `sprites[]` `{src|library, at|path:[{t,at}], t, size|sizeM, heading:true|deg, pop, label, bob}` upright billboards; `callouts[]` `{at,title,value,t,typeCps}` typed cards;
+  `areas[]` `{polygon, style:hatch|split|cross|solid, colors, alpha, t, clipToLand, edge}`; `inserts[]` `{bbox:[w,s,e,n], src|urls("seq_%04d.png"), fadeZoom:[z0,z1], matchWater}` georeferenced close-ups above the tiles (no rectangle edge);
+  `models[]` `{file|url|library, at|path, t, sizeM, heading, heightM, animSpeed}` GLB with AnimationMixer set per frame + soft contact shadow; `sun:{azimuth,elevation}`;
+  `atmosphere:{vignette,grain,sky:{top,strength},haze}` (distance haze is automatic when pitch>20).
+- Tiles: failed downloads retry 3x (1 s, 3 s); a still-missing tile is drawn from the nearest coarser ancestor (z-1..z-4). Sea is smoothed only over large water (lakes stay natural), per-tile gain harmonised, shore-distance sea colour.
+- Cache: `node scripts/tiles.mjs stats | prune [--max-mb N]` (LRU); renders auto-prune to `VENOXAL_TILE_CAP_MB` (default 2000).
+- Alpha overlay clips: asset kind `image-seq` (`"src":"/abs/seq_%04d.png"`, ProRes 4444 `.mov` is converted to PNGs automatically).
+
+## Keys, voice, credits, QA (new)
+- Keys: env vars OR files outside the repo: `$VENOXAL_KEYS_DIR/<name>` (default `~/.venoxal/keys/`), names `pixabay pexels freesound gemini sketchfab nasa datagov maptiler`. `npm run doctor` shows which are found and tests each with one request. Never paste keys in chat, never commit them.
+- Voice: `node scripts/gen.mjs voice "<script>" [--voice Puck] [--style "calm documentary, warm"]` -> wav + `<name>.words.json` (faster-whisper word times; `--no-words` skips). In story.json `"voice":"gemini"` does this and syncs captions to the real words. Default voice Puck; model via `GEMINI_TTS_MODEL` (falls back through known TTS models on 400/404).
+- story.json defaults: 9:16, 1080x1920 @ 30 fps for Shorts.
+- `node scripts/credits.mjs job.json [--out credits.txt]`: YouTube description credits (EOX, (c) OpenStreetMap contributors when OSM is used, Freesound/Pixabay/Sketchfab authors + licence + link, Incompetech music line). Exit 1 if any asset is NC/ND/unknown licence.
+- `node --import tsx scripts/geo.ts osm "<place>" [--bbox W,S,E,N] [--layers coast,buildings]`: Nominatim bbox + Overpass -> `library/osm/<place>.geojson`, then `"osm":[{"file":"<place>","layer":"coast"}]`. Needs internet to nominatim.openstreetmap.org and overpass-api.de.
+- `node scripts/inspect.mjs video.mp4`: also reports scene cuts (scene>0.3), flat/empty patches (missing tiles), EBU R128 loudness + true peak (target -14 LUFS, peak < -1 dBFS), black frames, silence; plus contact sheets to Read. Caption-vs-label overlap: `node scripts/qa.mjs job.json`.
+- Auto SFX now also covers areas, sprites, callouts (typing ticks), inserts and models. Full demo: `examples/story-full.json`.
+
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.
