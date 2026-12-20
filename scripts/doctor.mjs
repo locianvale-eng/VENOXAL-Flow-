@@ -9,6 +9,7 @@ import { findChromium } from './lib/chromium.mjs';
 import { Library } from './lib/library.mjs';
 import { FOUND, keysDir } from './lib/keys.mjs';
 import { ensureSynthPack } from './lib/sfx.mjs';
+import { blenderPython } from './blender.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let bad = 0;
@@ -32,7 +33,7 @@ const probe = {
   freesound: async (k) => (await fetch(`https://freesound.org/apiv2/search/text/?query=pop&page_size=1&token=${k}`)).status,
   gemini: async (k) => (await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': k } })).status,
   sketchfab: async (k) => (await fetch('https://api.sketchfab.com/v3/me', { headers: { Authorization: `Token ${k}` } })).status,
-  nasa: async (k) => (await fetch(`https://api.nasa.gov/planetary/apod?api_key=${k}`)).status,
+  nasa: async (k) => (await fetch(`https://api.nasa.gov/EPIC/api/natural?api_key=${k}`)).status,   // EPIC: lighter + more reliable than APOD
   datagov: async (k) => (await fetch(`https://api.gsa.gov/analytics/dap/v1.1/agencies/gsa/reports/site/data?api_key=${k}&limit=1`)).status,
   maptiler: async (k) => (await fetch(`https://api.maptiler.com/maps/streets-v2/style.json?key=${k}`)).status,
 };
@@ -40,9 +41,14 @@ const { KEY_FILES } = await import('./lib/keys.mjs');
 for (const [name, envVar] of Object.entries(KEY_FILES)) {
   if (!where[name]) { row(false, name, `no key (env ${envVar} or ${path.join(keysDir(), name)})`, false); continue; }
   let st; try { st = await Promise.race([probe[name](process.env[envVar]), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 8000))]); } catch (e) { st = null; }
-  const ok = st != null && st >= 200 && st < 300;
-  row(ok, name, `found in ${where[name]}; ` + (st == null ? 'could not reach the service (network blocked?)' : ok ? 'works' : `service answered HTTP ${st} (key wrong/expired?)`), false);
+  const ok = st != null && st >= 200 && st < 300, down = st != null && st >= 500;
+  // 5xx = the service itself is down: the key was NOT tested, so don't blame it
+  row(ok || down, name, `found in ${where[name]}; ` + (st == null ? 'could not reach the service (network blocked?)' : ok ? 'works' : down ? `service down (HTTP ${st}), key not tested - try again later` : `service answered HTTP ${st} (key wrong/expired?)`), false);
 }
 row(!!sh('python3', ['-c', 'import faster_whisper']) || (() => { try { execFileSync('python3', ['-c', 'import faster_whisper'], { stdio: 'ignore' }); return true; } catch { return false; } })(), 'faster-whisper', 'word timestamps for voice (pip install faster-whisper)', false);
+// Blender (bpy) for "type":"blender" scenes / scripts/blender.mjs (optional)
+{ let py = null; try { py = blenderPython(); } catch { /* not installed */ }
+  const ver = py ? sh(py, ['-c', 'import bpy; print(bpy.app.version_string)'])?.trim() : null;
+  row(!!py, 'Blender (bpy)', py ? `bpy ${ver ?? '?'} via ${py}` : 'optional, for Blender scenes: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or BLENDER_PYTHON=/path/python)', false); }
 console.log(bad ? `\n${bad} problem(s) above must be fixed.` : '\nReady. Try: node scripts/render.mjs examples/shrine.job.json out.mp4 --max-seconds 3');
 process.exit(bad ? 1 : 0);
