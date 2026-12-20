@@ -98,6 +98,7 @@ const tmpl = vtrack.clips[0];
 for (const t of j.project.tracks) t.clips = [];
 j.assets = {}; j.audio = [];
 j.project.title = story.title ?? 'Story';
+if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
 j.project.duration = +total.toFixed(3);
 j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
 j.project.filterIntensity = 0;
