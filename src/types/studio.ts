@@ -191,7 +191,7 @@ export interface TextStyle {
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio';
+  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo';
   objectUrl?: string;
   duration: number;
   width?: number;
@@ -199,6 +199,8 @@ export interface MediaAsset {
   waveform?: number[];
   thumbnails?: string[];
   audioStyle?: ProceduralAudioStyle;
+  /** Scene description for procedural scene kinds (e.g. 'procedural-geo' -> GeoSpec in engine/geoRenderer.ts). */
+  spec?: unknown;
 }
 
 export interface TimelineClip {

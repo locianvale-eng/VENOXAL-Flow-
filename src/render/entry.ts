@@ -4,6 +4,12 @@
  *   await window.venoxal.frame(t)    -> draws timeline time `t` (seconds), returns PNG data URL
  * Frame-by-frame (not real time), so output is deterministic and independent of machine speed.
  */
+import '@fontsource/noto-sans/400.css';
+import '@fontsource/noto-sans/700.css';
+import '@fontsource/noto-sans/800.css';
+import '@fontsource/noto-sans-devanagari/400.css';
+import '@fontsource/noto-sans-devanagari/700.css';
+import { prepareGeoSpec } from '../engine/geoRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
 import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
 import { getCanvasDimensions } from '../engine/exportEstimator';
@@ -41,7 +47,9 @@ async function setup(job: RenderJob, scale = 1) {
   scratch.height = height;
   sctx = scratch.getContext('2d')!;
   document.body.appendChild(canvas);
+  await Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"', '800 20px "Noto Sans"', '700 20px "Noto Sans Devanagari"'].map((f) => document.fonts.load(f, 'Aअ')));
   for (const a of Object.values(assets)) {
+    if (a.kind === 'procedural-geo' && a.spec) await prepareGeoSpec(a.spec as never);
     const el = ensureMediaLoaded(a, cache);
     if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
     else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');

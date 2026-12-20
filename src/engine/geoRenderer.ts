@@ -1,0 +1,237 @@
+/**
+ * Animated map scenes (Geo-explainer style): countries highlight, routes draw, pins pop, camera zooms.
+ * Pure function of (spec, t) -> deterministic, so it renders identically in the app and in the headless CLI.
+ * All times in the spec are seconds relative to the start of the clip.
+ */
+import {
+  geoPath, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
+  type GeoProjection,
+} from 'd3-geo';
+import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
+
+export type GeoEase = 'linear' | 'inOut' | 'out';
+export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase }
+export interface GeoCountry { name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi' }
+export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number; color?: string; width?: number; dashed?: boolean; arrow?: boolean; label?: string; straight?: boolean }
+export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
+export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
+export interface GeoTheme { water: string; land: string; border: string; highlight: string; text: string; graticule?: string }
+export interface GeoSpec {
+  projection?: 'naturalEarth' | 'mercator' | 'equirectangular' | 'orthographic';
+  theme?: keyof typeof THEMES | GeoTheme;
+  camera?: GeoCameraKey[];
+  countries?: GeoCountry[];
+  routes?: GeoRoute[];
+  pins?: GeoPin[];
+  labels?: GeoLabel[];
+  graticule?: boolean;
+  borders?: boolean;
+  font?: string;
+}
+
+export const THEMES = {
+  paper: { water: '#cfe3ee', land: '#f4ecd8', border: '#b9a98a', highlight: '#e8554e', text: '#2b2b2b', graticule: 'rgba(0,0,0,0.06)' },
+  dark: { water: '#0b1620', land: '#1f2f3d', border: '#3a4f62', highlight: '#ffb300', text: '#f2f6f9', graticule: 'rgba(255,255,255,0.05)' },
+  vivid: { water: '#2a6fdb', land: '#f7f3e3', border: '#d6cfae', highlight: '#ff5a36', text: '#16202a', graticule: 'rgba(255,255,255,0.12)' },
+  mono: { water: '#e9edf1', land: '#ffffff', border: '#c4ccd4', highlight: '#1d6ef2', text: '#18222c', graticule: 'rgba(0,0,0,0.05)' },
+} satisfies Record<string, GeoTheme>;
+
+const FONT = "'Noto Sans','Noto Sans Devanagari','Segoe UI',Arial,sans-serif";
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const ease = (k: GeoEase | undefined, x: number) => (k === 'linear' ? x : k === 'out' ? 1 - (1 - x) ** 3 : smooth(x));
+const hex2rgba = (c: string, a: number) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return c;
+  const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+// ---- flags (preloaded images, 4:3 SVG from flag-icons) ----
+const flagFiles = import.meta.glob('/node_modules/flag-icons/flags/4x3/*.svg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const flagUrlFor = (a2: string) => flagFiles[`/node_modules/flag-icons/flags/4x3/${a2.toLowerCase()}.svg`];
+const flagImgs = new Map<string, HTMLImageElement>();
+export function flagImage(a2?: string): HTMLImageElement | null {
+  if (!a2) return null;
+  let im = flagImgs.get(a2);
+  if (!im) { const url = flagUrlFor(a2); if (!url) return null; im = new Image(); im.src = url; flagImgs.set(a2, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+/** Resolves all names in a spec; throws a helpful error for unknown countries. Also returns flag images to preload. */
+export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
+  const names = new Set<string>();
+  const chk = (n: unknown) => { if (typeof n === 'string' && !/^-?\d/.test(n)) names.add(n); };
+  spec.countries?.forEach((c) => chk(c.name)); spec.pins?.forEach((p) => chk(p.at)); spec.labels?.forEach((l) => chk(l.at));
+  spec.routes?.forEach((r) => r.points.forEach(chk)); spec.camera?.forEach((k) => chk(k.center));
+  const jobs: Promise<unknown>[] = [];
+  for (const n of names) {
+    const c = findCountry(n);
+    if (!c) throw new Error(`geo: unknown place "${n}". Did you mean: ${suggestCountries(n).join(', ') || '(no close match)'}?`);
+    const im = flagImage(c.alpha2); void im;
+    const el = c.alpha2 ? flagImgs.get(c.alpha2) : undefined;
+    if (el && !el.complete) jobs.push(el.decode().catch(() => {}));
+  }
+  return Promise.all(jobs).then(() => undefined);
+}
+
+const placeCache = new Map<string, LonLat>();
+function resolvePoint(p: LonLat | string): LonLat {
+  if (Array.isArray(p)) return p;
+  let v = placeCache.get(p);
+  if (!v) { const c = findCountry(p); if (!c) throw new Error(`geo: unknown place "${p}"`); v = centroidOf(c.feature); placeCache.set(p, v); }
+  return v;
+}
+
+function makeProjection(kind: GeoSpec['projection']): GeoProjection {
+  return kind === 'mercator' ? geoMercator() : kind === 'equirectangular' ? geoEquirectangular() : kind === 'orthographic' ? geoOrthographic().clipAngle(90) : geoNaturalEarth1();
+}
+
+function cameraAt(keys: GeoCameraKey[] | undefined, t: number): { center: LonLat; zoom: number } {
+  if (!keys?.length) return { center: [0, 15], zoom: 1 };
+  const ks = [...keys].sort((a, b) => a.t - b.t);
+  const c = (k: GeoCameraKey): LonLat => resolvePoint(k.center);
+  if (t <= ks[0].t) return { center: c(ks[0]), zoom: ks[0].zoom ?? 1 };
+  for (let i = 1; i < ks.length; i++) {
+    if (t <= ks[i].t) {
+      const a = ks[i - 1], b = ks[i];
+      const u = ease(b.ease, clamp01((t - a.t) / Math.max(1e-6, b.t - a.t)));
+      const ca = c(a), cb = c(b);
+      let dx = cb[0] - ca[0]; if (dx > 180) dx -= 360; if (dx < -180) dx += 360; // shortest way round
+      const za = a.zoom ?? 1, zb = b.zoom ?? 1;
+      return { center: [ca[0] + dx * u, ca[1] + (cb[1] - ca[1]) * u], zoom: Math.exp(Math.log(za) + (Math.log(zb) - Math.log(za)) * u) };
+    }
+  }
+  const l = ks[ks.length - 1]; return { center: c(l), zoom: l.zoom ?? 1 };
+}
+
+interface Rect { x: number; y: number; w: number; h: number }
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Draws a label pill; slides it up/down (and keeps it inside the frame) so labels never sit on top of each other. */
+function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: number, y: number, size: number, theme: GeoTheme, flag: HTMLImageElement | null, alpha: number, accent?: string) {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = `700 ${size}px ${FONT}`;
+  const padX = size * 0.6, h = size * 1.7, fw = flag ? size * 1.7 : 0;
+  const w = ctx.measureText(text).width + padX * 2 + (flag ? fw + size * 0.4 : 0);
+  const W = ctx.canvas.width, H = ctx.canvas.height, gap = size * 0.25;
+  const left = Math.max(gap, Math.min(W - w - gap, x - w / 2));
+  let top = y - h;
+  for (const dy of [0, -1, 1, -2, 2, -3, 3, -4, 4].map((k) => k * (h + gap))) {
+    const cand = { x: left, y: Math.max(gap, Math.min(H - h - gap, y - h + dy)), w, h };
+    if (!placed.some((r) => overlaps(cand, r))) { top = cand.y; break; }
+    top = cand.y;
+  }
+  placed.push({ x: left, y: top, w, h });
+  ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = size * 0.5; ctx.shadowOffsetY = size * 0.15;
+  ctx.fillStyle = 'rgba(255,255,255,0.96)';
+  ctx.beginPath(); ctx.roundRect(left, top, w, h, h / 2); ctx.fill();
+  ctx.shadowColor = 'transparent';
+  if (accent) { ctx.fillStyle = accent; ctx.beginPath(); ctx.roundRect(left, top, h * 0.35, h, h / 2); ctx.fill(); }
+  let tx = left + padX;
+  if (flag) { const fh = fw * 0.75; ctx.drawImage(flag, tx, top + (h - fh) / 2, fw, fh); tx += fw + size * 0.4; }
+  ctx.fillStyle = '#16202a'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillText(text, tx, top + h / 2 + size * 0.04);
+  ctx.restore();
+}
+
+export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
+  const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
+  const cam = cameraAt(spec.camera, t);
+  const proj = makeProjection(spec.projection);
+  const sphere = { type: 'Sphere' } as const;
+  proj.translate([width / 2, height / 2]);
+  if (spec.projection === 'orthographic') {
+    proj.rotate([-cam.center[0], -cam.center[1]]).scale((Math.min(width, height) / 2) * 0.95 * cam.zoom);
+  } else {
+    proj.fitWidth(width, sphere);
+    const s0 = proj.scale();
+    proj.rotate([0, 0]).scale(s0 * cam.zoom).center(cam.center).translate([width / 2, height / 2]);
+  }
+  const path = geoPath(proj, ctx);
+  const px = Math.max(1, width / 1920); // resolution-independent line widths
+  const feats = worldFeatures(cam.zoom > 2.2 ? 'high' : 'low');
+
+  // water
+  ctx.save();
+  ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
+  if (spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
+  if (spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
+  // land
+  ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = theme.land; ctx.fill();
+  if (spec.borders !== false) { ctx.lineWidth = Math.max(0.5 * px, 0.8 * px * Math.min(2, Math.sqrt(cam.zoom))); ctx.strokeStyle = theme.border; ctx.lineJoin = 'round'; ctx.stroke(); }
+
+  // highlighted countries
+  const placed: Rect[] = [];
+  const labels: { text: string; at: LonLat; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
+  for (const c of spec.countries ?? []) {
+    const at = c.t ?? 0, dur = c.dur ?? 0.6;
+    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur)));
+    if (a <= 0) continue;
+    const hit = findCountry(c.name, cam.zoom > 2.2 ? 'high' : 'low');
+    if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);
+    const col = c.color ?? theme.highlight;
+    ctx.beginPath(); path(hit.feature);
+    ctx.fillStyle = hex2rgba(col, 0.9 * a); ctx.fill();
+    ctx.lineWidth = 2 * px * (0.6 + 0.4 * a); ctx.strokeStyle = hex2rgba('#ffffff', 0.9 * a); ctx.stroke();
+    if (c.label) {
+      const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? 'en', hit.feature.properties.name);
+      labels.push({ text, at: centroidOf(hit.feature), a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
+    }
+  }
+
+  // (country labels are placed first so pins/routes slide around them)
+  for (const lb of labels) { const xy = proj(lb.at); if (xy) pill(ctx, placed, lb.text, xy[0], xy[1], 28 * px, theme, lb.flag, lb.a, lb.accent); }
+  // routes
+  for (const r of spec.routes ?? []) {
+    const p = clamp01((t - r.t) / Math.max(0.01, r.dur));
+    if (p <= 0) continue;
+    const pts = r.points.map(resolvePoint);
+    const samples: LonLat[] = [];
+    const segs = pts.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const interp = r.straight ? (u: number): LonLat => [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u] : (geoInterpolate(pts[i], pts[i + 1]) as (u: number) => LonLat);
+      const n = 64; for (let k = i === 0 ? 0 : 1; k <= n; k++) samples.push(interp(k / n));
+    }
+    const upto = Math.max(2, Math.round(1 + ease('inOut', p) * (samples.length - 1)));
+    const drawn = samples.slice(0, upto);
+    const col = r.color ?? theme.highlight, w = (r.width ?? 5) * px;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); path({ type: 'LineString', coordinates: drawn });
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = w + 4 * px; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = w; if (r.dashed) ctx.setLineDash([w * 2.2, w * 1.8]); ctx.stroke();
+    ctx.restore();
+    const head = proj(drawn[drawn.length - 1]);
+    if (head && (r.arrow ?? true)) { ctx.beginPath(); ctx.arc(head[0], head[1], w * 1.5, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2 * px; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    if (r.label && head && p >= 1) pill(ctx, placed, r.label, head[0], head[1] - w * 2.5, 26 * px, theme, null, clamp01((t - r.t - r.dur) / 0.3), col);
+  }
+
+  // pins
+  for (const pin of spec.pins ?? []) {
+    const a = ease('out', clamp01((t - pin.t) / 0.45));
+    if (a <= 0) continue;
+    const ll = resolvePoint(pin.at), xy = proj(ll); if (!xy) continue;
+    const col = pin.color ?? theme.highlight, r = (pin.size ?? 11) * px * (0.4 + 0.6 * a);
+    const ring = ((t - pin.t) * 0.9) % 1;
+    ctx.save();
+    ctx.strokeStyle = hex2rgba(col, (1 - ring) * 0.55 * a); ctx.lineWidth = 3 * px; ctx.beginPath(); ctx.arc(xy[0], xy[1], r * (1.2 + ring * 3), 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 3 * px; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+    if (pin.label) {
+      const hit = typeof pin.at === 'string' ? findCountry(pin.at) : null;
+      pill(ctx, placed, pin.label, xy[0], xy[1] - r * 1.8 - 6 * px * a, 26 * px, theme, pin.flag ? flagImage(hit?.alpha2) : null, a, col);
+    }
+  }
+
+  // free labels
+  for (const l of spec.labels ?? []) {
+    const end = l.dur != null ? l.t + l.dur : Infinity;
+    const a = Math.min(ease('out', clamp01((t - l.t) / 0.4)), end === Infinity ? 1 : clamp01((end - t) / 0.3));
+    if (a <= 0) continue;
+    const xy = proj(resolvePoint(l.at)); if (!xy) continue;
+    const size = (l.size ?? 34) * px;
+    ctx.save(); ctx.globalAlpha = a; ctx.font = `800 ${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = size * 0.28; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.strokeText(l.text, xy[0], xy[1] - (1 - a) * 10 * px);
+    ctx.fillStyle = l.color ?? theme.text; ctx.fillText(l.text, xy[0], xy[1] - (1 - a) * 10 * px); ctx.restore();
+  }
+  ctx.restore();
+}

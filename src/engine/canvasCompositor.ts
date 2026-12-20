@@ -1,6 +1,7 @@
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
 import { getCanvasDimensions } from './exportEstimator';
+import { renderGeoScene, type GeoSpec } from './geoRenderer';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
@@ -213,6 +214,8 @@ function renderVisualClip(
 
   if (!asset || asset.kind === 'procedural-shrine') {
     renderShrineScene(ctx, width, height, sourceTime, cameraPan);
+  } else if (asset.kind === 'procedural-geo' && asset.spec) {
+    renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {
     renderSakuraPetalsOverlay(ctx, width, height, sourceTime, 28);
   } else if (asset.kind === 'video' || asset.kind === 'image') {
