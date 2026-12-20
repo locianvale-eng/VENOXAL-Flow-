@@ -54,7 +54,21 @@ Tiles needed by the camera path are pre-downloaded automatically into `library/t
 Country polygons (Natural Earth 50m) fade out above zoom ~10.5 because they no longer match the satellite coast.
 Credit line for the description: `Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)`.
 Test source without internet: `python3 scripts/dev/make-ne-tiles.py 5` then `"source":"ne","maxZoom":5`.
-NOT done yet: sea smoothing/harmonise grade, hi-res inserts, OSM fetch, glow-line morph, ground decals, auto SFX, 3D.
+Sea smoothing + tile colour harmonising are on by default (`basemap.harmonise` 0..1, `water:false` disables the sea grade).
+NOT done: hi-res city imagery (EOX is ~z13-14, blurry at city zoom), OSM live fetch untested in the cloud sandbox, polygon boolean ops.
+
+## Auto SFX, overlays, QA, 3D (NEW)
+- `node scripts/sfx.mjs make` builds an original cc0 synth SFX pack (whoosh s/m/l, pop, click, tick, thud, boom, ding, riser, splash). `story.mjs` places them automatically
+  (cuts, camera kicks sized by move, pins/labels/props/glow lines/year pills); real Freesound items tagged `sfx` + the tag (whoosh, pop...) win over synth. `"sfx": false` or `{volume}` in story.json.
+- Voice: `"voice": "gemini"` (or `{gemini:true,name:"Kore"}`) in story.json synthesises the narration (needs GEMINI_API_KEY), cached in library/media/audio.
+- Scene `overlays`: `{type:"year"|"typed"|"count"|"text", text, t:{word}|sec, dur, y}` (year pill, typewriter with key clicks, counting number with ticks).
+- Geo spec extras (src/engine/mapOverlays.ts): `glowLines` (draw-on, tip glow, `morph` elastic reshape, `widthM` metres), `decals` (text lying on ground), `tints` (terrain-preserving
+  multiply/overlay, `dimOutside`), `props` (ship|plane|tree|star|burst|house|pin, pop-in bounce), `clouds`, `paper` (crossfade to paper map), `osm` layers. Demo: examples/story-overlays.json.
+- OSM: `node scripts/osm.mjs fetch halifax --bbox W,S,E,N --layers coast,buildings,roads` -> library/osm/halifax.geojson; spec `"osm":[{"file":"halifax","layer":"buildings","rise":true}]`. Credit auto-added (ODbL).
+- 3D: asset kind `procedural-3d` / story visual `{"type":"3d","spec":{...}}` (src/engine/scene3dRenderer.ts): terrain, water, tree/house/walker, GLB (`library`/`url`), camera keys incl. `map` key
+  that matches the satellite camera (hand-off), `snap` to terrain. Demo: examples/story-3d.json.
+- `node scripts/qa.mjs job.json [video.mp4]`: text overlap/off-screen/Shorts safe zone, files, licences, loudness (-14 LUFS), cuts, black, loop PSNR, credits list.
+- Render: `--blur [N]` motion blur on fast camera moves; `--segment-seconds S` resumable pieces joined by ffmpeg. Credits: `node scripts/library.mjs credits job.json`.
 
 ## Word-level sync + karaoke captions — NEW
 `story.json` captions are now karaoke phrases (<=4 words, spoken word turns yellow & pops, Montserrat ExtraBold, auto-fit width).
@@ -67,7 +81,7 @@ spec may be `{"word":"Canada"}` (becomes scene-local seconds). Example: `example
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.
-- 3D scene (three.js) is not rendered headlessly yet; the 2D shrine scene is.
+- Phone timeline / in-app panels / undo-redo are NOT built; everything is driven from job files.
 - Fetchers need network access to each source's host (blocked in the cloud sandbox; run on a machine with internet).
 
 ## Asset library (library/)
