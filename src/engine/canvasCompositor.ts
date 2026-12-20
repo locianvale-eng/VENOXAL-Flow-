@@ -486,19 +486,24 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
 
   if (style.animation === 'karaoke' && style.words?.length) {
     // whole phrase visible; the word being spoken turns highlightColor and pops slightly
-    const ws = style.words, gap = scaledFontSize * 0.38;
-    const widths = ws.map((w) => ctx.measureText(w.text).width);
-    const total = widths.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
+    const ws = style.words, gap = scaledFontSize * 0.34;
+    // layout on measured INK extents (glyph bearings differ per word) + ONE constant gap, so every space looks equal;
+    // the active-word pop scales around the word's own centre and never changes the layout
+    ctx.textAlign = 'left';
+    const ink = ws.map((w) => { const m = ctx.measureText(w.text); const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight; return { l, w: Math.max(1, l + r) }; });
+    const total = ink.reduce((a, b) => a + b.w, 0) + gap * (ws.length - 1);
     const fit = Math.min(1, (width * 0.9) / Math.max(1, total)); ctx.scale(fit, fit);
     let cx0 = -total / 2;
     ws.forEach((w, i) => {
       const active = time >= w.start && time < w.end + 0.02;
-      const pop = active ? 1 + 0.12 * Math.sin(Math.min(1, (time - w.start) / 0.12) * Math.PI / 2) : 1;
-      ctx.save(); ctx.translate(cx0 + widths[i] / 2, 0); ctx.scale(pop, pop);
-      if (style.strokeWidth && style.strokeWidth > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, (style.strokeWidth / 1080) * Math.max(width, height) * 2.2); ctx.strokeStyle = style.strokeColor || '#090A0E'; ctx.textAlign = 'center'; ctx.strokeText(w.text, 0, 0); }
-      ctx.textAlign = 'center'; ctx.fillStyle = active ? (style.highlightColor || '#FFD60A') : style.color; ctx.fillText(w.text, 0, 0);
+      const k = active ? Math.sin(Math.min(1, (time - w.start) / 0.12) * Math.PI / 2) : 0;
+      // pop is mostly vertical (+10 %) and only +2.5 % wide, so it never eats into the equal gaps between words
+      ctx.save(); ctx.translate(cx0 + ink[i].w / 2, -k * scaledFontSize * 0.04); ctx.scale(1 + 0.025 * k, 1 + 0.10 * k);
+      const ox = -ink[i].w / 2 + ink[i].l;                       // origin so that the ink box is centred
+      if (style.strokeWidth && style.strokeWidth > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, (style.strokeWidth / 1080) * Math.max(width, height) * 2.2); ctx.strokeStyle = style.strokeColor || '#090A0E'; ctx.textAlign = 'left'; ctx.strokeText(w.text, ox, 0); }
+      ctx.textAlign = 'left'; ctx.fillStyle = active ? (style.highlightColor || '#FFD60A') : style.color; ctx.fillText(w.text, ox, 0);
       ctx.restore();
-      cx0 += widths[i] + gap;
+      cx0 += ink[i].w + gap;
     });
     ctx.restore();
     return;

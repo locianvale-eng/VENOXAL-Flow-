@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findChromium } from './lib/chromium.mjs';
 import { Library } from './lib/library.mjs';
-import { loadKeys, keysDir } from './lib/keys.mjs';
+import { FOUND, keysDir } from './lib/keys.mjs';
 import { ensureSynthPack } from './lib/sfx.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,7 +25,7 @@ try { ensureSynthPack(lib); } catch { /* ffmpeg missing: reported above */ } // 
 const probs = lib.verify();
 row(!probs.length, 'library', probs.length ? probs[0] : `${lib.items.length} items, licences OK`);
 // keys: env or files in $VENOXAL_KEYS_DIR (default ~/.venoxal/keys); each found key gets one tiny request (value never printed)
-const where = loadKeys();
+const where = FOUND;
 const probe = {
   pixabay: async (k) => (await fetch(`https://pixabay.com/api/?key=${k}&q=sea&per_page=3`)).status,
   pexels: async (k) => (await fetch('https://api.pexels.com/v1/search?query=sea&per_page=1', { headers: { Authorization: k } })).status,

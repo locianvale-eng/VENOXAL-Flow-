@@ -1,5 +1,5 @@
 // Shared headless renderer: opens a job in Chromium and returns frame(t) -> PNG Buffer.
-import { ensureTiles } from './tiles.mjs';
+import { ensureTiles, pruneTiles, tilePath } from './tiles.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -82,7 +82,9 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   await page.waitForFunction('window.venoxal');
   const jobArg = { job: { project: job.project, assets }, scale };
   const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
-  if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable (first: ${r.failed[0]}). Is the tile host reachable?`); }
+  if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
+    const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
+    const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }
   const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
   return {
     job, info, pageErrors,

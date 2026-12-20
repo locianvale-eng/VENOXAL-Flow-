@@ -4,7 +4,8 @@
  * All times in the spec are seconds relative to the start of the clip.
  */
 import { cameraAtKeys, makeView, projectLonLat, type View } from './mapCamera';
-import { renderTiles } from './tileRenderer';
+import { renderTiles, getLandMask } from './tileRenderer';
+import { visibleAnchor } from './labelAnchor';
 import {
   geoPath, geoTransform, geoNaturalEarth1, geoMercator, geoEquirectangular, geoOrthographic, geoInterpolate, geoGraticule10,
   type GeoProjection,
@@ -14,7 +15,21 @@ import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, 
 
 export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
 export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase; pitch?: number; bearing?: number; dur?: number; drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number } }
-export interface GeoCountry { name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi' }
+export interface GeoCountry {
+  name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi';
+  /** fill opacity (default 0.4 on photo/satellite maps so the texture shows through) */
+  alpha?: number;
+  /** soft LIGHT glow along the edge, px (default 14; 0 = off) */
+  glow?: number;
+  /** crisp outline width in px (default 2.5; 0 = off) and colour (default white) */
+  stroke?: number | { width?: number; color?: string };
+  /** animated wipe-in direction (default 'left'; 'none' = plain fade) */
+  wipe?: 'left' | 'right' | 'up' | 'down' | 'none';
+  /** clip the fill to land using the satellite water mask (default true on tile maps) */
+  clipToLand?: boolean;
+  /** zoom range over which the (coarse) polygon fades out so it never shows its straight edges against the sharp satellite (default [9.5, 11]) */
+  fadeZoom?: [number, number];
+}
 export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number; color?: string; width?: number; dashed?: boolean; arrow?: boolean; label?: string; straight?: boolean }
 export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
 export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
@@ -22,6 +37,8 @@ export interface GeoTheme { water: string; land: string; border: string; highlig
 export interface GeoSpec extends OverlaySpec {
   /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
   paper?: { t: number; dur?: number; until?: number };
+  /** vertical band (fractions of the height) kept free of labels/pills for captions; default [0.6, 0.74] on portrait */
+  captionBand?: [number, number];
   projection?: 'naturalEarth' | 'mercator' | 'equirectangular' | 'orthographic';
   theme?: keyof typeof THEMES | GeoTheme;
   camera?: GeoCameraKey[];
@@ -83,6 +100,8 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   return Promise.all(jobs).then(() => undefined);
 }
 
+let scratchC: HTMLCanvasElement | null = null;
+function scratch(w: number, h: number): HTMLCanvasElement { if (!scratchC) scratchC = document.createElement('canvas'); if (scratchC.width !== w || scratchC.height !== h) { scratchC.width = w; scratchC.height = h; } return scratchC; }
 const baseImgs = new Map<string, HTMLImageElement>();
 function basemapImage(spec: GeoSpec): HTMLImageElement | null {
   const url = spec.basemap?.url; if (!url) return null;
@@ -229,21 +248,51 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
 
   // highlighted countries
   const placed: Rect[] = [];
-  const labels: { text: string; at: LonLat; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
+  if (height > width) { const [b0, b1] = spec.captionBand ?? [0.6, 0.74]; placed.push({ x: 0, y: height * b0, w: width, h: height * (b1 - b0) }); } // keep pills out of the caption zone
+  const labels: { text: string; polys: number[][][][]; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
   for (const c of spec.countries ?? []) {
-    const at = c.t ?? 0, dur = c.dur ?? 0.6;
-    // country polygons are Natural Earth 50m: fade them out once the satellite is detailed enough to show the true coast
-    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur))) * (tiled ? clamp01((10.5 - view!.cam.zoom) / 2) : 1);
+    const at = c.t ?? 0, dur = c.dur ?? 0.6, fz = c.fadeZoom ?? [9.5, 11];
+    // Natural Earth 50m polygons do not follow the real coast at city zoom: they fade out only once the satellite is very detailed;
+    // up to there the fill is clipped to land with the satellite water mask
+    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur))) * (tiled ? clamp01((fz[1] - view!.cam.zoom) / Math.max(0.1, fz[1] - fz[0])) : 1);
     if (a <= 0) continue;
     const hit = findCountry(c.name, cam.zoom > 2.2 ? 'high' : 'low');
     if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);
     const col = c.color ?? theme.highlight;
-    ctx.beginPath(); path(hit.feature);
-    ctx.fillStyle = hex2rgba(col, ((bm || tiled) ? (spec.basemap!.highlightAlpha ?? 0.5) : 0.9) * a); ctx.fill();
-    ctx.lineWidth = 2 * px * (0.6 + 0.4 * a); ctx.strokeStyle = hex2rgba('#ffffff', 0.9 * a); ctx.stroke();
+    const geom = hit.feature.geometry as { type: string; coordinates: any };
+    const polys = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) as number[][][][];
+    const photo = !!(bm || tiled);
+    const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.4) : 0.9);
+    const glow = (c.glow ?? (photo ? 14 : 0)) * px;
+    const sw = typeof c.stroke === 'object' ? (c.stroke.width ?? 2.5) : (c.stroke ?? 2.5), sc = typeof c.stroke === 'object' ? (c.stroke.color ?? '#ffffff') : '#ffffff';
+    // draw on a scratch layer so the wipe / land clip apply to fill + glow + stroke together
+    const L = scratch(width, height), lc = L.getContext('2d')!;
+    lc.clearRect(0, 0, width, height);
+    const lpath = geoPath(proj, lc);
+    lc.beginPath(); lpath(hit.feature as any);
+    lc.fillStyle = hex2rgba(col, fillA); lc.fill();
+    if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
+    if (sw > 0) { lc.lineJoin = 'round'; lc.lineWidth = sw * px; lc.strokeStyle = sc; lc.stroke(); }
+    // wipe-in: reveal along a direction following the polygon's own screen bounds
+    const wipe = c.wipe ?? 'left';
+    if (wipe !== 'none' && a < 1) {
+      const bnd = lpath.bounds(hit.feature as any), [bx0, by0] = bnd[0], [bx1, by1] = bnd[1];
+      if (isFinite(bx0 + by0 + bx1 + by1)) {
+        const horiz = wipe === 'left' || wipe === 'right', rev = wipe === 'right' || wipe === 'down';
+        const x0 = Math.max(-width, bx0), x1 = Math.min(2 * width, bx1), y0 = Math.max(-height, by0), y1 = Math.min(2 * height, by1);
+        const len = horiz ? x1 - x0 : y1 - y0, soft = Math.max(40 * px, len * 0.15), pos = (rev ? 1 - a : a) * (len + soft) - (rev ? 0 : 0);
+        const g = horiz ? (rev ? lc.createLinearGradient(x1, 0, x0, 0) : lc.createLinearGradient(x0, 0, x1, 0)) : (rev ? lc.createLinearGradient(0, y1, 0, y0) : lc.createLinearGradient(0, y0, 0, y1));
+        const f = (rev ? a : a) * (len + soft) / Math.max(1, len);   // front position as fraction of len
+        const f0 = Math.max(0, f - soft / Math.max(1, len)), f1 = Math.min(1, f);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(Math.min(1, f0), 'rgba(0,0,0,1)'); g.addColorStop(Math.min(1, Math.max(f0 + 1e-4, f1)), 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        void pos; lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = g; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over';
+      }
+    } else if (a < 1) { lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = `rgba(0,0,0,${a})`; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over'; }
+    if (tiled && (c.clipToLand ?? true)) { const m = getLandMask(); if (m) { lc.globalCompositeOperation = 'destination-in'; lc.drawImage(m, 0, 0); lc.globalCompositeOperation = 'source-over'; } }
+    ctx.drawImage(L, 0, 0);
     if (c.label) {
       const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? 'en', hit.feature.properties.name);
-      labels.push({ text, at: centroidOf(hit.feature), a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
+      labels.push({ text, polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
     }
   }
 
@@ -266,8 +315,16 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   if (spec.osm?.length) drawOsm(ctx, proj, spec.osm, t, px, view ? view.sinP : 0.5);
   if (spec.clouds) drawClouds(ctx, width, height, spec.clouds, t);
 
-  // (country labels are placed first so pins/routes slide around them)
-  for (const lb of labels) { const xy = proj(lb.at); if (xy) pill(ctx, placed, lb.text, xy[0], xy[1], 28 * px, theme, lb.flag, lb.a, lb.accent); }
+  // (country labels are placed first so pins/routes slide around them). Anchored at the pole of inaccessibility of the
+  // VISIBLE part of the country; hidden until enough of it is on screen, then fades in.
+  for (const lb of labels) {
+    const an = visibleAnchor(lb.polys, (p) => proj(p), width, height, 6 * px);
+    if (!an) continue;
+    const vis = Math.max(an.fracOfPoly, an.fracOfView * 1.4);          // big countries: judge against the screen
+    const f = clamp01((vis - 0.12) / 0.12);                            // hidden below ~12-15 %, full at ~24 %
+    if (f <= 0) continue;
+    pill(ctx, placed, lb.text, an.x, an.y + 24 * px, 28 * px, theme, lb.flag, lb.a * smooth(f), lb.accent);
+  }
   // routes
   for (const r of spec.routes ?? []) {
     const p = clamp01((t - r.t) / Math.max(0.01, r.dur));
