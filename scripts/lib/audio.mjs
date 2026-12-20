@@ -48,7 +48,7 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
     if (byRole.music.length) final.push('[music]');
   }
   if (byRole.sfx.length) final.push('[sfx]');
-  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,atrim=0:${duration}${loudnorm ? ',' + loudnormFilter(gainDb, print) : ''}[aout]`);
+  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,apad=whole_dur=${duration},atrim=0:${duration}${loudnorm ? ',' + loudnormFilter(gainDb, print) : ''}[aout]`);
   return { inArgs, filter: chains.join(';'), map: '[aout]' };
 }
 
@@ -78,4 +78,17 @@ export function buildAudioTwoPass(entries, duration, run) {
     gain += TARGET_LUFS - ik;
   }
   return buildAudio(entries, duration, { gainDb: Math.min(gain, 30) });
+}
+
+/**
+ * Seamless-loop audio: `mix` is the full-length mixed audio file (D s). Returns a wav of length D-L whose first L seconds
+ * crossfade the end of the track (last L s) into its start, so playback wraps without a click.
+ * Uses two separate inputs of the same file (an asplit+atrim+amix graph stalls in ffmpeg).
+ */
+export function loopAudioFile(mix, out, D, L, run) {
+  const f = `[0:a]atrim=start=0:end=${D - L},asetpts=PTS-STARTPTS,volume='sin(min(1,t/${L})*PI/2)':eval=frame[a];` +
+    `[1:a]atrim=start=${D - L}:end=${D},asetpts=PTS-STARTPTS,volume='cos(min(1,t/${L})*PI/2)':eval=frame[b];` +
+    `[2:a]atrim=start=${L}:end=${D - L},asetpts=PTS-STARTPTS[body];` +
+    `[a][b]amix=inputs=2:normalize=0:duration=longest[head];[head]atrim=0:${L}[h2];[h2][body]concat=n=2:v=0:a=1[o]`;
+  run(['-y', '-loglevel', 'error', '-i', mix, '-i', mix, '-i', mix, '-filter_complex', f, '-map', '[o]', '-c:a', 'pcm_s16le', out]);
 }

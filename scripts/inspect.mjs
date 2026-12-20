@@ -45,6 +45,18 @@ rep.push(`black frames: ${black.length ? '⚠ ' + black.join(', ') : 'none'}`);
   }
   rep.push(`flat/empty patches (possible missing tiles): ${flats.length ? '⚠ ' + flats.join(', ') : 'none'}`);
 }
+{
+  // loop seam score: how different is last->first compared with a normal frame-to-frame step (ratio ~1 = seamless; >2.5 = visible jump)
+  const w = 96, h = Math.max(2, Math.round(96 * v.height / v.width)), fsz = w * h, n = Math.round(dur * eval(v.r_frame_rate));
+  const get = (args) => spawnSync('ffmpeg', ['-v', 'error', ...args, '-vf', `scale=${w}:${h},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 }).stdout;
+  const head = get(['-i', video, '-frames:v', '4']), tail = get(['-sseof', '-0.25', '-i', video]);
+  const fr = (b, i) => b.subarray(i * fsz, (i + 1) * fsz), mad = (a, b) => { let s = 0; for (let i = 0; i < fsz; i++) s += Math.abs(a[i] - b[i]); return s / fsz; };
+  const nt = Math.floor(tail.length / fsz);
+  if (head.length >= 4 * fsz && nt >= 3) {
+    const seam = mad(fr(tail, nt - 1), fr(head, 0)), step = Math.max(0.15, (mad(fr(head, 0), fr(head, 1)) + mad(fr(head, 1), fr(head, 2)) + mad(fr(tail, nt - 2), fr(tail, nt - 1)) + mad(fr(tail, nt - 3), fr(tail, nt - 2))) / 4);
+    rep.push(`loop seam score: ${(seam / step).toFixed(2)} (last→first diff ${seam.toFixed(2)} vs normal step ${step.toFixed(2)}; ≤2.5 plays without a visible jump)${seam / step > 2.5 ? '  ⚠ visible jump (render with "loop": true)' : ''}`);
+  }
+}
 const every = opt('every', Math.max(2, Math.ceil(dur / 48))), cols = opt('cols', 4), perSheet = cols * 3;
 const stamp = (n) => { const t = n * every; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
 const total = Math.floor(dur / every) + 1;

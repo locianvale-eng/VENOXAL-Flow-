@@ -156,4 +156,14 @@ async function frameBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, 
   return { url: canvas.toDataURL('image/png'), n };
 }
 
-(window as any).venoxal = { setup, frame, plan, frameBlur };
+/** loop seam: pixel mix of the picture at tA and at tB (w = weight of tB) */
+async function frameMix(tA: number, tB: number, w: number) {
+  const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
+  const actx = acc.getContext('2d')!;
+  await draw(tA); actx.drawImage(canvas, 0, 0);
+  await draw(tB); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix };
