@@ -1,6 +1,7 @@
 // Free-source search adapters. Each returns normalized candidates:
 // { source, type, id, title, creator, source_url, download_url, license, tags, width, height, duration, attribution }
 // `f` is an injectable fetch (tests use a fake). Keys come from env: PIXABAY_API_KEY, PEXELS_API_KEY, FREESOUND_API_KEY.
+import './keys.mjs';
 const need = (env, k) => { if (!env[k]) throw new Error(`${k} not set. Add it to .env (free key — see CLAUDE.md "Free API keys").`); return env[k]; };
 const json = async (f, url, init) => { const r = await f(url, init); if (!r.ok) throw new Error(`${new URL(url).host} -> HTTP ${r.status}`); return r.json(); };
 

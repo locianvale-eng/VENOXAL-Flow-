@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
+import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
@@ -18,7 +19,7 @@ const [inFile, outFile] = process.argv.slice(2);
 if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json'); process.exit(2); }
 const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
-const aspect = story.aspect ?? '16:9';
+const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
 
@@ -26,18 +27,19 @@ if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
 if (story.voice === 'gemini' || story.voice?.gemini) {
   const opt = typeof story.voice === 'object' ? story.voice : {};
   const text = scenes.map((s) => s.narration ?? '').join(' ');
-  const key = (await import('node:crypto')).createHash('sha1').update(`${opt.name ?? 'Kore'}|${text}`).digest('hex').slice(0, 10);
+  const key = (await import('node:crypto')).createHash('sha1').update(`${opt.name ?? 'Puck'}|${opt.style ?? ''}|${text}`).digest('hex').slice(0, 10);
   const file = path.join(root, `library/media/audio/gen-voice-${key}.wav`);
   if (!fs.existsSync(file)) {
     await import('dotenv/config');
-    const { generateSpeech } = await import('./lib/gemini.mjs');
     let out;
-    try { out = await generateSpeech({ text, voice: opt.name ?? 'Kore', model: opt.model }); }
+    try { out = await generateSpeech({ text, voice: opt.name ?? 'Puck', model: opt.model, style: opt.style }); }
     catch (e) { console.error(`Gemini voice failed: ${e.message}\n(needs GEMINI_API_KEY in .env, or record your own voice and set "voice": "/path/voice.wav")`); process.exit(1); }
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, out.data);
     console.log(`generated voice (${out.seconds.toFixed(1)}s) -> ${path.relative(root, file)}`);
   }
   story.voice = file;
+  const wj = file.replace(/\.wav$/, '.words.json');
+  if (!story.words) { if (!fs.existsSync(wj)) { const n = transcribeWords(file, wj, { lang: opt.lang }); if (n != null) console.log(`whisper: ${n} words -> ${path.relative(root, wj)}`); } if (fs.existsSync(wj)) story.words = wj; }
 }
 
 // ---- timing ----

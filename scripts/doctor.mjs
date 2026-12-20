@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findChromium } from './lib/chromium.mjs';
 import { Library } from './lib/library.mjs';
+import { loadKeys, keysDir } from './lib/keys.mjs';
+import { ensureSynthPack } from './lib/sfx.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let bad = 0;
@@ -18,9 +20,29 @@ const ff = sh('ffmpeg', ['-version']); row(!!ff, 'ffmpeg', ff ? ff.split('\n')[0
 const ch = findChromium(); row(!!ch, 'Chrome/Chromium', ch || 'install Chrome, or set CHROMIUM_PATH');
 row(fs.existsSync(path.join(root, 'node_modules')), 'dependencies', 'run: npm install  (or bun install)');
 row(fs.existsSync(path.join(root, 'dist/render.html')), 'app built', 'first render builds it automatically', false);
-const lib = new Library(path.join(root, 'library')); const probs = lib.verify();
+const lib = new Library(path.join(root, 'library'));
+try { ensureSynthPack(lib); } catch { /* ffmpeg missing: reported above */ } // synth SFX files are generated, not committed
+const probs = lib.verify();
 row(!probs.length, 'library', probs.length ? probs[0] : `${lib.items.length} items, licences OK`);
-for (const [k, why] of [['PIXABAY_API_KEY', 'Pixabay photos/videos'], ['PEXELS_API_KEY', 'Pexels photos/videos'], ['FREESOUND_API_KEY', 'sounds'], ['GEMINI_API_KEY', 'AI images + voice']])
-  row(!!process.env[k], k, process.env[k] ? 'set' : `missing (${why})`, false);
+// keys: env or files in $VENOXAL_KEYS_DIR (default ~/.venoxal/keys); each found key gets one tiny request (value never printed)
+const where = loadKeys();
+const probe = {
+  pixabay: async (k) => (await fetch(`https://pixabay.com/api/?key=${k}&q=sea&per_page=3`)).status,
+  pexels: async (k) => (await fetch('https://api.pexels.com/v1/search?query=sea&per_page=1', { headers: { Authorization: k } })).status,
+  freesound: async (k) => (await fetch(`https://freesound.org/apiv2/search/text/?query=pop&page_size=1&token=${k}`)).status,
+  gemini: async (k) => (await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': k } })).status,
+  sketchfab: async (k) => (await fetch('https://api.sketchfab.com/v3/me', { headers: { Authorization: `Token ${k}` } })).status,
+  nasa: async (k) => (await fetch(`https://api.nasa.gov/planetary/apod?api_key=${k}`)).status,
+  datagov: async (k) => (await fetch(`https://api.gsa.gov/analytics/dap/v1.1/agencies/gsa/reports/site/data?api_key=${k}&limit=1`)).status,
+  maptiler: async (k) => (await fetch(`https://api.maptiler.com/maps/streets-v2/style.json?key=${k}`)).status,
+};
+const { KEY_FILES } = await import('./lib/keys.mjs');
+for (const [name, envVar] of Object.entries(KEY_FILES)) {
+  if (!where[name]) { row(false, name, `no key (env ${envVar} or ${path.join(keysDir(), name)})`, false); continue; }
+  let st; try { st = await Promise.race([probe[name](process.env[envVar]), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 8000))]); } catch (e) { st = null; }
+  const ok = st != null && st >= 200 && st < 300;
+  row(ok, name, `found in ${where[name]}; ` + (st == null ? 'could not reach the service (network blocked?)' : ok ? 'works' : `service answered HTTP ${st} (key wrong/expired?)`), false);
+}
+row(!!sh('python3', ['-c', 'import faster_whisper']) || (() => { try { execFileSync('python3', ['-c', 'import faster_whisper'], { stdio: 'ignore' }); return true; } catch { return false; } })(), 'faster-whisper', 'word timestamps for voice (pip install faster-whisper)', false);
 console.log(bad ? `\n${bad} problem(s) above must be fixed.` : '\nReady. Try: node scripts/render.mjs examples/shrine.job.json out.mp4 --max-seconds 3');
 process.exit(bad ? 1 : 0);
