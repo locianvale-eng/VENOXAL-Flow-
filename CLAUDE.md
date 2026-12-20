@@ -24,9 +24,21 @@ Speed: ~6 s of render per second of 1080p video (frame-by-frame, deterministic, 
 - Start from `examples/shrine.job.json` (regenerate: `bun scripts/make-example.ts`); copy an existing clip object and edit it rather than writing one from scratch.
 - `exportSettings`: resolution (720p/1080p/2K/4K), aspectRatio (16:9, 9:16, 1:1, 2.39:1), frameRate.
 
+## Make a whole video from a story (fastest path)
+```
+node scripts/story.mjs story.json out.job.json   # scenes -> clips, captions, timings (synced to voice.wav if given)
+node scripts/preview.mjs out.job.json sheet.png --grid 8 --cols 4 --scale 0.5   # then Read the PNG: you can SEE the frames
+node scripts/render.mjs out.job.json out.mp4 && node scripts/inspect.mjs out.mp4   # audio/black/cut report + frame sheets
+node scripts/sync.mjs script.txt voice.wav       # per-sentence timings only
+```
+Example: `examples/story-india.json` (title, geo map, route, infographic; Hindi captions). Scene visuals: `geo` (src/engine/geoRenderer.ts GeoSpec:
+countries/routes/pins/flags/camera, `node --import tsx scripts/geo.ts find|frame`), `infographic` (counter/bars/timeline/compare/bullets),
+`title`, `image`, `video`, library items. Always preview and look at the sheet before rendering. Audio: top-level `audio` entries take
+`role: voice|music|sfx`; music auto-ducks under voice, output is loudness-normalised (-16 LUFS). Text animations added: word-by-word, slide-left, bounce.
+
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
-- `audio` clips inside the project are not mixed yet — pass audio via the top-level `audio` array.
+- Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.
 - 3D scene (three.js) is not rendered headlessly yet; the 2D shrine scene is.
 - Fetchers need network access to each source's host (blocked in the cloud sandbox; run on a machine with internet).
 
