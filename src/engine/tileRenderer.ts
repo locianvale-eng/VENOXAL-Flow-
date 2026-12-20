@@ -35,8 +35,8 @@ void main(){ vec4 c = texture2D(u_tex, v_uv);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
   vec3 g = mix(vec3(l), c.rgb, u_sat);
   g = (g - 0.5) * u_con + 0.5;
-  if (u_water > 0.5) { float w = step(g.r + 0.02, g.b) * (1.0 - smoothstep(0.30, 0.55, l)); vec3 deep = vec3(0.05,0.24,0.38); vec3 shallow = vec3(0.10,0.55,0.60);
-    g = mix(g, mix(deep, shallow, smoothstep(0.08, 0.30, l)), w * 0.85); }
+  if (u_water > 0.5) { float w = step(g.g + 0.01, g.b) * step(g.r + 0.05, g.b) * (1.0 - smoothstep(0.20, 0.38, l)); vec3 deep = vec3(0.05,0.24,0.38); vec3 shallow = vec3(0.10,0.55,0.60);
+    g = mix(g, mix(deep, shallow, smoothstep(0.06, 0.26, l)), w * 0.8); }
   g *= (1.0 - u_dim);
   gl_FragColor = vec4(g, a); }`;
 

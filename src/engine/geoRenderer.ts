@@ -221,7 +221,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   const labels: { text: string; at: LonLat; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
   for (const c of spec.countries ?? []) {
     const at = c.t ?? 0, dur = c.dur ?? 0.6;
-    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur)));
+    // country polygons are Natural Earth 50m: fade them out once the satellite is detailed enough to show the true coast
+    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur))) * (tiled ? clamp01((10.5 - view!.cam.zoom) / 2) : 1);
     if (a <= 0) continue;
     const hit = findCountry(c.name, cam.zoom > 2.2 ? 'high' : 'low');
     if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);

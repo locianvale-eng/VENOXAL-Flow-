@@ -41,6 +41,21 @@ countries/routes/pins/flags/camera, `node --import tsx scripts/geo.ts find|frame
 Then add `"basemap": {"dim":0.15,"highlightAlpha":0.6}` to a geo spec: the raster is drawn (mercator) under the country highlights/routes/pins.
 Good to ~zoom 8 (country level). City-level satellite and 3D tilt are NOT implemented.
 
+## Satellite tile map with tilted camera (GeoGlobeTales look) — NEW
+Real Sentinel-2 cloudless imagery (EOX, CC BY 4.0, needs `tiles.maps.eox.at`), perspective camera, WebGL, headless-deterministic.
+```
+node scripts/preview.mjs examples/geo-halifax-tiles.job.json sheet.png --at 0.2,1.8,3,4.2,5,5.9 --cols 6 --scale 0.5
+node scripts/render.mjs examples/geo-halifax-tiles.job.json out.mp4
+```
+Geo spec: `"basemap": {"source":"eox","maxZoom":13,"sat":1.15,"contrast":1.1}` and camera keys
+`{t, center:[lon,lat]|"Place", zoom:<real mercator zoom 0-13>, pitch:0-55, bearing, ease:"kick"|"inOut"|"linear"|"out", dur:<kick seconds>, drift:{zoom,lon,lat,bearing,pitch}}`.
+`kick` = move happens in [t-dur, t] (fast start, long settle); zoom changes glide in scale-space so the target stays put.
+Tiles needed by the camera path are pre-downloaded automatically into `library/tiles/` (gitignored; curl, 8 parallel).
+Country polygons (Natural Earth 50m) fade out above zoom ~10.5 because they no longer match the satellite coast.
+Credit line for the description: `Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)`.
+Test source without internet: `python3 scripts/dev/make-ne-tiles.py 5` then `"source":"ne","maxZoom":5`.
+NOT done yet: sea smoothing/harmonise grade, hi-res inserts, OSM fetch, glow-line morph, ground decals, word-level sync events, auto SFX, 3D.
+
 ## Known limits (v1)
 - Colour grade is applied to the whole frame (text included), not per video clip.
 - Project audio clips are mixed only if their asset `src` is an audio file path; top-level `audio` array is the reliable route.
