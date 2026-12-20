@@ -56,6 +56,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     {
       instructions:
         'Venoxal Flow is a browser video editor. These tools drive the tab the user has open. ' +
+        'Make videos in English unless the user asks for another language (scripts, voiceover, titles, captions). ' +
         'Start with get_timeline to learn clip ids and times, make changes with apply_edits ' +
         '(each call is one undo step), check the look with capture_frame, and export_video when done. ' +
         'If no tab is open, the server runs the editor in a hidden browser, so the person does not need to open one. ' +
@@ -68,9 +69,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'then apply_template (Reel, YouTube Short, Teaser...) which cuts on the music\'s beats, or beat_sync / detect_beats for manual control. ' +
         'No footage or music of their own? search_stock_media + add_stock_media get free clips and photos (Pexels, Pixabay), ' +
         'search_music + add_music get copyright-safe music by mood; get_credits gives the credit text for the description. ' +
-        'For Hindi titles use list_title_styles, add_title and style_text (free bundled Devanagari fonts, animated). ' +
+        'For styled, animated titles use list_title_styles, add_title and style_text (free bundled fonts; Hindi works too). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
-        'To narrate an existing edit use add_voiceover; list_voices shows the free Hindi and English voices.',
+        'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices.',
     }
   );
 

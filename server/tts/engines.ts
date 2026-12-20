@@ -1,7 +1,7 @@
 /**
  * Free, local text-to-speech for voiceovers. Nothing is sent to a paid service:
  *
- *  - piper:    natural neural voices (Hindi and English included). Install once with
+ *  - piper:    natural neural voices (English, Hindi and many more). Install once with
  *              `pip install piper-tts`; voices download by themselves on first use
  *              (about 60 MB each) into VENOXAL_VOICES_DIR (default .venoxal-voices/).
  *  - windows:  the voices built into Windows (System.Speech). No install.
@@ -119,10 +119,10 @@ export async function engineStatus(): Promise<EngineStatus[]> {
       available: !!piper,
       note: piper
         ? `Installed (${piper.join(' ')}). Natural voices; each new voice downloads once (~60 MB) into ${voicesDir()}.`
-        : 'Not installed. Best free voices (Hindi and English): run `pip install piper-tts` once, then restart the app.',
+        : 'Not installed. Best free voices (English, Hindi and more): run `pip install piper-tts` once, then restart the app.',
     },
-    { engine: 'windows', available: process.platform === 'win32', note: 'Voices built into Windows. Hindi needs the Hindi speech pack (Settings > Time & language > Speech).' },
-    { engine: 'mac', available: process.platform === 'darwin', note: 'Voices built into macOS (Lekha / Kiyara speak Hindi; add them in System Settings > Accessibility > Spoken Content).' },
+    { engine: 'windows', available: process.platform === 'win32', note: 'Voices built into Windows (English included; other languages such as Hindi need their speech pack under Settings > Time & language > Speech).' },
+    { engine: 'mac', available: process.platform === 'darwin', note: 'Voices built into macOS (Samantha, Daniel... for English; Lekha / Kiyara for Hindi, added in System Settings > Accessibility > Spoken Content).' },
     { engine: 'espeak', available: !!espeak, note: espeak ? 'espeak-ng: always works offline, robotic sound.' : 'espeak-ng not found (Linux: sudo apt install espeak-ng).' },
   ];
 }
@@ -157,7 +157,7 @@ export function ensurePiperVoice(voice: string): Promise<string> {
     }
     return Promise.resolve(p);
   }
-  if (!parsePiperVoiceId(voice)) return Promise.reject(new Error(`"${voice}" is not a Piper voice name (example: hi_IN-pratham-medium).`));
+  if (!parsePiperVoiceId(voice)) return Promise.reject(new Error(`"${voice}" is not a Piper voice name (example: en_US-lessac-medium).`));
   const dir = voicesDir();
   const model = path.join(dir, `${voice}.onnx`);
   if (fs.existsSync(model) && fs.existsSync(`${model}.json`)) return Promise.resolve(model);
@@ -191,7 +191,7 @@ export interface SpeakRequest {
   engine?: TtsEngineChoice;
   /** Piper voice name / .onnx path, or a system voice name. Empty: the default voice for the language. */
   voice?: string;
-  /** "hi", "en", "hindi"... Default: guessed from the script's letters. */
+  /** "en", "english", "hindi"... Default English, or Hindi when the script is written in Devanagari. */
   language?: string;
   gender?: 'female' | 'male';
   /** 0.5-2, 1 = normal. */

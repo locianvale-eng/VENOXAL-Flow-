@@ -83,3 +83,9 @@ test('describeTitleStyles lists styles and fonts', () => {
   assert.equal(d.styles.length, TITLE_STYLES.length);
   assert.equal(d.fonts.length, HINDI_FONTS.length);
 });
+
+test('English-first: the first title styles suit English titles, Hindi ones stay available', () => {
+  assert.deepEqual(TITLE_STYLES.slice(0, 3).map((s) => s.id), ['clean-title', 'reel-caption', 'clean-subtitle']);
+  assert.ok(TITLE_STYLES.some((s) => s.id === 'bollywood-gold'));
+  assert.ok(!TITLE_STYLES.find((s) => s.id === 'clean-subtitle')!.use.includes('Hindi'));
+});

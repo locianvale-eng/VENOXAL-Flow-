@@ -197,14 +197,14 @@ export function registerFreeAssetTools(server: McpServer): void {
     }
   );
 
-  // ------------------------------------------------------------ Hindi titles
+  // ------------------------------------------------------------ title styles
   server.registerTool(
     'list_title_styles',
     {
       title: 'List title styles',
       description:
-        'Lists the ready-made animated title designs (Bollywood Gold, Desi Pop, Breaking News, Devotional, Festival, Shayari, Reel Caption, Clean Subtitle...) ' +
-        'and the free bundled Hindi (Devanagari) fonts, with what each suits.',
+        'Lists the ready-made animated title designs (Clean Title, Reel Caption, Clean Subtitle, Bold Impact, Lower Third, Quote Card... and Hindi-flavoured ones like Bollywood Gold and Festival) ' +
+        'and the free bundled fonts (English and Devanagari letters), with what each suits.',
       inputSchema: {},
     },
     async () => text(describeTitleStyles())
@@ -215,8 +215,8 @@ export function registerFreeAssetTools(server: McpServer): void {
     {
       title: 'Add styled title',
       description:
-        'Adds an animated title in one of the title styles, in Hindi (Devanagari), Hinglish or English, as one undo step. ' +
-        'Write Hindi in Devanagari ("नमस्ते दोस्तों") for the Hindi fonts to show it properly. Use \\n for a second line. ' +
+        'Adds an animated title in one of the title styles, as one undo step. Titles are in English by default ("clean-title" is a good default style); ' +
+        'only for a Hindi video write Hindi in Devanagari ("नमस्ते दोस्तों"). Use \\n for a second line. ' +
         'Check the look with capture_frame (a moment after startTime, once the animation has played).',
       inputSchema: {
         text: z.string().min(1).max(160),
@@ -246,7 +246,7 @@ export function registerFreeAssetTools(server: McpServer): void {
       title: 'Restyle text',
       description:
         'Gives existing text clips (captions, template titles, auto captions) a title style, as one undo step. Each clip keeps its own position unless x/y are given. ' +
-        'clipIds "all" restyles every text clip on unlocked tracks, e.g. to make all captions Hindi "reel-caption" style.',
+        'clipIds "all" restyles every text clip on unlocked tracks, e.g. to make all captions "reel-caption" style.',
       inputSchema: {
         clipIds: z.union([z.array(z.string()).min(1).max(200), z.literal('all')]),
         styleId: z.enum(TITLE_STYLE_IDS),

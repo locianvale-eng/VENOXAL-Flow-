@@ -13,14 +13,14 @@ export interface PiperVoice {
 
 /** Hand-picked Piper voices. Any other name from the Piper voice list works too. */
 export const PIPER_VOICES: PiperVoice[] = [
-  { id: 'hi_IN-priyamvada-medium', language: 'hi', label: 'Hindi, Priyamvada', gender: 'female' },
-  { id: 'hi_IN-pratham-medium', language: 'hi', label: 'Hindi, Pratham', gender: 'male' },
-  { id: 'hi_IN-rohan-medium', language: 'hi', label: 'Hindi, Rohan', gender: 'male' },
   { id: 'en_US-lessac-medium', language: 'en', label: 'English (US), Lessac', gender: 'female' },
   { id: 'en_US-amy-medium', language: 'en', label: 'English (US), Amy', gender: 'female' },
   { id: 'en_US-ryan-medium', language: 'en', label: 'English (US), Ryan', gender: 'male' },
   { id: 'en_GB-alan-medium', language: 'en', label: 'English (UK), Alan', gender: 'male' },
   { id: 'en_GB-cori-medium', language: 'en', label: 'English (UK), Cori', gender: 'female' },
+  { id: 'hi_IN-priyamvada-medium', language: 'hi', label: 'Hindi, Priyamvada', gender: 'female' },
+  { id: 'hi_IN-pratham-medium', language: 'hi', label: 'Hindi, Pratham', gender: 'male' },
+  { id: 'hi_IN-rohan-medium', language: 'hi', label: 'Hindi, Rohan', gender: 'male' },
 ];
 
 export const PIPER_VOICE_BASE_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
@@ -35,7 +35,7 @@ export function parsePiperVoiceId(id: string): { lang: string; locale: string; s
 /** Download URLs of a Piper voice's model and its config. */
 export function piperVoiceUrls(id: string, base = PIPER_VOICE_BASE_URL): { model: string; config: string } {
   const p = parsePiperVoiceId(id);
-  if (!p) throw new Error(`"${id}" is not a Piper voice name (example: hi_IN-pratham-medium).`);
+  if (!p) throw new Error(`"${id}" is not a Piper voice name (example: en_US-lessac-medium).`);
   const dir = `${base}/${p.lang}/${p.locale}/${p.speaker}/${p.quality}/${id}`;
   return { model: `${dir}.onnx`, config: `${dir}.onnx.json` };
 }

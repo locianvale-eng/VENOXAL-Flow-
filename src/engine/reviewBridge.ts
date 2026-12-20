@@ -221,7 +221,7 @@ async function transcribeProject(d: ReviewDeps, args: Record<string, unknown>) {
   const model = (typeof args.model === 'string' && args.model in WHISPER_MODELS ? args.model : 'base') as WhisperModelSize;
   const result = await transcribeAudio(samples, {
     model,
-    language: typeof args.language === 'string' ? args.language : undefined,
+    language: typeof args.language === 'string' && args.language.toLowerCase() !== 'auto' ? args.language : undefined,
     task: args.translate === true ? 'translate' : 'transcribe',
     onProgress: (m) => d.notify(`Claude: ${m}`),
   });

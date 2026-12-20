@@ -45,6 +45,10 @@ test('Piper voice names map to their download URLs', () => {
     'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx'
   );
   assert.ok(PIPER_VOICES.every((v) => parsePiperVoiceId(v.id)));
+  // English is the default; Hindi stays available.
+  assert.equal(PIPER_VOICES[0].language, 'en');
+  assert.equal(defaultPiperVoice('en'), 'en_US-lessac-medium');
+  assert.equal(defaultPiperVoice('en', 'male'), 'en_US-ryan-medium');
   assert.equal(defaultPiperVoice('hi', 'male'), 'hi_IN-pratham-medium');
   assert.equal(defaultPiperVoice('hi'), 'hi_IN-priyamvada-medium');
 });
