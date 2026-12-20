@@ -99,8 +99,11 @@ def ll2xy(lon, lat): mx, my = merc(lon, lat); return ((mx - MX0) * K0, (my - MY0
 def xy2ll(x, y):
     mx, my = x / K0 + MX0, y / K0 + MY0
     return math.degrees(mx / R_EARTH), math.degrees(2 * math.atan(math.exp(my / R_EARTH)) - math.pi / 2)
+GEO_FRAME = bool(places) or bool(spec.get('origin'))
 def is_ll(p):
-    return isinstance(p, (list, tuple)) and len(p) >= 2 and abs(p[0] - ORIGIN[0]) < 2 and abs(p[1] - ORIGIN[1]) < 2 and (abs(p[0]) > 0.5 or abs(p[1]) > 0.5)
+    # [lon, lat] only when the scene has a geo frame (a place or spec.origin) and the point is within 2 deg of it;
+    # otherwise lists are metres ([x, y_up, z_south] or [x, z_south])
+    return GEO_FRAME and isinstance(p, (list, tuple)) and len(p) >= 2 and abs(p[0] - ORIGIN[0]) < 2 and abs(p[1] - ORIGIN[1]) < 2
 def P(v): return Vector((v[0], -v[2], v[1]))      # old metre convention [x, y_up, z_south]
 def to_xy(p):
     """[lon,lat] | {at:[lon,lat]} | [x, z_south] metres -> (x, y) Blender metres"""
@@ -346,7 +349,7 @@ def build_water(o):
     t.links.new(col_sock, b.inputs['Base Color'])
     wem = t.nodes.new('ShaderNodeEmission'); t.links.new(col_sock, wem.inputs[0])
     wmx = t.nodes.new('ShaderNodeMixShader'); t.links.new(b.outputs[0], wmx.inputs[1]); t.links.new(wem.outputs[0], wmx.inputs[2])
-    PITCH_MIX.append((wmx.inputs[0], o.get('handoffEmission', 1.0), o.get('emission', 0.15)))
+    PITCH_MIX.append((wmx.inputs[0], o.get('handoffEmission', 1.0), o.get('emission', 0.4)))
     out_sock = wmx.outputs[0]
     if alpha_sock is not None:
         tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader')
@@ -443,7 +446,7 @@ def import_glb(f):
 def world_bbox(objs):
     dg = bpy.context.evaluated_depsgraph_get(); lo_ = Vector((1e9,) * 3); hi_ = Vector((-1e9,) * 3)
     for ob in objs:
-        if ob.type != 'MESH': continue
+        if ob.type != 'MESH' or ob.hide_render: continue
         oe = ob.evaluated_get(dg); me = oe.to_mesh()
         if not me: continue
         mw = oe.matrix_world
@@ -483,21 +486,42 @@ def make_root(objs, name):
         if x.parent is None: x.parent = root
     return root
 
-def sample_cycle(arm, strip, frames):
+def mesh_min_z(arm, dg):
+    root_ = arm.parent or arm; zs_ = []
+    for ob_ in root_.children_recursive:
+        if ob_.type != 'MESH' or ob_.hide_render: continue
+        ev = ob_.evaluated_get(dg); me_ = ev.to_mesh(); mw_ = ev.matrix_world
+        co = np.empty(len(me_.vertices) * 3, dtype=np.float32); me_.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+        if len(co): zs_.append(float((co @ np.array(mw_.to_3x3()).T + np.array(mw_.translation))[:, 2].min()))
+        ev.to_mesh_clear()
+    return min(zs_) if zs_ else 0.0
+def sample_cycle(arm, strip, frames, with_mesh=False):
     """evaluate the armature at action frames -> foot/hip positions in ARMATURE-PARENT (root) space"""
     feet = [b.name for b in arm.pose.bones if any(k in b.name.lower() for k in ('foot', 'ankle')) and 'toe' not in b.name.lower()]
     hips = next((b.name for b in arm.pose.bones if 'hips' in b.name.lower() or 'pelvis' in b.name.lower()), arm.pose.bones[0].name)
     L = next((f for f in feet if 'left' in f.lower() or f.lower().endswith('_l') or '.l' in f.lower()), feet[0] if feet else None)
     Rb = next((f for f in feet if 'right' in f.lower() or f.lower().endswith('_r') or '.r' in f.lower()), feet[-1] if feet else None)
     out = []
+    # play the action directly (NLA muted) and step the scene clock: setting strip_time without a keyframe does not evaluate
+    ad = arm.animation_data; muted = [(tr, tr.mute) for tr in ad.nla_tracks]
+    for tr, _ in muted: tr.mute = True
+    ad.action = strip.action if strip is not None else None
+    sl = best_slot(strip.action) if strip is not None else None
+    if sl is not None:
+        try: ad.action_slot = sl
+        except Exception: pass
     for af in frames:
-        strip.strip_time = af; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); ae = arm.evaluated_get(dg)
+        sc.frame_set(int(math.floor(af)), subframe=af - math.floor(af)); dg = bpy.context.evaluated_depsgraph_get(); ae = arm.evaluated_get(dg)
         M = ae.matrix_world
         g = lambda n: (M @ ae.pose.bones[n].head) if n else None
-        out.append((af, g(L), g(Rb), g(hips)))
+        out.append((af, g(L), g(Rb), g(hips), mesh_min_z(arm, dg) if with_mesh else None))
+    ad.action = None
+    for tr, m in muted: tr.mute = m
+    sc.frame_set(1)
     return out
 
 CHARS = []      # dynamic characters
+FOLLOW = {}     # name -> {frame: ground point under the character}, for camera targets {"follow": name}
 MOVERS = []     # props on paths / floating
 def build_glb(o):
     f = o.get('file') or o.get('url')
@@ -512,6 +536,10 @@ def build_glb(o):
             x.animation_data.action = None
             for tr in list(x.animation_data.nla_tracks): x.animation_data.nla_tracks.remove(tr)
     bpy.context.view_layer.update()
+    if arm is not None:   # stray meshes in a rigged GLB (not skinned, not under the armature, e.g. Soldier.glb's Icosphere) would break size + ground contact
+        for x in new:
+            if x.type == 'MESH' and not any(m.type == 'ARMATURE' for m in x.modifiers) and x.parent in (None, root):
+                x.hide_render = True; x.hide_viewport = True; log(f'glb: hiding stray mesh {x.name}')
     anim = o.get('anim'); is_char = arm is not None and (anim or o.get('path') and o.get('walk', True) is not False)
     lo_, hi_ = world_bbox(new)
     size = hi_ - lo_
@@ -547,26 +575,27 @@ def build_glb(o):
         feet_z = np.array([[p[1].z if p[1] else 0, p[2].z if p[2] else 0] for p in smp])
         lowf = feet_z.argmin(1); fx = np.array([[(p[1] if i == 0 else p[2]).x, (p[1] if i == 0 else p[2]).y] for p, i in zip(smp, lowf)])
         dfa = np.diff(fx, axis=0); dt_af = np.diff([p[0] for p in smp])
-        same = lowf[1:] == lowf[:-1]; contact = same & (np.minimum(feet_z[1:].min(1), feet_z[:-1].min(1)) < feet_z.min() + 0.04 / s)
+        same = lowf[1:] == lowf[:-1]; contact = same & (np.minimum(feet_z[1:].min(1), feet_z[:-1].min(1)) < feet_z.min() + 0.04)
         v_foot = (dfa[contact] / dt_af[contact][:, None]) if contact.any() else np.zeros((1, 2))
-        root_motion = np.linalg.norm(travel) > 0.25 / s
+        root_motion = np.linalg.norm(travel) > 0.25
         if root_motion:
             fwd = travel / np.linalg.norm(travel); spd_af = np.linalg.norm(travel) / cyc
         else:
             vm = -np.median(v_foot, 0); fwd = vm / max(1e-9, np.linalg.norm(vm)); spd_af = float(np.median(np.abs(v_foot @ fwd)))
-        if o.get('strideM'): spd_af = o['strideM'] / s / cyc
+        if o.get('strideM'): spd_af = o['strideM'] / cyc      # metres per walk cycle
         ankle_min = feet_z.min()
+        foot_low = min(p[4] for p in sample_cycle(arm, sw, list(np.linspace(a0, a1, 9)), with_mesh=True))
         # sole: rest-pose ankle height above the mesh bottom
         rest_ankle = min(p.z for p in (smp[0][1], smp[0][2]) if p) if smp[0][1] else rest_lo
         sole = 0.0
-        try:
-            sw.influence = 0.0; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); ae = arm.evaluated_get(dg)
-            rest_ankle = min((ae.matrix_world @ b.head).z for b in ae.pose.bones if any(k in b.name.lower() for k in ('foot', 'ankle')) and 'toe' not in b.name.lower())
-            sole = rest_ankle - rest_lo; sw.influence = 1.0
-        except Exception: sw.influence = 1.0
+        try:   # rest pose (no action): ankle height above the mesh bottom = sole thickness
+            r_ = sample_cycle(arm, None, [1.0])[0]
+            rest_ankle = min(p.z for p in (r_[1], r_[2]) if p is not None)
+            sole = rest_ankle - rest_lo
+        except Exception as e: log('sole estimate failed:', e)
         info.update({'arm': arm, 'walk': sw, 'idle': si, 'cyc': cyc, 'a0': a0, 'idle_rng': idle.frame_range if idle else None,
-                     'fwd_angle': math.atan2(fwd[1], fwd[0]), 'spd': spd_af * s * a.fps,   # metres per second at rate 1 (1 action frame per output frame)
-                     'foot_offset': (ankle_min - sole) * s, 'root_motion': root_motion, 'hips': [(p[0], p[3]) for p in smp]})
+                     'fwd_angle': math.atan2(fwd[1], fwd[0]), 'spd': spd_af * a.fps,   # metres per second at rate 1 (1 action frame per output frame); samples are world metres
+                     'foot_offset': foot_low, 'root_motion': root_motion, 'hips': [(p[0], p[3]) for p in smp]})
         log(f"character {os.path.basename(f)}: height {o.get('heightM', 1.75)} m, natural walk {info['spd']:.2f} m/s, cycle {cyc:.1f} f, "
             f"{'root motion' if root_motion else 'in place'}, actions {[x.name for x in acts]}")
         CHARS.append(info)
@@ -736,19 +765,31 @@ for ch in CHARS:
         off = Vector((0, 0, 0))
         if ch['root_motion']:
             hp = ch['hips']; at_ = sw.strip_time; k = min(range(len(hp)), key=lambda i: abs(hp[i][0] - at_)); d_ = hp[k][1] - hp[0][1]
-            off = Vector((-d_.x, -d_.y, 0)) * ch['scale']
+            off = Vector((-d_.x, -d_.y, 0))
         rot = head - ch['fwd_angle']
         root.rotation_euler = (0, 0, rot)
         off.rotate(mathutils.Euler((0, 0, rot)))
         gz = ground_z(x, y)
         root.location = (x + off.x, y + off.y, gz - ch['foot_offset'] + o.get('lift', 0.0))
         root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
+        FOLLOW.setdefault(o.get('name', 'char'), {})[f] = Vector((x, y, gz))
         if f in (1, nframes) or f % 30 == 0: xs_log.append(f'f{f}:({x:.1f},{y:.1f},{gz:.1f})')
     for st in (ch['walk'], ch['idle']):
         if st and st.fcurves:
             for fc in st.fcurves:
                 for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
     log('character path', ' '.join(xs_log))
+    if os.environ.get('VENOXAL_DEBUG_CHAR'):
+        for fdbg in (int(x) for x in os.environ['VENOXAL_DEBUG_CHAR'].split(',')):
+            sc.frame_set(fdbg); dg = bpy.context.evaluated_depsgraph_get(); zs_ = []
+            for ob_ in root.children_recursive:
+                if ob_.type != 'MESH': continue
+                ev = ob_.evaluated_get(dg); me_ = ev.to_mesh(); mw_ = ev.matrix_world
+                zs_ += [(mw_ @ v.co).z for v in me_.vertices]; ev.to_mesh_clear()
+            arm_ = ch['arm'].evaluated_get(dg); fb_ = [b for b in arm_.pose.bones if 'foot' in b.name.lower() and 'toe' not in b.name.lower()][:2]
+            fp_ = ' '.join(f'{b.name[-8:]}=({(arm_.matrix_world @ b.head).x:.3f},{(arm_.matrix_world @ b.head).z:.3f})' for b in fb_)
+            log(f'debug f{fdbg}: {fp_} root z {root.location.z:.3f}, ground {ground_z(root.location.x, root.location.y):.3f}, mesh min z {min(zs_):.3f}, terrain_h {terrain_h(legacy_terrain, root.location.x, -root.location.y) if legacy_terrain else -1:.3f}, ground objs {[g.name for g in GROUND]}, max z {max(zs_):.3f}, foot_offset {ch["foot_offset"]:.3f}, scale {ch["scale"]:.3f}')
+        sc.frame_set(1)
 
 for mv in MOVERS:
     o = mv['o']; root = mv['root']; speed = o.get('speed', 6.0)
@@ -783,8 +824,18 @@ def ease(e, u):
     if e == 'out': return 1 - (1 - u) ** 3
     if e == 'in': return u ** 3
     return u * u * (3 - 2 * u)
-def key_pose(k):
-    """-> (pos, look, vfov_deg, right) in Blender metres"""
+def key_pose(k, f=None):
+    """-> (pos, look, vfov_deg, right) in Blender metres. An orbit target {"follow": name, "offset": [x, y, up]} tracks a character."""
+    o_ = k.get('orbit') or {}
+    tg_ = o_.get('target')
+    if isinstance(tg_, dict) and tg_.get('follow') is not None and f is not None:
+        tr_ = FOLLOW.get(tg_['follow']) or (next(iter(FOLLOW.values())) if FOLLOW else None)
+        if tr_:
+            T = tr_.get(f, tr_[min(tr_, key=lambda q: abs(q - f))]) + Vector(tuple(tg_.get('offset', [0, 0, 1.0])))
+            az_, el_ = math.radians(o_['azimuth']), math.radians(o_['elevation']); r = o_['radius']
+            pos = T + Vector((r * math.cos(el_) * math.sin(az_), -r * math.cos(el_) * math.cos(az_), r * math.sin(el_)))
+            fwd = (T - pos).normalized(); right = fwd.cross(Vector((0, 0, 1))).normalized()
+            return pos, T, k.get('fov', 40), right
     if 'map' in k:
         m = k['map']; c = m.get('center') or ORIGIN; zoom = m['zoom']; pitch = math.radians(m.get('pitch', 0)); br = math.radians(m.get('bearing', 0))
         cx, cy = ll2xy(*c); unit = CIRC / (256 * 2 ** zoom) * K0      # local metres per map pixel
@@ -802,6 +853,8 @@ def key_pose(k):
         else:
             pos_old = [tg[0] + r * math.cos(el_) * math.sin(az_), tg[1] + r * math.sin(el_), tg[2] + r * math.cos(el_) * math.cos(az_)]
             T = P(tg); pos = P(pos_old)
+            if o.get('snap', True) and GROUND:   # target height is above the ground under it (like lon/lat targets)
+                gz_ = ground_z(T.x, T.y, 0.0); T.z += gz_; pos.z += gz_
         fwd = (T - pos).normalized(); right = fwd.cross(Vector((0, 0, 1))).normalized()
         return pos, T, k.get('fov', 40), right
     pos = k.get('pos', [0, 300, 800]); look = k.get('look', [0, 0, 0])
@@ -811,13 +864,14 @@ def key_pose(k):
     return Pp, Lk, k.get('fov', 40), right
 _cam = spec.get('camera'); _cam = _cam.get('keys') if isinstance(_cam, dict) else _cam
 keys = sorted(_cam or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
-poses = [key_pose(k) for k in keys]
+FOLLOW_KEYS = [isinstance((k.get('orbit') or {}).get('target'), dict) and 'follow' in k['orbit']['target'] for k in keys]
+poses = [None if fk else key_pose(k) for k, fk in zip(keys, FOLLOW_KEYS)]
 CAM_STATE = {}
 for f in range(1, nframes + 1):
     t = (f - 1) / a.fps
     i = max([n for n, k in enumerate(keys) if k['t'] <= t] or [0]); j = min(i + 1, len(keys) - 1)
     u = 0 if i == j else ease(keys[j].get('ease'), (t - keys[i]['t']) / max(1e-6, keys[j]['t'] - keys[i]['t']))
-    (p0, l0, f0, r0), (p1, l1, f1, r1) = poses[i], poses[j]
+    (p0, l0, f0, r0), (p1, l1, f1, r1) = [key_pose(keys[q], f) if FOLLOW_KEYS[q] else poses[q] for q in (i, j)]
     # interpolate the LOOK point and the camera offset in log-distance (zooms feel like the 2D map's scale-space glide)
     look = l0.lerp(l1, u); o0, o1 = p0 - l0, p1 - l1
     d0, d1 = o0.length, o1.length; dirv = o0.normalized().slerp(o1.normalized(), u) if d0 > 1e-6 and d1 > 1e-6 and o0.normalized().dot(o1.normalized()) > -0.99 else o0.normalized().lerp(o1.normalized(), u).normalized()
@@ -838,11 +892,14 @@ for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.actio
 # ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes
 fa, fb = 1, nframes
-if a.frames:
+FLIST = None
+if a.frames and ',' in a.frames:      # explicit list, e.g. a 12-frame check sheet: "30,80,130"
+    FLIST = [min(nframes, max(1, int(x))) for x in a.frames.split(',') if x.strip()]; fa, fb = min(FLIST), max(FLIST)
+elif a.frames:
     fa, fb = [int(x) for x in a.frames.split('-')]; fb = min(fb, nframes)
 log(f'scene built in {time.time() - T0:.1f}s; rendering frames {fa}-{fb} of {nframes} at {W}x{H}, {sc.render.engine} {a.samples} spp')
 times = []
-for f in range(fa, fb + 1):
+for f in (FLIST or range(fa, fb + 1)):
     fn = os.path.join(a.out, f'f{f:04d}.png')
     if a.resume and os.path.exists(fn) and os.path.getsize(fn) > 1000: continue
     t1 = time.time(); sc.frame_set(f)
@@ -853,7 +910,7 @@ for f in range(fa, fb + 1):
     if HAZE_NODES and f in CAM_STATE:
         d_, pd_ = CAM_STATE[f]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
         for mr in HAZE_NODES:
-            mr.inputs[1].default_value = d_ * HZ.get('startK', 1.1); mr.inputs[2].default_value = d_ * HZ.get('endK', 5.0)
+            mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 14000))
             mr.inputs[4].default_value = HZ.get('strength', 0.55) * k_
     sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
     dt = time.time() - t1; times.append(dt)
