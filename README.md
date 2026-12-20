@@ -1,12 +1,13 @@
 # Venoxal Flow
 
-A browser-based creative studio for editing video, built with React 19, Vite, Tailwind CSS and three.js. It runs entirely in the browser: projects are saved to `localStorage` and IndexedDB, and there is no backend.
+A browser-based creative studio for editing video, built with React 19, Vite, Tailwind CSS and three.js. Projects are saved in the browser (`localStorage` and IndexedDB). A small Express server serves the app and exposes an MCP endpoint so Claude can edit the open project.
 
 ## What's in it
 
 - **Video Editor**: multi-track timeline, live canvas preview, trimming and splitting, keyframes, speed curves, color grading, text, audio and sound effects, undo/redo.
 - **Photo Studio**: filters and adjustments, with send-to-timeline.
 - **3D Studio**: a three.js viewport with procedural meshes that can be captured into a video.
+- **Claude over MCP**: `/mcp` lets Claude read the timeline, apply edits, capture frames and export. See [docs/claude-mcp.md](docs/claude-mcp.md).
 - **Cloud Drive** and **Plugins Hub**: local libraries kept in IndexedDB/`localStorage` (no real sync).
 - **Export**: renders every frame with WebCodecs (via Mediabunny) into real MP4/MOV (H.264, or H.265 where available) with mixed AAC/Opus audio, or an animated GIF.
 
@@ -16,22 +17,26 @@ Needs Node.js 22 or newer.
 
 ```bash
 npm install      # or: bun install
-npm run dev      # http://localhost:3000
+npm run dev      # app on http://localhost:3000, MCP endpoint at /mcp
 ```
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the Vite dev server on port 3000 |
-| `npm run build` | Production build into `dist/` |
-| `npm run preview` | Serve the production build |
+| `npm run dev` | Start the app server (Vite in middleware mode + MCP) on port 3000 |
+| `npm run dev:client` | Vite only, without the server or MCP |
+| `npm run build` | Build the client into `dist/` and bundle the server into `server.js` |
+| `npm start` | Run the production server |
+| `npm run preview` | Serve the client build with Vite |
 | `npm run lint` | Type-check with `tsc --noEmit` |
 | `npm test` | Run the engine unit tests (`src/**/*.test.ts`) with Node's test runner via `tsx` |
 
 ## Project layout
 
 ```
+server.ts          Express entry: serves the app, mounts /mcp and the browser bridge
+server/            MCP server and the SSE bridge to the open tab
 src/
   App.tsx          top-level state, handlers and view routing
   components/      UI panels and full-screen views
@@ -44,5 +49,5 @@ The engine modules have no React dependencies, so they are the place to add unit
 ## Known limitations
 
 - Export needs a browser with WebCodecs (a current Chrome, Edge, Safari or Firefox). GIF is capped at 15 fps and 960 px.
-- The "AI Director" is rule-based; `@google/genai` and `express` are installed but not used yet.
+- The in-app "AI Director" is rule-based; Claude drives edits through MCP instead. `@google/genai` is installed but not used.
 - Cloud Drive and Plugins are local to the browser.

@@ -1,6 +1,6 @@
 # Plan: split `src/App.tsx` without changing behaviour
 
-`App.tsx` is 2,343 lines. One `App` component holds every piece of top-level state (about 25 `useState`, 6 refs), about 45 handlers, the playback loop, autosave, keyboard shortcuts, and the JSX for four separate screens. This plan moves that code into hooks and view components in small steps. Each step is a pure move: same props, same effects, same order of hooks within each hook, so behaviour does not change.
+`App.tsx` is about 2,350 lines (line numbers below are from before the MCP bridge added ~14 lines, so they are approximate). One `App` component holds every piece of top-level state (about 25 `useState`, 6 refs), about 45 handlers, the playback loop, autosave, keyboard shortcuts, and the JSX for four separate screens. This plan moves that code into hooks and view components in small steps. Each step is a pure move: same props, same effects, same order of hooks within each hook, so behaviour does not change.
 
 ## Where the lines are today
 
@@ -35,6 +35,7 @@ src/
     useMediaIngest.ts            file input ref, triggerImport, ingestFilesIntoTimeline
     useAIDirector.ts             handleRunAIDirectorAction
     useEditorShortcuts.ts        keyboard shortcuts effect
+    (useClaudeBridge already lives in src/engine/ and stays there)
   views/
     PhotoStudioScreen.tsx
     Blender3DScreen.tsx
