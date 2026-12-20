@@ -64,6 +64,9 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `list_title_styles` | Animated title designs and the free bundled Hindi (Devanagari) fonts |
 | `add_title` | Adds a title in a style (Bollywood Gold, Desi Pop, Breaking News, Devotional, Festival, Shayari, Reel Caption, ...) |
 | `style_text` | Gives existing captions or titles a style; `"all"` restyles every text clip |
+| `list_voices` | Shows the free voices: Piper (Hindi and English, downloaded once) and the computer's own voices, and which engines are installed |
+| `add_voiceover` | Speaks a script with a free local voice onto a "Voiceover" track (one clip per sentence), adds captions of the exact words and lowers the music under the voice; one undo step |
+| `script_to_video` | From scenes Claude writes (narration, optional photos/clips, headline): records the voice, times every scene to its words, adds title, captions, music and end card, then runs `review_video`; one undo step |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
 
@@ -131,6 +134,30 @@ Files are read from the computer that runs `npm run dev`. To limit Claude to one
 folder, start the server with `VENOXAL_MEDIA_ROOT=~/Videos npm run dev`.
 Beat detection runs in the browser tab on the decoded sound; it works best on music
 with a clear beat (it reports a low `confidence` when the beat is unclear).
+
+## Voiceover and script to video (free, no key)
+
+Claude writes the words; the voice is made on your computer, so nothing is paid for.
+
+- **Best voice: Piper.** Install it once with `pip install piper-tts` (needs Python),
+  then restart `npm run dev`. The first time a voice is used it downloads by itself
+  (about 60 MB, from the free rhasspy/piper-voices library) into `.venoxal-voices/`
+  (change with `VENOXAL_VOICES_DIR`). Hindi voices: `hi_IN-priyamvada-medium` (female),
+  `hi_IN-pratham-medium` and `hi_IN-rohan-medium` (male). English: `en_US-lessac-medium`,
+  `en_US-ryan-medium`, `en_GB-alan-medium` and more. Any other Piper voice name works
+  too, or a path to your own `.onnx` voice file.
+- **Without Piper** the computer's own voice is used: Windows (System.Speech; for Hindi
+  add the Hindi speech pack), macOS (`say`; Lekha / Kiyara speak Hindi) or espeak-ng on
+  Linux (`sudo apt install espeak-ng`, robotic but offline).
+- Write Hindi in Devanagari (हिंदी) for a Hindi voice. Roman-script Hindi sounds better
+  with an English voice.
+- Recordings are kept as WAV files in `voiceovers/` (change with `VENOXAL_VOICEOVER_DIR`).
+
+Ask Claude, for example: "Use venoxal: make a 30 second Hindi Reel about why Goa is worth
+visiting, use the photos in ~/Pictures/goa and ~/Music/song.mp3." Claude writes the
+scenes and calls `script_to_video`, then fixes anything `review_video` lists, looks at a
+`contact_sheet` and runs `export_video`. To narrate an edit you already made, it uses
+`add_voiceover` instead.
 
 ## Free stock media, music and Hindi titles
 

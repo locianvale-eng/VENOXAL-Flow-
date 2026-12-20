@@ -7,7 +7,7 @@ A browser-based creative studio for editing video, built with React 19, Vite, Ta
 - **Video Editor**: multi-track timeline, live canvas preview, trimming and splitting, keyframes, speed curves, color grading, text, audio and sound effects, undo/redo.
 - **Photo Studio**: filters and adjustments, with send-to-timeline.
 - **3D Studio**: a three.js viewport with procedural meshes that can be captured into a video.
-- **Claude over MCP**: `/mcp` lets Claude import your video, photos and music, cut on the beat, apply templates (Reel, YouTube Short, Teaser, ...), read the timeline, apply edits, capture frames and export, add captions from speech (free in-browser Whisper) and review its own video frame by frame and by ear before exporting. See [docs/claude-mcp.md](docs/claude-mcp.md).
+- **Claude over MCP**: `/mcp` lets Claude import your video, photos and music, cut on the beat, apply templates (Reel, YouTube Short, Teaser, ...), read the timeline, apply edits, capture frames and export, add captions from speech (free in-browser Whisper) and review its own video frame by frame and by ear before exporting, add a voiceover with a free local voice (Piper, Hindi and English) and build a whole narrated video from a script in one step. See [docs/claude-mcp.md](docs/claude-mcp.md).
 - **Free stock media, music and Hindi titles**: Claude finds free stock clips and photos (Pexels, Pixabay), copyright-safe music by mood (Openverse) with every license kept in `media/CREDITS.txt`, and adds animated Hindi titles with twelve bundled free Devanagari fonts. Stock media needs one free key in `.env`; see [docs/claude-mcp.md](docs/claude-mcp.md#free-stock-media-music-and-hindi-titles).
 - **Headless rendering**: if no tab is open, the server runs the editor in a hidden browser, so Claude can edit and export without you opening one. `npm run render` does the same from the command line.
 - **Phone link**: `npm run share` gives a free `https://….trycloudflare.com` link and a QR code to open the app and the exported videos on your phone.
@@ -96,5 +96,6 @@ The engine modules have no React dependencies, so they are the place to add unit
 - Export needs a browser with WebCodecs (a current Chrome, Edge, Safari or Firefox). GIF is capped at 15 fps and 960 px.
 - Media you import in your own browser tab is not inside saved project files, so a hidden-browser render shows those clips empty (`open_project` lists them as `missingMedia`).
 - Playwright's bundled Chromium has no AAC encoder, so its exports use Opus audio; Chrome and Edge use AAC where the system has it.
+- The best voiceover voices need Piper (`pip install piper-tts`) and a one-time voice download; without it the computer's own voice is used.
 - The in-app "AI Director" is rule-based; Claude drives edits through MCP instead. `@google/genai` is installed but not used.
 - Cloud Drive and Plugins are local to the browser.

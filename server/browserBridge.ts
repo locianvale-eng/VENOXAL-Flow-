@@ -31,7 +31,9 @@ export type BridgeCommand =
   | 'beat_sync'
   | 'apply_template'
   | 'add_title'
-  | 'style_text';
+  | 'style_text'
+  | 'place_voiceover'
+  | 'build_script_video';
 
 interface Pending {
   resolve: (data: unknown) => void;
