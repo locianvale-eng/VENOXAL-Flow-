@@ -22,11 +22,8 @@ import type {
   VideoCodecOption,
 } from '../types/studio';
 import { estimateExportMetrics } from '../engine/exportEstimator';
-import {
-  ExportResult,
-  exportTimelineVideo,
-  MediaElementCache,
-} from '../engine/canvasCompositor';
+import type { MediaElementCache } from '../engine/canvasCompositor';
+import { codecLabel, ExportResult, exportTimelineVideo } from '../engine/videoExporter';
 
 interface ExportSettingsScreenProps {
   project: StudioProject;
@@ -36,6 +33,11 @@ interface ExportSettingsScreenProps {
   onUpdateExportSettings: (settings: ExportSettings) => void;
   onUpdatePreferences: (prefs: ProjectPreferences) => void;
   onResetDefaults: () => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 const RESOLUTIONS: ResolutionOption[] = ['720p', '1080p', '2K', '4K'];
@@ -63,7 +65,7 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
   const [stageText, setStageText] = useState('');
   const [lastExport, setLastExport] = useState<ExportResult | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [fullDurationExport, setFullDurationExport] = useState(false);
+  const [fullDurationExport, setFullDurationExport] = useState(true);
   const abortRef = React.useRef<AbortController | null>(null);
 
   const { exportSettings, preferences } = project;
@@ -93,7 +95,7 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
           setProgress(pct);
           setStageText(stage);
         },
-        { fullDuration: fullDurationExport, signal: controller.signal }
+        { previewSeconds: fullDurationExport ? undefined : 5, signal: controller.signal }
       );
       setLastExport(result);
 
@@ -105,7 +107,8 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
       a.click();
       document.body.removeChild(a);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Export failed.');
+      const cancelled = err instanceof DOMException && err.name === 'AbortError';
+      setExportError(cancelled ? 'Export cancelled.' : err instanceof Error ? err.message : 'Export failed.');
     } finally {
       abortRef.current = null;
       setIsExporting(false);
@@ -233,7 +236,12 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
 
               {/* Format */}
               <div className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-sm font-medium text-white">Format</span>
+                <div>
+                  <div className="text-sm font-medium text-white">Format</div>
+                  {exportSettings.format === 'GIF' && (
+                    <div className="text-[11px] text-[#8E95A5]">GIF has no sound; capped at 15fps and 960px.</div>
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5">
                   {FORMATS.map((fmt) => (
                     <button
@@ -463,7 +471,10 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
                           {lastExport.fileName}
                         </div>
                         <div className="text-[11px] text-[#8E95A5] font-mono tabular-nums">
-                          {(lastExport.sizeBytes / 1024).toFixed(1)} KB · Ready
+                          {formatBytes(lastExport.sizeBytes)} · {lastExport.width}×{lastExport.height} ·{' '}
+                          {lastExport.fps}fps · {lastExport.durationSec.toFixed(1)}s ·{' '}
+                          {codecLabel(lastExport.videoCodec)}
+                          {lastExport.audioCodec ? ` + ${codecLabel(lastExport.audioCodec)} audio` : ', no audio'}
                         </div>
                       </div>
                     </div>
