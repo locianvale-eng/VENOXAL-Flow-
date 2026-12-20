@@ -1,0 +1,80 @@
+/**
+ * Headless render entry. The CLI (scripts/render.mjs) loads this page in Chromium and drives it:
+ *   await window.venoxal.setup(job)  -> prepares canvas + preloads media
+ *   await window.venoxal.frame(t)    -> draws timeline time `t` (seconds), returns PNG data URL
+ * Frame-by-frame (not real time), so output is deterministic and independent of machine speed.
+ */
+import type { MediaAsset, StudioProject } from '../types/studio';
+import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame } from '../engine/canvasCompositor';
+import { getCanvasDimensions } from '../engine/exportEstimator';
+import { buildCanvasFilterString } from '../engine/colorGrading';
+import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
+import { hydrateProject } from '../engine/projectStorage';
+
+export interface RenderJob {
+  project: Partial<StudioProject>;
+  /** assets by id. For file media set `objectUrl` to a URL the page can fetch (CLI rewrites local paths). */
+  assets?: Record<string, MediaAsset>;
+}
+
+const cache = createMediaElementCache();
+let project: StudioProject;
+let assets: Record<string, MediaAsset> = {};
+let canvas: HTMLCanvasElement;
+let ctx: CanvasRenderingContext2D;
+let scratch: HTMLCanvasElement;
+let sctx: CanvasRenderingContext2D;
+
+const once = (el: EventTarget, ev: string) =>
+  new Promise<void>((res) => el.addEventListener(ev, () => res(), { once: true }));
+
+async function setup(job: RenderJob) {
+  project = hydrateProject(job.project);
+  assets = job.assets ?? {};
+  const { width, height } = getCanvasDimensions(project.exportSettings.resolution, project.exportSettings.aspectRatio, 1);
+  canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  ctx = canvas.getContext('2d')!;
+  scratch = document.createElement('canvas');
+  scratch.width = width;
+  scratch.height = height;
+  sctx = scratch.getContext('2d')!;
+  document.body.appendChild(canvas);
+  for (const a of Object.values(assets)) {
+    const el = ensureMediaLoaded(a, cache);
+    if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
+    else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
+  }
+  return { width, height, duration: project.duration, fps: project.exportSettings.frameRate };
+}
+
+async function frame(t: number) {
+  // Seek every active video clip exactly, then draw.
+  for (const track of project.tracks) {
+    if (!track.visible) continue;
+    for (const clip of track.clips) {
+      if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
+      const asset = assets[clip.assetId];
+      if (!asset || asset.kind !== 'video') continue;
+      const v = ensureMediaLoaded(asset, cache) as HTMLVideoElement;
+      const rel = Math.max(0, t - clip.startTime);
+      const speed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, clip.duration > 0 ? rel / clip.duration : 0);
+      const target = (clip.mediaOffset + rel * speed) % Math.max(0.1, v.duration || clip.sourceDuration);
+      if (Math.abs(v.currentTime - target) > 0.001) {
+        v.currentTime = target;
+        await once(v, 'seeked');
+      }
+    }
+  }
+  // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
+  // and apply the colour grade once to the whole frame.
+  renderCompositeFrame(sctx, project, assets, cache, t, false, false);
+  ctx.filter = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
+  ctx.drawImage(scratch, 0, 0);
+  ctx.filter = 'none';
+  const url = canvas.toDataURL('image/png');
+  return url;
+}
+
+(window as any).venoxal = { setup, frame };
