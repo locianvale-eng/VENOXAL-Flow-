@@ -77,3 +77,15 @@ test('speaks a line with Piper (stand-in binary) using an installed voice file',
   assert.ok(!fs.existsSync(`${out}.txt`), 'temporary text file is cleaned up');
   await assert.rejects(speakLine('   ', out, v), /Nothing to say/);
 });
+
+test('the silent engine times each line from its words and makes a quiet WAV', async () => {
+  const { resolveVoice, speakLine } = await import('./tts/engines');
+  const v = await resolveVoice({ engine: 'silent' }, 'Hello there');
+  assert.equal(v.engine, 'silent');
+  const out = path.join(tmp, 'silent', 'line.wav');
+  const res = await speakLine('One two three four five six seven eight nine ten eleven twelve thirteen.', out, v);
+  assert.equal(res.durationSec, 5);
+  assert.equal(readWavInfo(fs.readFileSync(out)).durationSec, 5);
+  const short = await speakLine('Hi.', out, v, 2);
+  assert.equal(short.durationSec, 1.2);
+});
