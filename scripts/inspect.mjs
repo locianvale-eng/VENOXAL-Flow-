@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Quality report for a FINISHED video so Claude can check it: facts + contact sheets to look at.
+//   node scripts/inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4]
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+
+const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
+const opt = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : d; };
+const [video, dir = 'inspect'] = pos;
+if (!video) { console.error('usage: inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4]'); process.exit(2); }
+fs.mkdirSync(dir, { recursive: true });
+const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', video], { encoding: 'utf8' }));
+const v = probe.streams.find((s) => s.codec_type === 'video'), a = probe.streams.find((s) => s.codec_type === 'audio');
+const dur = Number(probe.format.duration);
+const rep = [`file: ${video}`, `duration: ${dur.toFixed(1)}s   size: ${(probe.format.size / 1e6).toFixed(1)} MB`, `video: ${v.codec_name} ${v.width}x${v.height} @ ${eval(v.r_frame_rate).toFixed(2)}fps`];
+const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8' }).stderr;
+if (a) {
+  const vol = ff(['-i', video, '-af', 'volumedetect', '-vn', '-f', 'null', '-']);
+  const mean = /mean_volume: (-?[\d.]+) dB/.exec(vol)?.[1], max = /max_volume: (-?[\d.]+) dB/.exec(vol)?.[1];
+  const sil = [...ff(['-i', video, '-af', 'silencedetect=n=-45dB:d=1.5', '-vn', '-f', 'null', '-']).matchAll(/silence_start: ([\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map((m) => `${(+m[1]).toFixed(1)}-${(+m[2]).toFixed(1)}s`);
+  rep.push(`audio: ${a.codec_name}  mean ${mean} dB  peak ${max} dB${+max >= -0.1 ? '  ⚠ CLIPPING' : ''}${+mean < -28 ? '  ⚠ very quiet' : ''}`, `silence >1.5s: ${sil.length ? sil.join(', ') : 'none'}`);
+} else rep.push('audio: ⚠ NONE');
+const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.35)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
+rep.push(`hard cuts/scene changes: ${cuts.length}${cuts.length ? ' at ' + cuts.slice(0, 30).map((t) => t.toFixed(1)).join(', ') + 's' : ''}`);
+const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${m[1]}-${m[2]}s`);
+rep.push(`black frames: ${black.length ? '⚠ ' + black.join(', ') : 'none'}`);
+const every = opt('every', Math.max(2, Math.ceil(dur / 48))), cols = opt('cols', 4), perSheet = cols * 3;
+const stamp = (n) => { const t = n * every; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
+const total = Math.floor(dur / every) + 1;
+for (let s = 0, start = 0; start < total; s++, start += perSheet) {
+  const out = path.join(dir, `sheet${s + 1}.png`);
+  const n = Math.min(perSheet, total - start);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(start * every), '-i', video, '-vf', `fps=1/${every},scale=480:-1,tile=${cols}x3:padding=6:color=black`, '-frames:v', '1', out]);
+  rep.push(`sheet${s + 1}.png: ${stamp(start)} → ${stamp(start + n - 1)}  (1 frame / ${every}s, ${cols} per row)`);
+}
+const text = rep.join('\n');
+fs.writeFileSync(path.join(dir, 'report.txt'), text + '\n');
+console.log(text);

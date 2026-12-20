@@ -28,10 +28,10 @@ let sctx: CanvasRenderingContext2D;
 const once = (el: EventTarget, ev: string) =>
   new Promise<void>((res) => el.addEventListener(ev, () => res(), { once: true }));
 
-async function setup(job: RenderJob) {
+async function setup(job: RenderJob, scale = 1) {
   project = hydrateProject(job.project);
   assets = job.assets ?? {};
-  const { width, height } = getCanvasDimensions(project.exportSettings.resolution, project.exportSettings.aspectRatio, 1);
+  const { width, height } = getCanvasDimensions(project.exportSettings.resolution, project.exportSettings.aspectRatio, scale);
   canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

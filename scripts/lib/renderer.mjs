@@ -1,0 +1,71 @@
+// Shared headless renderer: opens a job in Chromium and returns frame(t) -> PNG Buffer.
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { validateJob } from '../validate.mjs';
+import { Library, resolveJobAssets } from './library.mjs';
+import { findChromium } from './chromium.mjs';
+
+export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
+
+export function ensureBuilt() {
+  const src = ['src', 'render.html', 'vite.config.ts'].map((p) => path.join(root, p));
+  const built = path.join(root, 'dist/render.html');
+  const newest = (p) => { const s = fs.statSync(p); return s.isDirectory() ? Math.max(...fs.readdirSync(p).map((f) => newest(path.join(p, f)))) : s.mtimeMs; };
+  if (!fs.existsSync(built) || Math.max(...src.map(newest)) > fs.statSync(built).mtimeMs) {
+    console.error('building app...');
+    execFileSync('npx', ['vite', 'build', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  }
+}
+
+/** opts.scale: 1 = full export size, 0.25 = quick preview. */
+export async function openJob(jobIn, { scale = 1 } = {}) {
+  const job = JSON.parse(JSON.stringify(jobIn));
+  resolveJobAssets(job, new Library(path.join(root, 'library')));
+  const errs = validateJob(job);
+  if (errs.length) throw new Error('INVALID job:\n- ' + errs.join('\n- '));
+  ensureBuilt();
+
+  const files = [];
+  const assets = {};
+  for (const [id, a] of Object.entries(job.assets ?? {})) {
+    const { src, ...rest } = a;
+    assets[id] = { ...rest, id, name: a.name ?? id };
+    if (src) {
+      if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;
+      else { files.push(path.resolve(src)); assets[id].objectUrl = `/__files/${files.length - 1}${path.extname(src)}`; }
+    }
+  }
+  const server = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split('?')[0]);
+    const m = u.match(/^\/__files\/(\d+)/);
+    const f = m ? files[Number(m[1])] : path.join(root, 'dist', u === '/' ? 'index.html' : u);
+    if (!f || (!m && !f.startsWith(path.join(root, 'dist'))) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    const size = fs.statSync(f).size, ct = mime[path.extname(f)] ?? 'application/octet-stream';
+    const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+    if (range) {
+      const s = Number(range[1] || 0), e = range[2] ? Number(range[2]) : size - 1;
+      res.writeHead(206, { 'Content-Type': ct, 'Content-Range': `bytes ${s}-${e}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e - s + 1 });
+      return fs.createReadStream(f, { start: s, end: e }).pipe(res);
+    }
+    res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+    fs.createReadStream(f).pipe(res);
+  }).listen(0);
+
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
+  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
+  await page.waitForFunction('window.venoxal');
+  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
+  return {
+    job, info, pageErrors,
+    frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),
+    close: async () => { await browser.close(); server.close(); },
+  };
+}
