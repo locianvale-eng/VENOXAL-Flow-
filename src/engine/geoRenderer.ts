@@ -39,6 +39,8 @@ export interface GeoTheme { water: string; land: string; border: string; highlig
 export interface GeoSpec extends OverlaySpec, SpriteSpec {
   /** 3D GLB models standing on the satellite map (tile maps only); `sun` sets the light direction to match the imagery */
   models?: MapModel[]; sun?: Sun;
+  /** default label language for countries without their own lang ('en' | 'hi') */
+  lang?: 'en' | 'hi';
   /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
   paper?: { t: number; dur?: number; until?: number };
   /** vertical band (fractions of the height) kept free of labels/pills for captions; default [0.6, 0.74] on portrait */
@@ -299,7 +301,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (tiled && (c.clipToLand ?? true)) { const m = getLandMask(); if (m) { lc.globalCompositeOperation = 'destination-in'; lc.drawImage(m, 0, 0); lc.globalCompositeOperation = 'source-over'; } }
     ctx.drawImage(L, 0, 0);
     if (c.label) {
-      const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? 'en', hit.feature.properties.name);
+      const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? spec.lang ?? 'en', hit.feature.properties.name);
       labels.push({ text, polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
     }
   }
