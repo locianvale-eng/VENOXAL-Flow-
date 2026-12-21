@@ -149,7 +149,9 @@ def box_blur(a2, r):
 def water_weight(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]; l = 0.299 * r + 0.587 * g + 0.114 * b
     ss = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
-    return ss(-0.02, 0.05, b - np.maximum(r, g * 0.92)) * (1 - ss(0.26, 0.45, l)) * ss(-0.10, -0.01, b - np.maximum(r, g))
+    w = ss(-0.02, 0.05, b - np.maximum(r, g * 0.92)) * (1 - ss(0.26, 0.45, l)) * ss(-0.10, -0.01, b - np.maximum(r, g))
+    dark = (1 - ss(0.07, 0.16, l)) * ss(-0.03, 0.0, b - np.maximum(r, g))      # very dark deep sea (same as tileRenderer.ts)
+    return np.maximum(w, dark)
 def np_image(name, arr, colorspace='sRGB', save=None):
     h, w = arr.shape[:2]; rgba = arr if arr.shape[2] == 4 else np.concatenate([arr, np.ones((h, w, 1), np.float32)], 2)
     im = bpy.data.images.new(name, w, h, alpha=True, float_buffer=False); im.colorspace_settings.name = colorspace

@@ -93,7 +93,9 @@ const WATER_FN = `
 float waterW(vec3 c){
   float l = dot(c, vec3(0.299,0.587,0.114));
   float blueDom = c.b - max(c.r, c.g * 0.92);
-  return smoothstep(-0.02, 0.05, blueDom) * (1.0 - smoothstep(0.26, 0.45, l)) * smoothstep(-0.10, -0.01, c.b - max(c.r, c.g));
+  float w = smoothstep(-0.02, 0.05, blueDom) * (1.0 - smoothstep(0.26, 0.45, l)) * smoothstep(-0.10, -0.01, c.b - max(c.r, c.g));
+  float dark = (1.0 - smoothstep(0.07, 0.16, l)) * smoothstep(-0.03, 0.0, c.b - max(c.r, c.g));   // very dark deep sea (tiles at low zoom)
+  return max(w, dark);
 }`;
 // pass 2: premultiplied water weight
 const FS2 = `#version 300 es
@@ -101,7 +103,7 @@ precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_F
 void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
 // pass 3: final composite;  u_mode 0 = picture, 1 = land mask
 const FS3 = `#version 300 es
-precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz;
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform sampler2D u_open; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz;
 ${WATER_FN}
 void main(){
   // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
@@ -116,17 +118,21 @@ void main(){
   if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med)); o = vec4(vec3(1.0 - water), 1.0); return; }
   vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
   float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
-  // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
-  // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
+  // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture
+  // Part 4 A1: only water connected to the OPEN SEA is graded (CPU flood fill, u_open.r), the shallow tint is a soft, desaturated
+  // band hugging the coast (u_open.g = coast distance, 0..120 ref px), and the real shore pixels keep the satellite photo.
+  vec2 opn = texture(u_open, v_p).rg; float openSea = smoothstep(0.35, 0.95, opn.r); float coastD = opn.g * 120.0;
   float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(5.5)).a);
   float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(7.5)).a);           // open ocean (no land within ~180 px) -> deep
   float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
-  vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.32,0.46), shallow = vec3(0.15,0.58,0.64);
-  vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
+  vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.30,0.42), shallow = vec3(0.14,0.36,0.40);
+  vec3 sea = mix(deep, mid, smoothstep(0.0, 0.35, shore));
   sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
+  float band = 1.0 - smoothstep(4.0, 40.0, coastD);                                       // N = 40 ref px soft shallow band
+  sea = mix(sea, shallow, band * 0.42);
   // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
   sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
-  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp);
+  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * openSea * smoothstep(1.5, 9.0, coastD);
   vec3 g = mix(c, sea, k * 0.88);
   g *= (1.0 - u_dim);
   // haze grows toward the TOP of the screen (v_p.y = 1, the horizon side)
@@ -138,7 +144,7 @@ class GL {
   c: HTMLCanvasElement; gl: WebGL2RenderingContext;
   p1: WebGLProgram; p2: WebGLProgram; p3: WebGLProgram; buf: WebGLBuffer; quad: WebGLBuffer;
   tex = new Map<string, WebGLTexture>();
-  T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer;
+  OT!: WebGLTexture; T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer;
   constructor(public W: number, public H: number) {
     this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H;
     const gl = this.c.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -157,6 +163,9 @@ class GL {
       const fb = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
       return { t, fb };
     };
+    this.OT = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.OT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const a = mk(false), b = mk(true); this.T = a.t; this.fbT = a.fb; this.Wt = b.t; this.fbW = b.fb;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.getExtension('EXT_color_buffer_float');
@@ -175,6 +184,67 @@ class GL {
     if (this.tex.size > 600) { const old = this.tex.keys().next().value as string; gl.deleteTexture(this.tex.get(old)!); this.tex.delete(old); }
     return t;
   }
+}
+
+/** Part 4 A1: from the land mask (alpha = land) find the water connected to the OPEN SEA (touches the frame edge, or is a big body)
+ *  and the distance to the coast inside it. Works on a 1/DS grid. Returns RG8 data: R = open sea (255), G = coast distance / 120 ref px. */
+export const OPEN_DS = 4, OPEN_MIN_FRAC = 0.012, OPEN_RANGE = 120;
+export function openSeaMask(alpha: Uint8ClampedArray | Uint8Array, W: number, H: number, stride = 4, off = 3): { data: Uint8Array; w: number; h: number } {
+  const ds = OPEN_DS, w = Math.max(2, Math.floor(W / ds)), h = Math.max(2, Math.floor(H / ds)), n = w * h;
+  const water = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) water[y * w + x] = alpha[(((y * ds + (ds >> 1)) * W) + x * ds + (ds >> 1)) * stride + off] < 128 ? 1 : 0;
+  // tiny land specks that do not touch the frame (mis-graded sea, rocks, ships) are not coast: treat them as water
+  const flood = (target: 0 | 1, minKeep: number, onKeep: (m: number[]) => void) => {
+    const lab = new Uint8Array(n), stack = new Int32Array(n);
+    for (let i0 = 0; i0 < n; i0++) {
+      if (water[i0] !== target || lab[i0]) continue;
+      let sp = 0, edge = false; const members: number[] = []; stack[sp++] = i0; lab[i0] = 1;
+      while (sp) {
+        const i = stack[--sp]; members.push(i);
+        const x = i % w, y = (i / w) | 0;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+        if (x > 0 && water[i - 1] === target && !lab[i - 1]) { lab[i - 1] = 1; stack[sp++] = i - 1; }
+        if (x < w - 1 && water[i + 1] === target && !lab[i + 1]) { lab[i + 1] = 1; stack[sp++] = i + 1; }
+        if (y > 0 && water[i - w] === target && !lab[i - w]) { lab[i - w] = 1; stack[sp++] = i - w; }
+        if (y < h - 1 && water[i + w] === target && !lab[i + w]) { lab[i + w] = 1; stack[sp++] = i + w; }
+      }
+      if (edge || members.length >= minKeep) continue;
+      onKeep(members);
+    }
+  };
+  flood(0, Math.max(6, Math.round(0.0025 * n)), (m) => { for (const i of m) water[i] = 1; });
+  // connected components of water (4-neighbour); open = touches the border or covers >= OPEN_MIN_FRAC of the frame
+  const open = new Uint8Array(n);
+  {
+    const lab = new Uint8Array(n), stack = new Int32Array(n);
+    for (let i0 = 0; i0 < n; i0++) {
+      if (!water[i0] || lab[i0]) continue;
+      let sp = 0, edge = false; const members: number[] = []; stack[sp++] = i0; lab[i0] = 1;
+      while (sp) {
+        const i = stack[--sp]; members.push(i);
+        const x = i % w, y = (i / w) | 0;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+        if (x > 0 && water[i - 1] && !lab[i - 1]) { lab[i - 1] = 1; stack[sp++] = i - 1; }
+        if (x < w - 1 && water[i + 1] && !lab[i + 1]) { lab[i + 1] = 1; stack[sp++] = i + 1; }
+        if (y > 0 && water[i - w] && !lab[i - w]) { lab[i - w] = 1; stack[sp++] = i - w; }
+        if (y < h - 1 && water[i + w] && !lab[i + w]) { lab[i + w] = 1; stack[sp++] = i + w; }
+      }
+      if (edge || members.length >= OPEN_MIN_FRAC * n) for (const m of members) open[m] = 1;
+    }
+  }
+  // chamfer distance to land (land = 0) over the grid, in grid cells
+  const INF = 1e6, dist = new Float32Array(n); for (let i = 0; i < n; i++) dist[i] = water[i] ? INF : 0;
+  const A = 1, B = Math.SQRT2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; let d = dist[i]; if (!d) continue;
+    if (x > 0) d = Math.min(d, dist[i - 1] + A); if (y > 0) { d = Math.min(d, dist[i - w] + A); if (x > 0) d = Math.min(d, dist[i - w - 1] + B); if (x < w - 1) d = Math.min(d, dist[i - w + 1] + B); } dist[i] = d; }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; let d = dist[i]; if (!d) continue;
+    if (x < w - 1) d = Math.min(d, dist[i + 1] + A); if (y < h - 1) { d = Math.min(d, dist[i + w] + A); if (x < w - 1) d = Math.min(d, dist[i + w + 1] + B); if (x > 0) d = Math.min(d, dist[i + w - 1] + B); } dist[i] = d; }
+  // 3x3 box blur of the distance (removes the 4 px staircase of the coarse grid)
+  for (let pass = 0; pass < 3; pass++) { const t = new Float32Array(dist); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (!t[i]) continue; let sum = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += Math.min(t[i + dy * w + dx], 1e3); dist[i] = sum / 9; } }
+  const refK = ds * 1080 / Math.max(1, Math.min(W, H));               // grid cells -> px of a 1080-wide frame
+  const data = new Uint8Array(n * 2);
+  for (let i = 0; i < n; i++) { data[i * 2] = open[i] ? 255 : 0; data[i * 2 + 1] = open[i] ? Math.round(Math.min(1, Math.min(dist[i], INF) * refK / OPEN_RANGE) * 255) : 0; }
+  return { data, w, h };
 }
 let glr: GL | null = null;
 let landMask: HTMLCanvasElement | null = null;
@@ -244,6 +314,8 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   const mctx = landMask.getContext('2d')!; mctx.globalCompositeOperation = 'copy'; mctx.drawImage(g.c, 0, 0); mctx.globalCompositeOperation = 'source-over';
   // red channel (1 = land) -> alpha so the canvas can be used with destination-in / destination-out
   const id = mctx.getImageData(0, 0, v.W, v.H), d = id.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; } mctx.putImageData(id, 0, 0);
+  { const om = openSeaMask(d, v.W, v.H); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.OT); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, om.w, om.h, 0, gl.RG, gl.UNSIGNED_BYTE, om.data); gl.uniform1i(U(g.p3, 'u_open'), 2); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.activeTexture(gl.TEXTURE0); }
   gl.uniform1f(U(g.p3, 'u_mode'), 0); gl.drawArrays(gl.TRIANGLES, 0, 6);
   gl.disableVertexAttribArray(a2); gl.disableVertexAttribArray(a3);
   gl.activeTexture(gl.TEXTURE0);
