@@ -21,7 +21,8 @@ export function renderBlender(specFile, outFile, o = {}) {
   const py = blenderPython(), fps = o.fps ?? 30;
   // kind "place": resolve bbox + download elevation/satellite tiles here (node has the tile cache + fallbacks), then hand a resolved spec to Blender
   const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
-  preparePlaces(spec);
+  const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);
+  preparePlaces(spec, console.log, { W: rw, H: rh });
   const resolved = path.join(os.tmpdir(), `bl-spec-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(resolved, JSON.stringify(spec));
   // frames are kept next to the output until the mp4 is written, so an interrupted render resumes (--resume skips finished PNGs)

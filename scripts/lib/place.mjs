@@ -26,8 +26,23 @@ function zoomFor(bbox, px, maxZ) {
   return maxZ;
 }
 
-/** Mutates a spec: every {kind:"place"} gets bbox, demZoom, drapeZoom, drapeSource; tiles are fetched into library/tiles. */
-export function preparePlaces(spec, log = console.log) {
+/** Ground footprint (lon/lat bbox) of a `map` camera key at output size W x H: same scale rule as the 2D geo camera
+ *  (zoomForRes: 1 tile px = 1 screen px at 1080 on the short side). Tilted keys reach further toward the horizon. */
+export function mapKeyFootprint(m, W = 1080, H = 1920, margin = 0.25) {
+  const [lon, lat] = m.center, zr = m.zoom + Math.log2(Math.min(W, H) / 1080);
+  const mpp = (C * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** zr);
+  const pitch = ((m.pitch ?? 0) * Math.PI) / 180, far = 1 + 3 * Math.sin(pitch);
+  const r = (Math.hypot(W, H * far) / 2) * mpp * (1 + margin);   // radius covers any bearing
+  const dLon = r / (111320 * Math.cos((lat * Math.PI) / 180)), dLat = r / 110574;
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
+/** Mutates a spec: every {kind:"place"} gets bbox, demZoom, drapeZoom, drapeSource and a `surroundSpec` (bbox + zooms) that covers
+ *  3x the place AND every map camera key's view (so the hand-off frame has no edge); all tiles are fetched into library/tiles.
+ *  opts: {W, H} = render size. */
+export function preparePlaces(spec, log = console.log, opts = {}) {
+  const cams = (Array.isArray(spec.camera) ? spec.camera : spec.camera?.keys ?? []).filter((k) => k.map?.center && k.map.zoom !== undefined);
   for (const o of spec.objects ?? []) {
     if (o.kind !== 'place') continue;
     o.bbox = placeBBox(o);
@@ -48,6 +63,22 @@ export function preparePlaces(spec, log = console.log) {
     }
     o.drapeSource = src;
     o.demTiles = dem.map((k) => tilePath(k)).filter((f) => fs.existsSync(f)).length;
+    if (o.surround !== false) {
+      const bb = o.bbox, cw = bb[2] - bb[0], ch = bb[3] - bb[1];
+      let sb = [bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch];
+      for (const k of cams) sb = union(sb, mapKeyFootprint(k.map, opts.W ?? 1080, opts.H ?? 1920));
+      let sdz = Math.max(6, o.demZoom - 2), szz = Math.max(6, o.drapeZoom - 2);
+      if (o.surroundZooms) [sdz, szz] = o.surroundZooms;
+      // keep the surround to a sane number of tiles: lower its zooms until it fits
+      while (tilesFor(sb, szz).length > 300 && szz > 6) szz--;
+      while (tilesFor(sb, sdz).length > 120 && sdz > 6) sdz--;
+      const sdem = tilesFor(sb, sdz).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`), sdr = tilesFor(sb, szz).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
+      const f1 = ensureTiles(sdem).failed.length, f2 = ensureTiles(sdr).failed.length;
+      log(`place surround: ${sb.map((v) => v.toFixed(4)).join(',')}  dem z${sdz} (${sdem.length}${f1 ? `, ${f1} missing` : ''}), drape z${szz} (${sdr.length}${f2 ? `, ${f2} missing` : ''})`);
+      // parents for missing-tile fallback (render3d fills a missing tile from the nearest cached ancestor)
+      if (f1 || f2) { ensureTiles(tilesFor(sb, Math.max(1, sdz - 2)).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`)); if (src !== 'dem') ensureTiles(tilesFor(sb, Math.max(1, szz - 2)).map((t) => `${src}/${t.z}/${t.x}/${t.y}`)); }
+      o.surroundSpec = { bbox: sb, demZoom: sdz, drapeZoom: szz };
+    }
   }
   return spec;
 }

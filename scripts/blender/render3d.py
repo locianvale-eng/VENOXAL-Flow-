@@ -131,9 +131,19 @@ def mosaic(source, bbox, z, ext):
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
             f = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{ext}')
-            if not os.path.exists(f): miss += 1; continue
-            out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = tile_rgba(f)
-    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}')
+            sl = (slice((ty - ty0) * 256, (ty - ty0 + 1) * 256), slice((tx - tx0) * 256, (tx - tx0 + 1) * 256))
+            if os.path.exists(f): out[sl] = tile_rgba(f); continue
+            miss += 1
+            # missing tile: up-sample the nearest cached ancestor (z-1..z-5), like the 2D map
+            for d in range(1, 6):
+                n = 2 ** d; af = os.path.join(TILES, source, str(z - d), str(tx // n), f'{ty // n}.{ext}')
+                if os.path.exists(af):
+                    a = tile_rgba(af); s_ = 256 // n; ox, oy = (tx % n) * s_, (ty % n) * s_
+                    sub = a[oy:oy + max(1, s_), ox:ox + max(1, s_)]
+                    out[sl] = np.repeat(np.repeat(sub, 256 // sub.shape[0], 0), 256 // sub.shape[1], 1)[:256, :256]; break
+            else:
+                if source == 'terrarium': out[sl] = (128 / 255, 0, 0, 1)   # encodes 0 m: no data = sea level, never a -32 km pit
+    if miss: log(f'WARNING {miss} {source} tiles missing at z{z} (filled from coarser tiles / sea level)')
     return out, tx0, ty0
 def merc_to_px(mx, my, z, tx0, ty0):
     n = 256 * 2 ** z; return ((mx / CIRC) + 0.5) * n - 0.5 - tx0 * 256, (0.5 - my / CIRC) * n - 0.5 - ty0 * 256
@@ -236,7 +246,7 @@ lo.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
 HZ = spec.get('haze', {}) if spec.get('haze') is not False else None
 HAZE_NODES = []
 # (socket, value at pitch 0, value at pitch >= 30): top-down frames look exactly like the flat 2D map, tilted ones get 3D light
-PITCH_MIX = []
+PITCH_MIX = []; PITCH_ONLY = []
 def add_haze(m, out_socket):
     if HZ is None: return out_socket
     t = m.node_tree; cam = t.nodes.new('ShaderNodeCameraData'); mr = t.nodes.new('ShaderNodeMapRange')
@@ -250,16 +260,17 @@ def add_haze(m, out_socket):
 # ------------------------------------------------------------------ B1: real place terrain
 GROUND = []            # objects the characters/props snap to
 WATER_LEVEL = spec.get('waterLevel', 0.0)
-place_info = None
+place_info = None; surround_info = None
 CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/media/blender/place')
 def build_place(o, name='place', lower=0.0, segs=None):
-    global place_info
+    global place_info, surround_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
     key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
     hgt = b8[..., 0] * 256 + b8[..., 1] + b8[..., 2] / 256 - 32768
+    hgt = np.where(hgt < -11000, 0.0, hgt)   # Terrarium nodata (-32768) / empty tiles = sea level
     # drape (same Web Mercator pixels as the 2D map)
     ext = 'jpg'
     drape_f = os.path.join(cdir, 'drape.png'); wmap_f = os.path.join(cdir, 'water.png')
@@ -327,7 +338,7 @@ def build_place(o, name='place', lower=0.0, segs=None):
     # material: satellite drape (+ a little emission so the colours stay close to the 2D map) + micro bump
     m = bpy.data.materials.new(name + '_m'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = o.get('interp', 'Linear'); tex.extension = 'EXTEND'
-    hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 1.1); hsv.inputs['Value'].default_value = o.get('value', 1.0)
+    hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 0.8); hsv.inputs['Value'].default_value = o.get('value', 1.06)   # calibrated so the top-down frame matches the 2D map's colours
     t.links.new(tex.outputs[0], hsv.inputs['Color'])
     # close-range detail: metre-scale colour variation so the low-res drape is not a flat colour when the camera is on the
     # ground (it averages out from above, so the top-down hand-off frame is unchanged)
@@ -358,6 +369,7 @@ def build_place(o, name='place', lower=0.0, segs=None):
     GROUND.append(ob)
     info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob}
     if place_info is None: place_info = info
+    elif name == 'surround': surround_info = info
     log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
     return ob
 
@@ -383,25 +395,34 @@ def build_water(o):
     t.links.new(noise.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
     alpha_sock = None; col_sock = ramp.outputs[0]
     if place_info:
-        pi = place_info; mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
-        # object coords (metres) -> place UV
-        mp.inputs['Location'].default_value = (-pi['x0'] / (pi['x1'] - pi['x0']), -pi['y0'] / (pi['y1'] - pi['y0']), 0)
-        mp.inputs['Scale'].default_value = (1 / (pi['x1'] - pi['x0']), 1 / (pi['y1'] - pi['y0']), 1)
-        t.links.new(tc.outputs['Object'], mp.inputs[0])
-        wt = t.nodes.new('ShaderNodeTexImage'); wt.image = pi['wmap']; wt.extension = 'CLIP'; wt.interpolation = 'Linear'; t.links.new(mp.outputs[0], wt.inputs[0])
-        sep = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(wt.outputs['Color'], sep.inputs[0])
-        # outside the place: alpha of the CLIP texture is 0 -> treat as open water, depth = deep
-        inv = t.nodes.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0; t.links.new(wt.outputs['Alpha'], inv.inputs[1])
-        depth = t.nodes.new('ShaderNodeMath'); depth.operation = 'ADD'; t.links.new(sep.outputs['Green'], depth.inputs[0]); t.links.new(inv.outputs[0], depth.inputs[1])
-        t.links.new(depth.outputs[0], ramp.inputs[0])
+        def wsample(pi):
+            """water map of one place -> (water, depth, foam, inside) sockets; outside the place = open deep water"""
+            mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
+            mp.inputs['Location'].default_value = (-pi['x0'] / (pi['x1'] - pi['x0']), -pi['y0'] / (pi['y1'] - pi['y0']), 0)
+            mp.inputs['Scale'].default_value = (1 / (pi['x1'] - pi['x0']), 1 / (pi['y1'] - pi['y0']), 1)
+            t.links.new(tc.outputs['Object'], mp.inputs[0])
+            wt = t.nodes.new('ShaderNodeTexImage'); wt.image = pi['wmap']; wt.extension = 'CLIP'; wt.interpolation = 'Linear'; t.links.new(mp.outputs[0], wt.inputs[0])
+            sp = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(wt.outputs['Color'], sp.inputs[0])
+            iv = t.nodes.new('ShaderNodeMath'); iv.operation = 'SUBTRACT'; iv.inputs[0].default_value = 1.0; t.links.new(wt.outputs['Alpha'], iv.inputs[1])
+            def plus_out(sock):
+                m_ = t.nodes.new('ShaderNodeMath'); m_.operation = 'ADD'; m_.use_clamp = True; t.links.new(sock, m_.inputs[0]); t.links.new(iv.outputs[0], m_.inputs[1]); return m_.outputs[0]
+            return plus_out(sp.outputs['Red']), plus_out(sp.outputs['Green']), sp.outputs['Blue'], wt.outputs['Alpha']
+        cR, cG, cB, ain = wsample(place_info)
+        if surround_info:   # outside the inner place use the surround's water map (same sea grade), not flat deep navy
+            sR, sG, sB, _ = wsample(surround_info)
+            def lerp(a_out, b_in):
+                m_ = t.nodes.new('ShaderNodeMix'); m_.data_type = 'FLOAT'; t.links.new(ain, m_.inputs['Factor']); t.links.new(a_out, m_.inputs['A']); t.links.new(b_in, m_.inputs['B']); return m_.outputs['Result']
+            cR, cG, cB = lerp(sR, cR), lerp(sG, cG), lerp(sB, cB)
+        t.links.new(cG, ramp.inputs[0])
         # foam: near shore, broken up by noise
         fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
-        fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(sep.outputs['Blue'], fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
-        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 0.5); t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
+        fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(cB, fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
+        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 0.5); PITCH_ONLY.append((fp.inputs[1], 0.0, o.get('foam', 0.5)));   # no foam rim in the top-down hand-off frame
+        t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
         cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.85, 0.9, 0.9, 1)
         col_sock = cm.outputs['Result']
         # opacity: water mask (inside) or 1 (outside), times the global opacity
-        am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(sep.outputs['Red'], am.inputs[0]); t.links.new(inv.outputs[0], am.inputs[1]); am.use_clamp = True
+        am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(cR, am.inputs[0]); am.inputs[1].default_value = 0.0; am.use_clamp = True
         op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.88); t.links.new(am.outputs[0], op.inputs[0])
         alpha_sock = op.outputs[0]
     t.links.new(col_sock, b.inputs['Base Color'])
@@ -728,9 +749,10 @@ for o in objs:
     if o.get('kind') == 'place':
         build_place(o)
         if o.get('surround', True):   # lower-res ring 3x the size so tilted views don't end at the bbox edge
+            # bbox + zooms come from place.mjs (3x the place AND every map camera key's view, tiles downloaded)
             bb = o['bbox']; cw, ch = bb[2] - bb[0], bb[3] - bb[1]
-            o2 = dict(o, bbox=[bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch], demZoom=max(6, o['demZoom'] - 2), drapeZoom=max(6, o['drapeZoom'] - 2))
-            if o.get('surroundZooms'): o2['demZoom'], o2['drapeZoom'] = o['surroundZooms']
+            ss_ = o.get('surroundSpec') or {'bbox': [bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch], 'demZoom': max(6, o['demZoom'] - 2), 'drapeZoom': max(6, o['drapeZoom'] - 2)}
+            o2 = dict(o, **ss_)
             try: GROUND.remove(build_place(o2, 'surround', lower=1.5, segs=160)); GROUND.append(bpy.data.objects['surround'])
             except Exception as e: log('surround skipped:', e)
         build_osm(o, o)
@@ -968,6 +990,7 @@ for f in (FLIST or range(fa, fb + 1)):
         kp = smooth(CAM_STATE[f][1] / 30.0)
         kn = 0.35 + 0.65 * smooth(min(1.0, max(0.0, (CAM_STATE[f][0] - 40) / 400)))   # close to the ground: real shading wins
         for sock, v0, v1 in PITCH_MIX: sock.default_value = (v0 + (v1 - v0) * kp) * kn
+        for sock, v0, v1 in PITCH_ONLY: sock.default_value = v0 + (v1 - v0) * kp
     if HAZE_NODES and f in CAM_STATE:
         d_, pd_ = CAM_STATE[f]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
         for mr in HAZE_NODES:
