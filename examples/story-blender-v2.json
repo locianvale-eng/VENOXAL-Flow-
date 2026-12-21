@@ -1,6 +1,6 @@
 {
  "title": "Halifax harbour: from satellite to street level",
- "_about": "Part 3 demo: satellite map flight into Halifax harbour, seamless hand-off to a real Blender render of the same place (Terrarium heights + EOX drape), a walking Mixamo GLB and a boat on the water. Put a rigged GLB with a 'Walk' action at library/media/models/walker.glb (e.g. a Mixamo character exported as GLB) and run python3 scripts/dev/make-boat-glb.py once. Offline test: replace every \"eox\" source with \"dem\". No voice or music is set: add \"voice\":\"gemini\" (GEMINI_API_KEY) and \"music\":{\"library\":\"<id>\"} for the real video.",
+ "_about": "Part 3 demo: satellite map flight into Halifax harbour, seamless hand-off to a real Blender render of the same place (Terrarium heights + EOX drape), a walking Mixamo GLB and a boat on the water. Put a rigged GLB with a 'Walk' action at examples/assets/walker.glb (e.g. a Mixamo character exported as GLB) and run python3 scripts/dev/make-boat-glb.py once. Offline test: replace every \"eox\" source with \"dem\". No voice or music is set: add \"voice\":\"gemini\" (GEMINI_API_KEY) and \"music\":{\"library\":\"<id>\"} for the real video.",
  "aspect": "9:16",
  "resolution": "1080p",
  "fps": 30,
@@ -115,7 +115,7 @@
       {
        "kind": "glb",
        "name": "soldier",
-       "file": "library/media/models/walker.glb",
+       "file": "examples/assets/walker.glb",
        "anim": "Walk",
        "heightM": 1.75,
        "path": [
