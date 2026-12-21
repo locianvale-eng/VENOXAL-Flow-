@@ -237,10 +237,27 @@ scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
 if (story.music) {
-  const m = story.music, item = m.library ? new Library(path.join(root, 'library')).get(m.library) : null;
+  // C2: {library:"<id>"} | {file} | {mood:"mysterious"} (picked from library audio tagged music + mood, or in a <mood>/ folder);
+  // trimmed to the video, 0.5 s fade in, fade out at the end, looped only if the track is shorter; ducks under the voice (mixer)
+  const m = typeof story.music === 'string' ? { mood: story.music } : story.music, L = new Library(path.join(root, 'library'));
+  let item = m.library ? L.get(m.library) : null;
   if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
-  const { library, ...rest } = m;
-  j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+  if (!item && !m.file && m.mood) {
+    const mood = String(m.mood).toLowerCase(), need = total - (m.start ?? 0);
+    const pool = L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && i.risk !== 'share-alike' && ((i.tags ?? []).includes(mood) || i.file.toLowerCase().includes(`/${mood}/`)) && fs.existsSync(L.filePath(i)));
+    if (!pool.length) {
+      const moods = [...new Set(L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music')).flatMap((i) => i.tags).filter((t) => t !== 'music'))];
+      console.error(`music: no library track for mood "${m.mood}". Moods in the library: ${moods.join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}`); process.exit(1);
+    }
+    // long enough tracks first (no loop seam), then the shortest of those; ties broken by the story title so reruns pick the same track
+    const seed = [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const long = pool.filter((i) => (i.duration ?? 0) >= need), cand = (long.length ? long : pool).sort((a, b) => long.length ? (a.duration ?? 0) - (b.duration ?? 0) : (b.duration ?? 0) - (a.duration ?? 0));
+    item = cand.filter((i) => i.duration === cand[0].duration)[seed % cand.filter((i) => i.duration === cand[0].duration).length];
+    console.log(`music: mood "${m.mood}" -> ${item.id} (${item.duration ?? '?'} s${(item.duration ?? 0) < need ? ', looped' : ', trimmed'})`);
+  }
+  const { library, mood, ...rest } = m;
+  const loop = m.loop ?? (item ? (item.duration ?? 0) < total - (m.start ?? 0) : true);
+  j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, ...rest, loop, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
 }
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
