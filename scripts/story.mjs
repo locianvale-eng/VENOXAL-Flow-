@@ -95,6 +95,7 @@ for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
 { const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
 if (scenes.at(-1).duration) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
+if (story.music?.tail) total += Number(story.music.tail);   // E2: music.tail = seconds of music-only outro added at the end
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 // ---- job ----
@@ -258,7 +259,10 @@ if (story.music) {
   }
   if (item || m.file) {
     const { library, mood, ...rest } = m;
-    j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, loop: !(item?.duration && item.duration >= total), ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+    // E2: default fade-out starts only after the last on-screen text (captions/overlays), 0.3..3 s; music.fadeOut overrides
+    const lastText = Math.max(0, ...ttrack.clips.map((c) => c.startTime + c.duration)), autoFade = Math.min(3, Math.max(0.3, total - lastText));
+    const { tail, fadeOut, ...rest2 } = rest;
+    j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: fadeOut ?? +autoFade.toFixed(2), loop: !(item?.duration && item.duration >= total), ...rest2, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
   }
 }
 

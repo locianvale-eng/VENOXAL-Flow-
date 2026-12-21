@@ -51,6 +51,7 @@ export interface Insert {
   src?: string; urls?: string[]; fps?: number;       // single image, or a resolved PNG sequence
   t?: number; dur?: number; loop?: boolean;
   /** zoom range over which the insert fades in (0 at z0 -> 1 at z1), fades out again above fadeOut if given */
+  /** zoom range over which the insert fades in; default [0,0.1] = always visible (E2: was [14,16]) */
   fadeZoom?: [number, number]; fadeOut?: [number, number];
   /** soft edge as a fraction of the image (default 0.10); water fades 3x wider */
   feather?: number;
@@ -287,7 +288,7 @@ let insC: HTMLCanvasElement | null = null, insM: HTMLCanvasElement | null = null
 export function drawInserts(ctx: CanvasRenderingContext2D, proj: Proj, inserts: Insert[], t: number, zoom: number, W: number, H: number) {
   for (const ins of inserts) {
     const t0 = ins.t ?? 0; if (t < t0 || (ins.dur != null && t > t0 + ins.dur)) continue;
-    const [z0, z1] = ins.fadeZoom ?? [14, 16]; let a = smooth((zoom - z0) / Math.max(0.05, z1 - z0));
+    const [z0, z1] = ins.fadeZoom ?? [0, 0.1]; let a = smooth((zoom - z0) / Math.max(0.05, z1 - z0));
     if (ins.fadeOut) a *= 1 - smooth((zoom - ins.fadeOut[0]) / Math.max(0.05, ins.fadeOut[1] - ins.fadeOut[0]));
     a *= ins.alpha ?? 1; if (a <= 0.003) continue;
     const urls = insertUrls(ins), url = urls[urls.length > 1 ? seqIndex(ins, t, urls.length) : 0], pr = url ? prepared(url, ins) : null; if (!pr) continue;

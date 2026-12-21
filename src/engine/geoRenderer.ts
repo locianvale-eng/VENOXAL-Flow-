@@ -13,6 +13,7 @@ import {
 } from 'd3-geo';
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
+import { uiScale } from './uiScale';
 import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
@@ -239,7 +240,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     }
   }
   const path = geoPath(proj, ctx);
-  const px = Math.max(1, width / 1920); // resolution-independent line widths
+  // resolution-independent sizes: 1 at 1080x1920 / 1920x1080 (final export), 0.35 in a 0.35-scale preview, so preview == render (E2 bug: was max(1, ...))
+  const px = uiScale(width, height);
   const feats = worldFeatures(cam.zoom > 2.2 ? 'high' : 'low');
 
   // water
@@ -296,14 +298,14 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       if (sw > 0 || glow > 0) {
         const edge = maskEdge(mc.canvas, Math.max(1, sw * px)), ec = poolC('cedge', width, height);
         ec.drawImage(edge, 0, 0); ec.globalCompositeOperation = 'source-in'; ec.fillStyle = sc; ec.fillRect(0, 0, width, height);
-        if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.globalAlpha = 0.55; lc.drawImage(ec.canvas, 0, 0); lc.restore(); }
+        if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow * px; lc.globalAlpha = 0.55; lc.drawImage(ec.canvas, 0, 0); lc.restore(); }
         if (sw > 0) lc.drawImage(ec.canvas, 0, 0);
       }
       lc.beginPath(); lpath(hit.feature as any);   // keep the path for the wipe bounds below
     } else {
       lc.beginPath(); lpath(hit.feature as any);
       lc.fillStyle = hex2rgba(col, fillA); lc.fill();
-      if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
+      if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow * px; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
       if (sw > 0) { lc.lineJoin = 'round'; lc.lineWidth = sw * px; lc.strokeStyle = sc; lc.stroke(); }
     }
     // wipe-in: reveal along a direction following the polygon's own screen bounds
