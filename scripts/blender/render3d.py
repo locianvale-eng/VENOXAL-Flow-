@@ -220,10 +220,27 @@ def add_haze(m, out_socket):
     mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(mr.outputs[0], mx.inputs[0]); t.links.new(out_socket, mx.inputs[1]); t.links.new(em.outputs[0], mx.inputs[2])
     return mx.outputs[0]
 
+def _n(t, kind, **kw):
+    nd = t.nodes.new(kind)
+    for k, v in kw.items():
+        if k == 'op': nd.operation = v
+        elif k == 'dt': nd.data_type = v
+        elif k == 'bt': nd.blend_type = v
+        else: nd.inputs[k].default_value = v
+    return nd
+def _mm(t, op, a, b=None, clamp=False):
+    n = t.nodes.new('ShaderNodeMath'); n.operation = op; n.use_clamp = clamp
+    for i, x in enumerate((a, b)):
+        if x is None: continue
+        if isinstance(x, (int, float)): n.inputs[i].default_value = x
+        else: t.links.new(x, n.inputs[i])
+    return n.outputs[0]
+
 # ------------------------------------------------------------------ B1: real place terrain
 GROUND = []            # objects the characters/props snap to
 WATER_LEVEL = spec.get('waterLevel', 0.0)
 place_info = None
+INFOS = {}
 CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/media/blender/place')
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
@@ -266,6 +283,13 @@ def build_place(o, name='place', lower=0.0, segs=None):
     depth = np.clip(depth, 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
     land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
+    # ground classes from the drape colour: vegetation (green excess), built / paved (low saturation, bright enough), the rest = bare / rock
+    mx_, mn_ = rgb.max(-1), rgb.min(-1); sat_ = (mx_ - mn_) / np.maximum(mx_, 1e-3); exg = 2 * rgb[..., 1] - rgb[..., 0] - rgb[..., 2]
+    veg = np.clip((exg - 0.015) / 0.09, 0, 1) * (1 - water); urb = np.clip(1 - sat_ / 0.16, 0, 1) * np.clip((mx_ - 0.22) / 0.2, 0, 1) * (1 - veg) * (1 - water)
+    veg = box_blur(veg.astype(np.float32), 1); urb = box_blur(urb.astype(np.float32), 1)
+    cls_f = os.path.join(cdir, 'class.png')
+    if not os.path.exists(cls_f): np_image('classmap', np.stack([veg, urb, np.clip(1 - veg - urb, 0, 1) * (1 - water)], -1).astype(np.float32), 'Non-Color', cls_f)
+    cls_im = bpy.data.images.load(cls_f); cls_im.colorspace_settings.name = 'Non-Color'
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
     if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
     drape_im = bpy.data.images.load(drape_f); wmap_im = bpy.data.images.load(wmap_f); wmap_im.colorspace_settings.name = 'Non-Color'
@@ -313,11 +337,40 @@ def build_place(o, name='place', lower=0.0, segs=None):
         t.links.new(mxn.outputs[0], rmp.inputs[0])
         mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
         t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
+    # ---- close-range ground: classes (vegetation / paved / bare) from the satellite colour get their own metre- and centimetre-scale
+    # pattern (grass blades + clumps, asphalt speckle, soil grain), faded out with camera distance so top-down shots keep the map look
+    gk = o.get('groundDetail', 1.0)
+    oc2 = t.nodes.new('ShaderNodeTexCoord'); cam_z = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(oc2.outputs['Camera'], cam_z.inputs[0])
+    near = _mm(t, 'SUBTRACT', 1.0, _mm(t, 'DIVIDE', _mm(t, 'ABSOLUTE', cam_z.outputs['Z']), o.get('groundDetailDistance', 450.0)), clamp=True)
+    pmp = t.nodes.new('ShaderNodeMapping'); pmp.vector_type = 'POINT'
+    pmp.inputs['Location'].default_value = (-x0 / (x1 - x0), -y0 / (y1 - y0), 0); pmp.inputs['Scale'].default_value = (1 / (x1 - x0), 1 / (y1 - y0), 1)
+    t.links.new(oc2.outputs['Object'], pmp.inputs[0])
+    clt = t.nodes.new('ShaderNodeTexImage'); clt.image = cls_im; clt.extension = 'EXTEND'; clt.interpolation = 'Linear'; t.links.new(pmp.outputs[0], clt.inputs[0])
+    csep = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(clt.outputs['Color'], csep.inputs[0])
+    fineN = t.nodes.new('ShaderNodeTexNoise'); fineN.inputs['Scale'].default_value = 70.0; fineN.inputs['Detail'].default_value = 10; fineN.inputs['Roughness'].default_value = 0.68; t.links.new(oc2.outputs['Object'], fineN.inputs['Vector'])
+    clumpN = t.nodes.new('ShaderNodeTexVoronoi'); clumpN.inputs['Scale'].default_value = 9.0; t.links.new(oc2.outputs['Object'], clumpN.inputs['Vector'])
+    patchN = t.nodes.new('ShaderNodeTexNoise'); patchN.inputs['Scale'].default_value = 3.2; patchN.inputs['Detail'].default_value = 5; t.links.new(oc2.outputs['Object'], patchN.inputs['Vector'])
+    def rng(src, a0, a1, b0, b1):
+        r_ = t.nodes.new('ShaderNodeMapRange'); r_.inputs[1].default_value = a0; r_.inputs[2].default_value = a1; r_.inputs[3].default_value = b0; r_.inputs[4].default_value = b1; r_.clamp = True; t.links.new(src, r_.inputs[0]); return r_.outputs[0]
+    grass_m = _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', rng(fineN.outputs['Fac'], 0.32, 0.72, 0.62, 1.32), rng(patchN.outputs['Fac'], 0.3, 0.7, 0.8, 1.2)), rng(clumpN.outputs['Distance'], 0.0, 0.6, 0.78, 1.12))
+    urban_m = rng(fineN.outputs['Fac'], 0.3, 0.7, 0.82, 1.12)
+    bare_m = _mm(t, 'MULTIPLY', rng(fineN.outputs['Fac'], 0.3, 0.7, 0.7, 1.25), rng(patchN.outputs['Fac'], 0.3, 0.7, 0.85, 1.15))
+    mulv = _mm(t, 'ADD', _mm(t, 'ADD', _mm(t, 'MULTIPLY', grass_m, csep.outputs['Red']), _mm(t, 'MULTIPLY', urban_m, csep.outputs['Green'])), _mm(t, 'MULTIPLY', bare_m, csep.outputs['Blue']))
+    mulv = _mm(t, 'ADD', 1.0, _mm(t, 'MULTIPLY', _mm(t, 'SUBTRACT', mulv, 1.0), _mm(t, 'MULTIPLY', near, gk)))
+    # grass tint: pull vegetation colour toward a fresher green close up
+    gmix = t.nodes.new('ShaderNodeMix'); gmix.data_type = 'RGBA'; gmix.blend_type = 'MIX'
+    t.links.new(_mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', csep.outputs['Red'], 1.6, clamp=True), near), 0.85 * gk, clamp=True), gmix.inputs['Factor']); t.links.new(col_out, gmix.inputs['A']); gmix.inputs['B'].default_value = lin(o.get('grassColor', '#6a8c2f'))
+    cmul = t.nodes.new('ShaderNodeMix'); cmul.data_type = 'RGBA'; cmul.blend_type = 'MULTIPLY'; cmul.inputs['Factor'].default_value = 1.0
+    t.links.new(gmix.outputs['Result'], cmul.inputs['A']); cmul.inputs['B'].default_value = (1, 1, 1, 1)
+    vmul = t.nodes.new('ShaderNodeCombineColor'); [t.links.new(mulv, vmul.inputs[i_]) for i_ in range(3)]; t.links.new(vmul.outputs[0], cmul.inputs['B'])
+    col_out = cmul.outputs['Result']
     t.links.new(col_out, b.inputs['Base Color'])
-    b.inputs['Roughness'].default_value = 0.92
+    rgh_ = _mm(t, 'SUBTRACT', 0.97, _mm(t, 'MULTIPLY', csep.outputs['Green'], 0.28)); t.links.new(rgh_, b.inputs['Roughness'])
     nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 2
-    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
-    t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Distance'].default_value = 0.5
+    t.links.new(_mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', near, o.get('bump', 0.25) + 0.55 * gk), 1.0), bump.inputs['Strength'])
+    blades = _mm(t, 'ADD', nz.outputs['Fac'], _mm(t, 'MULTIPLY', fineN.outputs['Fac'], _mm(t, 'ADD', _mm(t, 'MULTIPLY', csep.outputs['Red'], 2.2), 0.6)))
+    t.links.new(blades, bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
     em = t.nodes.new('ShaderNodeEmission'); t.links.new(col_out, em.inputs[0]); em.inputs[1].default_value = 1.0
     mix = t.nodes.new('ShaderNodeMixShader'); mix.inputs[0].default_value = o.get('drapeEmission', 0.5)
     PITCH_MIX.append((mix.inputs[0], o.get('handoffEmission', 1.0), o.get('drapeEmission', 0.5)))
@@ -325,58 +378,96 @@ def build_place(o, name='place', lower=0.0, segs=None):
     t.links.new(add_haze(m, mix.outputs[0]), t.nodes['Material Output'].inputs[0])
     ob.data.materials.append(m)
     GROUND.append(ob)
-    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob}
+    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob, 'cls': np.stack([veg, urb], -1)}
+    INFOS[name] = info
     if place_info is None: place_info = info
     log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
     return ob
 
+OCEAN = None
 def build_water(o):
-    """B3 water: deep/shallow tint from the real depth, foam near shore, animated waves, reflections; transparent over the
-    satellite drape where the picture already shows the sea (keeps the map look)"""
+    """B3+ water: 4-scale directional wave normals (swell, waves, chop, ripples; fade with distance so far water stays calm and
+    alias-free), real depth colour (same 3-colour ramp as the 2D map for the hand-off), Fresnel sky reflection + sun glitter from
+    the Principled BSDF, white caps on steep crests, animated lapping foam along the shore, subsurface-looking shallows,
+    optional Ocean-modifier displacement patch (`ocean`) for real 3D waves and wake-like foam."""
+    global OCEAN
     size = o.get('size', 60000)
     bpy.ops.mesh.primitive_plane_add(size=size); ob = bpy.context.active_object; ob.name = 'water'
     ob.location = (0, 0, WATER_LEVEL)
     m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
-    b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
-    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.2)   # less mirror-white at grazing angles
+    b.inputs['Roughness'].default_value = o.get('roughness', 0.045); b.inputs['IOR'].default_value = 1.333
+    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.5)
     except Exception: pass
-    # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
     deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
     ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
     e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid
-    noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.02)
-    noise.inputs['Detail'].default_value = 3; noise.name = 'waves'
-    tc = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tc.outputs['Object'], noise.inputs['Vector'])
-    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('waves', 0.25); bump.inputs['Distance'].default_value = 0.4
-    t.links.new(noise.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
-    alpha_sock = None; col_sock = ramp.outputs[0]
+    tc = t.nodes.new('ShaderNodeTexCoord')
+    wind = math.radians(o.get('windDir', 35)); ca, sa = math.cos(wind), math.sin(wind)
+    sw = o.get('waveScale', 1.0)          # global wavelength multiplier
+    # ---- height field = sum of 4 noise octaves, each in its own rotated + domain-warped frame, drifting with time (W)
+    layers = []
+    for i, (scale, amp, rot, drift) in enumerate([(0.0065 / sw, 1.00, 0.0, 0.10), (0.028 / sw, 0.55, 0.6, 0.17), (0.16 / sw, 0.28, -0.5, 0.31), (0.85 / sw, 0.10, 1.1, 0.55)]):
+        mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
+        mp.inputs['Rotation'].default_value = (0, 0, wind + rot); mp.inputs['Scale'].default_value = (1.0, 2.3 if i < 3 else 1.4, 1.0)   # elongated along the wind
+        t.links.new(tc.outputs['Object'], mp.inputs[0])
+        nz = t.nodes.new('ShaderNodeTexNoise'); nz.noise_dimensions = '4D'; nz.inputs['Scale'].default_value = scale; nz.inputs['Detail'].default_value = 2.0 if i > 1 else 1.0
+        nz.inputs['Roughness'].default_value = 0.5; nz.inputs['Distortion'].default_value = 0.35 if i < 2 else 0.15
+        t.links.new(mp.outputs[0], nz.inputs['Vector']); nz.name = f'wavesL{i}'; layers.append((nz, drift, amp))
+    hsum = None
+    for nz, drift, amp in layers:
+        term = _mm(t, 'MULTIPLY', nz.outputs['Fac'], amp)
+        hsum = term if hsum is None else _mm(t, 'ADD', hsum, term)
+    # distance fade for the small octaves (Camera coords: z = view depth)
+    camd = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(tc.outputs['Camera'], camd.inputs[0])
+    fade = _mm(t, 'SUBTRACT', 1.0, _mm(t, 'DIVIDE', _mm(t, 'ABSOLUTE', camd.outputs['Z']), o.get('calmDistance', 900.0)), clamp=True)
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Distance'].default_value = o.get('waveHeight', 0.9)
+    bump.inputs['Strength'].default_value = 1.0
+    t.links.new(hsum, bump.inputs['Height'])
+    # strength follows the sea state (`waves` 0..1) and the distance fade
+    st = _mm(t, 'MULTIPLY', fade, o.get('waves', 0.55)); t.links.new(st, bump.inputs['Strength'])
+    t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    alpha_sock = None; col_sock = ramp.outputs[0]; foam_sock = None
+    shore_foam = None
     if place_info:
         pi = place_info; mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
-        # object coords (metres) -> place UV
         mp.inputs['Location'].default_value = (-pi['x0'] / (pi['x1'] - pi['x0']), -pi['y0'] / (pi['y1'] - pi['y0']), 0)
         mp.inputs['Scale'].default_value = (1 / (pi['x1'] - pi['x0']), 1 / (pi['y1'] - pi['y0']), 1)
         t.links.new(tc.outputs['Object'], mp.inputs[0])
         wt = t.nodes.new('ShaderNodeTexImage'); wt.image = pi['wmap']; wt.extension = 'CLIP'; wt.interpolation = 'Linear'; t.links.new(mp.outputs[0], wt.inputs[0])
         sep = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(wt.outputs['Color'], sep.inputs[0])
-        # outside the place: alpha of the CLIP texture is 0 -> treat as open water, depth = deep
-        inv = t.nodes.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0; t.links.new(wt.outputs['Alpha'], inv.inputs[1])
-        depth = t.nodes.new('ShaderNodeMath'); depth.operation = 'ADD'; t.links.new(sep.outputs['Green'], depth.inputs[0]); t.links.new(inv.outputs[0], depth.inputs[1])
-        t.links.new(depth.outputs[0], ramp.inputs[0])
-        # foam: near shore, broken up by noise
-        fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
-        fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(sep.outputs['Blue'], fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
-        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 0.5); t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
-        cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.85, 0.9, 0.9, 1)
-        col_sock = cm.outputs['Result']
-        # opacity: water mask (inside) or 1 (outside), times the global opacity
-        am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(sep.outputs['Red'], am.inputs[0]); t.links.new(inv.outputs[0], am.inputs[1]); am.use_clamp = True
-        op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.88); t.links.new(am.outputs[0], op.inputs[0])
-        alpha_sock = op.outputs[0]
+        inv = _mm(t, 'SUBTRACT', 1.0, wt.outputs['Alpha'])
+        depth = _mm(t, 'ADD', sep.outputs['Green'], inv)
+        t.links.new(depth, ramp.inputs[0])
+        # lapping shore foam: the `foam` channel is a soft band along the coast; thresholded with moving noise -> broken, retreating lace
+        fn = t.nodes.new('ShaderNodeTexNoise'); fn.noise_dimensions = '4D'; fn.inputs['Scale'].default_value = 0.55; fn.inputs['Detail'].default_value = 4; fn.name = 'foamN'
+        t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
+        lace = _mm(t, 'SUBTRACT', _mm(t, 'SUBTRACT', sep.outputs['Blue'], o.get('foamBand', 0.45)), _mm(t, 'MULTIPLY', fn.outputs['Fac'], 0.4))
+        shore_foam = _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', lace, 5.0, clamp=True), o.get('foam', 0.8), clamp=True)
+        am = _mm(t, 'ADD', sep.outputs['Red'], inv, clamp=True)
+        # far / top-down: keep the satellite picture showing through (opacity ~0.9, matches the 2D map); close to the water the
+        # surface turns solid wherever the picture says "sea", so the shallow seabed colour never washes the waves out
+        soft = _mm(t, 'MULTIPLY', am, o.get('opacity', 0.9))
+        hard = _mm(t, 'MULTIPLY', _mm(t, 'SUBTRACT', sep.outputs['Red'], 0.04), 10.0, clamp=True)
+        hard = _mm(t, 'MAXIMUM', hard, inv)
+        nearK = _mm(t, 'SUBTRACT', 1.0, _mm(t, 'DIVIDE', _mm(t, 'ABSOLUTE', camd.outputs['Z']), o.get('solidDistance', 1500.0)), clamp=True)
+        alpha_sock = _mm(t, 'ADD', soft, _mm(t, 'MULTIPLY', _mm(t, 'SUBTRACT', hard, soft), nearK))
+    # ---- white caps: steep crests of the biggest swell + chop
+    capn = t.nodes.new('ShaderNodeTexNoise'); capn.noise_dimensions = '4D'; capn.inputs['Scale'].default_value = 1.1 / sw; capn.inputs['Detail'].default_value = 6; capn.name = 'capN'
+    t.links.new(tc.outputs['Object'], capn.inputs['Vector'])
+    crest = _mm(t, 'ADD', _mm(t, 'MULTIPLY', layers[0][0].outputs['Fac'], 0.6), _mm(t, 'MULTIPLY', layers[2][0].outputs['Fac'], 0.4))
+    caps = _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', _mm(t, 'SUBTRACT', crest, o.get('capThreshold', 0.6)), 8.0, clamp=True), _mm(t, 'MULTIPLY', _mm(t, 'SUBTRACT', capn.outputs['Fac'], 0.5), 7.0, clamp=True), clamp=True)
+    caps = _mm(t, 'MULTIPLY', caps, o.get('whitecaps', 0.4) * 2.0, clamp=True)
+    foam_f = caps if shore_foam is None else _mm(t, 'MAXIMUM', caps, shore_foam)
+    # ocean patch foam attribute (if any) is added later via OCEAN
+    cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(foam_f, cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.82, 0.88, 0.9, 1)
+    col_sock = cm.outputs['Result']
+    # ---- shallows glow a little (light scattered up from a bright seabed), deep water stays dark and reflective
     t.links.new(col_sock, b.inputs['Base Color'])
+    rgh = _mm(t, 'ADD', o.get('roughness', 0.045), _mm(t, 'MULTIPLY', foam_f, 0.85), clamp=True); t.links.new(rgh, b.inputs['Roughness'])
     wem = t.nodes.new('ShaderNodeEmission'); t.links.new(col_sock, wem.inputs[0])
     wmx = t.nodes.new('ShaderNodeMixShader'); t.links.new(b.outputs[0], wmx.inputs[1]); t.links.new(wem.outputs[0], wmx.inputs[2])
-    PITCH_MIX.append((wmx.inputs[0], o.get('handoffEmission', 1.0), o.get('emission', 0.4)))
+    PITCH_MIX.append((wmx.inputs[0], o.get('handoffEmission', 1.0), o.get('emission', 0.3)))
     out_sock = wmx.outputs[0]
     if alpha_sock is not None:
         tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader')
@@ -385,7 +476,23 @@ def build_water(o):
     try: m.surface_render_method = 'BLENDED'
     except Exception: pass
     ob.data.materials.append(m)
-    return ob, noise
+    # ---- real 3D waves: Ocean-modifier patch (opaque, same material) around `ocean.center`; flat plane + shader waves elsewhere
+    oc = o.get('ocean')
+    if oc:
+        oc = {} if oc is True else oc
+        sz = float(oc.get('tileM', 100.0)); rep = int(oc.get('repeat', 5))
+        bpy.ops.mesh.primitive_plane_add(size=1); pt = bpy.context.active_object; pt.name = 'ocean'
+        md = pt.modifiers.new('Ocean', 'OCEAN')
+        md.geometry_mode = 'GENERATE'; md.repeat_x = rep; md.repeat_y = rep; md.spatial_size = int(sz); md.resolution = int(oc.get('resolution', 9))
+        md.wave_scale = float(oc.get('height', 0.5)); md.choppiness = float(oc.get('chop', 1.2)); md.wind_velocity = float(oc.get('wind', 9.0))
+        md.wave_direction = wind; md.use_foam = True; md.foam_coverage = float(oc.get('foam', 0.1)); md.random_seed = int(oc.get('seed', 3)); md.use_normals = True
+        md.damping = 0.5; md.size = 1.0
+        pt.data.materials.append(m)
+        cx, cy = oc.get('center', (0, 0)) if isinstance(oc.get('center'), (list, tuple)) else (0, 0)
+        pt.location = (cx, cy, WATER_LEVEL); OCEAN = (pt, md, sz * rep)
+        # the patch sits ON TOP of the flat plane only where it is: lower the plane a hair so there is no z-fight
+        ob.location.z = WATER_LEVEL - 0.02
+    return ob, layers
 
 # ------------------------------------------------------------------ procedural terrain (old "terrain" kind)
 def noise2(x, y, seed): return mathutils.noise.noise(Vector((x, y, seed * 1.37)))
@@ -424,6 +531,73 @@ def build_terrain(o):
     ob.data.materials.append(m); GROUND.append(ob); return ob
 
 # ------------------------------------------------------------------ OSM buildings (optional, library/osm/<file>.geojson)
+def build_trees(o, place_obj, info):
+    """vegetation scatter: low-poly trees (trunk + 2-3 foliage blobs, per-tree colour/size) on drape pixels classified as vegetation,
+    on gentle slopes, inside a radius around `trees.center` (default: the first moving object / the place centre)."""
+    tr = o.get('trees', True)
+    if tr is False: return
+    tr = {} if tr is True else tr
+    cls = info.get('cls');
+    if cls is None: return
+    rad = float(tr.get('radius', 260.0)); n = int(tr.get('count', 900)); rng = np.random.RandomState(int(tr.get('seed', 5)))
+    cx, cy = tr.get('centerXY') or (0.0, 0.0)
+    x0, y0, x1, y1 = info['x0'], info['y0'], info['x1'], info['y1']
+    verts, faces, cols = [], [], []
+    def add_mesh(vs, fs, col):
+        k = len(verts); verts.extend(vs); faces.extend([tuple(k + i for i in f) for f in fs]); cols.extend([col] * len(vs))
+    def blob(c, r, sq, col, seg=7, rings=5):
+        vs = []
+        for j in range(rings + 1):
+            th = math.pi * j / rings
+            for i in range(seg if 0 < j < rings else 1):
+                ph = 2 * math.pi * i / seg + (j % 2) * 0.4; jit = 1 + rng.uniform(-0.12, 0.12)
+                vs.append((c[0] + r * math.sin(th) * math.cos(ph) * jit, c[1] + r * math.sin(th) * math.sin(ph) * jit, c[2] + r * math.cos(th) * sq))
+        fs = []
+        # pole + ring topology
+        top = 0; idx = 1; ring_ix = []
+        for j in range(1, rings): ring_ix.append(list(range(idx, idx + seg))); idx += seg
+        bot = idx
+        for i in range(seg): fs.append((top, ring_ix[0][i], ring_ix[0][(i + 1) % seg]))
+        for j in range(len(ring_ix) - 1):
+            for i in range(seg): fs.append((ring_ix[j][i], ring_ix[j + 1][i], ring_ix[j + 1][(i + 1) % seg], ring_ix[j][(i + 1) % seg]))
+        for i in range(seg): fs.append((ring_ix[-1][i], bot, ring_ix[-1][(i + 1) % seg]))
+        add_mesh(vs, fs, col)
+    placed = 0; tries = 0; H_, W_ = cls.shape[:2]
+    while placed < n and tries < n * 12:
+        tries += 1
+        a_ = rng.uniform(0, 2 * math.pi); r_ = rad * math.sqrt(rng.uniform()); x = cx + r_ * math.cos(a_); y = cy + r_ * math.sin(a_)
+        if not (x0 < x < x1 and y0 < y < y1): continue
+        u = (x - x0) / (x1 - x0); v = 1 - (y - y0) / (y1 - y0); px_ = min(W_ - 1, max(0, int(u * W_))); py_ = min(H_ - 1, max(0, int(v * H_)))
+        if cls[py_, px_, 0] < 0.55 or rng.uniform() > cls[py_, px_, 0]: continue
+        z = ground_z(x, y, None)
+        if z is None or z < WATER_LEVEL + 0.8: continue
+        if abs(ground_z(x + 2, y, z) - z) + abs(ground_z(x, y + 2, z) - z) > 2.4: continue          # too steep
+        h = rng.uniform(5.5, 13.0) * float(tr.get('size', 1.0)); kind = rng.uniform()
+        tcol = (0.2 + rng.uniform(-0.04, 0.04), 0.11, 0.06, 1)
+        add_mesh([(x + dx * 0.22 * h / 8, y + dy * 0.22 * h / 8, z + zz) for (dx, dy, zz) in [(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, h * 0.45), (0, 1, h * 0.45), (-1, 0, h * 0.45), (0, -1, h * 0.45)]],
+                 [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], tcol)
+        g = np.array([0.045 + rng.uniform(-0.015, 0.03), 0.125 + rng.uniform(-0.03, 0.04), 0.03 + rng.uniform(0, 0.02), 1.0])
+        if kind < 0.45:   # conifer: stacked squashed blobs
+            for i_, (fz, fr) in enumerate([(0.38, 0.30), (0.58, 0.23), (0.78, 0.15)]): blob((x, y, z + h * fz), h * fr, 1.25, tuple(g * (0.85 + 0.1 * i_)), 7, 4)
+        else:             # broadleaf: one fat canopy + two lobes
+            blob((x, y, z + h * 0.68), h * 0.34, 0.85, tuple(g * 1.12), 8, 5)
+            for sgn in (1, -1): blob((x + sgn * h * 0.16, y + rng.uniform(-0.1, 0.1) * h, z + h * 0.58), h * 0.2, 0.9, tuple(g * 0.95), 6, 4)
+        placed += 1
+    if not faces: log('trees: no vegetation found in radius'); return
+    me = bpy.data.meshes.new('trees'); me.from_pydata(verts, [], faces); me.update()
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.array(cols, np.float32).ravel())
+    for p_ in me.polygons: p_.use_smooth = False
+    ob = bpy.data.objects.new('trees', me); sc.collection.objects.link(ob)
+    m = bpy.data.materials.new('trees'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
+    at = t.nodes.new('ShaderNodeAttribute'); at.attribute_name = 'Col'; at.attribute_type = 'GEOMETRY'
+    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 3.5; nz.inputs['Detail'].default_value = 6; tcn = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tcn.outputs['Object'], nz.inputs['Vector'])
+    mu = t.nodes.new('ShaderNodeMix'); mu.data_type = 'RGBA'; mu.blend_type = 'MULTIPLY'; mu.inputs['Factor'].default_value = 0.6; t.links.new(at.outputs['Color'], mu.inputs['A']); t.links.new(nz.outputs['Color'], mu.inputs['B'])
+    t.links.new(mu.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.85
+    bm_ = t.nodes.new('ShaderNodeBump'); bm_.inputs['Strength'].default_value = 0.8; bm_.inputs['Distance'].default_value = 0.2
+    n2 = t.nodes.new('ShaderNodeTexNoise'); n2.inputs['Scale'].default_value = 14; n2.inputs['Detail'].default_value = 4; t.links.new(tcn.outputs['Object'], n2.inputs['Vector']); t.links.new(n2.outputs['Fac'], bm_.inputs['Height']); t.links.new(bm_.outputs['Normal'], b.inputs['Normal'])
+    t.links.new(add_haze(m, b.outputs[0]), t.nodes['Material Output'].inputs[0])
+    ob.data.materials.append(m); log(f'trees: {placed} placed within {rad:.0f} m')
+
 def build_osm(o, place):
     f = o.get('osm'); f = f if isinstance(f, str) else (f or {}).get('file')
     if not f: return
@@ -632,6 +806,7 @@ def build_glb(o):
         hd = math.radians(o.get('heading', 0))
         root.rotation_euler = (0, 0, -hd + fwd_offset(o))
         z = WATER_LEVEL if o.get('onWater') else (ground_z(x, y) if o.get('snap', True) else (o.get('pos', [0, 0, 0])[1] if len(o.get('pos', [])) > 2 else 0))
+        log(f"glb prop {o.get('name')}: size {info['len']:.1f} m, scale {s:.3f}, at ({x:.0f},{y:.0f}) z {z:.1f}")
         root.location = (x - 0, y - 0, z - info['zmin'] + o.get('lift', 0.0) - (o.get('draftM', info['len'] * 0.04) if o.get('onWater') else 0))
         if o.get('onWater') and o.get('wake', True): info['wake'] = add_wake(root, info)
     return root
@@ -703,9 +878,16 @@ for o in objs:
             try: GROUND.remove(build_place(o2, 'surround', lower=1.5, segs=160)); GROUND.append(bpy.data.objects['surround'])
             except Exception as e: log('surround skipped:', e)
         build_osm(o, o)
+        _fo = next((q for q in objs if q.get('kind') == 'glb' and (q.get('path') or q.get('at'))), None)
+        if o.get('trees', True) is not False and (o.get('trees') or _fo):
+            _tr = dict(o['trees']) if isinstance(o.get('trees'), dict) else {}
+            if 'centerXY' not in _tr and _fo is not None: _tr['centerXY'] = to_xy((_fo.get('path') or [_fo.get('at')])[0])
+            try: build_trees(dict(o, trees=_tr), None, INFOS.get('place'))
+            except Exception as e: log('trees skipped:', e)
     elif o.get('kind') == 'terrain': build_terrain(o)
 water_noise = None
 wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
+o_water = wobj[0] if wobj else {}
 for o in wobj: _, water_noise = build_water(o)
 legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
 built = []
@@ -843,6 +1025,7 @@ for mv in MOVERS:
             wake.location = (x + back.x, y + back.y, WATER_LEVEL + 0.05); wake.rotation_euler = (0, 0, (head - math.pi / 2) if head is not None else 0)
             wake.keyframe_insert('location', frame=f); wake.keyframe_insert('rotation_euler', frame=f)
 
+for mv in MOVERS: log(f"mover {mv['o'].get('name')}: f60 at {FOLLOW.get(mv['o'].get('name','prop'),{}).get(60)}, zmin {mv['zmin']:.2f}, meshes {[x.name for x in mv['root'].children_recursive if x.type=='MESH']}")
 # ------------------------------------------------------------------ camera: map hand-off (B2), orbit, pos+look
 cam_d = bpy.data.cameras.new('cam'); cam = bpy.data.objects.new('cam', cam_d); sc.collection.objects.link(cam); sc.camera = cam
 cam_d.lens_unit = 'FOV'; cam_d.sensor_fit = 'VERTICAL'; cam_d.clip_start = 0.5; cam_d.clip_end = 200000
@@ -932,7 +1115,12 @@ for f in (FLIST or range(fa, fb + 1)):
     fn = os.path.join(a.out, f'f{f:04d}.png')
     if a.resume and os.path.exists(fn) and os.path.getsize(fn) > 1000: continue
     t1 = time.time(); sc.frame_set(f)
-    if water_noise is not None: water_noise.inputs['W'].default_value = (f - 1) / a.fps * 0.25
+    if water_noise is not None:
+        for nz_, drift_, amp_ in water_noise: nz_.inputs['W'].default_value = (f - 1) / a.fps * drift_ * o_water.get('speed', 1.0)
+        for nm_ in ('foamN', 'capN'):
+            for ob_ in bpy.data.materials['water'].node_tree.nodes:
+                if ob_.name == nm_: ob_.inputs['W'].default_value = (f - 1) / a.fps * 0.4
+    if OCEAN is not None: OCEAN[1].time = (f - 1) / a.fps * o_water.get('speed', 1.0)
     if PITCH_MIX and f in CAM_STATE and not os.environ.get('VENOXAL_NO_DYN'):
         kp = smooth(CAM_STATE[f][1] / 30.0)
         kn = 0.35 + 0.65 * smooth(min(1.0, max(0.0, (CAM_STATE[f][0] - 40) / 400)))   # close to the ground: real shading wins
