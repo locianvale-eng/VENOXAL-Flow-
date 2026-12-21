@@ -9,6 +9,9 @@ export function buildQuery(bbox, layers) {
     water: `way["natural"="water"](${b}); relation["natural"="water"](${b});`,
     buildings: `way["building"](${b});`,
     roads: `way["highway"~"^(motorway|trunk|primary|secondary|tertiary)$"](${b});`,
+    streets: `way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|cycleway|steps|track)$"](${b});`,
+    landuse: `way["landuse"~"^(grass|meadow|recreation_ground|village_green|forest|cemetery)$"](${b}); way["leisure"~"^(park|garden|pitch|playground)$"](${b}); way["natural"~"^(wood|grassland|scrub)$"](${b});`,
+    quay: `way["man_made"~"^(pier|quay|breakwater)$"](${b}); way["waterway"="dock"](${b});`,
     borders: `relation["boundary"="administrative"]["admin_level"~"^[2-6]$"](${b});`,
     parks: `way["leisure"="park"](${b}); way["landuse"="forest"](${b});`,
   };
@@ -39,14 +42,14 @@ export function joinRings(ways) {
   return rings;
 }
 
-const kindOf = (t = {}) => (t.natural === 'coastline' ? 'coast' : t.building ? 'building' : t.highway ? 'road' : t.boundary === 'administrative' ? 'border' : t.natural === 'water' ? 'water' : t.leisure === 'park' || t.landuse === 'forest' ? 'park' : 'other');
+const kindOf = (t = {}) => (t.natural === 'coastline' ? 'coast' : t.building ? 'building' : t.highway ? 'road' : t.boundary === 'administrative' ? 'border' : t.natural === 'water' ? 'water' : t.leisure === 'park' || t.leisure === 'garden' || t.leisure === 'pitch' || t.leisure === 'playground' || ['forest', 'grass', 'meadow', 'recreation_ground', 'village_green', 'cemetery'].includes(t.landuse) || ['wood', 'grassland', 'scrub'].includes(t.natural) ? 'park' : t.man_made === 'pier' || t.man_made === 'quay' || t.man_made === 'breakwater' ? 'quay' : 'other');
 const geomOf = (g) => g.map((p) => [p.lon, p.lat]);
 
 /** Overpass JSON (out geom) -> GeoJSON FeatureCollection with {kind, name, ...tags subset} */
 export function toGeoJSON(op) {
   const features = [];
   for (const el of op.elements ?? []) {
-    const props = { kind: kindOf(el.tags), id: `${el.type}/${el.id}`, name: el.tags?.name, ...(el.tags?.height ? { height: Number(el.tags.height) || undefined } : {}), ...(el.tags?.['building:levels'] ? { levels: Number(el.tags['building:levels']) || undefined } : {}), ...(el.tags?.admin_level ? { admin_level: Number(el.tags.admin_level) } : {}) };
+    const props = { kind: kindOf(el.tags), id: `${el.type}/${el.id}`, name: el.tags?.name, ...(el.tags?.height ? { height: Number(el.tags.height) || undefined } : {}), ...(el.tags?.['building:levels'] ? { levels: Number(el.tags['building:levels']) || undefined } : {}), ...(el.tags?.highway ? { hw: el.tags.highway } : {}), ...(el.tags?.width && Number(el.tags.width) ? { width: Number(el.tags.width) } : {}), ...(el.tags?.admin_level ? { admin_level: Number(el.tags.admin_level) } : {}) };
     if (el.type === 'way' && el.geometry) {
       const c = geomOf(el.geometry), closed = c.length > 3 && same(c[0], c.at(-1)) && props.kind !== 'road' && props.kind !== 'coast' && props.kind !== 'border';
       features.push({ type: 'Feature', properties: props, geometry: closed ? { type: 'Polygon', coordinates: [c] } : { type: 'LineString', coordinates: c } });

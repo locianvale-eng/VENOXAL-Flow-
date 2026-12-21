@@ -12,7 +12,7 @@ Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [-
        [--alpha] [--frames a-b] [--resume] [--threads N] [--tiles library/tiles] [--cache library/media/blender/place]
 Writes outdir/f0001.png ... and prints one timing line per frame. Deterministic (fixed seeds). Needs `pip install bpy`.
 """
-import sys, json, math, os, argparse, time, hashlib
+import sys, json, math, os, argparse, time, hashlib, zlib
 import bpy, mathutils
 import mathutils.noise
 from mathutils import Vector, Matrix
@@ -668,26 +668,63 @@ def build_trees(o, place_obj, info):
     t.links.new(add_haze(m, b.outputs[0]), t.nodes['Material Output'].inputs[0])
     ob.data.materials.append(m); log(f'trees: {placed} placed within {rad:.0f} m')
 
+ROAD_W = {'motorway': 12, 'trunk': 11, 'primary': 10, 'secondary': 8.5, 'tertiary': 7, 'unclassified': 6, 'residential': 6, 'living_street': 5, 'service': 4, 'pedestrian': 5, 'footway': 2.2, 'path': 1.8, 'cycleway': 2.4, 'steps': 2.0, 'track': 3.0}
+def _ribbon(pts, w, lift):
+    """flat strip of width w along a polyline, draped on the ground"""
+    vs, fs = [], []
+    for i, (x, y) in enumerate(pts):
+        x0, y0 = pts[max(0, i - 1)]; x1, y1 = pts[min(len(pts) - 1, i + 1)]; dx, dy = x1 - x0, y1 - y0; L = math.hypot(dx, dy) or 1.0; nx, ny = -dy / L * w / 2, dx / L * w / 2
+        for sx, sy in ((x + nx, y + ny), (x - nx, y - ny)): vs.append((sx, sy, ground_z(sx, sy) + lift))
+    for i in range(len(pts) - 1): k = i * 2; fs.append((k, k + 1, k + 3, k + 2))
+    return vs, fs
+def _densify(pts, step=6.0):
+    out = [pts[0]]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        n = max(1, int(math.hypot(x1 - x0, y1 - y0) / step))
+        for k in range(1, n + 1): out.append((x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n))
+    return out
 def build_osm(o, place):
+    """OSM -> street-level ground: buildings (extruded from height/levels, facade windows + roofs), roads as raised asphalt / paving strips by highway class,
+    parks / landuse as lawn polygons. kinds: building|road|park|water; road props: hw (highway class)."""
     f = o.get('osm'); f = f if isinstance(f, str) else (f or {}).get('file')
     if not f: return
     path = f if os.path.exists(f) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f'{f}.geojson')
     if not os.path.exists(path): log('osm file missing:', path); return
-    gj = json.load(open(path)); verts, faces = [], []
+    gj = json.load(open(path)); groups = [([], []) for _ in range(6)]; roads = ([], []); paths = ([], []); parks = ([], []); nb = 0
     for ft in gj.get('features', []):
-        pr = ft.get('properties', {}); g = ft.get('geometry') or {}
-        if g.get('type') != 'Polygon' or not (pr.get('kind') == 'building' or pr.get('building')): continue
-        ring = g['coordinates'][0][:-1]
-        if len(ring) < 3: continue
-        pts = [ll2xy(*p) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
-        hgt_ = float(pr.get('height') or 0) or float(pr.get('levels') or pr.get('building:levels') or 3) * 3.2
-        k = len(verts); n = len(pts)
-        verts += [(x, y, base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
-        for i in range(n): j = (i + 1) % n; faces.append((k + i, k + j, k + n + j, k + n + i))
-        faces.append(tuple(k + n + i for i in range(n)))
-    if not faces: return
-    me = bpy.data.meshes.new('buildings'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('buildings', me); sc.collection.objects.link(ob)
-    ob.data.materials.append(mat(o.get('buildingColor', '#d9d2c5'), 0.8, 0, 'buildings')); OSM_BUILDINGS[0] = True; log(f'osm: {len(faces)} building faces')
+        pr = ft.get('properties', {}); g = ft.get('geometry') or {}; kind = pr.get('kind'); gt = g.get('type')
+        if gt == 'Polygon' and (kind == 'building' or pr.get('building')):
+            ring = g['coordinates'][0][:-1]
+            if len(ring) < 3: continue
+            pts = [ll2xy(*p) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
+            hgt_ = float(pr.get('height') or 0) or float(pr.get('levels') or pr.get('building:levels') or 3) * 3.2
+            verts, faces = groups[zlib.crc32(str(pr.get('id', nb)).encode()) % 6]; k = len(verts); n = len(pts); nb += 1
+            verts += [(x, y, base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
+            for i in range(n): j = (i + 1) % n; faces.append((k + i, k + j, k + n + j, k + n + i))
+            faces.append(tuple(k + n + i for i in range(n)))
+        elif gt in ('LineString', 'MultiLineString') and kind == 'road':
+            hw = pr.get('hw') or pr.get('highway') or 'residential'; w = float(pr.get('width') or ROAD_W.get(hw, 6.0)); tgt = paths if hw in ('footway', 'path', 'cycleway', 'steps', 'pedestrian', 'track') else roads
+            for line in ([g['coordinates']] if gt == 'LineString' else g['coordinates']):
+                if len(line) < 2: continue
+                vs, fs = _ribbon(_densify([ll2xy(*p) for p in line]), w, 0.07 if tgt is roads else 0.09); k = len(tgt[0]); tgt[0].extend(vs); tgt[1].extend([tuple(k + i for i in f_) for f_ in fs])
+        elif gt == 'Polygon' and kind == 'park':
+            ring = g['coordinates'][0][:-1]
+            if len(ring) < 3: continue
+            pts = _densify([ll2xy(*p) for p in ring + [ring[0]]], 8.0)[:-1]; k = len(parks[0]); parks[0].extend([(x, y, ground_z(x, y) + 0.05) for x, y in pts]); parks[1].append(tuple(k + i for i in range(len(pts))))
+    def mk(name, vs, fs, material):
+        if not fs: return None
+        me = bpy.data.meshes.new(name); me.from_pydata(vs, [], fs); me.update(); ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob); ob.data.materials.append(material)
+        for p_ in me.polygons: p_.use_smooth = False
+        return ob
+    fm = facade_material()
+    for gi, (vs, fs) in enumerate(groups): mk(f'buildings{gi}', vs, fs, fm)
+    if nb: OSM_BUILDINGS[0] = True
+    asphalt = mat('#3a3b3e', 0.9, 0, 'osm_asphalt'); pave = mat('#9a948a', 0.85, 0, 'osm_paving'); grass = mat(o.get('parkColor', '#5f7d3a'), 0.95, 0, 'osm_grass')
+    for nm, d, m_ in (('osm_roads', roads, asphalt), ('osm_paths', paths, pave), ('osm_parks', parks, grass)):
+        ob = mk(nm, d[0], d[1], m_)
+        if ob is not None: GROUND.append(ob)
+    if GROUND: _bvh.clear()
+    log(f'osm: {nb} buildings, {len(roads[1])} road segs, {len(paths[1])} path segs, {len(parks[1])} parks')
 
 # ------------------------------------------------------------------ ground height (raycast down on the terrain meshes)
 _bvh = []
