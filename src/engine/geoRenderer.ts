@@ -61,7 +61,8 @@ export interface GeoSpec extends OverlaySpec, SpriteSpec {
   /** Photo-real raster basemap (equirectangular image, e.g. Natural Earth shaded relief). Forces mercator. */
   basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number;
     /** satellite tile pyramid (perspective camera: zoom is real Web-Mercator zoom, pitch/bearing in camera keys) */
-    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number };
+    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number;
+    /** distance haze override, shallow-sea band px at 1080 (default 24), open-sea rule (seaMask.ts) */ haze?: number; seaBand?: number; sea?: import("./seaMask").SeaMaskOpts };
 }
 
 export const THEMES = {
@@ -245,7 +246,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
+  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise, haze: spec.basemap!.haze, seaBand: spec.basemap!.seaBand, sea: spec.basemap!.sea }), 0, 0);
   if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }

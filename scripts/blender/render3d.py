@@ -150,6 +150,33 @@ def water_weight(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]; l = 0.299 * r + 0.587 * g + 0.114 * b
     ss = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
     return ss(-0.02, 0.05, b - np.maximum(r, g * 0.92)) * (1 - ss(0.26, 0.45, l)) * ss(-0.10, -0.01, b - np.maximum(r, g))
+def sea_mask(water, edge_min=0.003, big=0.03, grid=600):
+    """open-sea rule shared with the 2D map (src/engine/seaMask.ts): 4-connected water regions (water >= 0.5) that touch
+    the border with >= edge_min of the area, or cover >= big of it, are sea; ponds / bluish roofs stay land.
+    Runs on a grid of <= `grid` px per side, returns a 0/1 float mask at the input size."""
+    from collections import deque
+    H0, W0 = water.shape; f = max(1, int(math.ceil(max(H0, W0) / grid)))
+    h, w = H0 // f, W0 // f
+    g = water[:h * f, :w * f].reshape(h, f, w, f).mean((1, 3)) >= 0.5
+    lab = np.zeros((h, w), np.int32); out = np.zeros((h, w), bool); n = h * w; cur = 0
+    gl = g.tolist(); ll = lab.tolist()
+    for y0 in range(h):
+        for x0 in range(w):
+            if not gl[y0][x0] or ll[y0][x0]: continue
+            cur += 1; q = deque([(y0, x0)]); ll[y0][x0] = cur; mem = []; edge = False
+            while q:
+                y, x = q.popleft(); mem.append((y, x))
+                if x == 0 or y == 0 or x == w - 1 or y == h - 1: edge = True
+                for yy, xx in ((y, x - 1), (y, x + 1), (y - 1, x), (y + 1, x)):
+                    if 0 <= yy < h and 0 <= xx < w and gl[yy][xx] and not ll[yy][xx]: ll[yy][xx] = cur; q.append((yy, xx))
+            if (edge and len(mem) >= edge_min * n) or len(mem) >= big * n:
+                for y, x in mem: out[y, x] = True
+    up = np.repeat(np.repeat(out, f, 0), f, 1).astype(np.float32)
+    full = np.zeros((H0, W0), np.float32); full[:up.shape[0], :up.shape[1]] = up
+    if up.shape[0] < H0: full[up.shape[0]:, :up.shape[1]] = up[-1:, :]
+    if up.shape[1] < W0: full[:, up.shape[1]:] = full[:, up.shape[1] - 1:up.shape[1]]
+    return full
+
 def np_image(name, arr, colorspace='sRGB', save=None):
     h, w = arr.shape[:2]; rgba = arr if arr.shape[2] == 4 else np.concatenate([arr, np.ones((h, w, 1), np.float32)], 2)
     im = bpy.data.images.new(name, w, h, alpha=True, float_buffer=False); im.colorspace_settings.name = colorspace
@@ -228,7 +255,7 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v4', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
@@ -253,13 +280,17 @@ def build_place(o, name='place', lower=0.0, segs=None):
     hx, hy = merc_to_px(gx_m, gy_m, zd, dtx, dty); hd = bilinear(hgt.astype(np.float32), hx, hy)
     water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
+    # only water connected to the open sea gets the sea grade (same rule as the 2D map); inland ponds keep the photo
+    if src != 'dem':   # never grade grey/dark urban pixels as sea: the pixel itself must be clearly blue (same guard as the 2D map)
+        water = water * np.clip((rgb[..., 2] - rgb[..., 0] - 0.05) / 0.05, 0, 1)
+    water = water * sea_mask(water, o.get('sea', {}).get('edgeMinFrac', 0.003), o.get('sea', {}).get('bigFrac', 0.03))
     water = box_blur(water.astype(np.float32), 1)
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
     # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
     # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
     sz = 2.0 ** (zs - o.get('seaZoom', 14))
     sst = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
-    wf_near = box_blur(water, max(1, int(2 ** 5.5 * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
+    wf_near = box_blur(water, max(1, int(o.get('seaBand', 24) * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
     shore = np.clip((1 - sst(0, 1, wf_near)) * 2 - 0.15, 0, 1)
     depth = 0.8 - 0.45 * sst(0, 0.35, shore) - 0.35 * sst(0.4, 1, shore)
     depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
@@ -341,7 +372,7 @@ def build_water(o):
     try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.2)   # less mirror-white at grazing angles
     except Exception: pass
     # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
-    deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
+    deep, mid, shallow = lin(o.get('deep', '#081f38')), lin(o.get('mid', '#0f364f')), lin(o.get('shallow', '#1f4f59'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
     ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
     e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid

@@ -11,8 +11,10 @@
  *   4. a land mask (1 = land) is exposed so 2D overlays (country fills) can be clipped to the real coast.
  */
 import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
+import { seaMask, type SeaMaskOpts } from './seaMask';
 
-export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; haze?: number }
+export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; haze?: number;
+  /** shallow-sea band width in px at 1080 (default 24); sea-region rule, see seaMask.ts */ seaBand?: number; sea?: SeaMaskOpts }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
 const images = new Map<string, HTMLImageElement | null>();
 
@@ -101,7 +103,7 @@ precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_F
 void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
 // pass 3: final composite;  u_mode 0 = picture, 1 = land mask
 const FS3 = `#version 300 es
-precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz;
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform float u_haze; uniform vec2 u_res; uniform float u_hz; uniform sampler2D u_sea; uniform float u_band;
 ${WATER_FN}
 void main(){
   // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
@@ -113,20 +115,28 @@ void main(){
   vec4 s6 = textureLod(u_w, v_p, LO(6.5));  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
   vec4 s1 = textureLod(u_w, v_p, LO(1.5));  float fine = s1.a;
   float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, LO(4.5)).a);                // straits / bays > ~20 px wide (ponds stay land)
-  if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med)); o = vec4(vec3(1.0 - water), 1.0); return; }
+  // open-sea mask (CPU flood fill on the 1/4-res water weights, seaMask.ts): inland ponds / bluish roofs are NOT sea
+  // u_sea is 1/4 of the output size, so its mip level = full-res level - 2
+  #define LS(x) max(0.0, (x) + lodK - 2.0)
+  float seaF = smoothstep(0.35, 0.75, texture(u_sea, v_p).r);
+  if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med) * seaF); o = vec4(vec3(1.0 - water), 1.0); return; }
   vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
   float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
   // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
   // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
-  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(5.5)).a);
-  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(7.5)).a);           // open ocean (no land within ~180 px) -> deep
+  // land = everything that is not open sea (ponds count as land); band width u_band px at 1080
+  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(log2(max(u_band, 2.0)))).r);
+  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(7.5)).r);          // open ocean (no land within ~180 px) -> deep
   float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
-  vec3 deep = vec3(0.025,0.13,0.25), mid = vec3(0.07,0.32,0.46), shallow = vec3(0.15,0.58,0.64);
+  // natural Sentinel-2 sea colours (muted teal shallows, not neon)
+  vec3 deep = vec3(0.03,0.12,0.22), mid = vec3(0.06,0.21,0.31), shallow = vec3(0.12,0.31,0.35);
   vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
   sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
   // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
   sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
-  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp);
+  // never tint grey/dark urban pixels: the pixel itself must be clearly blue (b > r)
+  float blueish = smoothstep(0.05, 0.10, c.b - c.r);
+  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * seaF * blueish;
   vec3 g = mix(c, sea, k * 0.88);
   g *= (1.0 - u_dim);
   // haze grows toward the TOP of the screen (v_p.y = 1, the horizon side)
@@ -138,7 +148,7 @@ class GL {
   c: HTMLCanvasElement; gl: WebGL2RenderingContext;
   p1: WebGLProgram; p2: WebGLProgram; p3: WebGLProgram; buf: WebGLBuffer; quad: WebGLBuffer;
   tex = new Map<string, WebGLTexture>();
-  T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer;
+  T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer; St: WebGLTexture; fbR: WebGLFramebuffer; rd: Uint8Array;
   constructor(public W: number, public H: number) {
     this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H;
     const gl = this.c.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -158,6 +168,7 @@ class GL {
       return { t, fb };
     };
     const a = mk(false), b = mk(true); this.T = a.t; this.fbT = a.fb; this.Wt = b.t; this.fbW = b.fb;
+    this.St = gl.createTexture()!; this.fbR = gl.createFramebuffer()!; this.rd = new Uint8Array(Math.max(1, W >> 2) * Math.max(1, H >> 2) * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.getExtension('EXT_color_buffer_float');
   }
@@ -230,10 +241,24 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p2, 'u_t'), 0);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
   gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.generateMipmap(gl.TEXTURE_2D);
+  // ---- open-sea mask: read the 1/4-res mip of the water weights, flood fill on the CPU, upload as u_sea ----
+  {
+    const gw = Math.max(1, v.W >> 2), gh = Math.max(1, v.H >> 2);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbR); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.Wt, 2);
+    gl.readPixels(0, 0, gw, gh, gl.RGBA, gl.UNSIGNED_BYTE, g.rd);
+    const al = new Uint8Array(gw * gh); for (let i = 0; i < al.length; i++) al[i] = g.rd[i * 4 + 3];
+    const sm = cfg.water === false ? new Uint8Array(gw * gh) : seaMask(al, gw, gh, cfg.sea, true);
+    gl.bindTexture(gl.TEXTURE_2D, g.St); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gw, gh, 0, gl.RED, gl.UNSIGNED_BYTE, sm); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
   // ---- pass 3: land mask (to a 2D canvas) then the picture ----
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.p3); const a3 = aP(g.p3);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.St); gl.uniform1i(U(g.p3, 'u_sea'), 2); gl.uniform1f(U(g.p3, 'u_band'), cfg.seaBand ?? 24);
   gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0); gl.uniform2f(U(g.p3, 'u_res'), v.W, v.H);
   // distance haze only for clearly tilted views: none below ~15 deg pitch, up to 0.55 at 45 deg+
   const pitchDeg = Math.asin(Math.min(1, v.sinP)) * 180 / Math.PI;
