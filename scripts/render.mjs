@@ -21,8 +21,18 @@ if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.js
 const blurIdx = argv.indexOf('--blur');
 const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
 
+// C1: draft Blender scenes -> make sure the real render exists (wait for a background render, else render it here, resumable)
+const jobJson = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+for (const a of Object.values(jobJson.assets ?? {})) {
+  if (!a.blender) continue;
+  const b = a.blender, { waitForBlender, renderBlender } = await import('./blender.mjs');
+  await waitForBlender(b.final);
+  if (!fs.existsSync(b.final)) { console.log(`rendering the Blender scene ${a.id} (${b.seconds}s) before encoding...`); renderBlender(b.spec, b.final, { seconds: b.seconds, fps: b.fps, res: b.res, samples: b.samples, resume: true }); }
+  if (a.src !== path.resolve(b.final)) a.src = path.resolve(b.final);
+}
+delete jobJson.draft;
 let r;
-try { r = await openJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')), { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
+try { r = await openJob(jobJson, { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
 const { info, job } = r;
 const fps = opt('fps') ?? info.fps;
 const fullDur = Math.min(info.duration, opt('max-seconds') ?? Infinity);

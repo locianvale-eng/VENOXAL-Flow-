@@ -131,9 +131,20 @@ def mosaic(source, bbox, z, ext):
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
             f = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{ext}')
-            if not os.path.exists(f): miss += 1; continue
+            if not os.path.exists(f) and source != 'terrarium':       # drape: nearest coarser tile, up-scaled (like the 2D map)
+                done = False
+                for dz in (1, 2, 3, 4):
+                    pf = os.path.join(TILES, source, str(z - dz), str(tx >> dz), f'{ty >> dz}.{ext}')
+                    if os.path.exists(pf):
+                        sz_ = 256 >> dz; px0 = (tx - ((tx >> dz) << dz)) * sz_; py0 = (ty - ((ty >> dz) << dz)) * sz_
+                        sub = tile_rgba(pf)[py0:py0 + sz_, px0:px0 + sz_]; out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = np.repeat(np.repeat(sub, 1 << dz, 0), 1 << dz, 1); done = True; break
+                if done: continue
+            if not os.path.exists(f):
+                miss += 1
+                if source == 'terrarium': out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = (128 / 255, 0, 0, 1)   # Terrarium encoding of 0 m: missing = sea level, not a -32 km pit
+                continue
             out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = tile_rgba(f)
-    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}')
+    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}' + (' (filled with sea level)' if source == 'terrarium' else ''))
     return out, tx0, ty0
 def merc_to_px(mx, my, z, tx0, ty0):
     n = 256 * 2 ** z; return ((mx / CIRC) + 0.5) * n - 0.5 - tx0 * 256, (0.5 - my / CIRC) * n - 0.5 - ty0 * 256
@@ -146,6 +157,58 @@ def box_blur(a2, r):
     if r < 1: return a2
     k = 2 * r + 1; p = np.pad(a2, r, mode='edge'); c = p.cumsum(0).cumsum(1); c = np.pad(c, ((1, 0), (1, 0)))
     return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
+
+def open_sea(water, ds=6, min_frac=0.012, speck_frac=0.0025):
+    """A1: water connected to the OPEN SEA (touches the frame / bbox edge, or a body >= min_frac of the area) + distance to the coast.
+    Same rules as openSeaMask() in tileRenderer.ts (2D map). water: float/bool HxW. -> (open 0..1 HxW, coast distance in pixels HxW)"""
+    H, W = water.shape; h, w = max(2, H // ds), max(2, W // ds); n = h * w
+    g = (box_blur(water.astype(np.float32), ds // 2)[ds // 2:h * ds:ds, ds // 2:w * ds:ds][:h, :w] > 0.5)
+    def comps(target):
+        lab = np.zeros((h, w), np.int32); out = []; cur = 0
+        for sy in range(h):
+            for sx in range(w):
+                if g[sy, sx] != target or lab[sy, sx]: continue
+                cur += 1; st = [(sy, sx)]; lab[sy, sx] = cur; mem = []; edge = False
+                while st:
+                    y, x = st.pop(); mem.append((y, x))
+                    if y == 0 or x == 0 or y == h - 1 or x == w - 1: edge = True
+                    for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                        if 0 <= ny < h and 0 <= nx < w and g[ny, nx] == target and not lab[ny, nx]: lab[ny, nx] = cur; st.append((ny, nx))
+                out.append((mem, edge))
+        return out
+    for mem, edge in comps(False):                       # tiny land specks that do not touch the edge are not coast
+        if not edge and len(mem) < max(6, speck_frac * n):
+            for y, x in mem: g[y, x] = True
+    op = np.zeros((h, w), np.float32)
+    for mem, edge in comps(True):
+        if edge or len(mem) >= min_frac * n:
+            for y, x in mem: op[y, x] = 1
+    # chamfer distance to land inside the open sea (grid cells)
+    INF = 1e6; d = np.where(g, INF, 0.0).astype(np.float32)
+    for y in range(h):
+        for x in range(w):
+            v = d[y, x]
+            if v == 0: continue
+            if x > 0: v = min(v, d[y, x - 1] + 1)
+            if y > 0:
+                v = min(v, d[y - 1, x] + 1)
+                if x > 0: v = min(v, d[y - 1, x - 1] + 1.4142)
+                if x < w - 1: v = min(v, d[y - 1, x + 1] + 1.4142)
+            d[y, x] = v
+    for y in range(h - 1, -1, -1):
+        for x in range(w - 1, -1, -1):
+            v = d[y, x]
+            if v == 0: continue
+            if x < w - 1: v = min(v, d[y, x + 1] + 1)
+            if y < h - 1:
+                v = min(v, d[y + 1, x] + 1)
+                if x < w - 1: v = min(v, d[y + 1, x + 1] + 1.4142)
+                if x > 0: v = min(v, d[y + 1, x - 1] + 1.4142)
+            d[y, x] = v
+    d = np.minimum(d, 1e3)
+    for _ in range(3): d = box_blur(d, 1)
+    up = lambda a: bilinear(a, (np.arange(W) + 0.5) / ds - 0.5 + np.zeros((H, 1)), (np.arange(H)[:, None] + 0.5) / ds - 0.5 + np.zeros((1, W)))
+    return np.clip(up(box_blur(op, 1)), 0, 1).astype(np.float32), (up(d) * ds).astype(np.float32)
 def water_weight(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]; l = 0.299 * r + 0.587 * g + 0.114 * b
     ss = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
@@ -247,11 +310,12 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v4', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
     hgt = b8[..., 0] * 256 + b8[..., 1] + b8[..., 2] / 256 - 32768
+    hgt = np.where(hgt < -11000, 0.0, hgt)       # Terrarium nodata (-32768) = sea level
     # drape (same Web Mercator pixels as the 2D map)
     ext = 'jpg'
     drape_f = os.path.join(cdir, 'drape.png'); wmap_f = os.path.join(cdir, 'water.png')
@@ -273,16 +337,19 @@ def build_place(o, name='place', lower=0.0, segs=None):
     water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
     water = box_blur(water.astype(np.float32), 1)
-    # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
-    # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
-    # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
+    # A1: only water connected to the open sea is sea; ponds / marsh / parking lots stay as the satellite photo shows them
+    openm, coast_d = open_sea(water > 0.5)
+    water = (water * np.clip((openm - 0.35) / 0.6, 0, 1)).astype(np.float32)
+    # 'depth' for the water colour = the 2D map's sea grade (tileRenderer.ts): mid -> deep by distance from land, a soft low-saturation
+    # shallow band (40 ref px) along the coast. Window sizes are in screen px of the hand-off zoom (seaZoom, default 14 = 1080 px wide).
     sz = 2.0 ** (zs - o.get('seaZoom', 14))
     sst = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
     wf_near = box_blur(water, max(1, int(2 ** 5.5 * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
     shore = np.clip((1 - sst(0, 1, wf_near)) * 2 - 0.15, 0, 1)
-    depth = 0.8 - 0.45 * sst(0, 0.35, shore) - 0.35 * sst(0.4, 1, shore)
+    depth = 0.8 - 0.45 * sst(0, 0.35, shore)
     depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
-    depth = np.clip(depth, 0, 1)
+    band = 1 - sst(4, 40, coast_d / sz)                        # coast distance in ref (screen) px
+    depth = np.clip(depth * (1 - 0.3 * band), 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
     land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
     # ground classes from the drape colour: vegetation (green excess), built / paved (low saturation, bright enough), the rest = bare / rock
@@ -400,7 +467,7 @@ def build_water(o):
     b.inputs['Roughness'].default_value = o.get('roughness', 0.045); b.inputs['IOR'].default_value = 1.333
     try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.5)
     except Exception: pass
-    deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2694a3'))
+    deep, mid, shallow = lin(o.get('deep', '#06213f')), lin(o.get('mid', '#125175')), lin(o.get('shallow', '#2b7f88'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
     ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
     e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid
@@ -445,7 +512,7 @@ def build_water(o):
         fn = t.nodes.new('ShaderNodeTexNoise'); fn.noise_dimensions = '4D'; fn.inputs['Scale'].default_value = 0.55; fn.inputs['Detail'].default_value = 4; fn.name = 'foamN'
         t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
         lace = _mm(t, 'SUBTRACT', _mm(t, 'SUBTRACT', sep.outputs['Blue'], o.get('foamBand', 0.45)), _mm(t, 'MULTIPLY', fn.outputs['Fac'], 0.4))
-        shore_foam = _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', lace, 5.0, clamp=True), o.get('foam', 0.8), clamp=True)
+        shore_foam = _mm(t, 'MULTIPLY', _mm(t, 'MULTIPLY', lace, 5.0, clamp=True), o.get('foam', 0.55), clamp=True)
         am = _mm(t, 'ADD', sep.outputs['Red'], inv, clamp=True)
         # far / top-down: keep the satellite picture showing through (opacity ~0.9, matches the 2D map); close to the water the
         # surface turns solid wherever the picture says "sea", so the shallow seabed colour never washes the waves out
@@ -876,7 +943,8 @@ for o in objs:
         if o.get('surround', True):   # lower-res ring 3x the size so tilted views don't end at the bbox edge
             bb = o['bbox']; cw, ch = bb[2] - bb[0], bb[3] - bb[1]
             o2 = dict(o, bbox=[bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch], demZoom=max(6, o['demZoom'] - 2), drapeZoom=max(6, o['drapeZoom'] - 2))
-            if o.get('surroundZooms'): o2['demZoom'], o2['drapeZoom'] = o['surroundZooms']
+            if o.get('surroundSpec'): o2.update(o['surroundSpec'])      # A2: node sized it from the camera frustum and downloaded its tiles
+            elif o.get('surroundZooms'): o2['demZoom'], o2['drapeZoom'] = o['surroundZooms']
             try: GROUND.remove(build_place(o2, 'surround', lower=1.5, segs=160)); GROUND.append(bpy.data.objects['surround'])
             except Exception as e: log('surround skipped:', e)
         build_osm(o, o)

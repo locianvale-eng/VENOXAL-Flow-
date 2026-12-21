@@ -121,7 +121,7 @@ void main(){
   // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture
   // Part 4 A1: only water connected to the OPEN SEA is graded (CPU flood fill, u_open.r), the shallow tint is a soft, desaturated
   // band hugging the coast (u_open.g = coast distance, 0..120 ref px), and the real shore pixels keep the satellite photo.
-  vec2 opn = texture(u_open, v_p).rg; float openSea = smoothstep(0.35, 0.95, opn.r); float coastD = opn.g * 120.0;
+  vec2 opn = texture(u_open, vec2(v_p.x, 1.0 - v_p.y)).rg; float openSea = smoothstep(0.35, 0.95, opn.r); float coastD = opn.g * 120.0;
   float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(5.5)).a);
   float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_w, v_p, LO(7.5)).a);           // open ocean (no land within ~180 px) -> deep
   float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);

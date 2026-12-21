@@ -11,7 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { renderBlender } from './blender.mjs';
+import { spawn } from 'node:child_process';
+import { renderBlender, renderDraft } from './blender.mjs';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
@@ -21,8 +22,9 @@ import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const [inFile, outFile] = process.argv.slice(2);
-if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json'); process.exit(2); }
+const ARGS = process.argv.slice(2), [inFile, outFile] = ARGS.filter((a) => !a.startsWith('--'));
+const DRAFT = ARGS.includes('--draft'), BG = ARGS.includes('--bg');   // C1: --draft = Blender scenes get a 3-key-frame placeholder (seconds), --bg also renders the real thing in the background
+if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft [--bg]]'); process.exit(2); }
 const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
@@ -127,19 +129,37 @@ function clipFx(s, v, dur, i) {
   const tr = transOf(i, s); if (tr) f.trans = { ...tr, dur: tr.dur ?? TRANS_DUR[tr.type] };
   return f;
 }
+let usedDraft = false;
 scenes.forEach((s, i) => {
   if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
   const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
+  let blenderMeta = null;
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 }); }
+    const sf = path.join(root, 'library/media/blender', `${h}.spec.json`), bres = v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), bsmp = v.samples ?? 8, bfps = story.fps ?? 30;
+    const bopt = { seconds: dur, fps: bfps, res: bres, samples: bsmp };
+    fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
+    blenderMeta = { spec: sf, final: mp4, ...bopt };
+    if (!fs.existsSync(mp4)) {
+      if (DRAFT) {   // C1: placeholder from 3 low-res key frames; render.mjs upgrades it to the real render (waits for / resumes the background one)
+        const dm = path.join(root, 'library/media/blender', `${h}.draft.mp4`);
+        if (!fs.existsSync(dm)) { console.log(`blender: draft of scene ${i + 1} (3 key frames)...`); renderDraft(sf, dm, { ...bopt, n: 3, outRes: bres }); }
+        usedDraft = true;
+        if (BG && !fs.existsSync(mp4 + '.lock')) {
+          const log = fs.openSync(mp4.replace(/\.mp4$/, '.log'), 'a');
+          const ch = spawn(process.execPath, [path.join(root, 'scripts/blender.mjs'), sf, mp4, '--seconds', String(dur), '--fps', String(bfps), '--res', bres, '--samples', String(bsmp), '--resume'], { detached: true, stdio: ['ignore', log, log] }); ch.unref();
+          console.log(`blender: full render of scene ${i + 1} started in the background (pid ${ch.pid}, log ${path.relative(root, mp4.replace(/\.mp4$/, '.log'))})`);
+        }
+        v = { ...v, __file: dm };
+      } else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bopt); }
+    }
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
       eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
-    v = { type: 'video', file: mp4, credits };
+    v = { type: 'video', file: v.__file ?? mp4, credits };
   }
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
@@ -149,6 +169,7 @@ scenes.forEach((s, i) => {
   else if (v.library) asset = { id, library: v.library, duration: dur };
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
   if (v.credits) asset.credits = v.credits;
+  if (blenderMeta) asset.blender = blenderMeta;   // render.mjs swaps a draft for the final render (rendering / waiting if needed)
   j.assets[id] = asset;
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });
@@ -241,6 +262,7 @@ if (story.sfx !== false) {
   j.audio.push(...entries); sfxCount = entries.length;
 }
 
+if (usedDraft) { j.draft = true; console.log('DRAFT job: Blender scenes are 3-key-frame placeholders; render.mjs renders/waits for the real Blender render before encoding (preview.mjs shows the draft).'); }
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));
 console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}${sfxCount ? `, ${sfxCount} sfx` : ''}`);
 starts.forEach((s, i) => console.log(`  scene ${i + 1}: ${s.toFixed(2)}–${ends[i].toFixed(2)}  ${(scenes[i].visual?.type ?? 'title')}`));
