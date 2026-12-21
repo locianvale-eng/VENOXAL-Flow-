@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { checkSynthFile } from './sfx.mjs';
 
 export const TYPES = ['image', 'video', 'audio', 'model3d', 'map'];
 const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'] };
@@ -42,7 +43,7 @@ export class Library {
     const { force, ...clean } = item;
     const rec = {
       tags: [], ...clean, ...lic,
-      sha256: item.sha256 ?? crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'),
+      sha256: item.sha256 === null ? undefined : item.sha256 ?? crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'),
       added: new Date().toISOString().slice(0, 10),
     };
     this.items = this.items.filter((i) => i.id !== rec.id);
@@ -70,6 +71,10 @@ export class Library {
       if (classifyLicense(i.license).risk === 'blocked') bad.push(`${i.id}: licence "${i.license}" not safe for commercial use`);
       if (i.attribution_required && !i.attribution) bad.push(`${i.id}: attribution required but missing`);
       if (!fs.existsSync(full)) { bad.push(`${i.id}: file missing (${i.file})`); continue; }
+      if (i.check === 'synth' || String(i.id).startsWith('sfx-synth-')) {   // self-made synth: format + duration, not bytes
+        const why = checkSynthFile(full, i.duration); if (why) bad.push(`${i.id}: ${why} (run: node scripts/sfx.mjs make --force)`);
+        continue;
+      }
       if (i.sha256 && fs.statSync(full).isFile()) {
         const h = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
         if (h !== i.sha256) bad.push(`${i.id}: file changed (sha256 mismatch)`);

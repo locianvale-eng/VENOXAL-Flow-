@@ -32,16 +32,30 @@ export function synthesize(name, outFile) {
   fs.rmSync(tmp);
 }
 
-/** Make the whole synthesized pack and register it in the library (idempotent). */
-export function ensureSynthPack(lib) {
+/** Synth files differ byte-wise between ffmpeg versions/machines (random noise sources), so they are checked by
+ *  format + duration instead of sha256. Returns null when OK, else the problem. */
+export function checkSynthFile(full, dur) {
+  if (!fs.existsSync(full)) return 'file missing';
+  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=format_name,duration:stream=codec_type,sample_rate,channels', '-of', 'json', full], { encoding: 'utf8' });
+  if (r.error) return null;   // no ffprobe: can't check, don't fail (doctor reports ffmpeg itself)
+  try {
+    const j = JSON.parse(r.stdout); const st = (j.streams ?? []).find((x) => x.codec_type === 'audio');
+    if (!/wav/.test(j.format?.format_name ?? '') || !st) return 'not a WAV audio file';
+    if (dur && Math.abs(Number(j.format.duration) - dur) > 0.1) return `duration ${Number(j.format.duration).toFixed(2)} s, expected ${dur} s`;
+    return null;
+  } catch { return 'unreadable'; }
+}
+
+/** Make the whole synthesized pack and register it in the library (idempotent; force = regenerate all). */
+export function ensureSynthPack(lib, { force = false } = {}) {
   const made = [];
   for (const [name, s] of Object.entries(SYNTH)) {
     const id = `sfx-synth-${name}`;
     const rec = lib.get(id);
     const full = path.join(lib.root, `media/sfx/${id}.wav`);
-    if (rec && fs.existsSync(full)) continue;
+    if (!force && rec && !checkSynthFile(full, s.dur)) continue;
     synthesize(name, full);
-    lib.add({ id, type: 'audio', title: `Synth ${name}`, file: `media/sfx/${id}.wav`, license: 'cc0', source: 'self-made (ffmpeg synth)', creator: 'Venoxal Flow', tags: ['sfx', ...s.tags], duration: s.dur }, undefined);
+    lib.add({ id, type: 'audio', title: `Synth ${name}`, file: `media/sfx/${id}.wav`, license: 'cc0', source: 'self-made (ffmpeg synth)', creator: 'Venoxal Flow', tags: ['sfx', ...s.tags], duration: s.dur, check: 'synth', sha256: null }, undefined);
     made.push(id);
   }
   return made;
