@@ -85,11 +85,12 @@ else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.te
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
-for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = sentenceTimes[i - 1].at(-1)?.end ?? (starts[i - 1] + (scenes[i - 1].duration ?? 3));
-// snap each boundary to the middle of the gap between last sentence of prev and first of next
+// snap each boundary to the middle of the gap between last sentence of prev and first of next; a scene with a fixed
+// "duration" keeps it (its padding used to leak into the following scene, e.g. a 5 s end card after a 10 s Blender shot)
 for (let i = 1; i < starts.length; i++) {
-  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0];
-  if (prev && next) starts[i] = +((prev.end + next.start) / 2).toFixed(3);
+  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0], fixed = scenes[i - 1].duration ? starts[i - 1] + scenes[i - 1].duration : null;
+  if (!next) starts[i] = Math.max(prev?.end ?? starts[i - 1] + 3, fixed ?? 0);
+  else if (prev) starts[i] = +(fixed != null && fixed >= prev.end && fixed <= next.start ? fixed : (prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
