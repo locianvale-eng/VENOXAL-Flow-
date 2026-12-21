@@ -326,6 +326,16 @@ def build_place(o, name='place', lower=0.0, segs=None):
     verts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)
     idx = np.arange((nx + 1) * (ny + 1)).reshape(ny + 1, nx + 1)
     q = np.stack([idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, 1:].ravel(), idx[1:, :-1].ravel()], 1)
+    if name == 'place' and NEAR is not None and 'grid' not in NEAR:   # A3: cut the near patch out along grid lines (patch fills it)
+        dxc, dyc = xs[1] - xs[0], ys[1] - ys[0]
+        i0 = max(1, int(math.floor((NEAR['x0'] - x0) / dxc))); i1 = min(nx - 1, int(math.ceil((NEAR['x1'] - x0) / dxc)))
+        j0 = max(1, int(math.floor((NEAR['y0'] - y0) / dyc))); j1 = min(ny - 1, int(math.ceil((NEAR['y1'] - y0) / dyc)))
+        if i1 > i0 and j1 > j0:
+            ci = np.tile(np.arange(nx), ny); cj = np.repeat(np.arange(ny), nx)
+            q = q[~((ci >= i0) & (ci < i1) & (cj >= j0) & (cj < j1))]
+            NEAR['grid'] = {'xs': xs, 'ys': ys, 'Z': Z.copy(), 'i0': i0, 'i1': i1, 'j0': j0, 'j1': j1}
+            NEAR['ctx'] = {'hgt': hgt, 'dtx': dtx, 'dty': dty, 'zd': zd, 'zs': zs, 'stx': stx, 'sty': sty, 'cx0': cx0, 'cy0': cy0, 'Dw': Dw, 'Dh': Dh,
+                           'rgb': rgb.astype(np.float32), 'water': water, 'exag': o.get('exaggerate', 1.0), 'lower': lower, 'drape_im': drape_im}
     me = bpy.data.meshes.new(name); me.vertices.add(len(verts)); me.vertices.foreach_set('co', verts.astype(np.float32).ravel())
     me.loops.add(len(q) * 4); me.polygons.add(len(q))
     me.loops.foreach_set('vertex_index', q.astype(np.int32).ravel())
@@ -476,18 +486,36 @@ def build_terrain(o):
     ob.data.materials.append(m); GROUND.append(ob); return ob
 
 # ------------------------------------------------------------------ OSM buildings (optional, library/osm/<file>.geojson)
+def _facade_material(base_hex):
+    m = bpy.data.materials.new('facade'); m.use_nodes = True; t = m.node_tree; N = t.nodes; L = t.links; b = N['Principled BSDF']
+    tc = N.new('ShaderNodeTexCoord'); g = N.new('ShaderNodeNewGeometry')
+    # windows: a brick texture in (u along the wall, z) with wide "mortar" = wall, bricks = glass
+    sx = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['Object'], sx.inputs[0])
+    u = N.new('ShaderNodeMath'); u.operation = 'ADD'; L.new(sx.outputs['X'], u.inputs[0]); L.new(sx.outputs['Y'], u.inputs[1])
+    cv = N.new('ShaderNodeCombineXYZ'); L.new(u.outputs[0], cv.inputs['X']); L.new(sx.outputs['Z'], cv.inputs['Y'])
+    br = N.new('ShaderNodeTexBrick'); L.new(cv.outputs[0], br.inputs['Vector']); br.offset = 0.0
+    br.inputs['Scale'].default_value = 0.3; br.inputs['Mortar Size'].default_value = 0.22; br.inputs['Brick Width'].default_value = 1.0; br.inputs['Row Height'].default_value = 1.0
+    br.inputs['Color1'].default_value = lin('#1d2a33'); br.inputs['Color2'].default_value = lin('#2c3b45'); br.inputs['Mortar'].default_value = lin(base_hex)
+    nz = N.new('ShaderNodeSeparateXYZ'); L.new(g.outputs['Normal'], nz.inputs[0])
+    roofk = N.new('ShaderNodeMapRange'); roofk.inputs[1].default_value = 0.6; roofk.inputs[2].default_value = 0.8; L.new(nz.outputs['Z'], roofk.inputs[0])
+    mx = N.new('ShaderNodeMix'); mx.data_type = 'RGBA'; L.new(roofk.outputs[0], mx.inputs['Factor']); L.new(br.outputs['Color'], mx.inputs[6]); mx.inputs[7].default_value = lin('#55534f')
+    L.new(mx.outputs[2], b.inputs['Base Color'])
+    rg = N.new('ShaderNodeMapRange'); rg.inputs[3].default_value = 0.12; rg.inputs[4].default_value = 0.85; L.new(br.outputs['Fac'], rg.inputs[0]); L.new(rg.outputs[0], b.inputs['Roughness'])
+    L.new(add_haze(m, b.outputs[0]), N['Material Output'].inputs[0])
+    return m
+
 def build_osm(o, place):
-    f = o.get('osm'); f = f if isinstance(f, str) else (f or {}).get('file')
-    if not f: return
-    path = f if os.path.exists(f) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f'{f}.geojson')
-    if not os.path.exists(path): log('osm file missing:', path); return
+    path = _osm_file(o)
+    if not path:
+        if o.get('osm'): log('osm file missing:', o.get('osm'))
+        return
     gj = json.load(open(path)); verts, faces = [], []
     for ft in gj.get('features', []):
-        pr = ft.get('properties', {}); g = ft.get('geometry') or {}
+        pr = ft.get('properties', {}) or {}; g = ft.get('geometry') or {}
         if g.get('type') != 'Polygon' or not (pr.get('kind') == 'building' or pr.get('building')): continue
         ring = g['coordinates'][0][:-1]
         if len(ring) < 3: continue
-        pts = [ll2xy(*p) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
+        pts = [ll2xy(*p[:2]) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
         hgt_ = float(pr.get('height') or 0) or float(pr.get('levels') or pr.get('building:levels') or 3) * 3.2
         k = len(verts); n = len(pts)
         verts += [(x, y, base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
@@ -495,7 +523,268 @@ def build_osm(o, place):
         faces.append(tuple(k + n + i for i in range(n)))
     if not faces: return
     me = bpy.data.meshes.new('buildings'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('buildings', me); sc.collection.objects.link(ob)
-    ob.data.materials.append(mat(o.get('buildingColor', '#d9d2c5'), 0.8, 0, 'buildings')); log(f'osm: {len(faces)} building faces')
+    ob.data.materials.append(_facade_material(o.get('buildingColor', '#a89a86'))); log(f'osm: {len(faces)} building faces')
+
+# ------------------------------------------------------------------ A3: street-level "near" ground around the action
+# A fine 1 m patch (cut into the place mesh on its grid lines, so it is watertight) with a quay edge where land meets the
+# sea, procedural PBR ground classes picked from the drape colour (grass / paving / dirt / sand), a promenade along the
+# water, a footpath under every walker path, and props (lamps, benches, bollards, trees, bushes). It fades in below
+# ~150 m camera height, so from above the place still looks exactly like the satellite map.
+NEAR = None; NEAR_FADE = []
+def near_spec():
+    if not places: return None
+    pl = places[0]; nr = pl.get('near', {})
+    if nr is False: return None
+    nr = nr if isinstance(nr, dict) else {}
+    pts = []
+    if nr.get('center'): pts.append(to_xy(nr['center']))
+    else:
+        for o in spec.get('objects', []):
+            if o.get('kind') in ('place', 'terrain', 'water'): continue
+            for p in (o.get('path') or []):
+                if isinstance(p, (list, tuple)) and len(p) >= 2: pts.append(to_xy(p))
+            if o.get('at') and o.get('kind') == 'glb' and not o.get('onWater'): pts.append(to_xy(o['at']))
+    if not pts: return None
+    xs_ = [p[0] for p in pts]; ys_ = [p[1] for p in pts]
+    size = max(nr.get('sizeM', 320), max(xs_) - min(xs_) + 160, max(ys_) - min(ys_) + 160)
+    cx, cy = (max(xs_) + min(xs_)) / 2, (max(ys_) + min(ys_)) / 2
+    return {'x0': cx - size / 2, 'x1': cx + size / 2, 'y0': cy - size / 2, 'y1': cy + size / 2, 'step': nr.get('stepM', 0.75), 'cfg': nr}
+
+def _dist_grid(mask, step):
+    """BFS distance (metres, 8-neighbour approx) from every cell to the nearest True cell"""
+    from collections import deque
+    h, w = mask.shape; d = np.full((h, w), 1e9, np.float32); q = deque()
+    ys_, xs_ = np.nonzero(mask)
+    for y, x in zip(ys_.tolist(), xs_.tolist()): d[y, x] = 0; q.append((y, x))
+    dl = d.tolist()
+    nb = ((0, 1, 1), (0, -1, 1), (1, 0, 1), (-1, 0, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414))
+    while q:
+        y, x = q.popleft(); v = dl[y][x]
+        for dy, dx, c in nb:
+            yy, xx = y + dy, x + dx
+            if 0 <= yy < h and 0 <= xx < w and dl[yy][xx] > v + c: dl[yy][xx] = v + c; q.append((yy, xx))
+    return np.array(dl, np.float32) * step
+
+ROAD_W = {'motorway': 14, 'trunk': 12, 'primary': 10, 'secondary': 9, 'tertiary': 8, 'residential': 6.5, 'unclassified': 6, 'service': 4.5,
+          'living_street': 5, 'pedestrian': 6, 'footway': 2.5, 'path': 2, 'cycleway': 2.5, 'steps': 2.5, 'track': 3}
+FOOT = {'footway', 'path', 'pedestrian', 'cycleway', 'steps', 'track'}
+
+def _osm_file(o):
+    f = o.get('osm'); f = f if isinstance(f, str) else (f or {}).get('file')
+    if not f: return None
+    path = f if os.path.exists(f) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f'{f}.geojson')
+    return path if os.path.exists(path) else None
+
+def _osm_near(o):
+    # roads/footpaths (LineString, `highway`), parks/grass (Polygon, leisure=park|garden, landuse=grass|recreation_ground)
+    path = _osm_file(o); roads, parks = [], []
+    if not path: return roads, parks
+    for ft in json.load(open(path)).get('features', []):
+        pr = ft.get('properties', {}) or {}; g = ft.get('geometry') or {}; hw = pr.get('highway') or (pr.get('kind') if pr.get('kind') in ROAD_W else None)
+        if g.get('type') in ('LineString', 'MultiLineString') and hw:
+            lines = [g['coordinates']] if g['type'] == 'LineString' else g['coordinates']
+            w = float(pr.get('width') or ROAD_W.get(hw, 5))
+            for ln in lines: roads.append(([ll2xy(*p[:2]) for p in ln], w, hw in FOOT))
+        elif g.get('type') == 'Polygon' and (pr.get('leisure') in ('park', 'garden') or pr.get('landuse') in ('grass', 'recreation_ground', 'village_green') or pr.get('kind') == 'park'):
+            parks.append([ll2xy(*p[:2]) for p in g['coordinates'][0]])
+    return roads, parks
+
+def _in_poly(X, Y, poly):
+    ins = np.zeros(X.shape, bool); n = len(poly)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
+        if y1 == y2: continue
+        c_ = ((y1 > Y) != (y2 > Y)) & (X < (x2 - x1) * (Y - y1) / (y2 - y1) + x1); ins ^= c_
+    return ins
+
+def _seg_dist(X, Y, pts):
+    d = np.full(X.shape, 1e9, np.float32)
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        vx, vy = bx - ax, by - ay; L2 = max(vx * vx + vy * vy, 1e-9)
+        t_ = np.clip(((X - ax) * vx + (Y - ay) * vy) / L2, 0, 1)
+        d = np.minimum(d, np.hypot(X - (ax + t_ * vx), Y - (ay + t_ * vy)))
+    return d
+
+def _near_material(drape_im):
+    m = bpy.data.materials.new('near_ground'); m.use_nodes = True; t = m.node_tree; N = t.nodes; L = t.links; b = N['Principled BSDF']
+    ca = N.new('ShaderNodeVertexColor'); ca.layer_name = 'cls'                       # R grass, G paving, B dirt, A sand
+    sp = N.new('ShaderNodeSeparateColor'); L.new(ca.outputs['Color'], sp.inputs[0])
+    tc = N.new('ShaderNodeTexCoord')
+    def noise(scale, detail=4, rough=0.55):
+        n_ = N.new('ShaderNodeTexNoise'); n_.inputs['Scale'].default_value = scale; n_.inputs['Detail'].default_value = detail; n_.inputs['Roughness'].default_value = rough
+        L.new(tc.outputs['Object'], n_.inputs['Vector']); return n_.outputs['Fac']
+    def ramp2(fac, c0, c1):
+        r_ = N.new('ShaderNodeValToRGB'); r_.color_ramp.elements[0].color = lin(c0); r_.color_ramp.elements[1].color = lin(c1)
+        r_.color_ramp.elements[0].position = 0.3; r_.color_ramp.elements[1].position = 0.7; L.new(fac, r_.inputs[0]); return r_.outputs[0]
+    def mixc(f, a_, b_):
+        x_ = N.new('ShaderNodeMix'); x_.data_type = 'RGBA'
+        if isinstance(f, float): x_.inputs['Factor'].default_value = f
+        else: L.new(f, x_.inputs['Factor'])
+        L.new(a_, x_.inputs[6]); L.new(b_, x_.inputs[7]); return x_.outputs[2]
+    grass = mixc(noise(0.08, 2), ramp2(noise(0.9, 6), '#344d1d', '#5a7632'), ramp2(noise(2.5, 3), '#4a6327', '#6f7f3c'))
+    wn = N.new('ShaderNodeMapRange'); wn.inputs[1].default_value = 0.58; wn.inputs[2].default_value = 0.72; wn.inputs[4].default_value = 0.6; L.new(noise(0.05, 4), wn.inputs[0])
+    grass = mixc(wn.outputs[0], grass, ramp2(noise(1.8, 5), '#5f6535', '#7d7a45'))   # worn / dry patches
+    br = N.new('ShaderNodeTexBrick'); br.inputs['Color1'].default_value = lin('#8f8b84'); br.inputs['Color2'].default_value = lin('#7b776f')
+    br.inputs['Mortar'].default_value = lin('#5b5852'); br.inputs['Scale'].default_value = 1.6; br.inputs['Mortar Size'].default_value = 0.012
+    L.new(tc.outputs['Object'], br.inputs['Vector'])
+    pave = mixc(noise(0.15, 3), br.outputs['Color'], ramp2(noise(0.6, 4), '#6f6b64', '#8a857c'))
+    dirt = ramp2(noise(1.2, 6), '#5a4a35', '#7a6648'); sand = ramp2(noise(1.5, 5), '#a8916c', '#c4b089')
+    wall = ramp2(noise(1.0, 6), '#5d5b56', '#7a7770')
+    # weights (normalised by their sum in the mesh data already)
+    pg = N.new('ShaderNodeMath'); pg.operation = 'ADD'; L.new(sp.outputs['Green'], pg.inputs[0])
+    pn = N.new('ShaderNodeMath'); pn.operation = 'MULTIPLY_ADD'; L.new(noise(3.0, 4), pn.inputs[0]); pn.inputs[1].default_value = 0.4; pn.inputs[2].default_value = -0.2
+    L.new(pn.outputs[0], pg.inputs[1])
+    pe = N.new('ShaderNodeMapRange'); pe.inputs[1].default_value = 0.38; pe.inputs[2].default_value = 0.62; L.new(pg.outputs[0], pe.inputs[0])
+    col = mixc(pe.outputs[0], grass, pave); col = mixc(sp.outputs['Blue'], col, dirt); col = mixc(ca.outputs['Alpha'], col, sand)
+    ca2 = N.new('ShaderNodeVertexColor'); ca2.layer_name = 'cls2'; sp2 = N.new('ShaderNodeSeparateColor'); L.new(ca2.outputs['Color'], sp2.inputs[0])
+    asph = mixc(noise(0.3, 3), ramp2(noise(8.0, 6), '#2f3133', '#3c3e40'), ramp2(noise(1.5, 4), '#35373a', '#46484a'))
+    col = mixc(sp2.outputs['Red'], col, asph)
+    geo = N.new('ShaderNodeNewGeometry'); nz_ = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Normal'], nz_.inputs[0])
+    steep = N.new('ShaderNodeMapRange'); steep.inputs[1].default_value = 0.8; steep.inputs[2].default_value = 0.55; L.new(nz_.outputs['Z'], steep.inputs[0])
+    col = mixc(steep.outputs[0], col, wall)
+    # far: the satellite drape (same colour calibration as the place) ; near: PBR ground
+    tex = N.new('ShaderNodeTexImage'); tex.image = drape_im; tex.extension = 'EXTEND'; uvm = N.new('ShaderNodeUVMap'); uvm.uv_map = 'uv'; L.new(uvm.outputs[0], tex.inputs[0])
+    hsv = N.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = 0.8; hsv.inputs['Value'].default_value = 1.06; L.new(tex.outputs[0], hsv.inputs['Color'])
+    fade = N.new('ShaderNodeValue'); fade.outputs[0].default_value = 1.0; NEAR_FADE.append(fade.outputs[0])
+    fin = mixc(fade.outputs[0], hsv.outputs[0], col)
+    L.new(fin, b.inputs['Base Color'])
+    rgh = N.new('ShaderNodeMapRange'); rgh.inputs[3].default_value = 0.95; rgh.inputs[4].default_value = 0.78; L.new(sp.outputs['Green'], rgh.inputs[0]); L.new(rgh.outputs[0], b.inputs['Roughness'])
+    bump = N.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.35; bump.inputs['Distance'].default_value = 0.05
+    bh = N.new('ShaderNodeMath'); bh.operation = 'ADD'; L.new(noise(6.0, 8), bh.inputs[0]); L.new(br.outputs['Fac'], bh.inputs[1]); L.new(bh.outputs[0], bump.inputs['Height'])
+    L.new(bump.outputs['Normal'], b.inputs['Normal'])
+    em = N.new('ShaderNodeEmission'); L.new(fin, em.inputs[0]); mx = N.new('ShaderNodeMixShader'); mx.inputs[0].default_value = 0.5
+    PITCH_MIX.append((mx.inputs[0], 1.0, 0.5))
+    L.new(b.outputs[0], mx.inputs[1]); L.new(em.outputs[0], mx.inputs[2])
+    L.new(add_haze(m, mx.outputs[0]), N['Material Output'].inputs[0])
+    return m
+
+def _linked(src, name, loc, rotz=0.0, scale=1.0):
+    o_ = bpy.data.objects.new(name, src.data); sc.collection.objects.link(o_); o_.location = loc; o_.rotation_euler = (0, 0, rotz); o_.scale = (scale,) * 3; return o_
+def _proto(name, build):
+    """build one mesh object (joined), hidden from render, used as linked-duplicate data"""
+    before = set(bpy.data.objects); build(); parts = [x for x in bpy.data.objects if x not in before]
+    bpy.ops.object.select_all(action='DESELECT')
+    for p_ in parts: p_.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    if len(parts) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; ob.name = name; ob.hide_render = True; ob.hide_viewport = True; return ob
+def _cyl(r, h, z, col, rough=0.6, metal=0.0):
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=(0, 0, z), vertices=12); bpy.context.active_object.data.materials.append(mat(col, rough, metal))
+def _box(sx, sy, sz, x, y, z, col, rough=0.7):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z)); ob = bpy.context.active_object; ob.scale = (sx, sy, sz); bpy.ops.object.transform_apply(scale=True); ob.data.materials.append(mat(col, rough))
+
+def build_near():
+    N_ = NEAR; g = N_['grid']; c = N_['ctx']; cfg = N_['cfg']
+    xs, ys, Zc = g['xs'], g['ys'], g['Z']; i0, i1, j0, j1 = g['i0'], g['i1'], g['j0'], g['j1']
+    dxc = xs[1] - xs[0]; m = max(2, int(round(dxc / N_['step']))); nxp, nyp = (i1 - i0) * m, (j1 - j0) * m
+    px_ = np.linspace(xs[i0], xs[i1], nxp + 1); py_ = np.linspace(ys[j0], ys[j1], nyp + 1); X, Y = np.meshgrid(px_, py_)
+    step = (xs[i1] - xs[i0]) / nxp
+    # coarse surface of the place mesh (bilinear on its grid = exact on the patch border -> watertight)
+    gi = (X - xs[0]) / dxc; gj = (Y - ys[0]) / (ys[1] - ys[0]); Zco = bilinear(Zc.astype(np.float32), gi, gj)
+    MX = X / K0 + MX0; MY = Y / K0 + MY0
+    hx, hy = merc_to_px(MX, MY, c['zd'], c['dtx'], c['dty']); Zf = bilinear(c['hgt'].astype(np.float32), hx, hy) * c['exag'] - c['lower']
+    ux, uy = merc_to_px(MX, MY, c['zs'], c['stx'], c['sty']); fx, fy = ux - c['cx0'], uy - c['cy0']
+    wv = bilinear(c['water'], fx, fy); rgb = bilinear(c['rgb'], fx, fy)
+    water = wv > 0.5
+    Zf = box_blur(Zf.astype(np.float32), 2)
+    quay = cfg.get('quayM', 1.6)
+    Zf = np.where(water, WATER_LEVEL - 2.5, np.maximum(Zf, WATER_LEVEL + quay))
+    dwat = _dist_grid(water, step) if water.any() else np.full(X.shape, 1e9, np.float32)
+    bd = np.minimum.reduce([X - xs[i0], xs[i1] - X, Y - ys[j0], ys[j1] - Y])
+    feather = np.clip(bd / cfg.get('featherM', 30.0), 0, 1); feather = feather * feather * (3 - 2 * feather)
+    Z = Zco + (Zf - Zco) * feather + 0.02 * feather
+    # ground classes from the drape colour (blurred), then promenade + footpaths on top
+    r_, g_, b_ = rgb[..., 0], rgb[..., 1], rgb[..., 2]; l_ = 0.299 * r_ + 0.587 * g_ + 0.114 * b_
+    mxc, mnc = np.maximum(np.maximum(r_, g_), b_), np.minimum(np.minimum(r_, g_), b_); sat = (mxc - mnc) / np.maximum(mxc, 1e-3)
+    wg = np.clip((g_ - np.maximum(r_, b_)) * 12, 0, 1) * np.clip((sat - 0.08) * 8, 0, 1)
+    wp = np.clip((0.16 - sat) * 10, 0, 1) * np.clip((l_ - 0.18) * 8, 0, 1)
+    wd = np.clip((r_ - g_) * 10, 0, 1) * (1 - wg)
+    ws = np.clip((l_ - 0.5) * 6, 0, 1) * np.clip((r_ - b_) * 8, 0, 1) * np.clip(1 - dwat / 25, 0, 1)
+    W4 = np.stack([wg + 0.05, wp, wd, ws], -1).astype(np.float32)
+    for k_ in range(4): W4[..., k_] = box_blur(W4[..., k_], 3)
+    prom = cfg.get('promenadeM', 7.0)
+    pv = np.clip((prom - dwat) / 1.5, 0, 1) * (~water)
+    paths = []
+    for o in spec.get('objects', []):
+        if o.get('path') and not o.get('onWater') and o.get('kind') == 'glb':
+            pp = [to_xy(p) for p in o['path'] if isinstance(p, (list, tuple))]
+            if len(pp) >= 2: paths.append(pp)
+    pw = cfg.get('pathM', 2.6) / 2
+    for pp in paths: pv = np.maximum(pv, np.clip((pw - _seg_dist(X, Y, pp)) / 0.6, 0, 1))
+    # OSM (optional): parks -> grass, footways -> raised paving strips, roads -> asphalt
+    roads, parks = _osm_near(places[0]); asph = np.zeros(X.shape, np.float32); kerb = np.zeros(X.shape, np.float32)
+    for pk in parks: W4[..., 0] += 2.0 * _in_poly(X, Y, pk)
+    for pts_, w_, foot in roads:
+        if len(pts_) < 2: continue
+        k_ = np.clip((w_ / 2 - _seg_dist(X, Y, pts_)) / 0.3, 0, 1) * (~water)
+        if foot: pv = np.maximum(pv, k_); kerb = np.maximum(kerb, k_)
+        else: asph = np.maximum(asph, k_)
+    if roads or parks: log(f'near osm: {len(roads)} road/path lines, {len(parks)} parks')
+    pv = pv * (1 - asph)
+    Z = Z + 0.12 * kerb * feather
+    W4 = W4 * (1 - pv[..., None]); W4[..., 1] += pv
+    W4 = W4 / np.maximum(W4.sum(-1, keepdims=True), 1e-4)
+    # mesh
+    verts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)
+    idx = np.arange((nxp + 1) * (nyp + 1)).reshape(nyp + 1, nxp + 1)
+    q = np.stack([idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, 1:].ravel(), idx[1:, :-1].ravel()], 1)
+    me = bpy.data.meshes.new('near'); me.vertices.add(len(verts)); me.vertices.foreach_set('co', verts.astype(np.float32).ravel())
+    me.loops.add(len(q) * 4); me.polygons.add(len(q))
+    me.loops.foreach_set('vertex_index', q.astype(np.int32).ravel())
+    me.polygons.foreach_set('loop_start', (np.arange(len(q)) * 4).astype(np.int32)); me.polygons.foreach_set('loop_total', np.full(len(q), 4, np.int32))
+    me.update(calc_edges=True); me.validate(); me.polygons.foreach_set('use_smooth', np.ones(len(q), bool))
+    U = (ux - c['cx0'] + 0.5) / c['Dw']; V = 1 - (uy - c['cy0'] + 0.5) / c['Dh']
+    uvl = me.uv_layers.new(name='uv'); uvl.data.foreach_set('uv', np.stack([U.ravel(), V.ravel()], 1)[q.ravel()].astype(np.float32).ravel())
+    ca = me.color_attributes.new('cls', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', W4.reshape(-1, 4).ravel())
+    c2 = np.zeros(X.shape + (4,), np.float32); c2[..., 0] = asph; c2[..., 3] = 1
+    ca2 = me.color_attributes.new('cls2', 'FLOAT_COLOR', 'POINT'); ca2.data.foreach_set('color', c2.reshape(-1, 4).ravel())
+    ob = bpy.data.objects.new('near', me); sc.collection.objects.link(ob); ob.data.materials.append(_near_material(c['drape_im']))
+    GROUND.append(ob)
+    N_['X'], N_['Y'], N_['Z'], N_['step'] = X, Y, Z, step
+    log(f'near ground: {nxp}x{nyp} cells ({step:.2f} m) over {xs[i1] - xs[i0]:.0f}x{ys[j1] - ys[j0]:.0f} m, water {water.mean() * 100:.0f}%, {len(paths)} footpath(s)')
+    if cfg.get('props', True) is False: return
+    rnd = np.random.default_rng(cfg.get('seed', 7))
+    zat = lambda x, y: float(bilinear(Z.astype(np.float32), np.array((x - px_[0]) / step), np.array((y - py_[0]) / step)))
+    gy_, gx_ = np.gradient(dwat)
+    def pick(mask, spacing, maxn, avoid=()):
+        cand = np.argwhere(mask); rnd.shuffle(cand); out = []
+        for (yy, xx) in cand[:20000]:
+            x_, y_ = X[yy, xx], Y[yy, xx]
+            if any((x_ - a) ** 2 + (y_ - b2) ** 2 < spacing ** 2 for a, b2, *_ in out): continue
+            if any((x_ - a) ** 2 + (y_ - b2) ** 2 < 4.0 ** 2 for a, b2, *_ in avoid): continue
+            out.append((x_, y_, math.atan2(-gy_[yy, xx], -gx_[yy, xx])))
+            if len(out) >= maxn: break
+        return out
+    inner = feather > 0.99
+    onpath = np.zeros(X.shape, bool)
+    for pp in paths: onpath |= _seg_dist(X, Y, pp) < pw + 1.0
+    lamp_p = _proto('p_lamp', lambda: (_cyl(0.07, 4.2, 2.1, '#2e3136', 0.4, 0.8), _box(0.5, 0.16, 0.12, 0.22, 0, 4.15, '#2e3136', 0.4), _box(0.34, 0.14, 0.04, 0.3, 0, 4.07, '#f2ead2', 0.2)))
+    bench_p = _proto('p_bench', lambda: (_box(1.7, 0.42, 0.06, 0, 0, 0.46, '#7a5536', 0.8), _box(1.7, 0.06, 0.38, 0, 0.2, 0.72, '#7a5536', 0.8),
+                                           _box(0.06, 0.4, 0.44, -0.75, 0, 0.22, '#2e3136', 0.4), _box(0.06, 0.4, 0.44, 0.75, 0, 0.22, '#2e3136', 0.4)))
+    boll_p = _proto('p_bollard', lambda: _cyl(0.13, 0.6, 0.3, '#2b2b2e', 0.5, 0.6))
+    def tree_build():
+        _cyl(0.18, 3.2, 1.6, '#5a4130', 0.9)
+        for i, (r2, z2) in enumerate(((2.2, 3.8), (1.8, 5.0), (1.2, 6.0))):
+            bpy.ops.mesh.primitive_ico_sphere_add(radius=r2, subdivisions=2, location=(0.2 * i, -0.15 * i, z2)); s2 = bpy.context.active_object; s2.scale = (1, 1, 0.8)
+            bpy.ops.object.transform_apply(scale=True); s2.data.materials.append(mat(['#2f5a26', '#3b6a2c', '#4a7a34'][i], 0.85))
+    tree_p = _proto('p_tree', tree_build)
+    def bush_build():
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=0.7, subdivisions=2, location=(0, 0, 0.35)); s2 = bpy.context.active_object; s2.scale = (1, 1, 0.6)
+        bpy.ops.object.transform_apply(scale=True); s2.data.materials.append(mat('#35562a', 0.9))
+    bush_p = _proto('p_bush', bush_build)
+    land = ~water
+    lamps = pick(land & inner & (dwat > 3.0) & (dwat < 4.2) & ~onpath, cfg.get('lampSpacingM', 18), 40)
+    benches = pick(land & inner & (dwat > 2.4) & (dwat < 3.2) & ~onpath, cfg.get('benchSpacingM', 28), 20, lamps)
+    bolls = pick(land & inner & (dwat > 0.5) & (dwat < 0.9), cfg.get('bollardSpacingM', 7), 120)
+    grassy = W4[..., 0] > 0.55
+    trees = pick(land & inner & grassy & (dwat > 14) & ~onpath, cfg.get('treeSpacingM', 13), cfg.get('trees', 40), lamps + benches)
+    bushes = pick(land & inner & grassy & (dwat > 8) & ~onpath, 4.5, cfg.get('bushes', 220), trees)
+    for x_, y_, a_ in lamps: _linked(lamp_p, 'lamp', (x_, y_, zat(x_, y_)), a_ + math.pi)
+    for x_, y_, a_ in benches: _linked(bench_p, 'bench', (x_, y_, zat(x_, y_)), a_ + math.pi / 2)
+    for x_, y_, a_ in bolls: _linked(boll_p, 'bollard', (x_, y_, zat(x_, y_)))
+    for x_, y_, a_ in trees: _linked(tree_p, 'tree', (x_, y_, zat(x_, y_) - 0.1), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.8, 1.25)))
+    for x_, y_, a_ in bushes: _linked(bush_p, 'bush', (x_, y_, zat(x_, y_) - 0.05), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.6, 1.4)))
+    log(f'near props: {len(lamps)} lamps, {len(benches)} benches, {len(bolls)} bollards, {len(trees)} trees, {len(bushes)} bushes')
 
 # ------------------------------------------------------------------ ground height (raycast down on the terrain meshes)
 _bvh = []
@@ -747,7 +1036,9 @@ def add_simple(o):
 objs = spec.get('objects', [])
 for o in objs:
     if o.get('kind') == 'place':
+        if NEAR is None and o is places[0]: NEAR = near_spec()
         build_place(o)
+        if NEAR is not None and 'grid' in NEAR and 'X' not in NEAR: build_near()
         if o.get('surround', True):   # lower-res ring 3x the size so tilted views don't end at the bbox edge
             # bbox + zooms come from place.mjs (3x the place AND every map camera key's view, tiles downloaded)
             bb = o['bbox']; cw, ch = bb[2] - bb[0], bb[3] - bb[1]
@@ -967,7 +1258,7 @@ for f in range(1, nframes + 1):
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
-    CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))))
+    CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
 for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
     for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
 
@@ -991,8 +1282,11 @@ for f in (FLIST or range(fa, fb + 1)):
         kn = 0.35 + 0.65 * smooth(min(1.0, max(0.0, (CAM_STATE[f][0] - 40) / 400)))   # close to the ground: real shading wins
         for sock, v0, v1 in PITCH_MIX: sock.default_value = (v0 + (v1 - v0) * kp) * kn
         for sock, v0, v1 in PITCH_ONLY: sock.default_value = v0 + (v1 - v0) * kp
+    if NEAR_FADE and f in CAM_STATE:   # A3: street-level ground fades in below ~150 m camera height
+        hc = CAM_STATE[f][4] - ground_z(CAM_STATE[f][2], CAM_STATE[f][3], 0.0)
+        for s_ in NEAR_FADE: s_.default_value = 1.0 - smooth((hc - 150.0) / 150.0)
     if HAZE_NODES and f in CAM_STATE:
-        d_, pd_ = CAM_STATE[f]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
+        d_, pd_ = CAM_STATE[f][:2]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
         for mr in HAZE_NODES:
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 14000))
             mr.inputs[4].default_value = HZ.get('strength', 0.55) * k_
