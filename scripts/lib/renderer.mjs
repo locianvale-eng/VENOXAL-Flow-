@@ -111,7 +111,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         let f = it.src ?? it.url; if (it.library) { const li = lib.get(it.library); if (!li) throw new Error(`fx card: library item "${it.library}" not found`); f = lib.filePath(li); }
         if (!f) throw new Error('fx card needs src, url or library');
         const { src, library, url, ...r2 } = it;
-        if (/\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)) return { ...r2, urls: cardVideoFrames(f, it.fps ?? 12).map(serve), fps: it.fps ?? 12 };
+        if (/\.(mp4|mov|webm|mkv)$/i.test(f) && fs.existsSync(f)) { const cf = Math.min(30, Math.max(1, Math.round(it.fps ?? 24))); return { ...r2, urls: cardVideoFrames(f, cf).map(serve), fps: cf }; }
         return { ...r2, url: serve(f) };
       }) };
     }
