@@ -447,7 +447,8 @@ def build_place(o, name='place', lower=0.0, segs=None):
     t.links.new(add_haze(m, mix.outputs[0]), t.nodes['Material Output'].inputs[0])
     ob.data.materials.append(m)
     GROUND.append(ob)
-    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob, 'cls': np.stack([veg, urb], -1)}
+    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob, 'cls': np.stack([veg, urb], -1),
+            'hd': hd.astype(np.float32), 'water': water, 'map': (zs, stx, sty, cx0, cy0, Dw, Dh)}
     INFOS[name] = info
     if place_info is None: place_info = info
     log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
@@ -686,7 +687,7 @@ def build_osm(o, place):
         faces.append(tuple(k + n + i for i in range(n)))
     if not faces: return
     me = bpy.data.meshes.new('buildings'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('buildings', me); sc.collection.objects.link(ob)
-    ob.data.materials.append(mat(o.get('buildingColor', '#d9d2c5'), 0.8, 0, 'buildings')); log(f'osm: {len(faces)} building faces')
+    ob.data.materials.append(mat(o.get('buildingColor', '#d9d2c5'), 0.8, 0, 'buildings')); OSM_BUILDINGS[0] = True; log(f'osm: {len(faces)} building faces')
 
 # ------------------------------------------------------------------ ground height (raycast down on the terrain meshes)
 _bvh = []
@@ -941,6 +942,264 @@ def add_simple(o):
     if not prim: log('unknown kind', k); return None
     prim(); ob = bpy.context.active_object; ob.data.materials.append(mat(col or '#cccccc', o.get('rough', 0.5), o.get('metal', 0))); ob.scale = (sc_,) * 3; ob.location = P(pos); return ob
 
+
+# ------------------------------------------------------------------ A3: street-level waterfront (procedural, works without OSM)
+def _chamfer(blocked, cell=1.0):
+    """distance (m) from every free cell to the nearest blocked cell; blocked = bool array"""
+    h, w = blocked.shape; INF = 1e6; d = np.where(blocked, 0.0, INF).astype(np.float32)
+    for y in range(h):
+        row = d[y]; up = d[y - 1] if y else None
+        for x in range(w):
+            v = row[x]
+            if v == 0: continue
+            if x: v = min(v, row[x - 1] + 1)
+            if up is not None:
+                v = min(v, up[x] + 1)
+                if x: v = min(v, up[x - 1] + 1.4142)
+                if x < w - 1: v = min(v, up[x + 1] + 1.4142)
+            row[x] = v
+    for y in range(h - 1, -1, -1):
+        row = d[y]; dn = d[y + 1] if y < h - 1 else None
+        for x in range(w - 1, -1, -1):
+            v = row[x]
+            if v == 0: continue
+            if x < w - 1: v = min(v, row[x + 1] + 1)
+            if dn is not None:
+                v = min(v, dn[x] + 1)
+                if x < w - 1: v = min(v, dn[x + 1] + 1.4142)
+                if x: v = min(v, dn[x - 1] + 1.4142)
+            row[x] = v
+    return np.minimum(d, 1e4) * cell
+def _vnoise(h, w, scale, seed):
+    """cheap smooth value noise 0..1"""
+    r = np.random.RandomState(seed); gh, gw = max(2, int(h / scale) + 2), max(2, int(w / scale) + 2); g = r.rand(gh, gw).astype(np.float32)
+    ys_, xs_ = np.meshgrid(np.arange(h) / scale, np.arange(w) / scale, indexing='ij'); return bilinear(g, xs_, ys_)
+def _dist_to_polyline(X, Y, pts):
+    d = np.full(X.shape, 1e9, np.float32)
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        vx, vy = bx - ax, by - ay; L2 = max(1e-6, vx * vx + vy * vy); t = np.clip(((X - ax) * vx + (Y - ay) * vy) / L2, 0, 1)
+        d = np.minimum(d, np.hypot(X - (ax + t * vx), Y - (ay + t * vy)))
+    return d
+
+FACADES = None
+def facade_material():
+    """one shared building material: wall colour per object (Object Info random), window grid from object-space coordinates, glass, roof by normal"""
+    global FACADES
+    if FACADES: return FACADES
+    m = bpy.data.materials.new('facade'); m.use_nodes = True; t = m.node_tree; t.nodes.clear()
+    out = t.nodes.new('ShaderNodeOutputMaterial'); oi = t.nodes.new('ShaderNodeObjectInfo'); tc = t.nodes.new('ShaderNodeTexCoord'); geo = t.nodes.new('ShaderNodeNewGeometry')
+    sep = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(tc.outputs['Object'], sep.inputs[0])
+    u = _mm(t, 'ADD', sep.outputs['X'], sep.outputs['Y']); v = sep.outputs['Z']
+    fu = _mm(t, 'FRACT', _mm(t, 'DIVIDE', u, 2.7)); fv = _mm(t, 'FRACT', _mm(t, 'DIVIDE', v, 3.1))
+    inw = lambda f, a, b_: _mm(t, 'MULTIPLY', _mm(t, 'GREATER_THAN', f, a), _mm(t, 'LESS_THAN', f, b_))
+    win = _mm(t, 'MULTIPLY', inw(fu, 0.27, 0.73), inw(fv, 0.32, 0.78)); win = _mm(t, 'MULTIPLY', win, _mm(t, 'GREATER_THAN', v, 0.2))
+    nz = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Normal'], nz.inputs[0])
+    wall_side = _mm(t, 'LESS_THAN', _mm(t, 'ABSOLUTE', nz.outputs['Z']), 0.5)
+    win = _mm(t, 'MULTIPLY', win, wall_side)
+    pal = t.nodes.new('ShaderNodeValToRGB'); pal.color_ramp.interpolation = 'CONSTANT'
+    cols = ['#cfc7b8', '#b9a48c', '#a9b2b8', '#9c5f4c', '#d8d3c6', '#8d9098']
+    pal.color_ramp.elements[0].color = lin(cols[0]); pal.color_ramp.elements[0].position = 0.0
+    for i_, c_ in enumerate(cols[1:], 1):
+        e_ = pal.color_ramp.elements.new(i_ / len(cols)); e_.color = lin(c_)
+    t.links.new(oi.outputs['Random'], pal.inputs[0])
+    wallb = t.nodes.new('ShaderNodeBsdfPrincipled'); wallb.inputs['Roughness'].default_value = 0.85; t.links.new(pal.outputs[0], wallb.inputs['Base Color'])
+    roof = t.nodes.new('ShaderNodeBsdfPrincipled'); roof.inputs['Base Color'].default_value = lin('#5d5b57'); roof.inputs['Roughness'].default_value = 0.95
+    glass = t.nodes.new('ShaderNodeBsdfPrincipled'); glass.inputs['Base Color'].default_value = lin('#34495a'); glass.inputs['Roughness'].default_value = 0.05
+    try: glass.inputs['Specular IOR Level'].default_value = 0.9
+    except Exception: pass
+    m1 = t.nodes.new('ShaderNodeMixShader'); t.links.new(win, m1.inputs[0]); t.links.new(wallb.outputs[0], m1.inputs[1]); t.links.new(glass.outputs[0], m1.inputs[2])
+    m2 = t.nodes.new('ShaderNodeMixShader'); t.links.new(_mm(t, 'GREATER_THAN', nz.outputs['Z'], 0.7), m2.inputs[0]); t.links.new(m1.outputs[0], m2.inputs[1]); t.links.new(roof.outputs[0], m2.inputs[2])
+    t.links.new(add_haze(m, m2.outputs[0]), out.inputs[0])
+    FACADES = m; return m
+
+def _shared_mesh(name, parts):
+    """parts: list of (kind, dims, loc, matIndex) -> one mesh via bmesh; kinds: box (sx,sy,sz), cyl (r,h)"""
+    import bmesh
+    bm = bmesh.new()
+    for kind, dims, loc, mi in parts:
+        if kind == 'box':
+            vs = bmesh.ops.create_cube(bm, size=1.0)['verts']
+            for v_ in vs: v_.co.x *= dims[0]; v_.co.y *= dims[1]; v_.co.z *= dims[2]
+        else:
+            vs = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=10, radius1=dims[0], radius2=dims[0], depth=dims[1])['verts']
+        for v_ in vs: v_.co += Vector(loc)
+        for f_ in {f for v_ in vs for f in v_.link_faces}: f_.material_index = mi
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); return me
+def build_waterfront(o, info, center_xy, path_xy):
+    """Close-range ground that does not depend on OSM: raised concrete quay + paved promenade along the shore (distance field from the
+    satellite/DEM water mask, ~1 m accuracy), a footpath along the character path, bollards / lamps / benches, and low-rise buildings on
+    built-up pixels. Everything is a thin overlay on the terrain (ray-cast heights) so it follows the real relief."""
+    wf = o.get('waterfront', True)
+    if wf is False or info is None or 'hd' not in info: return
+    wf = {} if wf is True else wf
+    S = float(wf.get('sizeM', 300.0)); NT = int(wf.get('texRes', 1536)); cx, cy = center_xy; rs = np.random.RandomState(int(wf.get('seed', 11)))
+    zs_, stx, sty, pcx0, pcy0, Dw, Dh = info['map']
+    def sample(arr, X, Y):
+        px_, py_ = merc_to_px(X / K0 + MX0, Y / K0 + MY0, zs_, stx, sty); return bilinear(arr, px_ - pcx0, py_ - pcy0)
+    # --- distance fields on a 1 m grid
+    NG = int(S); gx = np.linspace(cx - S / 2, cx + S / 2, NG); gy = np.linspace(cy + S / 2, cy - S / 2, NG); GX, GY = np.meshgrid(gx, gy)
+    wsm = sample(box_blur(info['water'].astype(np.float32), 1), GX, GY)
+    for _ in range(2): wsm = box_blur(wsm, 6)            # the drape mask is stair-stepped at ~13 m/px: smooth the coast contour (+-12 m)
+    wet = wsm > 0.5
+    has_water = bool(wet.any())
+    cell = S / (NG - 1)
+    sd_land = _chamfer(wet, cell) if has_water else np.full((NG, NG), 999.0, np.float32)      # land cell -> metres to water
+    for _ in range(2): sd_land = box_blur(sd_land, 2)
+    sd_land = np.where(wet, 0.0, sd_land)
+    dpath = _dist_to_polyline(GX, GY, path_xy) if len(path_xy) > 1 else np.full((NG, NG), 999.0, np.float32)
+    # --- overlay mask texture (RGBA = quay, promenade, footpath, alpha = any)
+    xt = np.linspace(cx - S / 2, cx + S / 2, NT); yt = np.linspace(cy + S / 2, cy - S / 2, NT); TX, TY = np.meshgrid(xt, yt)
+    up = lambda a: bilinear(a, (TX - (cx - S / 2)) / cell, ((cy + S / 2) - TY) / cell)
+    sdt = up(sd_land); dpt = up(dpath); wett = up(wet.astype(np.float32))
+    nz_ = _vnoise(NT, NT, NT / 40.0, 3) * 2 - 1; sdt = sdt + nz_ * 0.35
+    qw, pw, fw = float(wf.get('quayWidthM', 4.0)), float(wf.get('promenadeM', 7.0)), float(wf.get('pathWidthM', 2.6))
+    sst_ = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
+    rw = float(wf.get('roadWidthM', 7.0)); r0 = qw + pw * 1.25 + 1.0
+    land_ok = sst_(0.0, 0.25, sdt) if has_water else np.zeros_like(sdt)
+    quay = land_ok * (1 - sst_(qw - 0.15, qw + 0.15, sdt))
+    along = _vnoise(NT, NT, NT / 18.0, 9)                         # patchy promenade width so it does not look ruled
+    prom = sst_(qw - 0.1, qw + 0.2, sdt) * (1 - sst_(r0 - 0.4, r0 - 0.1, sdt)) * (1 if has_water else 0)
+    fpath = 1 - sst_(fw / 2 - 0.25, fw / 2 + 0.25, dpt + _vnoise(NT, NT, NT / 60.0, 4) * 0.25) if len(path_xy) > 1 else np.zeros_like(sdt)
+    fpath = fpath * (1 - wett)
+    # waterfront street behind the promenade (asphalt, centre line, pavement on the building side)
+    road = (sst_(r0 - 0.3, r0 + 0.3, sdt) * (1 - sst_(r0 + rw - 0.3, r0 + rw + 0.3, sdt))) * (1 if (has_water and wf.get('road', True) is not False) else 0)
+    line = road * (1 - sst_(0.08, 0.22, np.abs(sdt - (r0 + rw / 2)))) * (np.mod((TX + TY) * 0.32, 1.0) < 0.55)
+    side = sst_(r0 + rw - 0.2, r0 + rw + 0.2, sdt) * (1 - sst_(r0 + rw + 2.6 - 0.2, r0 + rw + 2.6 + 0.2, sdt)) * (1 if road.any() else 0)
+    road = road * (1 - fpath); line = line * (1 - fpath); side = side * (1 - fpath)
+    lw_ = float(wf.get('groundWidthM', 22.0)); en_ = _vnoise(NT, NT, NT / 25.0, 6) * 2 - 1
+    lawn = (sst_(r0 + rw + 2.2, r0 + rw + 3.0, sdt) * (1 - sst_(r0 + rw + 2.6 + lw_ * 0.6, r0 + rw + 2.6 + lw_, sdt + en_ * 4.0))) * (1 if has_water else 0)
+    lawn = np.maximum(lawn, fpath * 0.0) * (1 - fpath)
+    alpha = np.clip(np.maximum.reduce([quay, prom, fpath, road, side, lawn * 0.97]), 0, 1)
+    mask = np.stack([quay, prom, fpath, road], -1).astype(np.float32)
+    mask2 = np.stack([line, side, lawn, alpha], -1).astype(np.float32)
+    mf = os.path.join(CACHE, f'wf_{hashlib.sha1(json.dumps(['v3', S, NT, cx, cy, qw, pw, fw, path_xy, wf.get('roadWidthM', 7.0), wf.get('road', True)]).encode()).hexdigest()[:10]}.png')
+    mf2 = mf.replace('.png', '_b.png')
+    if not os.path.exists(mf): np_image('wfmask', mask, 'Non-Color', mf)
+    if not os.path.exists(mf2): np_image('wfmask2', mask2, 'Non-Color', mf2)
+    mim = bpy.data.images.load(mf); mim.colorspace_settings.name = 'Non-Color'; mim.alpha_mode = 'CHANNEL_PACKED'
+    mim2 = bpy.data.images.load(mf2); mim2.colorspace_settings.name = 'Non-Color'; mim2.alpha_mode = 'CHANNEL_PACKED'
+    # --- overlay mesh: 2 m grid following the terrain
+    M = int(S / 1.0) + 1; ox = np.linspace(cx - S / 2, cx + S / 2, M); oy = np.linspace(cy - S / 2, cy + S / 2, M); OX, OY = np.meshgrid(ox, oy)
+    QH = float(wf.get('quayHeightM', 0.9))
+    verts, faces, uvs = [], [], []
+    # signed distance to the (smoothed) shore: + on land, - in the water; the quay slab is raised over [-1.2 m, qw+0.5 m] so no water shows through
+    sd_in = _chamfer(~wet, cell) if has_water else np.zeros((NG, NG), np.float32)
+    for _ in range(2): sd_in = box_blur(sd_in, 2)
+    sgn = np.where(wet, -sd_in, sd_land).astype(np.float32)
+    sg = bilinear(sgn, (OX - (cx - S / 2)) / cell, ((cy + S / 2) - OY) / cell)
+    rq = (sst_(-1.2, 0.2, sg) * (1 - sst_(r0 + rw + 4.0, r0 + rw + 12.0, sg))) if has_water else np.zeros_like(sg)
+    rb = sst_(-1.2, 0.2, sg) * (1 - sst_(r0 + rw + 2.6 + lw_ + 2.0, r0 + rw + 2.6 + lw_ + 10.0, sg)) if has_water else np.zeros_like(sg)
+    zz = np.zeros((M, M), np.float32)
+    for j in range(M):
+        for i in range(M):
+            g = ground_z(float(OX[j, i]), float(OY[j, i])); r_ = float(rq[j, i]); zz[j, i] = g + 0.045 + (max(g, 0.3) - g) * float(rb[j, i]) + (max(g, QH) - max(g, 0.3)) * r_
+    for j in range(M):
+        for i in range(M): verts.append((float(OX[j, i]), float(OY[j, i]), float(zz[j, i])))
+    for j in range(M - 1):
+        for i in range(M - 1): a_ = j * M + i; faces.append((a_, a_ + 1, a_ + M + 1, a_ + M))
+    me = bpy.data.meshes.new('waterfront'); me.from_pydata(verts, [], faces); me.update()
+    uv = me.uv_layers.new(name='UV'); 
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index; uv.data[li].uv = ((verts[vi][0] - (cx - S / 2)) / S, (verts[vi][1] - (cy - S / 2)) / S)
+    for p_ in me.polygons: p_.use_smooth = True
+    ob = bpy.data.objects.new('waterfront', me); sc.collection.objects.link(ob); GROUND.append(ob); _bvh.clear()
+    # --- material
+    m = bpy.data.materials.new('waterfront'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
+    tc = t.nodes.new('ShaderNodeTexCoord'); mt = t.nodes.new('ShaderNodeTexImage'); mt.image = mim; mt.extension = 'CLIP'; mt.interpolation = 'Linear'; t.links.new(tc.outputs['UV'], mt.inputs[0])
+    sp = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(mt.outputs['Color'], sp.inputs[0])
+    mt2 = t.nodes.new('ShaderNodeTexImage'); mt2.image = mim2; mt2.extension = 'CLIP'; mt2.interpolation = 'Linear'; t.links.new(tc.outputs['UV'], mt2.inputs[0])
+    sp2 = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(mt2.outputs['Color'], sp2.inputs[0])
+    def brick(scale_w, scale_h, c1, c2, mortar, msize=0.02):
+        bk = t.nodes.new('ShaderNodeTexBrick'); bk.inputs['Color1'].default_value = lin(c1); bk.inputs['Color2'].default_value = lin(c2); bk.inputs['Mortar'].default_value = lin(mortar)
+        bk.inputs['Scale'].default_value = 1.0; bk.inputs['Mortar Size'].default_value = msize; bk.inputs['Mortar Smooth'].default_value = 0.1; bk.inputs['Bias'].default_value = 0.0
+        bk.inputs['Brick Width'].default_value = scale_w; bk.inputs['Row Height'].default_value = scale_h; bk.offset = 0.5; bk.offset_frequency = 2
+        t.links.new(tc.outputs['Object'], bk.inputs['Vector']); return bk
+    slab = brick(2.4, 1.2, '#a8a69f', '#9a9890', '#5f5e59', 0.012)
+    pave = brick(0.5, 0.25, '#8e7b69', '#a08a76', '#6c645c', 0.02)
+    gnoise = t.nodes.new('ShaderNodeTexNoise'); gnoise.inputs['Scale'].default_value = 6.0; gnoise.inputs['Detail'].default_value = 8; t.links.new(tc.outputs['Object'], gnoise.inputs['Vector'])
+    fnoise = t.nodes.new('ShaderNodeTexNoise'); fnoise.inputs['Scale'].default_value = 60.0; fnoise.inputs['Detail'].default_value = 6; t.links.new(tc.outputs['Object'], fnoise.inputs['Vector'])
+    stain = _mm(t, 'ADD', 0.75, _mm(t, 'MULTIPLY', gnoise.outputs['Fac'], 0.5))                        # concrete staining
+    def mixc(f, a_, b_):
+        mx_ = t.nodes.new('ShaderNodeMix'); mx_.data_type = 'RGBA'; t.links.new(f, mx_.inputs['Factor']); t.links.new(a_, mx_.inputs['A']); t.links.new(b_, mx_.inputs['B']); return mx_.outputs['Result']
+    def tintc(col, f):
+        mx_ = t.nodes.new('ShaderNodeMix'); mx_.data_type = 'RGBA'; mx_.blend_type = 'MULTIPLY'; mx_.inputs['Factor'].default_value = 1.0; t.links.new(col, mx_.inputs['A'])
+        cb = t.nodes.new('ShaderNodeCombineColor'); [t.links.new(f, cb.inputs[i_]) for i_ in range(3)]; t.links.new(cb.outputs[0], mx_.inputs['B']); return mx_.outputs['Result']
+    c_quay = tintc(slab.outputs['Color'], stain)
+    c_prom = tintc(pave.outputs['Color'], _mm(t, 'ADD', 0.8, _mm(t, 'MULTIPLY', fnoise.outputs['Fac'], 0.35)))
+    gr = t.nodes.new('ShaderNodeValToRGB'); gr.color_ramp.elements[0].color = lin('#5f5a50'); gr.color_ramp.elements[1].color = lin('#9a9283'); t.links.new(fnoise.outputs['Fac'], gr.inputs[0])
+    col = mixc(sp.outputs['Green'], c_quay, c_prom)
+    col = mixc(sp.outputs['Blue'], col, gr.outputs[0])
+    asph = t.nodes.new('ShaderNodeValToRGB'); asph.color_ramp.elements[0].color = lin('#2d2e31'); asph.color_ramp.elements[1].color = lin('#4a4a4d'); t.links.new(fnoise.outputs['Fac'], asph.inputs[0])
+    col = mixc(mt.outputs['Alpha'], col, asph.outputs[0])                                    # road (alpha of image 1 = road mask)
+    lc = t.nodes.new('ShaderNodeRGB'); lc.outputs[0].default_value = lin('#d8d6cc'); col = mixc(_mm(t, 'MULTIPLY', sp2.outputs['Red'], 0.9), col, lc.outputs[0])     # centre line
+    col = mixc(sp2.outputs['Green'], col, c_prom)                                                                                      # pavement on the building side
+    gn2 = t.nodes.new('ShaderNodeTexNoise'); gn2.inputs['Scale'].default_value = 0.45; gn2.inputs['Detail'].default_value = 3; t.links.new(tc.outputs['Object'], gn2.inputs['Vector'])
+    gr2 = t.nodes.new('ShaderNodeValToRGB'); gr2.color_ramp.elements[0].color = lin('#4d6a2f'); gr2.color_ramp.elements[1].color = lin('#8a8b4c')
+    e2_ = gr2.color_ramp.elements.new(0.55); e2_.color = lin('#6d8a3d'); t.links.new(gn2.outputs['Fac'], gr2.inputs[0])
+    grass = tintc(gr2.outputs[0], _mm(t, 'ADD', 0.78, _mm(t, 'MULTIPLY', fnoise.outputs['Fac'], 0.5)))
+    col = mixc(sp2.outputs['Blue'], col, grass)                                                                                         # lawn / verge
+    # kerb / wet edge: the quay is darker and glossier within 0.7 m of the water
+    t.links.new(col, b.inputs['Base Color'])
+    wet_edge = _mm(t, 'MULTIPLY', sp.outputs['Red'], _mm(t, 'SUBTRACT', 1.0, _mm(t, 'MULTIPLY', sp.outputs['Red'], 1.0)))
+    t.links.new(_mm(t, 'SUBTRACT', 0.86, _mm(t, 'MULTIPLY', wet_edge, 1.4)), b.inputs['Roughness'])
+    height = _mm(t, 'ADD', _mm(t, 'MULTIPLY', slab.outputs['Fac'], 0.5), _mm(t, 'MULTIPLY', pave.outputs['Fac'], 0.35)); height = _mm(t, 'ADD', height, _mm(t, 'MULTIPLY', fnoise.outputs['Fac'], 0.25))
+    bp = t.nodes.new('ShaderNodeBump'); bp.inputs['Distance'].default_value = 0.04; bp.inputs['Strength'].default_value = 0.9; t.links.new(height, bp.inputs['Height']); t.links.new(bp.outputs['Normal'], b.inputs['Normal'])
+    tr_ = t.nodes.new('ShaderNodeBsdfTransparent'); mx2 = t.nodes.new('ShaderNodeMixShader'); t.links.new(mt2.outputs['Alpha'], mx2.inputs[0]); t.links.new(tr_.outputs[0], mx2.inputs[1]); t.links.new(b.outputs[0], mx2.inputs[2])
+    t.links.new(add_haze(m, mx2.outputs[0]), t.nodes['Material Output'].inputs[0]); ob.data.materials.append(m)
+    if has_water and os.environ.get('VENOXAL_DEBUG_SHORE'):
+        tgt = qw + pw * 0.5; ys_i, xs_i = np.where(np.abs(sd_land - tgt) < 0.6); sel = np.argsort(gx[xs_i])[::max(1, len(xs_i) // 14)]
+        log('shore promenade pts (lon,lat): ' + ' '.join('[%.5f,%.5f]' % xy2ll(float(gx[xs_i[k]]), float(gy[ys_i[k]])) for k in sel))
+    log(f'waterfront: overlay {S:.0f} m, water in window: {has_water}, quay px {(quay > 0.5).mean() * 100:.1f}%, promenade {(prom > 0.5).mean() * 100:.1f}%, path {(fpath > 0.5).mean() * 100:.1f}%')
+    # --- props along the shore: bollards on the kerb, lamp posts + benches on the promenade
+    if has_water and wf.get('props', True) is not False:
+        gyy, gxx = np.gradient(sd_land, cell)       # d sd / d row (south), d sd / d x (east)
+        def cand(lo, hi, step):
+            ys_i, xs_i = np.where((sd_land > lo) & (sd_land < hi) & (dpath > 2.0)); out = []
+            idx = rs.permutation(len(ys_i)); pts_ = []
+            for k_ in idx:
+                x_, y_ = gx[xs_i[k_]], gy[ys_i[k_]]
+                if all(math.hypot(x_ - q_[0], y_ - q_[1]) >= step for q_ in pts_): pts_.append((x_, y_, gxx[ys_i[k_], xs_i[k_]], -gyy[ys_i[k_], xs_i[k_]]))
+                if len(pts_) > 60: break
+            return pts_
+        gm = mat('#2c2f33', 0.5, 0.6, 'metal'); wm = mat('#7d5a3a', 0.8, 0, 'wood'); cm_ = mat('#e8e2d0', 0.5, 0, 'lamphead'); bm_ = mat('#d9b310', 0.5, 0.2, 'bollard')
+        lamp_me = _shared_mesh('lamp', [('cyl', (0.07, 4.6), (0, 0, 2.3), 0), ('box', (0.9, 0.12, 0.1), (0.4, 0, 4.55), 0), ('box', (0.35, 0.2, 0.1), (0.8, 0, 4.48), 1)])
+        bench_me = _shared_mesh('bench', [('box', (1.7, 0.45, 0.06), (0, 0, 0.45), 0), ('box', (1.7, 0.06, 0.45), (0, -0.2, 0.7), 0), ('box', (0.08, 0.4, 0.45), (-0.75, 0, 0.22), 1), ('box', (0.08, 0.4, 0.45), (0.75, 0, 0.22), 1)])
+        boll_me = _shared_mesh('bollard', [('cyl', (0.14, 0.75), (0, 0, 0.375), 0)])
+        for me_, ms_ in ((lamp_me, [gm, cm_]), (bench_me, [wm, gm]), (boll_me, [bm_])): [me_.materials.append(x_) for x_ in ms_]
+        counts = {'lamp': 0, 'bench': 0, 'bollard': 0}
+        def put(me_, nm, x_, y_, rot, z_off=0.0):
+            ob_ = bpy.data.objects.new(nm, me_); ob_.location = (x_, y_, max(ground_z(x_, y_), QH) + z_off); ob_.rotation_euler = (0, 0, rot); sc.collection.objects.link(ob_); counts[nm] += 1
+        for x_, y_, gx_, gy_ in cand(0.7, 1.2, 6.5)[:18]: put(boll_me, 'bollard', x_, y_, 0.0)
+        for x_, y_, gx_, gy_ in cand(qw + 1.2, qw + 2.4, 18.0)[:10]: put(lamp_me, 'lamp', x_, y_, math.atan2(-gy_, -gx_) )
+        for x_, y_, gx_, gy_ in cand(qw + 0.6, qw + 1.6, 30.0)[:6]: put(bench_me, 'bench', x_, y_, math.atan2(gy_, gx_) + math.pi / 2)
+        log('waterfront props:', counts)
+    # --- buildings behind the promenade on built-up pixels (only if no OSM building layer was loaded)
+    if wf.get('buildings', True) is not False and not OSM_BUILDINGS[0]:
+        urb_i = info['cls'][..., 1]; nb = int(wf.get('buildingCount', 22)); placed = []; tries = 0
+        far = float(wf.get('buildingMinDistM', 40.0)); sdmin = (r0 + rw + 2.6 + 4.0) if has_water else 20.0
+        sdsm = box_blur(box_blur(sd_land, 8), 8); gyb, gxb = np.gradient(sdsm, cell)
+        bmat = facade_material()
+        while len(placed) < nb and tries < 4000:
+            tries += 1
+            x_ = cx + (rs.rand() - 0.5) * S * 0.95; y_ = cy + (rs.rand() - 0.5) * S * 0.95
+            ii = int(np.clip((x_ - (cx - S / 2)) / cell, 0, NG - 1)); jj = int(np.clip(((cy + S / 2) - y_) / cell, 0, NG - 1))
+            if sd_land[jj, ii] < sdmin or sd_land[jj, ii] > sdmin + 75 or dpath[jj, ii] < far or sample(urb_i, x_, y_) < 0.12 and rs.rand() < 0.85: continue
+            wdt, dpt_, hgt_ = rs.uniform(11, 24), rs.uniform(9, 17), rs.choice([7, 10, 13, 17, 22, 28], p=[.2, .24, .24, .16, .1, .06]) * rs.uniform(0.9, 1.12)
+            rot = (math.atan2(gyb[jj, ii], gxb[jj, ii]) if has_water else rs.uniform(0, math.pi)) + math.pi / 2 + (rs.rand() - 0.5) * 0.08
+            if any(math.hypot(x_ - px_, y_ - py_) < (wdt + pw_) * 0.75 for px_, py_, pw_ in placed): continue
+            z0 = min(ground_z(x_ + dx * wdt / 2, y_ + dy * dpt_ / 2) for dx in (-1, 1) for dy in (-1, 1))
+            hz = ground_z(x_, y_); base = min(z0, hz) - 2.0
+            hh = hgt_ + (hz - base)
+            me_b = bpy.data.meshes.new('bld'); import bmesh
+            bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+            for v_ in bm.verts: v_.co.x *= wdt; v_.co.y *= dpt_; v_.co.z = (v_.co.z + 0.5) * hh
+            bm.to_mesh(me_b); bm.free(); me_b.materials.append(bmat)
+            ob_b = bpy.data.objects.new('bld', me_b); ob_b.location = (x_, y_, base); ob_b.rotation_euler = (0, 0, rot); sc.collection.objects.link(ob_b)
+            placed.append((x_, y_, max(wdt, dpt_)))
+        log(f'waterfront: {len(placed)} procedural buildings')
+
+OSM_BUILDINGS = [False]
 # ------------------------------------------------------------------ build the scene (grounds first, then things that snap to them)
 objs = spec.get('objects', [])
 for o in objs:
@@ -960,6 +1219,13 @@ for o in objs:
             if 'centerXY' not in _tr and _fo is not None: _tr['centerXY'] = to_xy((_fo.get('path') or [_fo.get('at')])[0])
             try: build_trees(dict(o, trees=_tr), None, INFOS.get('place'))
             except Exception as e: log('trees skipped:', e)
+        if _fo is not None and o.get('waterfront', True) is not False:
+            _pp = [q for q in (_fo.get('path') or [_fo.get('at')]) if not (isinstance(q, dict) and 'anim' in q)]
+            _pxy = [to_xy(q) for q in _pp]
+            _wc = (o.get('waterfront') or {}).get('centerXY') if isinstance(o.get('waterfront'), dict) else None
+            _wc = _wc or (sum(q[0] for q in _pxy) / len(_pxy), sum(q[1] for q in _pxy) / len(_pxy))
+            try: build_waterfront(o, INFOS.get('place'), _wc, _pxy)
+            except Exception as e: import traceback; log('waterfront skipped:', e, traceback.format_exc()[-600:])
     elif o.get('kind') == 'terrain': build_terrain(o)
 water_noise = None
 wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
