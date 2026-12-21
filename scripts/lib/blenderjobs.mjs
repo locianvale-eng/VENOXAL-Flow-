@@ -1,0 +1,65 @@
+// C1: Blender scenes in story jobs. A draft (3 key frames, 270x480) stands in while the full render runs in the
+// background (resumable); render.mjs swaps in the cached full mp4, waiting for the background render if it is running.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { renderBlender } from '../blender.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..');
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const lockOf = (mp4) => mp4 + '.lock';
+/** pid of a running background render for mp4, else 0 (stale locks are removed). */
+export function runningPid(mp4) {
+  try { const pid = Number(fs.readFileSync(lockOf(mp4), 'utf8')); if (pid && alive(pid)) return pid; } catch { return 0; }
+  fs.rmSync(lockOf(mp4), { force: true }); return 0;
+}
+
+/** Start `blender.mjs spec mp4 --resume` detached; it writes mp4 atomically and removes the lock when done. */
+export function startBackground(specFile, mp4, o) {
+  if (fs.existsSync(mp4) || runningPid(mp4)) return;
+  const args = [path.join(root, 'scripts/blender.mjs'), specFile, mp4, '--atomic', '--resume', '--seconds', String(o.seconds), '--fps', String(o.fps ?? 30),
+    '--res', o.res, '--samples', String(o.samples ?? 8)];
+  const log = fs.openSync(mp4 + '.log', 'a');
+  const ch = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] });
+  fs.writeFileSync(lockOf(mp4), String(ch.pid)); ch.unref();
+  console.log(`blender: full render started in the background (pid ${ch.pid}, log ${path.relative(root, mp4 + '.log')})`);
+}
+
+/** Draft stand-in: `keys` frames at 270x480 (4 spp), each held for dur/keys seconds. */
+export function makeDraft(specFile, draftMp4, o, keys = 3) {
+  if (fs.existsSync(draftMp4)) return draftMp4;
+  const n = Math.round(o.seconds * (o.fps ?? 30)), fr = Array.from({ length: keys }, (_, k) => Math.max(1, Math.round(1 + (n - 1) * (k + 0.5) / keys)));
+  const t0 = Date.now();
+  const dir = renderBlender(specFile, draftMp4, { ...o, res: o.draftRes ?? (o.res && o.res.split('x')[0] > o.res.split('x')[1] ? '480x270' : '270x480'), samples: 4, frames: fr.join(','), resume: true, quiet: true });
+  const list = path.join(dir, 'list.txt'), hold = o.seconds / keys;
+  fs.writeFileSync(list, fr.map((f) => `file 'f${String(f).padStart(4, '0')}.png'\nduration ${hold.toFixed(3)}`).join('\n') + `\nfile 'f${String(fr.at(-1)).padStart(4, '0')}.png'\n`);
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-vf', `fps=${o.fps ?? 30},format=yuv420p`, '-t', String(o.seconds), '-c:v', 'libx264', '-crf', '20', draftMp4], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error('draft encode failed: ' + r.stderr);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`blender: draft (${keys} key frames) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  return draftMp4;
+}
+
+/** render.mjs: replace draft sources by the finished Blender mp4 (wait for / start it as needed). Returns number swapped. */
+export async function resolveBlenderAssets(job, log = console.log) {
+  let n = 0;
+  for (const a of Object.values(job.assets ?? {})) {
+    const b = a.blender; if (!b || a.src === b.final) continue;
+    if (!fs.existsSync(b.final)) {
+      const pid = runningPid(b.final);
+      if (pid) {
+        log(`blender: waiting for the background render of ${path.basename(b.final)} (pid ${pid}; ctrl-c is safe, it resumes)...`);
+        let last = '';
+        while (runningPid(b.final) && !fs.existsSync(b.final)) {
+          await new Promise((r) => setTimeout(r, 5000));
+          const tail = (fs.existsSync(b.final + '.log') ? fs.readFileSync(b.final + '.log', 'utf8') : '').match(/FRAME \d+\/\d+/g)?.at(-1) ?? '';
+          if (tail && tail !== last) { log(`  ${tail}`); last = tail; }
+        }
+      }
+      if (!fs.existsSync(b.final)) { log(`blender: rendering ${path.basename(b.final)} now (resumes finished frames)...`); renderBlender(b.spec, b.final, { ...b.opts, resume: true }); }
+    }
+    a.src = b.final; n++;
+  }
+  return n;
+}

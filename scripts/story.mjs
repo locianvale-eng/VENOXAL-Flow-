@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { renderBlender } from './blender.mjs';
+import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
@@ -21,8 +22,9 @@ import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const [inFile, outFile] = process.argv.slice(2);
-if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json'); process.exit(2); }
+const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
+const [inFile, outFile] = ARGV.filter((a) => !a.startsWith('--'));
+if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
 const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
@@ -134,21 +136,34 @@ scenes.forEach((s, i) => {
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 }); }
+    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 };
+    fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
+    let file = mp4;
+    if (!fs.existsSync(mp4)) {
+      if (DRAFT) {   // C1: 3 key frames now, full render in the background; render.mjs swaps the real one in
+        console.log(`blender: scene ${i + 1} (${dur}s) draft...`); file = makeDraft(sf, mp4.replace(/\.mp4$/, '.draft.mp4'), bo); startBackground(sf, mp4, bo);
+      } else if (runningPid(mp4)) console.log(`blender: scene ${i + 1} is rendering in the background; render.mjs will wait for it`);
+      else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bo); }
+    }
+    const blender = { final: mp4, spec: sf, opts: bo };
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
       eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
-    v = { type: 'video', file: mp4, credits };
+    v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
-  else if (v.type === '3d') asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
+  else if (v.type === '3d') {
+    asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
+    if (!DRAFT) console.warn(`WARNING scene ${i + 1}: "type":"3d" is the in-app DRAFT renderer (simple shading, no satellite place). For the final video use "type":"blender" with the same spec.`);
+  }
   else if (v.type === 'infographic') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: v.spec };
   else if (v.type === 'title') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: { theme: v.theme ?? 'dark', items: [{ kind: 'title', t: 0, text: v.text ?? '', sub: v.sub, rect: [0.06, 0.3, 0.88, 0.4] }] } };
   else if (v.library) asset = { id, library: v.library, duration: dur };
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
   if (v.credits) asset.credits = v.credits;
+  if (v.blender) asset.blender = v.blender;
   j.assets[id] = asset;
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });

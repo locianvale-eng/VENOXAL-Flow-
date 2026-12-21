@@ -22,7 +22,9 @@ const blurIdx = argv.indexOf('--blur');
 const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
 
 let r;
-try { r = await openJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')), { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
+let JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+{ const { resolveBlenderAssets } = await import('./lib/blenderjobs.mjs'); if (await resolveBlenderAssets(JOB)) console.log('blender: using the full renders (drafts replaced)'); }
+try { r = await openJob(JOB, { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
 const { info, job } = r;
 const fps = opt('fps') ?? info.fps;
 const fullDur = Math.min(info.duration, opt('max-seconds') ?? Infinity);

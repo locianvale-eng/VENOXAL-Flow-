@@ -48,8 +48,24 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : d; };
   const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1] ?? '').startsWith('--') || false);
   const [spec, out] = pos;
-  if (!spec || !out) { console.error('usage: blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--engine cycles|eevee] [--threads N] [--frames a-b] [--resume] [--keep-frames] [--alpha]'); process.exit(2); }
-  renderBlender(spec, out, { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 8)), alpha: argv.includes('--alpha'),
-    engine: opt('engine'), threads: opt('threads') ? Number(opt('threads')) : 0, frames: opt('frames'), resume: argv.includes('--resume'), keepFrames: argv.includes('--keep-frames') });
-  console.log('wrote ' + out);
+  if (!spec || !out) { console.error('usage: blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--engine cycles|eevee] [--threads N] [--frames a-b] [--resume] [--keep-frames] [--alpha] [--keys N (out = contact sheet .png)] [--background]'); process.exit(2); }
+  const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 8)), alpha: argv.includes('--alpha'),
+    engine: opt('engine'), threads: opt('threads') ? Number(opt('threads')) : 0, frames: opt('frames'), resume: argv.includes('--resume'), keepFrames: argv.includes('--keep-frames') };
+  if (opt('keys')) {   // C1: quick look: N evenly spaced frames, low res, one contact sheet PNG
+    const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * i / Math.max(1, k - 1))));
+    const t0 = Date.now(), res = argv.includes('--res') ? O.res : (O.res.split('x')[0] > O.res.split('x')[1] ? '480x270' : '270x480');
+    const dir = renderBlender(spec, out, { ...O, res, samples: argv.includes('--samples') ? O.samples : 4, frames: fr.join(','), resume: true });
+    const ins = fr.flatMap((f) => ['-i', path.join(dir, `f${String(f).padStart(4, '0')}.png`)]);
+    const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...ins, '-filter_complex', `${fr.map((_, i) => `[${i}:v]`).join('')}hstack=inputs=${fr.length}`, out], { encoding: 'utf8' });
+    if (fr.length === 1) fs.copyFileSync(path.join(dir, `f${String(fr[0]).padStart(4, '0')}.png`), out); else if (f.status !== 0) throw new Error(f.stderr);
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`wrote ${out} (frames ${fr.join(', ')} at ${res}, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  } else if (argv.includes('--background')) {
+    const { startBackground } = await import('./lib/blenderjobs.mjs');
+    startBackground(spec, path.resolve(out), O);
+  } else if (argv.includes('--atomic')) {   // background worker: write <out>.part.mp4, rename when done, drop the lock
+    const part = out.replace(/\.mp4$/, '') + '.part.mp4';
+    try { renderBlender(spec, part, { ...O, framesDir: path.resolve(out) + '.frames', resume: true }); fs.renameSync(part, out); console.log('wrote ' + out); }
+    finally { fs.rmSync(out + '.lock', { force: true }); }
+  } else { renderBlender(spec, out, O); console.log('wrote ' + out); }
 }
