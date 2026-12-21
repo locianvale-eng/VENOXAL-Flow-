@@ -121,6 +121,20 @@ export function sceneEvents(visual, sceneStart = 0) {
     for (const c of spec.callouts ?? []) { at(c.t ?? 0, 'pop'); const n = (c.title ?? '').length + (c.value ?? '').length; const cps = c.typeCps ?? 24; for (let i = 0; i < Math.min(n, 40); i += 3) at((c.t ?? 0) + 0.15 + i / cps, 'type', 0.7); }
     for (const m of spec.models ?? []) at(m.t ?? 0, 'pop', 0.8);
     for (const ins of spec.inserts ?? []) at(ins.t ?? 0, 'move:m', 0.8);
+  } else if (visual?.type === 'blender' || visual?.type === '3d') {
+    // camera moves between keys (map zoom/pitch change, orbit radius change, map -> orbit switch) and objects entering
+    const cam = Array.isArray(spec.camera) ? spec.camera : spec.camera?.keys ?? [];
+    const zoomOf = (k) => k.map ? k.map.zoom ?? 0 : k.orbit ? 20 - Math.log2(Math.max(1, k.orbit.radius ?? 100)) : null;
+    for (let i = 1; i < cam.length; i++) {
+      const p = cam[i - 1], k = cam[i], zp = zoomOf(p), zk = zoomOf(k);
+      const dz = zp !== null && zk !== null ? Math.abs(zk - zp) : 1, dpitch = Math.abs((k.map?.pitch ?? 0) - (p.map?.pitch ?? 0)), sw = !!p.map !== !!k.map;
+      const size = dz > 2.5 || sw ? 'l' : dz > 1 || dpitch > 20 ? 'm' : 's';
+      if (dz > 0.3 || dpitch > 10 || sw) at(p.t ?? 0, `move:${size}`, 0.8);
+    }
+    for (const o of spec.objects ?? []) {
+      if (o.onWater) at(Math.max(0.05, o.t ?? 0), 'splash', 0.5);
+      else if ((o.t ?? 0) > 0.05 && o.kind !== 'place') at(o.t, 'pop', 0.8);
+    }
   } else if (visual?.type === 'infographic' || visual?.type === 'title') {
     for (const it of spec.items ?? [{ t: 0 }]) at(it.t ?? 0, it.kind === 'counter' ? 'ding' : 'pop');
   }
