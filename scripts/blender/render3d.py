@@ -739,7 +739,7 @@ def best_slot(act):
             if n > nb: best, nb = s, n
     except Exception: pass
     return best
-def find_action(name, acts, borrow=None):
+def find_action(name, acts, borrow=None, single=False):
     if borrow:
         f = borrow.get('file'); new, bacts = import_glb(f)
         act = next((x for x in bacts if x.name == borrow.get('action', name) or x.name.split('|')[-1] == borrow.get('action', name)), bacts[0] if bacts else None)
@@ -747,8 +747,13 @@ def find_action(name, acts, borrow=None):
         for ob in new: bpy.data.objects.remove(ob, do_unlink=True)
         return act
     if not name: return None
-    for x in acts + list(bpy.data.actions):
-        if x.name == name or x.name.split('|')[-1] == name or x.name.lower() == name.lower(): return x
+    pool = acts + [x for x in bpy.data.actions if x not in acts]
+    for x in pool:
+        if x.name == name or x.name.split('|')[-1] == name or x.name.lower() == name.lower() or x.name.split('|')[-1].lower() == name.lower(): return x
+    sub = [x for x in pool if name.lower() in x.name.lower()]          # A5: substring ("walk" in "Armature|Walking_01")
+    if sub: log(f'glb: action "{name}" -> "{sub[0].name}" (substring match)'); return sub[0]
+    if single and len(acts) == 1:                                       # A5: Mixamo exports a single action called "mixamo.com"
+        log(f'glb: action "{name}" not found; the GLB has exactly one action, using "{acts[0].name}"'); return acts[0]
     return None
 def make_root(objs, name):
     root = bpy.data.objects.new(name, None); sc.collection.objects.link(root)
@@ -822,9 +827,10 @@ def build_glb(o):
     root.scale = (s,) * 3
     info = {'o': o, 'root': root, 'scale': s, 'zmin': lo_.z * s, 'center': ((lo_ + hi_) / 2) * s, 'len': max(size.x, size.y) * s}
     if is_char:
-        walk = find_action(anim if isinstance(anim, str) else (anim or {}).get('action', 'Walk'), acts, anim if isinstance(anim, dict) and anim.get('file') else None) or find_action('Walk', acts)
+        walk = find_action(anim if isinstance(anim, str) else (anim or {}).get('action', 'Walk'), acts, anim if isinstance(anim, dict) and anim.get('file') else None, single=True) or find_action('Walk', acts, single=True)
         idle = find_action(o.get('idle', 'Idle'), acts) if o.get('idle') is not False else None
-        if walk is None: log('glb: no walk action found, actions =', [x.name for x in acts]); return root
+        if walk is None:
+            raise SystemExit(f'glb {o.get("file") or o.get("library")}: animation "{anim if isinstance(anim, str) else (anim or {}).get("action", "Walk")}" not found. Available actions: {[x.name for x in acts + [z for z in bpy.data.actions if z not in acts]] or "none"}  (use "anim":"<name>", a substring, or {{"file":"other.glb","action":"..."}})')
         ad = arm.animation_data or arm.animation_data_create(); ad.action = None
         def strip_for(act, nm):
             tr = ad.nla_tracks.new(); tr.name = nm; st = tr.strips.new(nm, 1, act)

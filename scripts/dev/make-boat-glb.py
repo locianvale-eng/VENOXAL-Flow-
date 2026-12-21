@@ -2,7 +2,10 @@
 #   ~/.venoxal/bpyenv/bin/python scripts/dev/make-boat-glb.py library/media/models/boat.glb
 # Forward is -Y (Blender), length ~12 m before scaling; use "sizeM" in the spec to resize.
 import bpy, bmesh, sys, os
-out = sys.argv[-1] if sys.argv[-1].endswith('.glb') else 'boat.glb'
+# default = <repo>/library/media/models/boat.glb whatever the current directory is
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
+out = os.path.abspath(sys.argv[-1]) if sys.argv[-1].endswith('.glb') else os.path.join(ROOT, 'library/media/models/boat.glb')
+os.makedirs(os.path.dirname(out), exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 def mat(name, rgb, rough=0.5):
     m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']

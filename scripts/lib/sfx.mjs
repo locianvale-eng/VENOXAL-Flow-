@@ -33,13 +33,13 @@ export function synthesize(name, outFile) {
 }
 
 /** Make the whole synthesized pack and register it in the library (idempotent). */
-export function ensureSynthPack(lib) {
+export function ensureSynthPack(lib, { force = false } = {}) {
   const made = [];
   for (const [name, s] of Object.entries(SYNTH)) {
     const id = `sfx-synth-${name}`;
     const rec = lib.get(id);
     const full = path.join(lib.root, `media/sfx/${id}.wav`);
-    if (rec && fs.existsSync(full)) continue;
+    if (rec && fs.existsSync(full) && !force) continue;
     synthesize(name, full);
     lib.add({ id, type: 'audio', title: `Synth ${name}`, file: `media/sfx/${id}.wav`, license: 'cc0', source: 'self-made (ffmpeg synth)', creator: 'Venoxal Flow', tags: ['sfx', ...s.tags], duration: s.dur }, undefined);
     made.push(id);

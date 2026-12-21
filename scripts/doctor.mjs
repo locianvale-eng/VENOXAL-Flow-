@@ -50,5 +50,12 @@ row(!!sh('python3', ['-c', 'import faster_whisper']) || (() => { try { execFileS
 { let py = null; try { py = blenderPython(); } catch { /* not installed */ }
   const ver = py ? sh(py, ['-c', 'import bpy; print(bpy.app.version_string)'])?.trim() : null;
   row(!!py, 'Blender (bpy)', py ? `bpy ${ver ?? '?'} via ${py}` : 'optional, for Blender scenes: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or BLENDER_PYTHON=/path/python)', false); }
+// C6: disk space + cache sizes (warnings only)
+{ const du = (d) => { let n = 0; const walk = (x) => { let st; try { st = fs.lstatSync(x); } catch { return; } if (st.isDirectory()) for (const f of fs.readdirSync(x)) walk(path.join(x, f)); else n += st.size; }; walk(d); return n; };
+  const gb = (b) => (b / 1e9).toFixed(1) + ' GB', mb = (b) => Math.round(b / 1e6) + ' MB';
+  const df = sh('df', ['-Pk', root]); const avail = df ? Number(df.trim().split('\n').pop().split(/\s+/)[3]) * 1024 : NaN;
+  if (!Number.isNaN(avail)) row(avail >= 3e9, 'disk space', `${gb(avail)} free` + (avail < 3e9 ? ' - less than 3 GB: renders, tiles and Blender frames need room (node scripts/tiles.mjs prune, delete library/media/blender/*.frames)' : ''), false);
+  row(true, 'tile cache', `${mb(du(path.join(root, 'library/tiles')))} (limit VENOXAL_TILE_CAP_MB, default 2000; node scripts/tiles.mjs prune)`, false);
+  row(true, 'library size', `${mb(du(path.join(root, 'library/media')))} media in ${lib.items.length} items`, false); }
 console.log(bad ? `\n${bad} problem(s) above must be fixed.` : '\nReady. Try: node scripts/render.mjs examples/shrine.job.json out.mp4 --max-seconds 3');
 process.exit(bad ? 1 : 0);
