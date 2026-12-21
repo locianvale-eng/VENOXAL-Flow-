@@ -5,7 +5,7 @@
 //   fetch <source> <query> [--type T] [--limit N] [--pick 1,3]   find free assets; --pick downloads + records licence
 //        sources: pixabay | pexels | openverse | polyhaven | freesound
 //   add <file> --type T --title "..." --license cc0 --source "where from" [--creator X] [--tags a,b] [--url U]   add your own file
-//   import-zip <zip> --licenses licenses.json [--prefix p]   unpack GLB/OGG/Opus/WebP/... and record each file's licence + credit
+//   import-zip <zip> [--licenses licenses.json] [--prefix p]   unpack GLB/OGG/Opus/WebP/... and record each file's licence + credit (folder names -> tags)
 //        licenses.json: {"file.glb": {"name","author","license","url","credit"}}; files without an entry or with NC/ND licences are skipped
 //   verify                                  fail if any item has missing/blocked licence, missing or changed file
 //   credits <job.json>                      attribution lines needed for a job
@@ -47,8 +47,8 @@ else if (cmd === 'credits') {
   console.log('added', row(rec));
 } else if (cmd === 'import-zip') {
   const { importZip } = await import('./lib/importZip.mjs');
-  const [zip] = pos; if (!zip || !flags.licenses) die('usage: import-zip <file.zip> --licenses licenses.json [--prefix name]');
-  const r = importZip(lib, zip, JSON.parse(fs.readFileSync(flags.licenses, 'utf8')), { prefix: flags.prefix, allowSa: !!flags['allow-sa'] });
+  const [zip] = pos; if (!zip) die('usage: import-zip <file.zip> [--licenses licenses.json|credits.json] [--prefix name] [--allow-sa]');
+  const r = importZip(lib, zip, flags.licenses ? JSON.parse(fs.readFileSync(flags.licenses, 'utf8')) : null, { prefix: flags.prefix, allowSa: !!flags['allow-sa'] });
   for (const rec of r.added) console.log('added', row(rec));
   for (const m of r.skipped) console.error('skip', m);
   if (!r.added.length) die('nothing imported');
