@@ -17,7 +17,7 @@ const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds']
 const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1]?.startsWith('--') && (flagWithValue.has(argv[i - 1].slice(2)) || (argv[i - 1] === '--blur' && /^\d+$/.test(a)))));
 const [jobFile, outFile] = pos;
 const opt = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? Number(argv[i + 1]) : undefined; };
-if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--segment-seconds S]'); process.exit(2); }
+if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--segment-seconds S] [--best]'); process.exit(2); }
 const blurIdx = argv.indexOf('--blur');
 const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
 
@@ -42,7 +42,8 @@ const grab = async (i) => {
   if (!blur) return r.frame(i / fps);
   const o = await r.frameBlur(i / fps, fps, blur, 0.5); blurred += o.n > 1 ? 1 : 0; return o.png;
 };
-const VIDEO = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '18', '-g', String(Math.round(fps * 2))];
+// C5: H.264 High, yuv420p, CRF 18, veryfast (--best = slow preset), GOP 2 s; audio AAC 192k 48 kHz; +faststart
+const VIDEO = ['-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', argv.includes('--best') ? 'slow' : 'veryfast', '-crf', '18', '-g', String(Math.round(fps * 2))];
 const runFF = (a) => spawnSync('ffmpeg', a, { encoding: 'utf8' }).stderr;
 let audio = buildAudioTwoPass(collectAudio(job), fullDur, runFF);
 if (audio && L) {   // loop: mix the full track to a wav, then crossfade its tail into its head (see loopAudioFile)
@@ -54,7 +55,7 @@ if (audio && L) {   // loop: mix the full track to a wav, then crossfade its tai
 
 async function encode(from, to, out, withAudio) {
   const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-'];
-  if (withAudio && audio) args.push(...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-t', String(duration));
+  if (withAudio && audio) args.push(...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration));
   args.push(...VIDEO, '-movflags', '+faststart', out);
   const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
   const done = new Promise((res) => ff.on('close', res));
@@ -87,7 +88,7 @@ if (useCache) {
     const list = path.join(dir, 'list.txt');
     fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
     const tail = audio
-      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration), '-movflags', '+faststart', outFile]
+      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration), '-movflags', '+faststart', outFile]
       : ['-c', 'copy', '-movflags', '+faststart', outFile];
     code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
     console.log(`scene cache: ${built} rendered, ${reused} reused, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -111,7 +112,7 @@ if (useCache) {
     const list = path.join(dir, 'list.txt');
     fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
     const tail = audio
-      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration), '-movflags', '+faststart', outFile]
+      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration), '-movflags', '+faststart', outFile]
       : ['-c', 'copy', '-movflags', '+faststart', outFile];
     code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
     if (code === 0) fs.rmSync(dir, { recursive: true, force: true });

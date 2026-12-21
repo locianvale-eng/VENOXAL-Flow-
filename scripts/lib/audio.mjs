@@ -56,7 +56,8 @@ function loudnormFilter(gainDb, print) {
   const meas = `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:print_format=json`;
   if (gainDb === null) return print ? meas : `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11`;
   // exact gain + true-peak limiter (sfx peaks get tamed, speech reaches the target); `print` appends a meter to verify
-  const chain = `volume=${gainDb.toFixed(2)}dB,alimiter=limit=0.8:attack=4:release=80:level=false`;
+  // true-peak safe: limit at 4x oversampling to -2 dBFS (AAC encoding adds ~0.5 dB of overshoot), then back to 48 kHz
+  const chain = `volume=${gainDb.toFixed(2)}dB,aresample=192000,alimiter=limit=0.79:attack=2:release=80:level=false,aresample=48000`;
   return print ? `${chain},${meas}` : chain;
 }
 
