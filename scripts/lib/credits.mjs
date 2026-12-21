@@ -1,4 +1,6 @@
 // Everything a YouTube description must credit for a job: library items (images/video/audio/sfx), map data, AI disclosure.
+import { registerBasemap, SOURCES } from './tiles.mjs';
+import { normMember, memberKey, SOURCE_INFO } from '../../src/engine/sources.js';
 import { resolveJobAssets } from './library.mjs';
 
 import path from 'node:path';
@@ -40,8 +42,12 @@ export function jobCredits(job, lib) {
   for (const a of Object.values(job.assets ?? {})) {
     const sp = a.spec ?? {};
     const src = sp.basemap?.source;
-    if (src === 'eox' || src === 'eox2021') lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
-    if (sp.basemap && !src) lines.add('Map relief: Natural Earth (public domain) - naturalearthdata.com');
+    if (sp.basemap?.chain?.length || (src && src !== 'eox' && src !== 'eox2021')) {   // A1-A3: chain / gibs / imagery mosaics: one line per member
+      registerBasemap(sp.basemap);
+      for (const m of (sp.basemap.chain ?? [sp.basemap]).map(normMember)) { const S = SOURCES[memberKey(m)], c = S?.credit ?? SOURCE_INFO[m.source]?.credit; if (c) lines.add(c + (S?.license ? ` — ${S.license}` : '')); }
+    }
+    if (src === 'eox' || src === 'eox2021' || sp.basemap?.chain?.some((m) => String(m.source ?? m).startsWith('eox'))) lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
+    if (sp.basemap && !src && !sp.basemap.chain) lines.add('Map relief: Natural Earth (public domain) - naturalearthdata.com');
     if (a.credits?.eox) lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
     if (a.credits?.osm) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
     if (sp.osm?.length || sp.osmUsed) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');

@@ -14,6 +14,8 @@ import {
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
 import { uiScale } from './uiScale';
+import { sourceKey, maxZoomOf, nativeResAt, isBlurry } from './sources.js';
+import { metresPerPixel as mppAtZoom } from './mapCamera';
 import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
 
@@ -147,7 +149,7 @@ export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: numb
 }
 /** how many screen pixels the camera moves between t and t+dt (0 for non-tiled / static): used to pick motion-blur samples */
 export function geoMotionPx(spec: GeoSpec, t: number, dt: number, W: number, H: number): number {
-  if (!spec.basemap?.source) return 0;
+  if (!sourceKey(spec.basemap)) return 0;
   const keys = tilesCamKeys(spec), a = cameraAtKeys(keys, t), b = cameraAtKeys(keys, t + dt), va = makeView(a, W, H);
   const r = projectLonLat(va, b.lon, b.lat);
   const shift = r[2] > 0 ? Math.hypot(r[0] - W / 2, r[1] - H / 2) : W;
@@ -214,9 +216,12 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
   ctx.restore();
 }
 
+/** A4: per-frame imagery stats of the geo scenes drawn since the last take (CLI reads them via window.venoxal.geoStats) */
+export const lastGeoStats: { t: number; lon: number; lat: number; zoom: number; mpp: number; nativeRes: number; blurry: boolean; source: string }[] = [];
+export function takeGeoStats() { return lastGeoStats.splice(0, lastGeoStats.length); }
 export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
   const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
-  const tiled = !!spec.basemap?.source;
+  const srcKey = sourceKey(spec.basemap), tiled = !!srcKey;
   let view: View | undefined;
   let cam = tiled ? { center: [0, 0] as LonLat, zoom: 1 } : cameraAt(spec.camera, t);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -247,7 +252,11 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
+  if (tiled) {   // A4: what one final-export pixel shows on the ground vs the native resolution of the imagery there
+    const bmr = spec.basemap as any, reg = bmr.__registry ?? {}, mpp = mppAtZoom(view!.cam.zoom, view!.cam.lat) * Math.max(width, height) / 1920, nat = nativeResAt(bmr, view!.cam.lon, view!.cam.lat, reg);
+    lastGeoStats.push({ t, lon: view!.cam.lon, lat: view!.cam.lat, zoom: view!.zoom0, mpp: +mpp.toFixed(2), nativeRes: nat, blurry: isBlurry(mpp, nat), source: srcKey });
+  }
+  if (tiled) ctx.drawImage(renderTiles(view!, { source: srcKey!, minZoom: spec.basemap!.minZoom, maxZoom: maxZoomOf(spec.basemap as any, (spec.basemap as any).__registry ?? {}), sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
   if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }

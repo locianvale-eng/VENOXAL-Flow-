@@ -37,6 +37,14 @@ for (const c of textClips) {
   const nm = `"${c.textStyle.content.slice(0, 24)}" @${c.startTime.toFixed(1)}s`;
   for (const p of textZoneProblems(c.textStyle, W, H)) (p === 'off-screen' ? bad : warn)(p === 'off-screen' ? `text off-screen: ${nm}` : `text in Shorts ${p} zone: ${nm}`);
 }
+// A4: blurry imagery (screen m/px < native/1.5) -- renders a low-res pass of the geo scenes
+if (Object.values(job.assets ?? {}).some((a) => a.kind === 'procedural-geo' && (a.spec?.basemap?.source || a.spec?.basemap?.chain)) && !args.includes('--no-res')) {
+  const { openJob } = await import('./lib/renderer.mjs'); const { sampleGeoStats, blurRanges, describeRanges } = await import('./lib/resguard.mjs');
+  const r = await openJob(JSON.parse(JSON.stringify(job)), { scale: 0.25 });
+  const br = blurRanges(await sampleGeoStats(r, 0.5)); await r.close();
+  if (br.length) warn(`blurry imagery: ${describeRanges(br)} -- add a sharper source (scripts/imagery.mjs build ...) to the basemap chain, or zoom out`);
+  else info.push('imagery resolution OK at every sampled frame');
+}
 // overlap of simultaneously visible text (karaoke phrase clips never overlap each other by design)
 for (let i = 0; i < textClips.length; i++) for (let k = i + 1; k < textClips.length; k++) {
   const a = textClips[i], b = textClips[k];

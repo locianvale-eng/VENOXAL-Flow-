@@ -14,7 +14,8 @@ import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import { seqFrameReady } from '../engine/mapSprites';
-import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, takeGeoStats, type GeoSpec } from '../engine/geoRenderer';
+import { sourceKey, maxZoomOf } from '../engine/sources.js';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
@@ -43,8 +44,9 @@ const once = (el: EventTarget, ev: string) =>
 
 function tileKeys(a: MediaAsset, width: number, height: number): string[] {
   const spec = a.spec as GeoSpec | undefined, bm = spec?.basemap;
-  if (a.kind !== 'procedural-geo' || !spec || !bm?.source) return [];
-  return planTiles({ source: bm.source, minZoom: bm.minZoom, maxZoom: bm.maxZoom }, geoTileViews(spec, a.duration, width, height));
+  const key = sourceKey(bm);
+  if (a.kind !== 'procedural-geo' || !spec || !key) return [];
+  return planTiles({ source: key, minZoom: bm!.minZoom, maxZoom: maxZoomOf(bm as any, (bm as any).__registry ?? {}) }, geoTileViews(spec, a.duration, width, height));
 }
 /** tile keys ("source/z/x/y") the job needs -- the CLI downloads the missing ones before setup(). */
 function plan(job: RenderJob, scale = 1): string[] {
@@ -169,4 +171,4 @@ async function frameMix(tA: number, tB: number, w: number) {
   return canvas.toDataURL('image/png');
 }
 
-(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix };
+(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix, geoStats: takeGeoStats };

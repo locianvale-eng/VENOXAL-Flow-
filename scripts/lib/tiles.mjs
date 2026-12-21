@@ -1,6 +1,7 @@
 // XYZ tile cache: library/tiles/<source>/<z>/<x>/<y>.jpg. Downloads with curl (honours the proxy env, resumable, parallel).
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { SOURCE_INFO, normMember, memberKey, sourceKey } from '../../src/engine/sources.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const tilesDir = path.join(root, 'library/tiles');
 export const SOURCES = {
@@ -12,6 +13,52 @@ export const SOURCES = {
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
   dem: { url: null, from: 'terrarium', maxZoom: 15, license: 'Mapzen terrain tiles', credit: 'Terrain tiles: Mapzen/AWS Open Data' },
 };
+// ---- A1/A2/A3: registered mosaics (library/tiles/img_<name>/source.json), NASA GIBS, chains --------------------------
+/** mosaics built by scripts/imagery.mjs: {nativeRes, maxZoom, bounds:[w,s,e,n], ext, credit, license} */
+export function mosaicRegistry() {
+  const reg = {};
+  for (const d of fs.existsSync(tilesDir) ? fs.readdirSync(tilesDir) : []) {
+    const f = path.join(tilesDir, d, 'source.json');
+    if (d.startsWith('img_') && fs.existsSync(f)) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); reg[d] = j; SOURCES[d] ??= { url: null, ext: j.ext ?? 'png', maxZoom: j.maxZoom, fetchMaxZoom: j.maxZoom, license: j.license, credit: j.credit, nodataBlack: true, bounds: j.bounds }; } catch { /* broken registry file */ } }
+  }
+  return reg;
+}
+const GIBS_URL = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{date}/GoogleMapsCompatible_Level{level}/{z}/{y}/{x}.{ext}';
+/** register the sources a geo basemap uses (gibs params, chain composite). Returns the key the renderer will ask for. */
+export function registerBasemap(bm) {
+  if (!bm) return null;
+  mosaicRegistry();
+  const mems = bm.chain?.length ? bm.chain.map(normMember) : [normMember(bm)];
+  for (const m of mems) {
+    const k = memberKey(m);
+    if (m.source === 'gibs' && !SOURCES[k]) {
+      const ext = /TrueColor|Bands/.test(m.layer) ? 'jpg' : 'png';
+      SOURCES[k] = { url: GIBS_URL.replace('{layer}', m.layer).replace('{date}', m.date).replace('{level}', m.level).replace('{ext}', ext), ext, fetchMaxZoom: m.level, maxZoom: 12,
+        license: SOURCE_INFO.gibs.license, credit: `Imagery: NASA EOSDIS GIBS / Worldview (${m.layer.replace(/_/g, ' ')}, ${m.date})`, nodataBlack: true, gibs: true };
+    } else if (SOURCES[k] && SOURCE_INFO[k]?.fetchMaxZoom) SOURCES[k].fetchMaxZoom ??= SOURCE_INFO[k].fetchMaxZoom;
+  }
+  const key = sourceKey(bm);
+  if (bm.chain?.length && !SOURCES[key]) SOURCES[key] = { url: null, ext: 'jpg', chain: mems.map((m) => ({ key: memberKey(m), maxLat: m.maxLat, minLat: m.minLat, bbox: m.bbox, feather: m.feather })), harmonise: bm.chainHarmonise ?? 1,
+    credit: mems.map((m) => SOURCES[memberKey(m)]?.credit).filter(Boolean).join(' | ') };
+  return key;
+}
+/** keys that are produced locally by scripts/lib/derive_tiles.py (chain composites, GIBS above its native zoom) */
+const isDerived = (k) => { const [s, z] = k.split('/'); const S = SOURCES[s]; return !!S && (!!S.chain || (S.fetchMaxZoom != null && Number(z) > S.fetchMaxZoom)); };
+function deriveTiles(keys) {
+  const job = { tilesDir, keys, sources: {}, chains: {} };
+  for (const [k, v] of Object.entries(SOURCES)) if (!v.chain) job.sources[k] = { ext: v.ext ?? 'jpg', fetchMaxZoom: v.fetchMaxZoom ?? v.maxZoom ?? 99, maxLat: SOURCE_INFO[k]?.maxLat, bounds: v.bounds, nodataBlack: v.nodataBlack ?? false,
+      flatFillLat: k.startsWith('eox') ? 81 : v.flatFillLat, nativeRes: v.gibs ? (v.nativeRes ?? 250) : undefined };
+    else job.chains[k] = { members: v.chain, harmonise: v.harmonise };
+  const jf = path.join(os.tmpdir(), `derive-${process.pid}.json`); fs.writeFileSync(jf, JSON.stringify(job));
+  const py = path.join(root, 'scripts/lib/derive_tiles.py');
+  const plan = spawnSync('python3', [py, 'plan', jf], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (plan.status !== 0) { console.error(plan.stderr); throw new Error('derive_tiles plan failed'); }
+  const need = plan.stdout.split('\n').filter(Boolean).filter((k) => !fs.existsSync(tilePath(k)));
+  if (need.length) { const r = ensureTiles(need.filter((k) => !isDerived(k))); if (r.failed.length) console.log(`  (${r.failed.length} member tiles unavailable: chain uses the other members there)`); }
+  const b = spawnSync('python3', [py, 'build', jf], { stdio: ['ignore', 'inherit', 'inherit'] });
+  fs.rmSync(jf, { force: true });
+  if (b.status !== 0) throw new Error('derive_tiles build failed');
+}
 export const tilePath = (key) => path.join(tilesDir, `${key}.${SOURCES[key.split('/')[0]]?.ext ?? 'jpg'}`);
 
 function fetchOnce(keys, failed) {
@@ -40,6 +87,8 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
 /** keys: "source/z/x/y". Each missing tile is tried up to 3 times with backoff (1 s, 3 s). Returns {fetched, failed:[key]}.
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
+  const dk = keys.filter((k) => isDerived(k) && !fs.existsSync(path.join(tilesDir, k + '.jpg')));
+  if (dk.length) { console.log(`building ${dk.length} derived tiles (chain / de-blocked)...`); deriveTiles(dk); keys = keys.filter((k) => !isDerived(k)); }
   const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
   if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }

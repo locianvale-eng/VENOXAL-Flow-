@@ -3,6 +3,7 @@
 //   node scripts/preview.mjs job.json out.png [--at 0,1.5,4] [--grid 12] [--scale 0.35] [--cols 4]
 // --safe-guide : draw the YouTube Shorts UI zones (top bar, right buttons, bottom title area) on every frame
 // --at   : specific timestamps (seconds)   --grid N : N evenly spaced frames   -> one contact-sheet PNG (Read it to look)
+import { blurRanges, describeRanges, sampleGeoStats } from './lib/resguard.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -19,6 +20,8 @@ const dur = r.info.duration;
 const times = opt('at') ? opt('at').split(',').map(Number) : (() => { const n = Number(opt('grid') ?? 8); return Array.from({ length: n }, (_, i) => +(((i + 0.5) * dur) / n).toFixed(2)); })();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prev-'));
 for (const [i, t] of times.entries()) fs.writeFileSync(path.join(dir, `f${String(i).padStart(3, '0')}.png`), await r.frame(Math.min(t, dur - 0.01)));
+// A4: blurry imagery report (sampled every 0.5 s; final-export pixels vs native resolution of the imagery shown)
+const stats = await sampleGeoStats(r, Number(opt('res-step') ?? 0.5)), blurry = blurRanges(stats);
 await r.close();
 const guide = process.argv.includes('--safe-guide')
   ? SHORTS_ZONES.map((z) => `drawbox=x=iw*${z.x}:y=ih*${z.y}:w=iw*${z.w}:h=ih*${z.h}:color=${z.color}@0.28:t=fill,drawbox=x=iw*${z.x}:y=ih*${z.y}:w=iw*${z.w}:h=ih*${z.h}:color=${z.color}@0.9:t=3`).join(',') : '';
@@ -28,4 +31,5 @@ else {
   const cols = Number(opt('cols') ?? Math.min(4, times.length)), rows = Math.ceil(times.length / cols);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '1', '-i', path.join(dir, 'f%03d.png'), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', out]);
 }
+if (blurry.length) console.warn(`WARNING blurry imagery (screen m/px < native/1.5): ${describeRanges(blurry)}`);
 console.log(`wrote ${out}\nframes (left→right, top→bottom): ${times.map((t) => t + 's').join('  ')}${r.pageErrors.length ? '\nPAGE ERRORS: ' + r.pageErrors.join('; ') : ''}`);
