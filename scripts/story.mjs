@@ -85,7 +85,7 @@ else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.te
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
-for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = sentenceTimes[i - 1].at(-1)?.end ?? (starts[i - 1] + (scenes[i - 1].duration ?? 3));
+for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = Math.max(sentenceTimes[i - 1].at(-1)?.end ?? (starts[i - 1] + (scenes[i - 1].duration ?? 3)), scenes[i - 1].duration && sentenceTimes[i - 1].length ? sentenceTimes[i - 1][0].start + scenes[i - 1].duration : 0);   // an explicit scene duration holds the scene (end card, silent scenes)
 // snap each boundary to the middle of the gap between last sentence of prev and first of next
 for (let i = 1; i < starts.length; i++) {
   const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0];
