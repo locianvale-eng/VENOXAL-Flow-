@@ -1,6 +1,6 @@
 {
  "title": "Halifax harbour: from satellite to street level",
- "_about": "Part 3 demo: satellite map flight into Halifax harbour, seamless hand-off to a real Blender render of the same place (Terrarium heights + EOX drape), a walking Mixamo GLB and a boat on the water. Put a rigged GLB with a 'Walk' action at library/media/models/walker.glb (e.g. a Mixamo character exported as GLB) and run python3 scripts/dev/make-boat-glb.py once. Offline test: replace every \"eox\" source with \"dem\". No voice or music is set: add \"voice\":\"gemini\" (GEMINI_API_KEY) and \"music\":{\"library\":\"<id>\"} for the real video.",
+ "_about": "Final demo: satellite map flight into Halifax harbour, seamless hand-off to a real Blender render of the same place (Terrarium heights + EOX drape, street-level near ground), a walking Mixamo GLB and a boat on the water. Needs: a rigged GLB at library/media/models/walker.glb (any Mixamo export works, its 'mixamo.com' action is used), python3 scripts/dev/make-boat-glb.py once, GEMINI_API_KEY for the voice, and a music pack with a 'mysterious' mood (node scripts/library.mjs import-zip music.zip). One command: node scripts/make.mjs examples/story-blender-v2.json out/. Offline test: replace every \"eox\" with \"dem\" and drop \"voice\".",
  "aspect": "9:16",
  "resolution": "1080p",
  "fps": 30,
@@ -8,6 +8,17 @@
  "captions": {
   "maxWords": 4
  },
+ "voice": {
+  "gemini": true,
+  "name": "Puck",
+  "style": "energetic documentary narrator"
+ },
+ "music": {
+  "mood": "mysterious",
+  "volume": 0.3
+ },
+ "brand": "venoxal-geo",
+ "loop": false,
  "scenes": [
   {
    "narration": "Halifax harbour, on Canada's Atlantic coast, is one of the deepest natural harbours in the world.",
