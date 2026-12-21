@@ -838,17 +838,58 @@ def best_slot(act):
             if n > nb: best, nb = s, n
     except Exception: pass
     return best
-def find_action(name, acts, borrow=None):
+def _act_bones(act):
+    # bone names an action animates (legacy fcurves or Blender 4.4+/5 layered channelbags)
+    paths = []
+    try: paths = [fc.data_path for fc in act.fcurves]
+    except Exception: pass
+    if not paths:
+        try:
+            for ly in act.layers:
+                for st in ly.strips:
+                    for cb in st.channelbags: paths += [fc.data_path for fc in cb.fcurves]
+        except Exception: pass
+    return {p_.split('"')[1] for p_ in paths if p_.startswith('pose.bones["')}
+
+def match_action(name, acts, required=True, what='animation', single_ok=True):
+    """A5: exact -> case-insensitive -> substring ("walk" in "Walking") -> the only action (e.g. Mixamo's "mixamo.com"); else error listing names."""
+    acts = [x for x in acts if x is not None]
+    short = lambda x: x.name.split('|')[-1]
+    if name:
+        n = name.lower()
+        for test, how in ((lambda x: x.name == name or short(x) == name, 'exact'), (lambda x: x.name.lower() == n or short(x).lower() == n, 'case-insensitive'),
+                          (lambda x: n in x.name.lower(), 'substring')):
+            hit = [x for x in acts if test(x)]
+            if hit:
+                if how != 'exact': log(f'{what}: "{name}" matched action "{hit[0].name}" ({how})')
+                return hit[0]
+    if single_ok and len(acts) == 1:
+        log(f'{what}: "{name}" not found; using the only action "{acts[0].name}"'); return acts[0]
+    if required:
+        raise SystemExit(f'[render3d] {what}: no action matches "{name}". Available actions: {[x.name for x in acts] or "none"}. '
+                         'Set "anim" to one of these, or {"file":"other.glb","action":"..."}.')
+    return None
+
+def find_action(name, acts, borrow=None, arm=None, required=True, what='animation', single_ok=True):
     if borrow:
-        f = borrow.get('file'); new, bacts = import_glb(f)
-        act = next((x for x in bacts if x.name == borrow.get('action', name) or x.name.split('|')[-1] == borrow.get('action', name)), bacts[0] if bacts else None)
-        if act: act.use_fake_user = True
+        f = borrow.get('file')
+        if f and not os.path.isabs(f) and not os.path.exists(f) and os.path.exists(os.path.join(REPO, f)): f = os.path.join(REPO, f)
+        if not f or not os.path.exists(f): raise SystemExit(f'[render3d] {what}: animation file missing: {f}')
+        new, bacts = import_glb(f)
+        act = match_action(borrow.get('action', name), bacts, True, f'{what} ({os.path.basename(f)})')
+        act.use_fake_user = True
         for ob in new: bpy.data.objects.remove(ob, do_unlink=True)
+        if arm is not None:   # retarget only works when the bone names match
+            ab, have = _act_bones(act), {b.name for b in arm.data.bones}
+            hit = len(ab & have) / max(1, len(ab))
+            if ab and hit < 0.6:
+                raise SystemExit(f'[render3d] {what}: "{act.name}" from {os.path.basename(f)} animates bones {sorted(ab)[:6]}... but the character has '
+                                 f'{sorted(have)[:6]}... ({hit:.0%} match). Export both from the same rig (e.g. Mixamo, same skeleton).')
+            log(f'{what}: borrowed "{act.name}" from {os.path.basename(f)} ({hit:.0%} of its bones found)')
         return act
     if not name: return None
-    for x in acts + list(bpy.data.actions):
-        if x.name == name or x.name.split('|')[-1] == name or x.name.lower() == name.lower(): return x
-    return None
+    return match_action(name, acts, required, what, single_ok)
+
 def make_root(objs, name):
     root = bpy.data.objects.new(name, None); sc.collection.objects.link(root)
     for x in objs:
@@ -926,8 +967,12 @@ def build_glb(o):
     root.scale = (s,) * 3
     info = {'o': o, 'root': root, 'scale': s, 'zmin': lo_.z * s, 'center': ((lo_ + hi_) / 2) * s, 'len': max(size.x, size.y) * s}
     if is_char:
-        walk = find_action(anim if isinstance(anim, str) else (anim or {}).get('action', 'Walk'), acts, anim if isinstance(anim, dict) and anim.get('file') else None) or find_action('Walk', acts)
-        idle = find_action(o.get('idle', 'Idle'), acts) if o.get('idle') is not False else None
+        nm_ = o.get('name', 'glb')
+        walk = find_action(anim if isinstance(anim, str) else (anim or {}).get('action', 'Walk'), acts, anim if isinstance(anim, dict) and anim.get('file') else None, arm, True, f'{nm_} walk')
+        idle = None
+        if o.get('idle') is not False:
+            ib = o.get('idle') if isinstance(o.get('idle'), dict) else None
+            idle = find_action(o.get('idle') if isinstance(o.get('idle'), str) else 'Idle', [x for x in acts if x is not walk], ib, arm, bool(o.get('idle')), f'{nm_} idle', False) if (ib or len(acts) > 1) else None
         if walk is None: log('glb: no walk action found, actions =', [x.name for x in acts]); return root
         ad = arm.animation_data or arm.animation_data_create(); ad.action = None
         def strip_for(act, nm):
