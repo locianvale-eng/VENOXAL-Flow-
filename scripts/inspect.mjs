@@ -8,12 +8,26 @@ import { execFileSync, spawnSync } from 'node:child_process';
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
 const opt = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : d; };
 const [video, dir = 'inspect'] = pos;
+const argv = process.argv.slice(2);
 if (!video) { console.error('usage: inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4]'); process.exit(2); }
 fs.mkdirSync(dir, { recursive: true });
 const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', video], { encoding: 'utf8' }));
 const v = probe.streams.find((s) => s.codec_type === 'video'), a = probe.streams.find((s) => s.codec_type === 'audio');
 const dur = Number(probe.format.duration);
 const rep = [`file: ${video}`, `duration: ${dur.toFixed(1)}s   size: ${(probe.format.size / 1e6).toFixed(1)} MB`, `video: ${v.codec_name} ${v.width}x${v.height} @ ${eval(v.r_frame_rate).toFixed(2)}fps`];
+// C5: delivery format check (YouTube Shorts master): H.264 High yuv420p, AAC 48 kHz, faststart, 1080x1920 @ 30 (override with --expect 1080x1920@30)
+{
+  const ex = (argv.find((x, i) => argv[i - 1] === '--expect') ?? '1080x1920@30').match(/(\d+)x(\d+)@([\d.]+)/), bad = [];
+  if (v.codec_name !== 'h264') bad.push(`video codec ${v.codec_name} (want h264)`);
+  if (v.profile && v.profile !== 'High') bad.push(`H.264 profile ${v.profile} (want High)`);
+  if (v.pix_fmt !== 'yuv420p') bad.push(`pix_fmt ${v.pix_fmt} (want yuv420p)`);
+  if (ex && (v.width !== +ex[1] || v.height !== +ex[2])) bad.push(`size ${v.width}x${v.height} (want ${ex[1]}x${ex[2]})`);
+  if (ex && Math.abs(eval(v.r_frame_rate) - +ex[3]) > 0.01) bad.push(`fps ${eval(v.r_frame_rate).toFixed(2)} (want ${ex[3]})`);
+  if (!a) bad.push('no audio track'); else { if (a.codec_name !== 'aac') bad.push(`audio codec ${a.codec_name} (want aac)`); if (+a.sample_rate !== 48000) bad.push(`audio ${a.sample_rate} Hz (want 48000)`); if (a.bit_rate && +a.bit_rate < 160000) bad.push(`audio bitrate ${Math.round(a.bit_rate / 1000)} kbit/s (want ~192)`); }
+  const head = fs.readFileSync(video).subarray(0, 1 << 20), moov = head.indexOf('moov'), mdat = head.indexOf('mdat');
+  if (!(moov >= 0 && (mdat < 0 || moov < mdat))) bad.push('moov atom not at the start (no +faststart)');
+  var fmtLine = `delivery format: ${bad.length ? '⚠ ' + bad.join('; ') : `OK (h264 ${v.profile ?? ''} ${v.pix_fmt}, aac ${a?.sample_rate} Hz, faststart)`}`;
+}
 const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8' }).stderr;
 if (a) {
   const vol = ff(['-i', video, '-af', 'volumedetect', '-vn', '-f', 'null', '-']);
@@ -28,6 +42,7 @@ if (a) {
 const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.3)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
 rep.push(`hard cuts/scene changes: ${cuts.length}${cuts.length ? ' at ' + cuts.slice(0, 30).map((t) => t.toFixed(1)).join(', ') + 's' : ''}`);
 const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${m[1]}-${m[2]}s`);
+rep.push(fmtLine);
 rep.push(`black frames: ${black.length ? '⚠ ' + black.join(', ') : 'none'}`);
 {
   // flat/empty patch detector: 1 frame/2s, 8x8 grid on a 256px-wide grayscale copy; flag cells with ~zero variance next to textured ones

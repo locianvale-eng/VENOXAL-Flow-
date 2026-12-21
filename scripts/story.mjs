@@ -13,7 +13,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { renderBlender, renderDraft } from './blender.mjs';
-import { Library } from './lib/library.mjs';
+import { Library, pickMusic } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
@@ -248,10 +248,18 @@ scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
 if (story.music) {
-  const m = story.music, item = m.library ? new Library(path.join(root, 'library')).get(m.library) : null;
+  const m = story.music, mlib = new Library(path.join(root, 'library')); let item = m.library ? mlib.get(m.library) : null;
   if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
-  const { library, ...rest } = m;
-  j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+  // C2: "music":{"mood":"mysterious"} -> library track tagged music+mood (longest-enough first), fade in 0.5 s / out 1.5 s, loops only if shorter than the video
+  if (!item && m.mood && !m.file) {
+    item = pickMusic(mlib, m.mood, { minDur: total, seed: story.title ?? '' });
+    if (!item) console.warn(`WARN music: no library track tagged music+"${m.mood}" (import a pack: node scripts/library.mjs import-zip pack.zip --licenses credits.json). Continuing without music.`);
+    else console.log(`music: "${item.title}" (${item.id}, ${item.duration ?? '?'} s) for mood "${m.mood}"`);
+  }
+  if (item || m.file) {
+    const { library, mood, ...rest } = m;
+    j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, loop: !(item?.duration && item.duration >= total), ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+  }
 }
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)

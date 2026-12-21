@@ -111,3 +111,13 @@ export function resolveJobAssets(job, lib) {
   }
   return used;
 }
+
+/** C2: pick a music track by mood: library audio items tagged `music` + the mood word (tag or folder name); deterministic by seed. */
+export function pickMusic(lib, mood, { minDur = 0, seed = '' } = {}) {
+  const m = String(mood).toLowerCase();
+  const pool = lib.items.filter((i) => i.type === 'audio' && i.risk !== 'share-alike' && i.risk !== 'blocked' && !(i.tags ?? []).includes('sfx') && (i.tags ?? []).some((t) => t === m || t.includes(m)));
+  if (!pool.length) return null;
+  const long = pool.filter((i) => (i.duration ?? 0) >= minDur), use = long.length ? long : pool;
+  let h = 0; for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return use.sort((a, b) => a.id.localeCompare(b.id))[h % use.length];
+}

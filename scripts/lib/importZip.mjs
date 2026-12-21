@@ -17,6 +17,15 @@ function unzip(zip, dir) {
   throw new Error('could not unpack the zip (needs unzip, bsdtar or python3)');
 }
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+const SFX_WORDS = /^(sfx|sound-?effects?|whoosh(es)?|swoosh|swish|pop|click|tick|thud|boom|ding|riser|splash|hit|impact|stinger|transition|ui|glitch|zap|beep|clap|snap|rumble)$/i;
+export const audioSeconds = (f) => { const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }); const d = parseFloat(r.stdout); return Number.isFinite(d) ? +d.toFixed(2) : undefined; };
+/** tags from the folder path: sfx-looking folder (whoosh/, pop/, sfx/...) -> [sfx, <folder>], any other audio folder (mysterious/, epic/) -> [music, <folder>] */
+function folderTags(rel, type) {
+  const dirs = rel.split('/').slice(0, -1).filter((d) => d && !/^(audio|sounds?|music|assets?|files?)$/i.test(d)).map((d) => d.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+  if (type !== 'audio') return dirs;
+  const sfx = dirs.some((d) => SFX_WORDS.test(d)) || /(^|\/)(sfx|sound-?effects?)\//i.test(rel);
+  return [sfx ? 'sfx' : 'music', ...dirs];
+}
 const slug = (s) => s.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export function importZip(lib, zipFile, licenses, { prefix, allowSa = false } = {}) {
@@ -34,14 +43,15 @@ export function importZip(lib, zipFile, licenses, { prefix, allowSa = false } = 
       const lic = classifyLicense(meta.license);
       if (lic.risk === 'blocked') { skipped.push(`${rel}: licence "${meta.license}" is NC/ND/unknown`); continue; }
       if (lic.risk === 'share-alike' && !allowSa) { skipped.push(`${rel}: share-alike licence (use --allow-sa)`); continue; }
-      if (lic.attribution_required && !meta.credit && !meta.author) { skipped.push(`${rel}: ${meta.license} needs "credit" or "author"`); continue; }
+      if (lic.attribution_required && !meta.credit && !meta.author && !meta.artist) { skipped.push(`${rel}: ${meta.license} needs "credit" or "author"`); continue; }
       const id = (prefix ? slug(prefix) + '-' : '') + slug(base);
       const dest = `media/${type}/${id}${ext}`;
       fs.mkdirSync(path.dirname(path.join(lib.root, dest)), { recursive: true });
       fs.copyFileSync(f, path.join(lib.root, dest));
-      added.push(lib.add({ id, type, title: meta.name || base, file: dest, license: meta.license, source: `import-zip:${path.basename(zipFile)}`,
-        source_url: meta.url, creator: meta.author, tags: meta.tags ?? [],
-        attribution: meta.credit || (lic.attribution_required ? `"${meta.name || base}" by ${meta.author} (${meta.license})${meta.url ? ' ' + meta.url : ''}` : undefined) }));
+      const tags = [...new Set([...folderTags(rel, type), ...(meta.tags ?? []), ...(meta.mood ? ['music', String(meta.mood).toLowerCase()] : [])])];
+      added.push(lib.add({ id, type, title: meta.name || meta.title || base, file: dest, license: meta.license, source: `import-zip:${path.basename(zipFile)}`,
+        source_url: meta.url, creator: meta.author ?? meta.artist, tags, ...(type === 'audio' ? { duration: audioSeconds(f) } : {}),
+        attribution: meta.credit || (lic.attribution_required ? `"${meta.name || meta.title || base}" by ${meta.author ?? meta.artist} (${meta.license})${meta.url ? ' ' + meta.url : ''}` : undefined) }));
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   return { added, skipped };

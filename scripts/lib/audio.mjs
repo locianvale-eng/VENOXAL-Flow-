@@ -7,7 +7,7 @@ export function collectAudio(job) {
     if (t.type !== 'audio' || t.muted || t.visible === false) continue;
     for (const c of t.clips ?? []) {
       const a = c.assetId ? job.assets?.[c.assetId] : undefined;
-      if (!a?.src || c.muted || !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(a.src)) continue;
+      if (!a?.src || c.muted || !/\.(mp3|wav|ogg|opus|m4a|aac|flac)$/i.test(a.src)) continue;
       list.push({ file: a.src, start: c.startTime, offset: c.mediaOffset || 0, duration: c.duration, volume: c.volume ?? 1, fadeIn: c.fadeIn, fadeOut: c.fadeOut, role: c.duration < 6 ? 'sfx' : 'music' });
     }
   }
