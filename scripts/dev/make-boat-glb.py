@@ -1,8 +1,16 @@
 # Builds a small original fishing-boat GLB (cc0, self-made) for tests and demos: hull, cabin, mast.
-#   ~/.venoxal/bpyenv/bin/python scripts/dev/make-boat-glb.py library/media/models/boat.glb
+#   python3 scripts/dev/make-boat-glb.py [out.glb]     (default <repo>/library/media/models/boat.glb, from any folder)
+# Runs itself with the bpy python (~/.venoxal/bpyenv or $BLENDER_PYTHON) when plain python3 has no bpy.
 # Forward is -Y (Blender), length ~12 m before scaling; use "sizeM" in the spec to resize.
-import bpy, bmesh, sys, os
-out = sys.argv[-1] if sys.argv[-1].endswith('.glb') else 'boat.glb'
+import sys, os, subprocess
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
+out = os.path.abspath(sys.argv[-1]) if sys.argv[-1].endswith('.glb') else os.path.join(REPO, 'library/media/models/boat.glb')
+try:
+    import bpy, bmesh
+except ImportError:
+    py = os.environ.get('BLENDER_PYTHON') or os.path.expanduser('~/.venoxal/bpyenv/' + ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
+    if not os.path.exists(py): sys.exit('bpy not found: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy (or set BLENDER_PYTHON)')
+    sys.exit(subprocess.call([py, os.path.abspath(__file__), out]))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 def mat(name, rgb, rough=0.5):
     m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']

@@ -201,6 +201,7 @@ SUN_AZ, SUN_EL = math.radians(sun_spec.get('azimuth', 135)), math.radians(sun_sp
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; nt = w.node_tree; nt.nodes.clear()
 bg = nt.nodes.new('ShaderNodeBackground'); wout = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wout.inputs[0])
 hdri = spec.get('hdri')
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
 def lib_file(item_id):
     idx = os.path.join(a.library or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library'), 'index.json')
     try:
@@ -894,7 +895,12 @@ MOVERS = []     # props on paths / floating
 def build_glb(o):
     f = o.get('file') or o.get('url')
     if not f and o.get('library'): f = lib_file(o['library'])
-    if not f or not os.path.exists(f): log('glb missing:', f); return None
+    if f and not os.path.isabs(f) and not os.path.exists(f):   # repo-relative paths work from any cwd
+        f2 = os.path.join(REPO, f)
+        if os.path.exists(f2): f = f2
+    if not f or not os.path.exists(f):
+        hint = ' (run: python3 scripts/dev/make-boat-glb.py)' if f and 'boat' in os.path.basename(str(f)) else ''
+        log(f'glb missing: {f}{hint}' + (f' (library id {o["library"]!r} not in library/index.json)' if o.get('library') and not f else '')); return None
     new, acts = import_glb(f)
     root = make_root(new, o.get('name', os.path.basename(f)))
     arm = next((x for x in new if x.type == 'ARMATURE'), None)
