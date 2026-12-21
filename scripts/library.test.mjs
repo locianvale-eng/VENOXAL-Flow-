@@ -80,3 +80,33 @@ test('gemini image + speech', async () => {
 test('ai-generated licence is usable without credit', () => {
   expect(classifyLicense('ai-generated')).toMatchObject({ risk: 'none', commercial_ok: true, attribution_required: false });
 });
+
+test('licence strings with versions (CC-BY-4.0, CC0 1.0)', () => {
+  expect(classifyLicense('CC-BY-4.0').risk).toBe('attribution');
+  expect(classifyLicense('CC0 1.0').risk).toBe('none');
+  expect(classifyLicense('CC BY-SA 4.0').risk).toBe('share-alike');
+  expect(classifyLicense('CC-BY-NC-4.0').risk).toBe('blocked');
+});
+
+test('import-zip records licence + credit, skips NC and unlisted files', async () => {
+  const { importZip } = await import('./lib/importZip.mjs');
+  const { jobCredits } = await import('./lib/credits.mjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
+  for (const f of ['ship.glb', 'wave.ogg', 'chirp.opus', 'tex.webp']) fs.writeFileSync(path.join(d, f), 'x' + f);
+  const zip = path.join(d, 'pack.zip');
+  const { spawnSync } = await import('node:child_process');
+  spawnSync('python3', ['-I', '-c', 'import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],"w"); [z.write(os.path.join(sys.argv[2],f),"assets/"+f) for f in sys.argv[3:]]; z.close()', zip, d, 'ship.glb', 'wave.ogg', 'chirp.opus', 'tex.webp']);
+  const lib = tmp();
+  const r = importZip(lib, zip, {
+    'ship.glb': { name: 'Ship', author: 'A. Maker', license: 'CC-BY-4.0', url: 'https://example.org/ship', credit: '"Ship" by A. Maker (CC BY 4.0)' },
+    'wave.ogg': { name: 'Wave', author: 'B', license: 'CC0' },
+    'chirp.opus': { name: 'Chirp', author: 'C', license: 'CC-BY-NC-4.0' },
+  }, { prefix: 'p' });
+  expect(r.added.map((a) => a.id).sort()).toEqual(['p-ship', 'p-wave']);
+  expect(r.skipped.length).toBe(2);
+  expect(lib.get('p-ship').type).toBe('model3d');
+  const job = { assets: { s: { id: 's', kind: 'video', src: '/x.mp4', credits: { library: ['p-ship'], eox: true } } } };
+  const { lines } = jobCredits(job, lib);
+  expect(lines).toContain('"Ship" by A. Maker (CC BY 4.0)');
+  expect(lines.some((l) => l.includes('EOX'))).toBe(true);
+});

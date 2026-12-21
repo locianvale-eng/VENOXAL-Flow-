@@ -11,6 +11,8 @@ export const SOURCES = {
   terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15, license: 'Mapzen terrain tiles (various open sources)', credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
   dem: { url: null, from: 'terrarium', maxZoom: 15, license: 'Mapzen terrain tiles', credit: 'Terrain tiles: Mapzen/AWS Open Data' },
+  // TEST-only: dem + painted urban roofs / inland ponds (scripts/dev/make-eoxsim.py), to check the open-sea mask offline
+  eoxsim: { url: null, from: 'dem', maxZoom: 15, license: 'test', credit: 'test tiles' },
 };
 export const tilePath = (key) => path.join(tilesDir, `${key}.${SOURCES[key.split('/')[0]]?.ext ?? 'jpg'}`);
 

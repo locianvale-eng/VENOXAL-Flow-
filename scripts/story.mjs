@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { renderBlender } from './blender.mjs';
+import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
 import { Library } from './lib/library.mjs';
 import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
@@ -21,8 +22,9 @@ import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const [inFile, outFile] = process.argv.slice(2);
-if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json'); process.exit(2); }
+const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
+const [inFile, outFile] = ARGV.filter((a) => !a.startsWith('--'));
+if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
 const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
@@ -83,11 +85,12 @@ else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.te
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
-for (let i = 1; i < starts.length; i++) if (!sentenceTimes[i].length) starts[i] = sentenceTimes[i - 1].at(-1)?.end ?? (starts[i - 1] + (scenes[i - 1].duration ?? 3));
-// snap each boundary to the middle of the gap between last sentence of prev and first of next
+// snap each boundary to the middle of the gap between last sentence of prev and first of next; a scene with a fixed
+// "duration" keeps it (its padding used to leak into the following scene, e.g. a 5 s end card after a 10 s Blender shot)
 for (let i = 1; i < starts.length; i++) {
-  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0];
-  if (prev && next) starts[i] = +((prev.end + next.start) / 2).toFixed(3);
+  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0], fixed = scenes[i - 1].duration ? starts[i - 1] + scenes[i - 1].duration : null;
+  if (!next) starts[i] = Math.max(prev?.end ?? starts[i - 1] + 3, fixed ?? 0);
+  else if (prev) starts[i] = +(fixed != null && fixed >= prev.end && fixed <= next.start ? fixed : (prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
@@ -134,16 +137,34 @@ scenes.forEach((s, i) => {
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    if (!fs.existsSync(mp4)) { const sf = path.join(os.tmpdir(), `bl-${h}.json`); fs.writeFileSync(sf, JSON.stringify(v.spec)); console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 24 }); }
-    v = { type: 'video', file: mp4 };
+    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 };
+    fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
+    let file = mp4;
+    if (!fs.existsSync(mp4)) {
+      if (DRAFT) {   // C1: 3 key frames now, full render in the background; render.mjs swaps the real one in
+        console.log(`blender: scene ${i + 1} (${dur}s) draft...`); file = makeDraft(sf, mp4.replace(/\.mp4$/, '.draft.mp4'), bo); startBackground(sf, mp4, bo);
+      } else if (runningPid(mp4)) console.log(`blender: scene ${i + 1} is rendering in the background; render.mjs will wait for it`);
+      else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bo); }
+    }
+    const blender = { final: mp4, spec: sf, opts: bo };
+    const objs = v.spec.objects ?? [];
+    // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
+    const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
+      eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+    v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;
   if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
-  else if (v.type === '3d') asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
+  else if (v.type === '3d') {
+    asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
+    if (!DRAFT) console.warn(`WARNING scene ${i + 1}: "type":"3d" is the in-app DRAFT renderer (simple shading, no satellite place). For the final video use "type":"blender" with the same spec.`);
+  }
   else if (v.type === 'infographic') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: v.spec };
   else if (v.type === 'title') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: { theme: v.theme ?? 'dark', items: [{ kind: 'title', t: 0, text: v.text ?? '', sub: v.sub, rect: [0.06, 0.3, 0.88, 0.4] }] } };
   else if (v.library) asset = { id, library: v.library, duration: dur };
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
+  if (v.credits) asset.credits = v.credits;
+  if (v.blender) asset.blender = v.blender;
   j.assets[id] = asset;
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });
@@ -217,10 +238,27 @@ scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
 if (story.music) {
-  const m = story.music, item = m.library ? new Library(path.join(root, 'library')).get(m.library) : null;
+  // C2: {library:"<id>"} | {file} | {mood:"mysterious"} (picked from library audio tagged music + mood, or in a <mood>/ folder);
+  // trimmed to the video, 0.5 s fade in, fade out at the end, looped only if the track is shorter; ducks under the voice (mixer)
+  const m = typeof story.music === 'string' ? { mood: story.music } : story.music, L = new Library(path.join(root, 'library'));
+  let item = m.library ? L.get(m.library) : null;
   if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
-  const { library, ...rest } = m;
-  j.audio.push({ role: 'music', start: 0, volume: 0.25, loop: true, ...rest, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+  if (!item && !m.file && m.mood) {
+    const mood = String(m.mood).toLowerCase(), need = total - (m.start ?? 0);
+    const pool = L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && i.risk !== 'share-alike' && ((i.tags ?? []).includes(mood) || i.file.toLowerCase().includes(`/${mood}/`)) && fs.existsSync(L.filePath(i)));
+    if (!pool.length) {
+      const moods = [...new Set(L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music')).flatMap((i) => i.tags).filter((t) => t !== 'music'))];
+      console.error(`music: no library track for mood "${m.mood}". Moods in the library: ${moods.join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}`); process.exit(1);
+    }
+    // long enough tracks first (no loop seam), then the shortest of those; ties broken by the story title so reruns pick the same track
+    const seed = [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const long = pool.filter((i) => (i.duration ?? 0) >= need), cand = (long.length ? long : pool).sort((a, b) => long.length ? (a.duration ?? 0) - (b.duration ?? 0) : (b.duration ?? 0) - (a.duration ?? 0));
+    item = cand.filter((i) => i.duration === cand[0].duration)[seed % cand.filter((i) => i.duration === cand[0].duration).length];
+    console.log(`music: mood "${m.mood}" -> ${item.id} (${item.duration ?? '?'} s${(item.duration ?? 0) < need ? ', looped' : ', trimmed'})`);
+  }
+  const { library, mood, ...rest } = m;
+  const loop = m.loop ?? (item ? (item.duration ?? 0) < total - (m.start ?? 0) : true);
+  j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, ...rest, loop, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
 }
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)

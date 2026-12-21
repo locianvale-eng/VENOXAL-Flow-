@@ -61,7 +61,8 @@ export interface GeoSpec extends OverlaySpec, SpriteSpec {
   /** Photo-real raster basemap (equirectangular image, e.g. Natural Earth shaded relief). Forces mercator. */
   basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number;
     /** satellite tile pyramid (perspective camera: zoom is real Web-Mercator zoom, pitch/bearing in camera keys) */
-    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number };
+    source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number;
+    /** distance haze override, shallow-sea band px at 1080 (default 24), open-sea rule (seaMask.ts) */ haze?: number; seaBand?: number; sea?: import("./seaMask").SeaMaskOpts };
 }
 
 export const THEMES = {
@@ -245,8 +246,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
-  if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.cam.zoom, width, height);
+  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise, haze: spec.basemap!.haze, seaBand: spec.basemap!.seaBand, sea: spec.basemap!.sea }), 0, 0);
+  if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land
@@ -267,7 +268,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const at = c.t ?? 0, dur = c.dur ?? 0.6, fz = c.fadeZoom ?? [9.5, 11];
     // Natural Earth 50m polygons do not follow the real coast at city zoom: they fade out only once the satellite is very detailed;
     // up to there the fill is clipped to land with the satellite water mask
-    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur))) * (tiled ? clamp01((fz[1] - view!.cam.zoom) / Math.max(0.1, fz[1] - fz[0])) : 1);
+    const a = ease('inOut', clamp01((t - at) / Math.max(0.01, dur))) * (tiled ? clamp01((fz[1] - view!.zoom0) / Math.max(0.1, fz[1] - fz[0])) : 1);
     if (a <= 0) continue;
     const hit = findCountry(c.name, cam.zoom > 2.2 ? 'high' : 'low');
     if (!hit) throw new Error(`geo: unknown country "${c.name}". Did you mean: ${suggestCountries(c.name).join(', ')}?`);
@@ -430,7 +431,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
   if (tiled && spec.models?.length) { const mc = renderModels(view!, spec.models, t, resolvePoint, spec.sun); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
-  if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT);
+  if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT, placed);
 
   // free labels
   for (const l of spec.labels ?? []) {

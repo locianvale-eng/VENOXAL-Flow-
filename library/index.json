@@ -16,11 +16,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.6,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "95fc0a9fc7099ddabba843b12a2a25845d493355b24d8b9a8d680e0bc22719ee",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -38,11 +38,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 1,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "01536e6d9ce91a9fd5947d0c9409c02d4e130047b144741dd20d1de2a1c14d86",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -60,11 +60,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 1.6,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "b6d3f6a787883bdb3761e12a8d08677ae20c0c60fb132ea442eb936e52cf5bc0",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -81,11 +81,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.18,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "fce9a14a4657cfad6a3e44524ed13492395742e5706b41998cd3b8c89b860f5c",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -103,11 +103,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.05,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "9c4629725c79bd87c3a0c3260de796eff95620048115f4c94f4b21748eabf421",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -124,11 +124,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.06,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "2d7f94b4ef9748bef69a8b81a103e116635e3945f2c3ce245b7ed505ddfe433b",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -145,11 +145,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.7,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "c7ba9511f1abfc3fa3b4077f9995b6b08f5e3b3ba8cbd2fb2f22e9dddd2c2283",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -167,11 +167,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 2.2,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "a05de51dfe44984306ca1c0a1cf5c43c675dfaedaa91d03a9b8420242b7defc2",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -189,11 +189,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 1.2,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "1152be20f37b0e1e484af065fe1f6d4938e727ec5078e90ca900de94e4ea9b2f",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -210,11 +210,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 2,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "dbe000c3747f6795fce457101650487e04e128837820c6f31d43ccd73565d0b5",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     },
     {
       "tags": [
@@ -230,11 +230,11 @@
       "source": "self-made (ffmpeg synth)",
       "creator": "Venoxal Flow",
       "duration": 0.9,
+      "check": "synth",
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "sha256": "8932314b5abdf07fcb7bd788f99dbe585cc256e99b6f48a0d6fd6204c7d8301b",
-      "added": "2026-12-20"
+      "added": "2026-12-21"
     }
   ]
 }

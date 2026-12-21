@@ -131,7 +131,7 @@ export function drawSprites(ctx: CanvasRenderingContext2D, proj: Proj, sprites: 
 }
 
 /** typed callouts: a card with a title and a big value that types itself out, anchored to a point */
-export function drawCallouts(ctx: CanvasRenderingContext2D, proj: Proj, list: Callout[], t: number, px: number, resolve: Resolve, font: string) {
+export function drawCallouts(ctx: CanvasRenderingContext2D, proj: Proj, list: Callout[], t: number, px: number, resolve: Resolve, font: string, placed: { x: number; y: number; w: number; h: number }[] = []) {
   for (const c of list) {
     const end = c.dur != null ? c.t + c.dur : Infinity;
     if (t < c.t || t > end + 0.3) continue;
@@ -142,9 +142,15 @@ export function drawCallouts(ctx: CanvasRenderingContext2D, proj: Proj, list: Ca
     ctx.font = `700 ${size * 0.8}px ${font}`; const wt = ctx.measureText(c.title).width;
     ctx.font = `800 ${size * 1.35}px ${font}`; const wv = c.value ? ctx.measureText(c.value).width : 0;
     const padX = size * 0.7, padY = size * 0.5, bw = Math.max(wt, wv) + padX * 2, bh = padY * 2 + size * 0.95 + (c.value ? size * 1.5 : 0);
-    const [ox, oy] = c.offset ?? [0, -(bh + 40 * px)];
-    let bx = xy[0] + ox - bw / 2, by = xy[1] + oy; bx = Math.max(10 * px, Math.min(ctx.canvas.width - bw - 10 * px, bx)); by = Math.max(10 * px, Math.min(ctx.canvas.height - bh - 10 * px, by));
-    if (c.leader !== false) { ctx.strokeStyle = rgba(c.accent ?? '#ffd60a', 0.9); ctx.lineWidth = 3 * px; ctx.beginPath(); ctx.moveTo(xy[0], xy[1]); ctx.lineTo(bx + bw / 2, by + bh); ctx.stroke(); ctx.fillStyle = c.accent ?? '#ffd60a'; ctx.beginPath(); ctx.arc(xy[0], xy[1], 7 * px, 0, 7); ctx.fill(); }
+    // default: above the point; if that covers a label/pin pill or the caption band, try right, left, below, higher (first free spot wins)
+    const W_ = ctx.canvas.width, H_ = ctx.canvas.height, g = 40 * px;
+    const offs: [number, number][] = c.offset ? [c.offset] : [[0, -(bh + g)], [bw / 2 + g, -bh / 2], [-(bw / 2 + g), -bh / 2], [0, g], [0, -(bh + g * 3)], [bw / 2 + g, -(bh + g)], [-(bw / 2 + g), -(bh + g)]];
+    const fit = ([ox, oy]: [number, number]) => { const x = Math.max(10 * px, Math.min(W_ - bw - 10 * px, xy[0] + ox - bw / 2)), y = Math.max(10 * px, Math.min(H_ - bh - 10 * px, xy[1] + oy)); return { x, y, w: bw, h: bh }; };
+    const hit = (b: { x: number; y: number; w: number; h: number }) => placed.some((r) => b.x < r.x + r.w && r.x < b.x + b.w && b.y < r.y + r.h && r.y < b.y + b.h);
+    let box = fit(offs[0]);
+    for (const o of offs) { const b = fit(o); if (!hit(b)) { box = b; break; } }
+    const bx = box.x, by = box.y; if (end === Infinity || t <= end) placed.push(box);
+    if (c.leader !== false) { ctx.strokeStyle = rgba(c.accent ?? '#ffd60a', 0.9); ctx.lineWidth = 3 * px; ctx.beginPath(); ctx.moveTo(xy[0], xy[1]); ctx.lineTo(Math.max(bx, Math.min(bx + bw, xy[0])), Math.max(by, Math.min(by + bh, xy[1]))); ctx.stroke(); ctx.fillStyle = c.accent ?? '#ffd60a'; ctx.beginPath(); ctx.arc(xy[0], xy[1], 7 * px, 0, 7); ctx.fill(); }
     ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 16 * px; ctx.shadowOffsetY = 4 * px;
     ctx.fillStyle = c.color ?? 'rgba(10,18,28,0.88)'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, size * 0.5); ctx.fill(); ctx.shadowColor = 'transparent';
     ctx.fillStyle = c.accent ?? '#ffd60a'; ctx.beginPath(); ctx.roundRect(bx, by, size * 0.22, bh, size * 0.5); ctx.fill();
