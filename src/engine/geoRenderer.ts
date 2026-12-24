@@ -12,7 +12,7 @@ import {
   type GeoProjection,
 } from 'd3-geo';
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
-import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
+import { prepareModels, renderModels, type MapModel, type MapIsland, type Sun } from './mapModels';
 import { uiScale } from './uiScale';
 import { sourceKey, maxZoomOf, nativeResAt, isBlurry } from './sources.js';
 import { metresPerPixel as mppAtZoom } from './mapCamera';
@@ -45,6 +45,8 @@ export interface GeoTheme { water: string; land: string; border: string; highlig
 export interface GeoSpec extends OverlaySpec, SpriteSpec {
   /** 3D GLB models standing on the satellite map (tile maps only); `sun` sets the light direction to match the imagery */
   models?: MapModel[]; sun?: Sun;
+  /** B2: procedural 3D islands (polygon or at+sizeM), real sun shadows */
+  islands?: MapIsland[];
   /** default label language for countries without their own lang ('en' | 'hi') */
   lang?: 'en' | 'hi';
   /** crossfade to a flat paper-style vector map (e.g. to introduce an old-map segment) */
@@ -111,6 +113,7 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   if (bu) { const im = new Image(); im.src = bu; baseImgs.set(bu, im); jobs.push(im.decode().catch(() => { throw new Error('geo: basemap image failed to load: ' + bu); })); }
   jobs.push(prepareSprites(spec));
   if (spec.models?.length) jobs.push(prepareModels(spec.models));
+  else if (spec.islands?.length) jobs.push(prepareModels([]));
   return Promise.all(jobs).then(() => undefined);
 }
 
@@ -442,7 +445,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
-  if (tiled && spec.models?.length) { const mc = renderModels(view!, spec.models, t, resolvePoint, spec.sun); if (mc) ctx.drawImage(mc, 0, 0); }
+  if (tiled && (spec.models?.length || spec.islands?.length)) { const mc = renderModels(view!, spec.models ?? [], t, resolvePoint, spec.sun, spec.islands); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
   if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT, placed);
 
