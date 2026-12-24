@@ -1269,10 +1269,16 @@ wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if 
 o_water = wobj[0] if wobj else {}
 for o in wobj: _, water_noise = build_water(o)
 legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import section as SECTION
+SECTION.H.update(mat=mat, lin=lin, log=log, fps=a.fps, nframes=nframes, sc=sc)
 built = []
 for o in objs:
     k = o.get('kind')
     if k in ('place', 'terrain', 'water'): continue
+    if k in SECTION.KINDS:   # D1: cut-away section, iceberg, instruments (scripts/blender/section.py)
+        ob = SECTION.KINDS[k](o)
+        if ob is not None and o.get('name'): FOLLOW.setdefault(o['name'], {})
+        continue
     ob = build_glb(o) if k == 'glb' else add_simple(o)
     if ob is None: continue
     built.append((o, ob))
