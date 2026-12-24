@@ -22,7 +22,7 @@
     "validate": "node scripts/validate.mjs",
     "render:job": "node scripts/render.mjs",
     "preview:job": "node scripts/preview.mjs",
-    "setup:jobs": "npm install && vite build && node scripts/doctor.mjs",
+    "setup:jobs": "npm install && vite build && node scripts/setup-whisper.mjs && node scripts/doctor.mjs",
     "library": "node scripts/library.mjs",
     "doctor": "node scripts/doctor.mjs",
     "gen": "node scripts/gen.mjs",

@@ -64,3 +64,54 @@ export function findWord(words, word, occ = 0) {
   for (const w of words) if (normWord(w.text) === n && seen++ === occ) return w;
   return null;
 }
+
+/** One letter swapped, dropped or added still counts as the same word for timing ("Kyiv" / "Kiev"). */
+function similar(a, b) {
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return 1 - d[a.length][b.length] / Math.max(a.length, b.length);
+}
+/**
+ * The script's own spelling on the real times of the recognised words.
+ * asr = [{text,start,end}] -> { words: [{text,start,end}], diffs: [{script, heard, at}] } ("heard" is '' for a word that was not heard,
+ * "script" is '' for a spoken word that is not in the script).
+ */
+export function scriptOnAsr(script, asr) {
+  const S = splitWords(script).filter((w) => normWord(w)), A = asr.filter((w) => normWord(w.text));
+  if (!A.length || !S.length) return { words: [], diffs: [] };
+  const n = S.length, m = A.length, sn = S.map(normWord), an = A.map((w) => normWord(w.text));
+  // global alignment: a match is worth 2, a similar word 1, a gap costs 0.6
+  const G = -0.6, H = Array.from({ length: n + 1 }, (_, i) => { const r = new Float64Array(m + 1); r[0] = i * G; return r; });
+  for (let j = 1; j <= m; j++) H[0][j] = j * G;
+  const val = (i, j) => { const q = similar(sn[i], an[j]); return q === 1 ? 2 : q >= 0.5 ? q : -1; };
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) H[i][j] = Math.max(H[i - 1][j - 1] + val(i - 1, j - 1), H[i - 1][j] + G, H[i][j - 1] + G);
+  const pair = Array(n).fill(-1), extra = [];
+  for (let i = n, j = m; i > 0 || j > 0;) {
+    if (i && j && Math.abs(H[i][j] - (H[i - 1][j - 1] + val(i - 1, j - 1))) < 1e-9) { if (val(i - 1, j - 1) > 0) pair[i - 1] = j - 1; else extra.push(j - 1); i--; j--; }
+    else if (i && Math.abs(H[i][j] - (H[i - 1][j] + G)) < 1e-9) i--;
+    else { extra.push(j - 1); j--; }
+  }
+  const words = S.map((text, i) => (pair[i] >= 0 ? { text, start: A[pair[i]].start, end: A[pair[i]].end } : { text, start: NaN, end: NaN })), diffs = [];
+  extra.reverse(); const usedExtra = new Set();
+  for (let i = 0; i < n; i++) {
+    if (pair[i] >= 0) { if (sn[i] !== an[pair[i]]) diffs.push({ script: S[i], heard: A[pair[i]].text, at: A[pair[i]].start }); continue; }
+    let e = i; while (e < n && pair[e] < 0) e++;                     // run of script words without a partner
+    const lo = i ? pair[i - 1] : -1, hi = e < n ? pair[e] : m, un = extra.filter((x) => x > lo && x < hi); un.forEach((x) => usedExtra.add(x));
+    const from = un.length ? A[un[0]].start : i ? words[i - 1].end : 0, to = un.length ? A[un.at(-1)].end : e < n ? A[hi].start : A.at(-1).end;
+    const W = S.slice(i, e).map(weightOf), tot = W.reduce((a, b) => a + b, 0), span = Math.max(to - from, 0.02 * W.length); let t = from;
+    for (let k = i; k < e; k++) { const d = (span * W[k - i]) / tot; words[k].start = +t.toFixed(3); words[k].end = +(t += d).toFixed(3); }
+    diffs.push({ script: S.slice(i, e).join(' '), heard: un.map((x) => A[x].text).join(' '), at: +from.toFixed(2) });
+    i = e - 1;
+  }
+  for (const x of extra) if (!usedExtra.has(x)) diffs.push({ script: '', heard: A[x].text, at: A[x].start });
+  // spelled-out joins ("New York" / "NewYork", "10" "%" / "10%") are the same words
+  return { words, diffs: diffs.filter((d) => normWord(d.script) !== normWord(d.heard)).sort((a, b) => a.at - b.at) };
+}
+/** Sentence times from word times: words are in script order, so each sentence takes its own words. */
+export function sentencesFromWords(sentences, words) {
+  let k = 0;
+  return sentences.map((text) => { const c = splitWords(text).filter((w) => normWord(w)).length, ws = words.slice(k, k + c); k += c; const at = words[Math.min(k, words.length) - 1]?.end ?? 0; return { text, start: ws[0]?.start ?? at, end: ws.at(-1)?.end ?? at }; });
+}

@@ -15,12 +15,13 @@ import { createHash } from 'node:crypto';
 import { renderBlender } from './blender.mjs';
 import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
 import { Library } from './lib/library.mjs';
-import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
+import { generateSpeech } from './lib/gemini.mjs';
+import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
-import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
+import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
@@ -62,8 +63,24 @@ if (story.voice === 'gemini' || story.voice?.gemini) {
     console.log(`generated voice (${out.seconds.toFixed(1)}s) -> ${path.relative(root, file)}`);
   }
   story.voice = file;
-  const wj = file.replace(/\.wav$/, '.words.json');
-  if (!story.words) { if (!fs.existsSync(wj)) { const n = transcribeWords(file, wj, { lang: opt.lang }); if (n != null) console.log(`whisper: ${n} words -> ${path.relative(root, wj)}`); } if (fs.existsSync(wj)) story.words = wj; }
+}
+
+// ---- real word times: any voice file is listened to once (cached); the script keeps its own spelling ----
+let spoken = null;
+if (story.voice && !fs.existsSync(story.voice)) { console.error(`voice file not found: ${story.voice}`); process.exit(1); }
+if (story.voice && story.words !== false) {
+  let wj = story.words;
+  if (!wj) {
+    const sha = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(story.voice)).digest('hex').slice(0, 12);
+    wj = path.join(root, `library/media/audio/words-${sha}.json`);
+    if (!fs.existsSync(wj)) { fs.mkdirSync(path.dirname(wj), { recursive: true }); try { console.log(`word timings: ${transcribeWords(story.voice, wj, { lang: story.lang ?? story.voiceLang ?? 'auto' })} words heard`); } catch (e) { wj = null; console.log(`⚠ ${e.message}\n  Caption and scene times are ESTIMATED from the pauses in the voice.`); } }
+  }
+  if (wj) {
+    const heard = wordsFromAsr(JSON.parse(fs.readFileSync(wj, 'utf8'))), script = scenes.map((s) => s.narration ?? '').join(' ');
+    const r = scriptOnAsr(script, heard);
+    if (r.words.length) spoken = r.words;
+    if (r.diffs.length) console.log(`words that differ from the script (${r.diffs.length}, captions use the script):\n${r.diffs.slice(0, 20).map((d) => `  ${d.at.toFixed(1)}s  script "${d.script || '-'}"  heard "${d.heard || '-'}"`).join('\n')}`);
+  }
 }
 
 // ---- timing ----
@@ -73,7 +90,7 @@ let total;
 if (story.voice) {
   const flat = allSentences.flat();
   const { segs, duration } = detectSpeech(story.voice);
-  const al = alignSentences(flat, segs);
+  const al = spoken ? sentencesFromWords(flat, spoken) : alignSentences(flat, segs);
   let k = 0;
   sentenceTimes = allSentences.map((ss) => ss.map(() => al[k++]));
   total = duration + (story.tail ?? 0.8);
@@ -88,7 +105,7 @@ if (story.voice) {
 }
 // ---- word timeline (real ASR words if story.words points to a Whisper JSON, else script words placed on the voice) ----
 let allWords = [];
-if (story.words) allWords = wordsFromAsr(JSON.parse(fs.readFileSync(story.words, 'utf8')));
+if (spoken) allWords = spoken;
 else if (story.voice) allWords = alignWords(scenes.map((s) => s.narration ?? '').join(' '), detectSpeech(story.voice).segs);
 else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.text), tot = ws.reduce((a, w) => a + weightOf(w), 0); let t = s.start; return ws.map((w) => { const d = ((s.end - s.start) * weightOf(w)) / tot; const r = { text: w, start: t, end: t + d }; t += d; return r; }); });
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };

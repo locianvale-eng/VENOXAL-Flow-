@@ -4,15 +4,27 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { checkSynthFile } from './sfx.mjs';
 
-export const TYPES = ['image', 'video', 'audio', 'model3d', 'map'];
-const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'] };
+export const TYPES = ['image', 'video', 'audio', 'model3d', 'map', 'hdri', 'texture'];
+const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.aac', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'], hdri: ['.hdr', '.exr'], texture: ['.jpg', '.png'] };
 
+/** One short name for every way a licence is written: "CC BY 4.0", "CC Attribution" (Sketchfab), a creativecommons.org link, ... */
+export function licenseSlug(text) {
+  let s = String(text || '').trim().toLowerCase();
+  const url = /creativecommons\.org\/(licenses|publicdomain)\/([a-z-]+)/.exec(s);
+  if (url) return url[1] === 'licenses' ? url[2] : url[2] === 'zero' ? 'cc0' : url[2] === 'mark' ? 'pdm' : 'unknown';
+  if (/^(https?:\/\/)?(www\.)?(pixabay|pexels)\.com\/[^ ]*licen[cs]e/.test(s)) return s.includes('pixabay') ? 'pixabay' : 'pexels';
+  s = s.replace(/[_/,()]+/g, ' ').replace(/creative commons/g, 'cc').replace(/\b(v(er(sion)?)?\.? ?)?(\d+\.\d+|[1-4])\b/g, ' ').replace(/cc[ -]?0|cc[ -]?zero/g, 'cczero')
+    .replace(/\b(international|unported|generic|universal|licen[cs]ed?|deed|dedication|the)\b/g, ' ')
+    .replace(/non[ -]?commercial/g, 'nc').replace(/no[ -]?deriv(ative)?s?(works)?/g, 'nd').replace(/share[ -]?alike/g, 'sa').replace(/attribution/g, 'by').replace(/public[ -]?domain( mark)?/g, 'pdm');
+  const t = s.split(/[\s-]+/).filter((x) => x && x !== 'cc');
+  const k = t.join('-');
+  if (['cczero', 'cczero-pdm', 'pdm-cczero', '0', 'zero'].includes(k)) return 'cc0';
+  return { pdm: 'pdm', publicdomain: 'pdm' }[k] ?? k;
+}
 /** Licence safety. risk: none (no conditions) | attribution (must credit) | share-alike | blocked (NC/ND/unknown). */
-export function classifyLicense(slug) {
-  const s = String(slug || '').toLowerCase().replace(/^cc[ -]/, '').replace(/\s+/g, '-');
-  const v = s.replace(/-\d+(\.\d+)*$/, '').replace(/-international$/, '');   // "CC-BY-4.0", "CC0 1.0" -> by, cc0
-  if (v !== s) return classifyLicense(v);
-  if (['cc0', '0', 'pdm', 'publicdomain', 'public-domain', 'pixabay', 'pexels', 'polyhaven', 'ai-generated'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
+export function classifyLicense(text) {
+  const s = licenseSlug(text);
+  if (['cc0', 'pdm', 'pixabay', 'pexels', 'polyhaven', 'ai-generated'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
   if (s === 'by') return { risk: 'attribution', commercial_ok: true, attribution_required: true };
   if (s === 'by-sa') return { risk: 'share-alike', commercial_ok: true, attribution_required: true };
   return { risk: 'blocked', commercial_ok: false, attribution_required: true };
@@ -92,7 +104,7 @@ export class Library {
 
 export function extFor(type, url) {
   const e = path.extname(new URL(url).pathname).toLowerCase();
-  return EXT[type]?.includes(e) ? e : { image: '.jpg', video: '.mp4', audio: '.mp3', model3d: '.glb', map: '.json' }[type];
+  return EXT[type]?.includes(e) ? e : { image: '.jpg', video: '.mp4', audio: '.mp3', model3d: '.glb', map: '.json', hdri: '.hdr', texture: '.jpg' }[type];
 }
 
 /** Replace assets[id].library with the library file path as `src` (+ record usage). Returns used library ids. */
