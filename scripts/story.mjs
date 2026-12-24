@@ -1,0 +1,299 @@
+#!/usr/bin/env node
+// node scripts/story.mjs story.json out.job.json
+// story.json: { title, aspect:"16:9"|"9:16"|"1:1", resolution:"1080p", fps:30,
+//   voice:"/abs/voice.wav", music:{file,volume}, captions:true|{y,fontSize,color,animation},
+//   scenes:[{ narration:"...", duration?:s, visual:{type:"geo"|"infographic",spec:{...}} |
+//             {type:"image"|"video", file|library}, transition?:"fade" }] }
+// Ready-made scenes need no spec: { "say":"...", "use":"map.route", "from":"India", "to":"Dubai" }, whole videos: "recipe" + "data" (docs/scenes.md).
+// Timing: with `voice`, each scene's narration is aligned to the real voice (sync.mjs); otherwise ~15 chars/sec.
+// Geo/infographic spec times are LOCAL to the scene (0 = scene start).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { createHash } from 'node:crypto';
+import { renderBlender } from './blender.mjs';
+import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
+import { Library } from './lib/library.mjs';
+import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
+import { loadBrand, merge } from './lib/brand.mjs';
+import { buildRemap } from './lib/remap.mjs';
+import { placeCaption } from './lib/safezone.mjs';
+import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
+import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
+const [inFile, outFile] = ARGV.filter((a) => !a.startsWith('--'));
+if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
+const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
+const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
+const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
+// ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
+const { buildRecipe, checkScenes, expandScene, sceneSounds } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+try {
+  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; }
+  checkScenes((story.scenes ?? []).filter((s) => s.use));
+} catch (e) { console.error(e.message); process.exit(1); }
+for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, ...order } = s; s.visual = { type: 'scene', order }; }
+const sceneBase = { look: story.look, captions: story.captions === false ? false : undefined };
+const scenes = story.scenes ?? [];
+if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
+// brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
+let brand = null;
+if (story.brand) {
+  try { brand = loadBrand(story.brand, story.brandOverrides); } catch (e) { console.error(e.message); process.exit(1); }
+  if (story.captions !== false) story.captions = merge({ ...brand.captions, ...(brand.fonts?.caption ? { font: brand.fonts.caption } : {}) }, typeof story.captions === 'object' ? story.captions : undefined);
+  if (brand.endcard && story.endcard !== false) { const e = merge(brand.endcard, typeof story.endcard === 'object' ? story.endcard : undefined); scenes.push({ narration: '', duration: e.dur ?? 2.5, visual: { type: 'title', theme: 'dark', text: e.title, sub: e.sub }, _endcard: true }); }
+}
+
+// voice: "gemini" -> synthesise the narration with Gemini TTS (needs GEMINI_API_KEY), cached in library/media/audio
+if (story.voice === 'gemini' || story.voice?.gemini) {
+  const opt = typeof story.voice === 'object' ? story.voice : {};
+  const text = scenes.map((s) => s.narration ?? '').join(' ');
+  const key = (await import('node:crypto')).createHash('sha1').update(`${opt.name ?? 'Puck'}|${opt.style ?? ''}|${text}`).digest('hex').slice(0, 10);
+  const file = path.join(root, `library/media/audio/gen-voice-${key}.wav`);
+  if (!fs.existsSync(file)) {
+    await import('dotenv/config');
+    let out;
+    try { out = await generateSpeech({ text, voice: opt.name ?? 'Puck', model: opt.model, style: opt.style }); }
+    catch (e) { console.error(`Gemini voice failed: ${e.message}\n(needs GEMINI_API_KEY in .env, or record your own voice and set "voice": "/path/voice.wav")`); process.exit(1); }
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, out.data);
+    console.log(`generated voice (${out.seconds.toFixed(1)}s) -> ${path.relative(root, file)}`);
+  }
+  story.voice = file;
+  const wj = file.replace(/\.wav$/, '.words.json');
+  if (!story.words) { if (!fs.existsSync(wj)) { const n = transcribeWords(file, wj, { lang: opt.lang }); if (n != null) console.log(`whisper: ${n} words -> ${path.relative(root, wj)}`); } if (fs.existsSync(wj)) story.words = wj; }
+}
+
+// ---- timing ----
+const allSentences = scenes.map((s) => splitSentences(s.narration ?? ''));
+let sentenceTimes; // per scene: [{text,start,end}]
+let total;
+if (story.voice) {
+  const flat = allSentences.flat();
+  const { segs, duration } = detectSpeech(story.voice);
+  const al = alignSentences(flat, segs);
+  let k = 0;
+  sentenceTimes = allSentences.map((ss) => ss.map(() => al[k++]));
+  total = duration + (story.tail ?? 0.8);
+} else {
+  let t = 0;
+  sentenceTimes = allSentences.map((ss, i) => {
+    const out = ss.map((text) => { const d = Math.max(1.2, weightOf(text) / 14); const r = { text, start: t, end: t + d }; t += d; return r; });
+    if (scenes[i].duration && out.length) { const need = scenes[i].duration - (out.at(-1).end - out[0].start); if (need > 0) t += need; }
+    return out;
+  });
+  total = t + (story.tail ?? 0.5);
+}
+// ---- word timeline (real ASR words if story.words points to a Whisper JSON, else script words placed on the voice) ----
+let allWords = [];
+if (story.words) allWords = wordsFromAsr(JSON.parse(fs.readFileSync(story.words, 'utf8')));
+else if (story.voice) allWords = alignWords(scenes.map((s) => s.narration ?? '').join(' '), detectSpeech(story.voice).segs);
+else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.text), tot = ws.reduce((a, w) => a + weightOf(w), 0); let t = s.start; return ws.map((w) => { const d = ((s.end - s.start) * weightOf(w)) / tot; const r = { text: w, start: t, end: t + d }; t += d; return r; }); });
+const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
+// scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
+const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
+// snap each boundary to the middle of the gap between last sentence of prev and first of next; a scene with a fixed
+// "duration" keeps it (its padding used to leak into the following scene, e.g. a 5 s end card after a 10 s Blender shot)
+for (let i = 1; i < starts.length; i++) {
+  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0], fixed = scenes[i - 1].duration ? starts[i - 1] + scenes[i - 1].duration : null;
+  if (!next) starts[i] = Math.max(prev?.end ?? starts[i - 1] + 3, fixed ?? 0);
+  else if (prev) starts[i] = +(fixed != null && fixed >= prev.end && fixed <= next.start ? fixed : (prev.end + next.start) / 2).toFixed(3);
+}
+for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
+// end card starts only after the last caption is over (last spoken word + the caption hold)
+{ const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
+if (scenes.at(-1).duration) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
+const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
+
+// ---- job ----
+const j = base;
+const vtrack = j.project.tracks.find((t) => t.type === 'video');
+const ttrack = j.project.tracks.find((t) => t.type === 'text');
+const tmpl = vtrack.clips[0];
+for (const t of j.project.tracks) t.clips = [];
+j.assets = {}; j.audio = [];
+j.project.title = story.title ?? 'Story';
+if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
+j.project.duration = +total.toFixed(3);
+j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title' }));   // for review.mjs / pack.mjs
+if (story.loop) j.project.loop = story.loop;   // true | seconds | {xfade}: last part crossfades into the first (render.mjs)
+j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
+j.project.filterIntensity = 0;
+j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };
+j.project.exportSettings = { ...(j.project.exportSettings ?? {}), resolution: story.resolution ?? '1080p', aspectRatio: aspect, frameRate: story.fps ?? 30 };
+if (story.grade) Object.assign(j.project.adjustments, story.grade);
+
+// any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
+const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
+// per-scene camera / time / transition fields -> clip fields
+// a scene order becomes a full spec once its length is known
+scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s.visual.order, starts[i]); s.visual.dur = +(ends[i] - starts[i]).toFixed(3); s.visual.spec = expandScene(s.visual.order, s.visual.dur, sceneBase); });
+const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
+const transOf = (i, s) => { const t = i ? (s.transition ?? story.transition) : undefined; if (!t || t === 'none') return null; const o = typeof t === 'string' ? { type: t } : t; return NEW_TRANS.includes(o.type) ? o : null; };
+const legacyTrans = (i, s) => { if (transOf(i, s)) return 'none'; const t = i ? (s.transition ?? story.transition ?? 'none') : 'none'; return typeof t === 'string' ? t : 'none'; };
+const TRANS_DUR = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3 };
+function clipFx(s, v, dur, i) {
+  const f = {};
+  if (s.cam) f.cam = s.cam;
+  if (s.speedRamp || s.freeze || s.reverse) f.remap = buildRemap({ dur, offset: v.offset ?? 0, speedRamp: s.speedRamp, freeze: s.freeze, reverse: s.reverse });
+  const tr = transOf(i, s); if (tr) f.trans = { ...tr, dur: tr.dur ?? TRANS_DUR[tr.type] };
+  return f;
+}
+scenes.forEach((s, i) => {
+  if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
+  const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
+  const dur = +(ends[i] - starts[i]).toFixed(3);
+  // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
+  if (v.type === 'blender') {
+    const h = createHash('sha1').update(JSON.stringify([v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
+    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 8 };
+    fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
+    let file = mp4;
+    if (!fs.existsSync(mp4)) {
+      if (DRAFT) {   // C1: 3 key frames now, full render in the background; render.mjs swaps the real one in
+        console.log(`blender: scene ${i + 1} (${dur}s) draft...`); file = makeDraft(sf, mp4.replace(/\.mp4$/, '.draft.mp4'), bo); startBackground(sf, mp4, bo);
+      } else if (runningPid(mp4)) console.log(`blender: scene ${i + 1} is rendering in the background; render.mjs will wait for it`);
+      else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bo); }
+    }
+    const blender = { final: mp4, spec: sf, opts: bo };
+    const objs = v.spec.objects ?? [];
+    // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
+    const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
+      eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+    v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
+  }
+  let asset;
+  if (v.type === 'scene') asset = { id, name: id, kind: 'procedural-scene', duration: dur, spec: v.spec };
+  else if (v.type === 'geo') asset = { id, name: id, kind: 'procedural-geo', duration: dur, spec: v.spec };
+  else if (v.type === '3d') {
+    asset = { id, name: id, kind: 'procedural-3d', duration: dur, spec: v.spec };
+    if (!DRAFT) console.warn(`WARNING scene ${i + 1}: "type":"3d" is the in-app DRAFT renderer (simple shading, no satellite place). For the final video use "type":"blender" with the same spec.`);
+  }
+  else if (v.type === 'infographic') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: v.spec };
+  else if (v.type === 'title') asset = { id, name: id, kind: 'procedural-infographic', duration: dur, spec: { theme: v.theme ?? 'dark', items: [{ kind: 'title', t: 0, text: v.text ?? '', sub: v.sub, rect: [0.06, 0.3, 0.88, 0.4] }] } };
+  else if (v.library) asset = { id, library: v.library, duration: dur };
+  else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
+  if (v.credits) asset.credits = v.credits;
+  if (v.blender) asset.blender = v.blender;
+  j.assets[id] = asset;
+  vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
+});
+
+const fxEvents = [];
+// scene `fx`: overlay graphics (photo cards, arrow/circle/underline/box, spotlight) -> one overlay clip per scene on top of the picture
+const otrack = j.project.tracks.find((t) => t.type === 'overlay');
+scenes.forEach((s, i) => {
+  if (!s.fx?.length) return;
+  const id = `fx${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3);
+  resolveCues(s.fx, starts[i]);
+  j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items: s.fx } };
+  otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  for (const it of s.fx) { const t0 = starts[i] + (it.t ?? 0); fxEvents.push({ t: t0, kind: it.type === 'card' ? 'pop' : it.type === 'spotlight' ? 'move:s' : 'move:s' }); }
+});
+// ready-made overlays (name strip, subscribe button, number...) of a scene; story-level "overlay" runs over the whole video
+const ovClip = (id, start, dur, items) => {
+  j.assets[id] = { id, name: id, kind: 'procedural-scene', duration: dur, spec: { scene: 'overlay', look: story.look, items } };
+  otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: start, duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  for (const e of sceneSounds(j.assets[id].spec, dur)) fxEvents.push({ ...e, t: start + e.t });
+};
+scenes.forEach((s, i) => { if (s.overlay?.length) { resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
+if (story.overlay?.length) { checkScenes([{ use: 'background', overlay: story.overlay }]); ovClip('overlay_all', 0, +total.toFixed(3), story.overlay); }
+// brand: logo watermark for the whole video, intro banner over the first seconds
+if (brand?.logo?.file || brand?.intro) {
+  const items = [];
+  if (brand.intro && story.intro !== false) items.push({ type: 'banner', t: 0, dur: brand.intro.dur ?? 1.2, text: brand.intro.text, sub: brand.intro.sub, bg: brand.intro.bg, color: brand.intro.color, accent: brand.intro.accent, font: brand.fonts?.title });
+  if (brand.logo?.file && story.logo !== false) items.push({ type: 'logo', src: brand.logo.file, position: brand.logo.position, size: brand.logo.size, opacity: brand.logo.opacity, margin: brand.logo.margin, t: 0, fade: 0.01 });
+  j.assets.brandfx = { id: 'brandfx', name: 'brand', kind: 'procedural-fx', duration: total, spec: { items } };
+  otrack.clips.push({ ...tmpl, id: 'clip_brandfx', kind: 'overlay', trackId: otrack.id, assetId: 'brandfx', name: 'brand', startTime: 0, duration: +total.toFixed(3), sourceDuration: total, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+}
+// scene transitions blend with the outgoing picture: the previous scene's clip runs on under the incoming one for the transition time
+vtrack.clips.forEach((c, k) => {
+  if (!c.trans || k === 0) return;
+  const prev = vtrack.clips[k - 1], ext = Math.min(c.trans.dur, c.duration * 0.6);
+  if (prev.remap?.length) prev.remap.push({ t: +(prev.duration + ext).toFixed(4), src: prev.remap.at(-1).src });
+  else if (j.assets[prev.assetId]?.kind === 'video' || j.assets[prev.assetId]?.library) prev.remap = buildRemap({ dur: prev.duration, offset: prev.mediaOffset, hold: ext });
+  prev.duration = +(prev.duration + ext).toFixed(3); prev.sourceDuration = Math.max(prev.sourceDuration, prev.duration);
+});
+// captions: karaoke phrases (<=4 words, break at punctuation / pauses) with the spoken word highlighted
+const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, fontSize: aspect === '9:16' ? 54 : 46, color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', maxWords: 4, ...(typeof story.captions === 'object' ? story.captions : {}) };
+if (cap) {
+  const phrases = []; let cur = [];
+  allWords.forEach((w, i) => {
+    cur.push(w); const n = allWords[i + 1];
+    if (!n || cur.length >= cap.maxWords || /[.!?,;:।]$/.test(w.text) || n.start - w.end > 0.35) { phrases.push(cur); cur = []; }
+  });
+  phrases.forEach((ws, i) => {
+    const sceneIdx = Math.max(0, starts.findLastIndex((t) => t <= ws[0].start + 0.01)), sc = scenes[sceneIdx] ?? {};
+    const text = ws.map((w) => w.text).join(' ');
+    const capY = (sc.caption !== undefined || sc.avoid) ? placeCaption({ want: sc.caption ?? cap.pos ?? cap.y, avoid: sc.avoid ?? [], chars: text.length, fontSize: cap.fontSize, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 }) : cap.y;
+    const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.[0].start ?? total;
+    const endcardAt = scenes.findIndex((x) => x._endcard), capLimit = endcardAt >= 0 ? starts[endcardAt] - 0.02 : total;   // captions never run into the end card
+    const end = Math.min(ws.at(-1).end + 0.22, nextStart - 0.04, capLimit);
+    if (end - start < 0.15) return;
+    ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: +start.toFixed(3), duration: +(end - start).toFixed(3), mediaOffset: 0, sourceDuration: end - start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
+      textStyle: { content: ws.map((w) => w.text).join(' '), fitGroup: 'captions', fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
+  });
+}
+
+// overlays per scene: year pill / typed text / counting number / free text.  t = scene-local seconds or {word}.
+//   {type:"year",text:"1917",t:{word:"1917"},dur:2.5,y:18}  {type:"typed",text:"Halifax, 1917",...}  {type:"count",text:"2,000 died",from:0}
+const overlayEvents = [];
+scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
+  const abs = o.t && typeof o.t === 'object' ? cueTime(o.t) : starts[i] + (o.t ?? 0.3);
+  const dur = Math.max(0.3, Math.min(o.dur ?? Math.max(1.5, Math.min(4, ends[i] - abs)), total - abs));
+  const kind = o.type ?? 'text';
+  const common = { content: o.text, fontFamily: 'Montserrat', fontSize: o.fontSize ?? (aspect === '9:16' ? 64 : 56), color: o.color ?? '#FFFFFF', x: o.x ?? 50, y: o.y ?? (kind === 'year' ? 16 : 30), textAlign: 'center', strokeColor: '#000', strokeWidth: 2 };
+  const style = kind === 'year' ? { ...common, backgroundColor: o.bg ?? '#C0392B', animation: 'scale-pop', pill: true, fontSize: o.fontSize ?? 58 }
+    : kind === 'typed' ? { ...common, backgroundColor: o.bg ?? 'rgba(0,0,0,0.55)', animation: 'typewriter', typeCps: o.cps ?? 14 }
+    : kind === 'count' ? { ...common, backgroundColor: o.bg ?? 'transparent', animation: 'count', countFrom: o.from ?? 0, countDur: o.countDur ?? 1.6, fontSize: o.fontSize ?? 84, color: o.color ?? '#FFD60A' }
+    : { ...common, backgroundColor: o.bg ?? 'transparent', animation: o.animation ?? 'slide-up' };
+  ttrack.clips.push({ ...tmpl, id: `ov_${i}_${k}`, trackId: ttrack.id, name: `${kind} ${o.text}`, kind: 'text', assetId: undefined, startTime: +abs.toFixed(3), duration: +dur.toFixed(3), mediaOffset: 0, sourceDuration: dur, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true, textStyle: style });
+  if (kind === 'year') overlayEvents.push({ t: abs, kind: 'thud', gain: 0.8 });
+  else if (kind === 'typed') { const n = o.text.length, cps = o.cps ?? 14; for (let c = 0; c < Math.min(n, Math.floor(dur * cps)); c++) overlayEvents.push({ t: abs + c / cps, kind: 'type' }); }
+  else if (kind === 'count') { const cd = o.countDur ?? 1.6; for (let c = 0; c < 8; c++) overlayEvents.push({ t: abs + (cd * (1 - (1 - c / 8) ** 2)), kind: 'tick' }); overlayEvents.push({ t: abs + cd, kind: 'ding' }); }
+  else overlayEvents.push({ t: abs, kind: 'pop' });
+}));
+
+if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
+if (story.music) {
+  // C2: {library:"<id>"} | {file} | {mood:"mysterious"} (picked from library audio tagged music + mood, or in a <mood>/ folder);
+  // trimmed to the video, 0.5 s fade in, fade out at the end, looped only if the track is shorter; ducks under the voice (mixer)
+  const m = typeof story.music === 'string' ? { mood: story.music } : story.music, L = new Library(path.join(root, 'library'));
+  let item = m.library ? L.get(m.library) : null;
+  if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
+  if (!item && !m.file && m.mood) {
+    const mood = String(m.mood).toLowerCase(), need = total - (m.start ?? 0);
+    const pool = L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && i.risk !== 'share-alike' && ((i.tags ?? []).includes(mood) || i.file.toLowerCase().includes(`/${mood}/`)) && fs.existsSync(L.filePath(i)));
+    if (!pool.length) {
+      const moods = [...new Set(L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music')).flatMap((i) => i.tags).filter((t) => t !== 'music'))];
+      console.error(`music: no library track for mood "${m.mood}". Moods in the library: ${moods.join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}`); process.exit(1);
+    }
+    // long enough tracks first (no loop seam), then the shortest of those; ties broken by the story title so reruns pick the same track
+    const seed = [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const long = pool.filter((i) => (i.duration ?? 0) >= need), cand = (long.length ? long : pool).sort((a, b) => long.length ? (a.duration ?? 0) - (b.duration ?? 0) : (b.duration ?? 0) - (a.duration ?? 0));
+    item = cand.filter((i) => i.duration === cand[0].duration)[seed % cand.filter((i) => i.duration === cand[0].duration).length];
+    console.log(`music: mood "${m.mood}" -> ${item.id} (${item.duration ?? '?'} s${(item.duration ?? 0) < need ? ', looped' : ', trimmed'})`);
+  }
+  const { library, mood, ...rest } = m;
+  const loop = m.loop ?? (item ? (item.duration ?? 0) < total - (m.start ?? 0) : true);
+  j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, ...rest, loop, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+}
+
+// auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
+let sfxCount = 0;
+if (story.sfx !== false) {
+  const lib = new Library(path.join(root, 'library'));
+  ensureSynthPack(lib);
+  const events = [];
+  const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dissolve: 'move:s' };
+  scenes.forEach((s, i) => { const tr = transOf(i, s); if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); events.push(...(s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => ({ ...e, t: starts[i] + e.t })) : sceneEvents(s.visual, starts[i]))); });
+  events.push(...overlayEvents, ...fxEvents);
+  const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1 });
+  j.audio.push(...entries); sfxCount = entries.length;
+}
+
+fs.writeFileSync(outFile, JSON.stringify(j, null, 2));
+console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}${sfxCount ? `, ${sfxCount} sfx` : ''}`);
+starts.forEach((s, i) => console.log(`  scene ${i + 1}: ${s.toFixed(2)}–${ends[i].toFixed(2)}  ${(scenes[i].visual?.type ?? 'title')}`));

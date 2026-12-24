@@ -6,6 +6,7 @@
  * Called from useClaudeBridge for every command it does not handle itself.
  */
 import type { MediaAsset, StudioProject } from '../types/studio';
+import { prepareProjectScenes } from './scenes/sceneClips';
 import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor';
 import { getCanvasDimensions } from './exportEstimator';
 import { mixTimelineAudio } from './videoExporter';
@@ -37,7 +38,7 @@ export interface ImageResult {
   height: number;
 }
 
-export const REVIEW_COMMANDS = ['contact_sheet', 'audio_overview', 'transcribe_audio', 'auto_captions', 'review_video'] as const;
+export const REVIEW_COMMANDS = ['contact_sheet', 'audio_overview', 'transcribe_audio', 'auto_captions', 'review_video', 'shorts_analyze'] as const;
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
@@ -82,6 +83,7 @@ export async function renderFrame(d: ReviewDeps, time: number, width: number) {
   const dims = getCanvasDimensions(d.project.exportSettings.resolution, d.project.exportSettings.aspectRatio);
   const scale = Math.min(1, width / dims.width);
   const { canvas, ctx } = makeCanvas(dims.width * scale, dims.height * scale);
+  await prepareProjectScenes(d.project, canvas.width, canvas.height, time);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
   await waitForVideoSeeks(d.mediaCache);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
@@ -272,6 +274,23 @@ export async function handleReviewCommand(command: string, args: Record<string, 
         text: result.text,
         segments: result.chunks.length > 0 && words.length > 0 ? cues.map((c) => ({ start: c.start, end: c.end, text: c.text.replace(/\n/g, ' ') })) : [],
         wordCount: words.length,
+        model: result.model,
+        device: result.device,
+        seconds: result.seconds,
+      };
+    }
+
+    case 'shorts_analyze': {
+      // Everything make_shorts needs from a long video: word timings and the loudness curve.
+      const { result, words } = await transcribeProject(d, { ...args, model: args.model ?? 'base' });
+      const buffer = await mixedAudio(d);
+      const report = buffer ? analyzeAudio(channels(buffer), buffer.sampleRate, { windowSec: 1 }) : null;
+      return {
+        projectId: d.project.id,
+        durationSec: d.project.duration,
+        // [start, end, text] keeps long transcripts small.
+        words: words.map((w) => [Number(w.start.toFixed(2)), Number(w.end.toFixed(2)), w.text]),
+        energy: report ? report.windows.map((w) => [Number(w.time.toFixed(1)), Number(w.rmsDb.toFixed(1))]) : [],
         model: result.model,
         device: result.device,
         seconds: result.seconds,

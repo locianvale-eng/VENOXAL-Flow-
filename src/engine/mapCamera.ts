@@ -1,0 +1,139 @@
+/**
+ * Pinhole camera over the flat Web-Mercator plane (GeoGlobeTales-style tilted satellite flights).
+ * Pure functions of time -> deterministic. Vertical FOV 36.87deg => focal length f = 1.5 * H (2880 px for 1920 px).
+ * Convention: at pitch 0 one world pixel (at the camera zoom) == one screen pixel, centre of screen = camera.lon/lat.
+ */
+export type LonLat = [number, number];
+export interface Cam { lon: number; lat: number; zoom: number; pitch: number; bearing: number }
+export interface CamKey {
+  t: number;                       // arrival time (seconds)
+  center: LonLat; zoom?: number; pitch?: number; bearing?: number;
+  ease?: 'linear' | 'inOut' | 'out' | 'kick';
+  dur?: number;                    // kick: duration of the move (move happens in [t-dur, t]); default 0.9
+  drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number }; // per second, while holding
+}
+export const TILE = 256;
+const D2R = Math.PI / 180;
+export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+
+export const worldSize = (z: number) => TILE * Math.pow(2, z);
+export function lonLatToWorld(lon: number, lat: number, z: number): [number, number] {
+  const s = worldSize(z), l = clamp(lat, -85.0511, 85.0511) * D2R;
+  return [((lon + 180) / 360) * s, (0.5 - Math.log(Math.tan(Math.PI / 4 + l / 2)) / (2 * Math.PI)) * s];
+}
+export function worldToLonLat(x: number, y: number, z: number): LonLat {
+  const s = worldSize(z);
+  return [(x / s) * 360 - 180, (2 * Math.atan(Math.exp(Math.PI * (1 - (2 * y) / s))) - Math.PI / 2) / D2R];
+}
+/** metres per screen pixel at the camera centre (top-down). */
+export const metresPerPixel = (zoom: number, lat: number) => (40075016.686 * Math.cos(lat * D2R)) / worldSize(zoom);
+
+export const FOV_TAN = Math.tan((36.87 / 2) * D2R); // = 1/3
+export const focal = (H: number) => H / 2 / FOV_TAN;
+
+export interface View { cam: Cam; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number }
+/** Framing is resolution-independent: `zoom` is the real mercator zoom at a 1080 px short side (1080x1920 / 1920x1080),
+ *  so a 0.35x preview or a 720p export shows the same area as the final 1080p frame (and the Blender `map` key). */
+export const zoomForRes = (zoom: number, W: number, H: number) => zoom + Math.log2(Math.max(1, Math.min(W, H)) / 1080);
+export function makeView(cam0: Cam, W: number, H: number): View {
+  const cam = { ...cam0, zoom: zoomForRes(cam0.zoom, W, H) };
+  const [cx, cy] = lonLatToWorld(cam.lon, cam.lat, cam.zoom);
+  const p = clamp(cam.pitch, 0, 70) * D2R, b = cam.bearing * D2R;
+  return { cam, zoom0: cam0.zoom, W, H, f: focal(H), cx, cy, sinP: Math.sin(p), cosP: Math.cos(p), tanP: Math.tan(p), sinB: Math.sin(b), cosB: Math.cos(b) };
+}
+/** world px (at cam.zoom) -> [screenX, screenY, depth]. */
+export function projectWorld(v: View, wx: number, wy: number): [number, number, number] {
+  const dx = wx - v.cx, dy = wy - v.cy;
+  const u = dx * v.cosB + dy * v.sinB, w = -dx * v.sinB + dy * v.cosB;
+  const depth = v.f - w * v.sinP;
+  return [v.W / 2 + (v.f * u) / depth, v.H / 2 + (v.f * w * v.cosP) / depth, depth];
+}
+export function projectLonLat(v: View, lon: number, lat: number): [number, number, number] {
+  const [x, y] = lonLatToWorld(lon, lat, v.cam.zoom);
+  return projectWorld(v, x, y);
+}
+/** screen -> world px at cam.zoom (null if the ray misses the ground). */
+export function unprojectScreen(v: View, sx: number, sy: number): [number, number] | null {
+  const xs = sx - v.W / 2, ys = sy - v.H / 2;
+  const k = 1 + (ys / v.f) * v.tanP;
+  if (k < 0.05) return null;
+  const depth = v.f / k, u = (xs * depth) / v.f, w = (ys * depth) / (v.f * v.cosP);
+  return [v.cx + u * v.cosB - w * v.sinB, v.cy + u * v.sinB + w * v.cosB];
+}
+/** range of screen-pixels-per-world-pixel across the frame (tilt makes the bottom closer). */
+export function scaleRange(v: View): [number, number] {
+  const kTop = 1 + (-(v.H / 2) / v.f) * v.tanP, kBot = 1 + ((v.H / 2) / v.f) * v.tanP;
+  const a = Math.max(0.05, kTop), b = Math.max(0.05, kBot);
+  return [Math.min(a, b), Math.max(a, b)];
+}
+/** layers (zoom levels) needed for this view, coarse -> fine. */
+export function layersFor(v: View, minZ: number, maxZ: number): number[] {
+  const [smin, smax] = scaleRange(v), Zc = v.cam.zoom;
+  const top = Math.ceil(Zc + Math.log2(smax)), bottom = Math.floor(Zc + Math.log2(smin)) - 1;
+  const out: number[] = [];
+  for (let z = Math.max(minZ, bottom); z <= Math.min(maxZ, top); z++) out.push(z);
+  if (!out.length) out.push(clamp(Math.round(Zc), minZ, maxZ));
+  while (out.length > 5) out.shift();
+  return out;
+}
+export interface TileKey { z: number; x: number; y: number }
+/** tiles of level z covering the screen. */
+export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const n = 10, k = Math.pow(2, z - v.cam.zoom);
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+    const p = unprojectScreen(v, (i / n) * v.W, (j / n) * v.H); if (!p) continue;
+    x0 = Math.min(x0, p[0] * k); x1 = Math.max(x1, p[0] * k); y0 = Math.min(y0, p[1] * k); y1 = Math.max(y1, p[1] * k);
+  }
+  if (!isFinite(x0)) return [];
+  const N = Math.pow(2, z), out: TileKey[] = [];
+  const tx0 = Math.floor(x0 / TILE), tx1 = Math.floor(x1 / TILE), ty0 = Math.max(0, Math.floor(y0 / TILE)), ty1 = Math.min(N - 1, Math.floor(y1 / TILE));
+  if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > cap) return [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { if (tx < 0 || tx >= N) continue; out.push({ z, x: tx, y: ty }); }
+  return out;
+}
+
+// ---- kick-and-settle ease: speed ~ u^1.15 (1-u)^2.1, integrated & normalised (peak ~35% in, long settle) ----
+const KICK: number[] = (() => {
+  const n = 256, c = [0]; let s = 0;
+  for (let i = 1; i <= n; i++) { const u = (i - 0.5) / n; s += Math.pow(u, 1.15) * Math.pow(1 - u, 2.1); c.push(s); }
+  return c.map((v) => v / s);
+})();
+export function easeKick(u: number): number { u = clamp(u, 0, 1); const p = u * 256, i = Math.min(255, Math.floor(p)); return KICK[i] + (KICK[i + 1] - KICK[i]) * (p - i); }
+const easeInOut = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+export function applyEase(kind: CamKey['ease'], u: number) { u = clamp(u, 0, 1); return kind === 'kick' ? easeKick(u) : kind === 'inOut' ? easeInOut(u) : kind === 'out' ? 1 - Math.pow(1 - u, 3) : u; }
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const angDiff = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
+
+const toNorm = (lon: number, lat: number): [number, number] => lonLatToWorld(lon, lat, 0).map((v) => v / TILE) as [number, number];
+const fromNorm = (x: number, y: number): LonLat => worldToLonLat(x * TILE, y * TILE, 0);
+
+/** state of a key after holding for `hold` seconds with drift. */
+function held(k: CamKey, hold: number): Cam {
+  const d = k.drift ?? {};
+  return { lon: k.center[0] + (d.lon ?? 0) * hold, lat: k.center[1] + (d.lat ?? 0) * hold, zoom: (k.zoom ?? 3) + (d.zoom ?? 0) * hold, pitch: (k.pitch ?? 0) + (d.pitch ?? 0) * hold, bearing: (k.bearing ?? 0) + (d.bearing ?? 0) * hold };
+}
+/** scale-space interpolation: the point under the screen centre of A glides to B's while zoom changes, so targets don't slide off. */
+export function blendCams(a: Cam, b: Cam, s: number): Cam {
+  const zoom = lerp(a.zoom, b.zoom, s);
+  const A = toNorm(a.lon, a.lat), B = toNorm(b.lon, b.lat);
+  let w = s;
+  if (Math.abs(b.zoom - a.zoom) > 1e-3) w = (Math.pow(2, -zoom) - Math.pow(2, -a.zoom)) / (Math.pow(2, -b.zoom) - Math.pow(2, -a.zoom));
+  const [lon, lat] = fromNorm(lerp(A[0], B[0], w), lerp(A[1], B[1], w));
+  return { lon, lat, zoom, pitch: lerp(a.pitch, b.pitch, s), bearing: a.bearing + angDiff(a.bearing, b.bearing) * s };
+}
+export function cameraAtKeys(keys: CamKey[], t: number): Cam {
+  if (!keys.length) return { lon: 0, lat: 20, zoom: 2, pitch: 0, bearing: 0 };
+  if (t <= keys[0].t) return held(keys[0], Math.max(0, t - keys[0].t) * 0);
+  for (let i = 1; i < keys.length; i++) {
+    const A = keys[i - 1], B = keys[i];
+    if (t > B.t) continue;
+    const kind = B.ease ?? 'inOut';
+    const start = kind === 'kick' ? Math.max(A.t, B.t - (B.dur ?? 0.9)) : A.t;
+    if (t <= start) return held(A, t - A.t);
+    const a = held(A, start - A.t), b = held(B, 0);
+    return blendCams(a, b, applyEase(kind, (t - start) / Math.max(1e-6, B.t - start)));
+  }
+  const L = keys[keys.length - 1];
+  return held(L, t - L.t);
+}

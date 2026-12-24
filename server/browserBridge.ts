@@ -34,12 +34,18 @@ export type BridgeCommand =
   | 'style_text'
   | 'place_voiceover'
   | 'build_script_video'
+  | 'add_scene'
   | 'auto_reframe'
   | 'thumbnail_candidates'
   | 'make_thumbnail'
   | 'clean_audio'
   | 'add_hook'
-  | 'remove_hooks';
+  | 'remove_hooks'
+  | 'shorts_analyze'
+  | 'apply_brand_kit'
+  | 'remove_brand'
+  | 'apply_translated_captions'
+  | 'restore_captions';
 
 interface Pending {
   resolve: (data: unknown) => void;

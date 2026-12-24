@@ -8,6 +8,7 @@ import path from 'path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { callBrowser } from './browserBridge';
+import { thumbnailBrandArgs } from './brandKit';
 import { TITLE_STYLE_IDS } from '../src/engine/titleStyles';
 import { THUMBNAIL_SIZE_IDS } from '../src/engine/thumbnail/thumbnailPlan';
 import { REFRAME_ASPECTS } from '../src/engine/reframe/reframeProject';
@@ -121,13 +122,14 @@ export function registerVisionTools(server: McpServer, exportDir: string): void 
         uppercase: z.boolean().default(true).describe('Write the title in capitals (classic thumbnail look).'),
         placement: z.enum(['auto', 'left', 'right', 'top', 'bottom', 'center']).default('auto').describe('Where the title goes; auto keeps it off the face.'),
         enhance: z.boolean().default(true).describe('Slightly boost contrast and colour.'),
+        brand: z.boolean().default(true).describe('Use the saved brand kit (heading font, colours, logo in its corner) when one is set. textColor/accentColor still win.'),
       },
     },
     async (args) => {
       try {
         const res = await callBrowser<
           Record<string, unknown> & { files: { size: string; base64: string }[]; images: ImageResult[] }
-        >('make_thumbnail', args, 10 * 60_000);
+        >('make_thumbnail', { ...args, brand: args.brand ? thumbnailBrandArgs() : undefined }, 10 * 60_000);
         const { files, images, ...report } = res;
         const savedTo = saveThumbnails(exportDir, args.title, files);
         return {

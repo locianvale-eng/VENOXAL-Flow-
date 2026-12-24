@@ -1,6 +1,15 @@
+import { renderScene3D, type Scene3DSpec } from './scene3dRenderer';
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
+import { getCanvasDimensions } from './exportEstimator';
+import { renderScene, type SceneSpec } from './scenes';
+import { renderInfographic, type InfoSpec } from './infographicRenderer';
+import { renderGeoScene, type GeoSpec } from './geoRenderer';
+import { imageFor, seqFrame, type SeqSpec } from './mapSprites';
 import { renderSakuraPetalsOverlay, renderShrineScene } from './shrineRenderer';
+import { evalCam, clipSourceTime } from './clipFx';
+import { renderFx, type FxSpec } from './fxRenderer';
+import { composeTransition, TRANS_DEFAULT_DUR } from './transitions';
 import { textAnimationState } from './textAnimation';
 import { evaluateCameraCurve, evaluateClipTransform, evaluateSpeedMultiplier } from './timelineEngine';
 
@@ -77,6 +86,15 @@ function getChromaScratch(w: number, h: number): CanvasRenderingContext2D | null
   return chromaScratchCanvas.getContext('2d', { willReadFrequently: true });
 }
 
+const offs: CanvasRenderingContext2D[] = [];
+function offscreen(i: number, w: number, h: number): CanvasRenderingContext2D {
+  let c = offs[i];
+  if (!c) { const el = document.createElement('canvas'); c = offs[i] = el.getContext('2d')!; }
+  if (c.canvas.width !== w || c.canvas.height !== h) { c.canvas.width = w; c.canvas.height = h; }
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none';
+  return c;
+}
+
 /**
  * A decoded video frame supplied by the exporter, keyed by clip id. When a frame map is passed to
  * renderCompositeFrame, video clips draw from it instead of seeking the shared <video> elements.
@@ -103,7 +121,8 @@ export function renderCompositeFrame(
   time: number,
   showGridOverride?: boolean,
   applyCanvasFilter: boolean = true,
-  videoFrames?: Map<string, ExternalVideoFrame>
+  videoFrames?: Map<string, ExternalVideoFrame>,
+  includeText: boolean = true
 ): void {
   const { width, height } = ctx.canvas;
 
@@ -137,6 +156,17 @@ export function renderCompositeFrame(
     );
 
     for (const clip of activeClips) {
+      const tr = clip.trans, tDur = tr && tr.type !== 'none' ? Math.min(tr.dur ?? TRANS_DEFAULT_DUR[tr.type] ?? 0.5, clip.duration * 0.6) : 0;
+      if (tr && tDur > 0 && time - clip.startTime < tDur) {
+        // scene transition: A = picture below, B = this clip alone, blended by the transition
+        const a = offscreen(0, width, height), b = offscreen(1, width, height);
+        a.clearRect(0, 0, width, height); a.drawImage(ctx.canvas, 0, 0);
+        b.clearRect(0, 0, width, height);
+        renderVisualClip(b, clip, assets, cache, time, cameraPan, filterStr, project, videoFrames);
+        ctx.clearRect(0, 0, width, height);
+        composeTransition(ctx, a.canvas, b.canvas, tr, (time - clip.startTime) / tDur);
+        continue;
+      }
       renderVisualClip(ctx, clip, assets, cache, time, cameraPan, filterStr, project, videoFrames);
     }
   }
@@ -145,14 +175,7 @@ export function renderCompositeFrame(
   applyPostProcessVFX(ctx, width, height, project, time);
 
   // Render Text / Subtitle Tracks (crisp, unblurred on top)
-  const textTracks = project.tracks.filter((t) => t.type === 'text' && t.visible);
-  for (const track of textTracks) {
-    for (const clip of track.clips) {
-      if (time >= clip.startTime && time <= clip.startTime + clip.duration) {
-        renderTextClip(ctx, clip, time);
-      }
-    }
-  }
+  if (includeText) renderTextLayer(ctx, project, time);
 
   // Rule-of-thirds Grid Overlay when Show Grid Lines is enabled
   const shouldShowGrid = showGridOverride ?? project.preferences.showGridLines;
@@ -176,7 +199,7 @@ function renderVisualClip(
 ): void {
   const { width, height } = ctx.canvas;
   const relTime = Math.max(0, time - clip.startTime);
-  const sourceTime = computeClipSourceTime(clip, time);
+  const sourceTime = clipSourceTime(clip, relTime, () => computeClipSourceTime(clip, time));
 
   const transform = evaluateClipTransform(clip, relTime);
 
@@ -208,7 +231,7 @@ function renderVisualClip(
   const finalAlpha = Math.max(0, Math.min(1, transform.opacity * transAlpha));
   if (finalAlpha <= 0.005) return;
 
-  const asset = clip.assetId ? assets[clip.assetId] : undefined;
+  const asset: MediaAsset | undefined = clip.assetId ? assets[clip.assetId] : clip.scene ? { id: clip.id, name: clip.name, kind: 'procedural-scene', duration: clip.scene.dur, spec: clip.scene.spec } : undefined;
 
   // Color grading: draw the clip onto a scratch layer unfiltered, then composite that layer once
   // with the filter. Filtering every draw call of a procedural scene is orders of magnitude slower.
@@ -234,12 +257,13 @@ function renderVisualClip(
   const pipScale = clip.pipScale ?? 1;
   const pipRot = clip.pipRotation ?? 0;
 
+  const cam = evalCam(clip.cam, relTime);
   ctx.translate(
-    width * 0.5 + ((transform.x + pipX) / 100) * width + transOffsetX,
-    height * 0.5 + ((transform.y + pipY) / 100) * height
+    width * 0.5 + ((transform.x + pipX + cam.x) / 100) * width + transOffsetX,
+    height * 0.5 + ((transform.y + pipY + cam.y) / 100) * height
   );
-  ctx.rotate(((transform.rotation + pipRot) * Math.PI) / 180);
-  ctx.scale(transform.scale * transScale * pipScale, transform.scale * transScale * pipScale);
+  ctx.rotate(((transform.rotation + pipRot + cam.rot) * Math.PI) / 180);
+  ctx.scale(transform.scale * transScale * pipScale * cam.zoom, transform.scale * transScale * pipScale * cam.zoom);
   ctx.translate(-width * 0.5, -height * 0.5);
 
   // Optional Mask Clipping (CapCut / Premiere Masking)
@@ -258,12 +282,25 @@ function renderVisualClip(
 
   if (!asset || asset.kind === 'procedural-shrine') {
     renderShrineScene(ctx, width, height, sourceTime, cameraPan);
+  } else if (asset.kind === 'procedural-geo' && asset.spec) {
+    renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
+  } else if (asset.kind === 'procedural-3d' && asset.spec) {
+    renderScene3D(ctx, width, height, asset.spec as Scene3DSpec, sourceTime);
+  } else if (asset.kind === 'procedural-scene' && asset.spec) {
+    renderScene(ctx, width, height, asset.spec as SceneSpec, sourceTime, Math.min(asset.duration, clip.duration));
+  } else if (asset.kind === 'procedural-fx' && asset.spec) {
+    renderFx(ctx, width, height, asset.spec as FxSpec, sourceTime, asset.duration);
+  } else if (asset.kind === 'procedural-infographic' && asset.spec) {
+    renderInfographic(ctx, width, height, asset.spec as InfoSpec, sourceTime);
   } else if (asset.kind === 'procedural-petals') {
     renderSakuraPetalsOverlay(ctx, width, height, sourceTime, 28);
+  } else if (asset.kind === 'image-seq' && asset.spec) {
+    const sp = asset.spec as SeqSpec, im = imageFor(sp.urls[seqFrame(sp, sourceTime)]);
+    if (im) drawFittedMedia(ctx, im, im.naturalWidth, im.naturalHeight, width, height, null);
   } else if (asset.kind === 'video' && videoFrames) {
     const frame = videoFrames.get(clip.id);
     if (frame) {
-      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled ? project : null;
+      const chroma = clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null;
       drawFittedMedia(ctx, frame.image, frame.width || width, frame.height || height, width, height, chroma);
     }
   } else if (asset.kind === 'video' || asset.kind === 'image') {
@@ -271,14 +308,14 @@ function renderVisualClip(
     if (el) {
       if (el instanceof HTMLVideoElement) {
         if (el.readyState >= 2) {
-          const targetT = sourceTime % Math.max(0.1, el.duration || clip.sourceDuration);
+          const vd = el.duration || clip.sourceDuration, targetT = clip.remap?.length ? Math.max(0, Math.min(sourceTime, vd - 0.001)) : sourceTime % Math.max(0.1, vd);
           if (Math.abs(el.currentTime - targetT) > 0.18) {
             el.currentTime = targetT;
           }
-          drawFittedMedia(ctx, el, el.videoWidth || width, el.videoHeight || height, width, height, clip.kind === 'overlay' && project.chromaKey.enabled ? project : null);
+          drawFittedMedia(ctx, el, el.videoWidth || width, el.videoHeight || height, width, height, clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null);
         }
       } else if (el.complete && el.naturalWidth > 0) {
-        drawFittedMedia(ctx, el, el.naturalWidth, el.naturalHeight, width, height, clip.kind === 'overlay' && project.chromaKey.enabled ? project : null);
+        drawFittedMedia(ctx, el, el.naturalWidth, el.naturalHeight, width, height, clip.kind === 'overlay' && project.chromaKey.enabled && !clip.id.startsWith('clip_brand_') ? project : null);
       }
     }
   }
@@ -429,20 +466,79 @@ function applyPostProcessVFX(
   }
 }
 
-function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time: number) {
+/** text / caption tracks only: drawn AFTER transitions, colour grade and motion blur so captions never fade, ghost or get graded */
+export function renderTextLayer(ctx: CanvasRenderingContext2D, project: StudioProject, time: number) {
+  const textTracks = project.tracks.filter((t) => t.type === 'text' && t.visible);
+  for (const track of textTracks) {
+    for (const clip of track.clips) {
+      if (time >= clip.startTime && time <= clip.startTime + clip.duration) renderTextClip(ctx, clip, time, project);
+    }
+  }
+}
+
+// one caption size per video (A4a): per fitGroup, the scale at which ~80 % of the phrases fit their maxWidth
+const groupFit = new Map<string, number>();
+function karaokeInk(ctx: CanvasRenderingContext2D, words: { text: string }[], fontSize: number) {
+  const gap = fontSize * 0.34;
+  return words.reduce((a, w) => { const m = ctx.measureText(w.text); return a + Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); }, 0) + gap * Math.max(0, words.length - 1);
+}
+function captionGroupFit(ctx: CanvasRenderingContext2D, project: StudioProject, group: string, width: number, height: number): number {
+  const key = `${project.id}|${group}|${width}x${height}|${project.tracks.reduce((n, t) => n + t.clips.length, 0)}`;
+  const hit = groupFit.get(key); if (hit !== undefined) return hit;
+  const fits: number[] = [];
+  ctx.save();
+  for (const t of project.tracks) for (const c of t.clips) {
+    const st = c.textStyle; if (!st || st.fitGroup !== group || !st.words?.length) continue;
+    const fs = Math.max(12, Math.round((st.fontSize / 1080) * Math.max(width, height)));
+    ctx.font = `800 ${fs}px "${st.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+    const avail = width * Math.min(0.9, (st.maxWidth ?? 90) / 100) * 0.96;     // 4 % room for the active-word pop + stroke
+    fits.push(Math.min(1, avail / Math.max(1, karaokeInk(ctx, st.words, fs) + fs * 0.12)));
+  }
+  ctx.restore();
+  fits.sort((a, b) => a - b);
+  const v = fits.length ? fits[Math.floor(fits.length * 0.2)] : 1;          // 80 % of phrases fit at this size
+  groupFit.set(key, v); return v;
+}
+
+function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time: number, project?: StudioProject) {
   const style = clip.textStyle;
   if (!style || !style.content.trim()) return;
 
   const relTime = Math.max(0, time - clip.startTime);
+  const timeLeft = Math.max(0, clip.duration - relTime);
   const anim = textAnimationState(style.animation, style.content, relTime, clip.duration);
-  const alpha = clip.opacity * anim.alpha;
-  const offsetY = anim.offsetY;
-  const scale = anim.scale;
-  const visibleText = anim.visibleText;
+  let alpha = clip.opacity * anim.alpha;
+  let offsetY = anim.offsetY;
+  let offsetX = 0;
+  let scale = anim.scale;
+  let visibleText = anim.visibleText;
+
+  // job-file animations (scripts/story.mjs) on top of the shared textAnimationState ones
+  if (style.animation === 'karaoke') {
+    // pop per phrase (A4b): fully opaque from the first frame, a quick 92 -> 100 % scale pop, no fade-out
+    const p = Math.min(1, relTime / 0.1); scale = 0.92 + 0.08 * (1 - Math.pow(1 - p, 3));
+  } else if (style.animation === 'slide-left') {
+    const p = Math.min(1, relTime / 0.5); offsetX = (1 - (1 - Math.pow(1 - p, 3))) * -120; alpha *= Math.min(p, Math.min(1, timeLeft / 0.3));
+  } else if (style.animation === 'typewriter' && style.typeCps) {
+    const span = style.content.length / style.typeCps;
+    const chars = Math.max(1, Math.min(style.content.length, Math.floor((relTime / span) * style.content.length)));
+    visibleText = style.content.slice(0, chars) + (chars < style.content.length && Math.floor(relTime * 3) % 2 === 0 ? '\u258C' : '');
+  } else if (style.animation === 'count') {
+    // first number in the text counts up from countFrom (default 0) with ease-out, thousands separators kept
+    const m = /-?[\d][\d,]*(?:\.\d+)?/.exec(style.content);
+    if (m) {
+      const to = Number(m[0].replace(/,/g, '')), dec = (m[0].split('.')[1] ?? '').length, from = style.countFrom ?? 0;
+      const p = Math.min(1, relTime / (style.countDur ?? Math.min(1.6, clip.duration * 0.8))), e = 1 - Math.pow(1 - p, 3);
+      const v = from + (to - from) * e;
+      const txt = m[0].includes(',') || Math.abs(to) >= 10000 ? v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec);
+      visibleText = style.content.replace(m[0], txt);
+    }
+    const p2 = Math.min(1, relTime / 0.3); scale = 0.85 + 0.15 * (1 - Math.pow(1 - p2, 3)); alpha *= Math.min(p2, Math.min(1, timeLeft / 0.3));
+  }
   if (!visibleText) return;
 
   const { width, height } = ctx.canvas;
-  const x = (style.x / 100) * width;
+  const x = (style.x / 100) * width + offsetX * (width / 1920);
   const y = (style.y / 100) * height + offsetY;
   const scaledFontSize = Math.max(12, Math.round((style.fontSize / 1080) * Math.max(width, height)));
   const rotationRad = ((style.rotation || 0) * Math.PI) / 180;
@@ -456,13 +552,19 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   ctx.scale(scale, scale);
 
   // Devanagari fallback keeps Hindi readable if a font without Hindi letters is chosen.
-  ctx.font = `${style.fontWeight ?? 700} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `${style.fontWeight ?? (style.animation === 'karaoke' ? 800 : 700)} ${scaledFontSize}px "${style.fontFamily}", "Noto Sans", "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = style.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
   let maxLineWidth = 0;
   for (const line of lines) {
     maxLineWidth = Math.max(maxLineWidth, ctx.measureText(line || ' ').width);
+  }
+  if (style.animation !== 'karaoke') {
+    // fit wide text (measured on the FULL content so typing/counting never jitters) into 92% of the frame
+    let fullW = 0; for (const line of style.content.split('\n')) fullW = Math.max(fullW, ctx.measureText(line || ' ').width);
+    const fitAll = Math.min(1, (width * Math.min(0.92, (style.maxWidth ?? 92) / 100)) / Math.max(1, fullW + scaledFontSize * 1.04));
+    if (fitAll < 1) ctx.scale(fitAll, fitAll);
   }
   const padX = scaledFontSize * 0.52;
   const padY = scaledFontSize * 0.28;
@@ -478,7 +580,7 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
     ctx.fillStyle = style.backgroundColor;
     ctx.beginPath();
-    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 8);
+    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, style.pill ? boxH / 2 : 8);
     ctx.fill();
   }
 
@@ -500,6 +602,31 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
         : 0;
   const startY = -((lines.length - 1) * lineHeight) / 2;
 
+  if (style.animation === 'karaoke' && style.words?.length) {
+    // whole phrase visible; the word being spoken turns highlightColor and pops slightly
+    const ws = style.words, gap = scaledFontSize * 0.34;
+    // layout on measured INK extents (glyph bearings differ per word) + ONE constant gap, so every space looks equal;
+    // the active-word pop scales around the word's own centre and never changes the layout
+    ctx.textAlign = 'left';
+    const ink = ws.map((w) => { const m = ctx.measureText(w.text); const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight; return { l, w: Math.max(1, l + r) }; });
+    const total = ink.reduce((a, b) => a + b.w, 0) + gap * (ws.length - 1);
+    const own = Math.min(1, (width * Math.min(0.9, (style.maxWidth ?? 90) / 100) * 0.96) / Math.max(1, total + scaledFontSize * 0.12));
+    const fit = style.fitGroup && project ? Math.min(own, captionGroupFit(ctx, project, style.fitGroup, width, height)) : own; ctx.scale(fit, fit);
+    let cx0 = -total / 2;
+    ws.forEach((w, i) => {
+      const active = time >= w.start && time < w.end + 0.02;
+      const k = active ? Math.sin(Math.min(1, (time - w.start) / 0.12) * Math.PI / 2) : 0;
+      // pop is mostly vertical (+10 %) and only +2.5 % wide, so it never eats into the equal gaps between words
+      ctx.save(); ctx.translate(cx0 + ink[i].w / 2, -k * scaledFontSize * 0.04); ctx.scale(1 + 0.025 * k, 1 + 0.10 * k);
+      const ox = -ink[i].w / 2 + ink[i].l;                       // origin so that the ink box is centred
+      if (style.strokeWidth && style.strokeWidth > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, (style.strokeWidth / 1080) * Math.max(width, height) * 2.2); ctx.strokeStyle = style.strokeColor || '#090A0E'; ctx.textAlign = 'left'; ctx.strokeText(w.text, ox, 0); }
+      ctx.textAlign = 'left'; ctx.fillStyle = active ? (style.highlightColor || '#FFD60A') : style.color; ctx.fillText(w.text, ox, 0);
+      ctx.restore();
+      cx0 += ink[i].w + gap;
+    });
+    ctx.restore();
+    return;
+  }
   lines.forEach((line, idx) => {
     const ly = startY + idx * lineHeight;
     if (style.strokeWidth && style.strokeWidth > 0) {

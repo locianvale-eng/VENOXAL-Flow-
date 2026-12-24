@@ -1,0 +1,84 @@
+import { test, expect, describe } from 'bun:test';
+import { splitSentences, alignSentences } from './lib/sync.mjs';
+import { buildAudio } from './lib/audio.mjs';
+test('splits Hindi and English sentences', () => {
+  expect(splitSentences('नमस्ते दोस्तो। आज क्या है? Good! ok')).toEqual(['नमस्ते दोस्तो।', 'आज क्या है?', 'Good!', 'ok']);
+});
+test('aligns sentences monotonically inside speech', () => {
+  const al = alignSentences(['aaaa', 'bbbbbbbb'], [{ start: 1, end: 2 }, { start: 3, end: 5 }]);
+  expect(al[0].start).toBe(1);
+  expect(al[1].end).toBe(5);
+  expect(al[0].end).toBeLessThanOrEqual(al[1].start + 1e-6);
+});
+test('ducking graph only when voice+music', () => {
+  expect(buildAudio([{ file: 'a', role: 'music' }], 5).filter).not.toContain('sidechaincompress');
+  expect(buildAudio([{ file: 'a', role: 'music' }, { file: 'b', role: 'voice' }], 5).filter).toContain('sidechaincompress');
+  expect(buildAudio([], 5)).toBeNull();
+});
+import { wordsFromAsr, findWord, alignWords } from './lib/sync.mjs';
+test('whisper json + word cues', () => {
+  const w = wordsFromAsr({ segments: [{ words: [{ word: ' In', start: 0, end: 0.2 }, { word: ' 1809,', start: 0.3, end: 0.8 }, { word: ' 1809', start: 2, end: 2.5 }] }] });
+  expect(w.length).toBe(3);
+  expect(findWord(w, '1809').start).toBe(0.3);
+  expect(findWord(w, '1809', 1).start).toBe(2);
+  expect(findWord(w, 'nope')).toBeNull();
+});
+test('script words land inside speech', () => {
+  const al = alignWords('one two three four', [{ start: 0.5, end: 2.5 }]);
+  expect(al.length).toBe(4); expect(al[0].start).toBeGreaterThanOrEqual(0.5); expect(al[3].end).toBeLessThanOrEqual(2.5 + 1e-6);
+});
+
+// ---- sfx ----
+import { sceneEvents, sfxEntries, whooshFor, ensureSynthPack, SYNTH } from './lib/sfx.mjs';
+import { Library } from './lib/library.mjs';
+import os from 'node:os'; import pth from 'node:path'; import fsx from 'node:fs'; import { spawnSync } from 'node:child_process';
+
+test('sceneEvents: camera kick -> sized whoosh before the landing, pins pop, countries ding', () => {
+  const ev = sceneEvents({ type: 'geo', spec: { camera: [{ t: 0, center: [0, 50], zoom: 3 }, { t: 3, center: [-63, 45], zoom: 7, ease: 'kick', dur: 2 }], pins: [{ t: 4, at: [0, 0] }], countries: [{ name: 'Canada', t: 1 }] } }, 10);
+  const kinds = ev.map((e) => `${e.kind}@${e.t.toFixed(1)}`);
+  expect(kinds).toContain('move:l@11.1');   // starts at (3 - 2*0.95) + 10
+  expect(kinds).toContain('pop@14.0');
+  expect(kinds).toContain('ding@11.0');
+  expect(whooshFor({ dzoom: 0.5, dist: 3 })).toBe('whoosh_s');
+});
+
+test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', () => {
+  const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-')));
+  expect(ensureSynthPack(lib).length).toBe(Object.keys(SYNTH).length);
+  const entries = sfxEntries(lib, [{ t: 0.5, kind: 'cut' }, { t: 0.55, kind: 'cut' }, { t: 1.2, kind: 'boom' }, { t: 2, kind: 'pop' }]);
+  expect(entries.length).toBe(3);           // second cut is inside the 0.3s gap -> dropped
+  const a = buildAudio(entries, 4);
+  expect(a.filter).toContain('loudnorm=I=-14');
+  const out = pth.join(lib.root, 'mix.m4a');
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:d=4', ...a.inArgs, '-filter_complex', a.filter, '-map', '0:v', '-map', a.map, '-t', '4', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', out], { encoding: 'utf8' });
+  expect(r.status).toBe(0);
+  const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  expect(Number(/max_volume: (-?[\d.]+)/.exec(m)[1])).toBeLessThan(0);
+});
+
+import { segmentRanges, segmentHash } from './lib/segcache.mjs';
+test('segment cache: only the changed scene gets a new hash', () => {
+  const mk = (txt) => ({ project: { duration: 12, segments: [4, 8], tracks: [
+    { id: 'v', type: 'video', clips: [0, 4, 8].map((s) => ({ id: 'c' + s, assetId: 'a', startTime: s, duration: 4 })) },
+    { id: 't', type: 'text', clips: [{ id: 'x', startTime: 5, duration: 1, textStyle: { content: txt } }] }] }, assets: { a: { id: 'a' } } });
+  const A = mk('hello'), B = mk('hellp'), r = segmentRanges(A, 12);
+  expect(r.length).toBe(3);
+  const hs = (j) => r.map(([a, b]) => segmentHash(j, a, b));
+  expect(hs(A)[0]).toBe(hs(B)[0]); expect(hs(A)[1]).not.toBe(hs(B)[1]); expect(hs(A)[2]).toBe(hs(B)[2]);
+});
+
+import { placeCaption, captionBox, SAFE_Y, textZoneProblems, textBoxPx } from './lib/safezone.mjs';
+test('placeCaption: stays in the safe band and moves away from avoid boxes', () => {
+  expect(placeCaption({ want: 'bottom' })).toBeLessThanOrEqual(SAFE_Y[1] * 100);
+  expect(placeCaption({ want: 'top' })).toBeGreaterThanOrEqual(SAFE_Y[0] * 100);
+  const avoid = [{ x: 0, y: 55, w: 100, h: 20 }], y = placeCaption({ want: 66, avoid });
+  const b = captionBox(20, 54, y); expect(b.y + b.h <= 55 || b.y >= 75).toBe(true);
+});
+
+describe('textZoneProblems (shared by qa.mjs and pack.mjs)', () => {
+  const st = (o) => ({ content: 'a long green peninsula', fontSize: 54, x: 45, y: 66, maxWidth: 76, animation: 'karaoke', ...o });
+  test('default karaoke caption is inside the safe area', () => { expect(textZoneProblems(st(), 1080, 1920)).toEqual([]); });
+  test('caption pushed right touches the button rail', () => { expect(textZoneProblems(st({ x: 70 }), 1080, 1920)).toContain('right buttons'); });
+  test('caption low on screen hits the bottom zone', () => { expect(textZoneProblems(st({ y: 86 }), 1080, 1920)).toContain('bottom title/description'); });
+  test('box is capped at maxWidth like the compositor', () => { const b = textBoxPx(st({ content: 'x'.repeat(80) }), 1080, 1920); expect(b.x1 - b.x0).toBeLessThanOrEqual(1080 * 0.76 + 1); });
+});

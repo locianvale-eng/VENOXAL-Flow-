@@ -1,0 +1,9 @@
+{
+  "name": "Venoxal Geo",
+  "colors": { "primary": "#12466F", "accent": "#FFD60A", "text": "#FFFFFF", "dark": "#0B1B2B" },
+  "fonts": { "caption": "Montserrat", "title": "Montserrat" },
+  "captions": { "fontSize": 54, "color": "#FFFFFF", "highlight": "#FFD60A", "stroke": "#000000", "strokeWidth": 2.5, "maxWords": 4 },
+  "logo": { "file": "venoxal-geo/logo.png", "position": "top-left", "size": 26, "opacity": 0.85, "margin": 4 },
+  "intro": { "text": "VENOXAL GEO", "sub": "Geography, explained", "dur": 1.2, "bg": "#0B1B2B", "color": "#FFFFFF", "accent": "#FFD60A" },
+  "endcard": { "title": "Like & Subscribe", "sub": "Venoxal Geo", "dur": 2.5, "bg": "#0B1B2B" }
+}

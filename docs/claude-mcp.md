@@ -55,6 +55,9 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `get_timeline` | Project, clips (ids, times, text), grades and transitions |
 | `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
 | `capture_frame` | Renders a frame at a time and returns the image |
+| `list_scenes` | Ready-made maps, charts, explainer scenes, overlays and recipes; with a name: its fields and an example ([scenes.md](scenes.md)) |
+| `add_scene` | Puts one ready-made scene or overlay on the timeline |
+| `make_recipe_video` | A whole narrated video from a recipe (top5, history, country, compare, news, data, quiz): Claude gives only words and numbers |
 | `undo` / `redo` | Same as the editor buttons |
 | `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/` (listed at `/exports`). `full: false` gives a quick 5 s preview |
 | `contact_sheet` | Many frames of the video in one image, with times, so Claude sees the whole edit at once |
@@ -82,6 +85,17 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `auto_reframe` | Turns a wide video into 9:16 or 1:1 by following faces (free offline MediaPipe) or movement with a smooth virtual camera; sets the aspect ratio, writes the camera as keyframes (one undo step) and checks that the subject stayed in frame |
 | `thumbnail_candidates` | Scores frames across the video as thumbnails (clear face, sharpness, exposure, colour; not mid-transition) and shows the best few in one image |
 | `make_thumbnail` | Makes YouTube (1280x720), vertical (1080x1920) and square thumbnails as PNG from a frame, with a big bold title in a title style placed away from the face; saved in the exports folder |
+| `set_brand_kit` | Saves the brand once: logo, watermark (text such as `@channel`, or an image), colours and fonts (bundled, or your own font file); files are copied into `brand/` |
+| `get_brand_kit` | Shows the saved brand kit and the logo |
+| `apply_brand_kit` | Puts the brand on the open video (one undo step): logo in its corner, watermark, captions and titles in brand fonts and colours; `remove: true` takes logo and watermark off |
+| `list_caption_languages` | Languages captions can be translated into (30+) and the free model each uses |
+| `translate_captions` | Translates English captions with a free local model; burns one language in (`replace` or `dual`) and saves an SRT per language in the exports folder |
+| `restore_original_captions` | Puts the English captions back (one undo step) |
+| `find_shorts` | For a long video (podcast, talk, vlog): transcribes it (free in-browser Whisper), scores every 15-60 s stretch that starts and ends on a full sentence, and returns the best non-overlapping moments with text, reasons, a suggested hook and a picture of each |
+| `make_shorts` | Turns chosen moments (or the top `find_shorts` picks) into finished 9:16 Shorts: cut, face-follow reframe, captions, hook title, export and a vertical cover thumbnail per Short, each saved as a project too; the long video is put back in the editor afterwards |
+| `save_series` | Saves a reusable series look in `series/`: shape, grade, title and caption style, music mood, voice, template, intro and outro cards, episode title format |
+| `list_series` | Lists saved series, their next episode number and the episodes made |
+| `make_episode` | Makes the next episode in the series look, from scenes (narrated, like `script_to_video`) or from the open video; adds intro/outro, music, numbering, review, export and thumbnail, and records the episode |
 | `clean_audio` | Removes background noise (fan, hum, traffic, hiss) from speech with free offline RNNoise, cuts rumble and evens the voice level; video clips get their cleaned sound on a "Clean audio" track (one undo step); cleaned WAVs saved in `cleaned-audio/` |
 | `list_hook_styles` / `add_hook` / `remove_hooks` | Viral first seconds: punch-in zooms or camera shake on the video, a big popping hook title and free sound effects on a "Hook SFX" track; styles `punch-zoom`, `text-pop`, `impact`, `glitch`, `story` |
 | `youtube_status` / `youtube_connect` / `youtube_disconnect` | Set up and check uploading to your own channel with your own Google sign-in (see [youtube.md](youtube.md)) |
@@ -250,6 +264,94 @@ thick outline and a dark fade behind it, in the font and colours of a title styl
 colours chosen words. PNGs are saved next to exported videos and listed on
 `/exports`; checks flag a title over the face, text too small for a phone, or a
 face cut off.
+
+## Brand kit
+
+Tell Claude your logo file, colours, fonts and handle once; `set_brand_kit` saves
+them in `brand/brand-kit.json` (change the folder with `VENOXAL_BRAND_DIR`) and
+copies the files there. `apply_brand_kit` puts the logo in its corner for the whole
+video (14% of the frame's shorter side by default), the watermark (quiet, 45%
+opacity), captions in the body font and caption colours, and titles in the heading
+font and primary colour. Captions are auto captions, translated lines and
+`add_caption` clips; every other text clip counts as a title. Running it again
+replaces the earlier logo, so run it after changing the aspect ratio or length.
+On 9:16 video, bottom corners stay above the phone app's buttons.
+
+With `autoApply` on (the default), `export_video` puts the brand on every video
+before rendering (`brand: false` skips it), and `make_thumbnail` uses the heading
+font, brand colours and the logo (in a corner away from the title). Fonts can be
+any bundled font (see `list_title_styles`) or your own `.ttf/.otf/.woff/.woff2`
+file. `brand/` is not committed to git.
+
+## Caption translation (free, local)
+
+`translate_captions` translates the English captions into Hindi, Spanish and 30+
+other languages (`list_caption_languages`). The model runs on this computer with
+Transformers.js in Node (ONNX Runtime on the CPU), no API key:
+
+| Engine | Model | Size | Licence |
+| --- | --- | --- | --- |
+| `opus` (auto when available) | Helsinki-NLP Opus-MT, one per language (`Xenova/opus-mt-en-hi`, `-es`, `-fr`, `-de`, `-zh`, ...) | ~75-300 MB | CC BY 4.0, commercial use OK |
+| `m2m100` (auto otherwise) | `Xenova/m2m100_418M`, 100 languages | ~500 MB | MIT |
+| `nllb` (only when asked, or Telugu) | `Xenova/nllb-200-distilled-600M`, 200 languages | ~600 MB | CC BY-NC 4.0, **non-commercial** |
+
+Each model downloads once from huggingface.co into `~/.venoxal/models`
+(`VENOXAL_MODEL_DIR`), then works offline. With `engine: "auto"`, a model that
+cannot load falls back to M2M100.
+
+Burn-in: `replace` shows the translation in place of English (same position,
+font, brand style; the English is kept in the clip, so translating again never
+translates a translation and `restore_original_captions` brings it back);
+`dual` keeps English and adds the translation just above it, a little smaller.
+Every run also saves `<time>_captions_<title>_<lang>.srt` (and `_en.srt`) in the
+exports folder, listed on `/exports`, for YouTube's subtitle upload.
+
+Machine translation can be clumsy. Claude reads the returned lines and can pass
+its own wording for any caption in `lines` (used as is), or fix words everywhere
+with `glossary` (e.g. keep a brand name). Lines faster than ~20 characters a
+second are flagged. Hindi uses the bundled Devanagari fonts; other scripts use the
+computer's fonts.
+
+## Long video to many Shorts
+
+1. Import the long video (`import_media`, `replace: true`).
+2. `find_shorts` listens to the whole video once (about as long as the video
+   with the `base` model; use `tiny` for very long videos) and returns the best
+   moments. Each one starts and ends on a whole sentence. The score likes a
+   strong first line (a question, a number, a bold claim), lively talk, few
+   pauses and filler words, a complete ending, and more energy than the rest.
+3. Claude reads the moment texts, drops weak ones and writes a short hook
+   (3-7 words) for each, then calls `make_shorts` with `[{ start, end, hook }]`.
+4. For each Short, `make_shorts` cuts the range out of the long project, makes it
+   9:16, follows the speaker (`auto_reframe`), adds captions from the transcript
+   (no second listen) and the hook at the top for the first 3 s, exports
+   `exports/shorts_<time>_<nn>_<hook>.mp4`, makes a vertical cover with the hook,
+   and saves the Short in `projects/shorts_<time>/` so it can be reopened and fixed.
+   The long video is restored in the editor at the end (a backup JSON is saved first).
+
+Each Short takes a few minutes, mostly the export; for 8-10 Shorts call it 2-3
+at a time. Without speech (music or action videos) pick the moments by eye with
+`contact_sheet` and pass them to `make_shorts`; they get no captions.
+
+## Series mode
+
+`save_series` keeps one look for a channel series in `series/<name>.json`: shape,
+colour grade, title style, caption look, music mood (free, Openverse), voice,
+optional template for the person's own footage, an intro card and an outro card,
+and the title format (`{series} #{n}: {title}` by default). With nothing else
+given it starts from the open video's look.
+
+`make_episode` makes the next episode in that look. With `scenes` it builds a
+narrated episode like `script_to_video` in the series voice and music; without
+them it styles the video already open (applying the series template if any).
+The intro and outro cards sit on the first and last seconds of the video (no
+blank lead-in), sized and wrapped to fit the frame; `{series}`, `{n}` and
+`{title}` are filled in. Then it runs `review_video`, saves the project in
+`projects/series/<name>/`, exports `series_<name>_ep<nnn>.mp4` and a thumbnail,
+and records the episode so the next one gets the next number. A saved brand kit
+with autoApply goes on every Short and episode too (logo, watermark, thumbnail
+font). Running it again
+on the same video replaces the cards instead of stacking them.
 
 ## Clean sound, viral hooks and YouTube upload (free)
 

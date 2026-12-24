@@ -1,0 +1,43 @@
+# Venoxal Flow: guide for Claude
+
+Videos are made from **ready-made parts**. Name a scene and fill in words and numbers. Do not draw maps or charts, or write
+render code, unless the catalogue has nothing that fits. Videos are in English unless asked otherwise.
+
+## Fastest way: a recipe
+```
+node scripts/scenes.mjs              # all scenes, overlays, looks and recipes, one line each (read this once)
+node scripts/scenes.mjs history      # fields + example of one recipe or scene
+node scripts/make.mjs story.json out/   # story -> preview sheet -> video -> checks -> credits, upload text, thumbnail
+```
+Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`. A whole video is one small file:
+```json
+{ "recipe": "country", "data": { "country": "Japan", "intro": "Japan is made of thousands of islands." } }
+```
+Or pick scenes yourself (`say` = the spoken words, timing and captions follow from it):
+```json
+{ "title": "Trade", "look": "earth", "voice": "gemini", "scenes": [
+  { "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Ships leave Mumbai every day." },
+  { "use": "chart.bars", "title": "Exports", "unit": "B", "items": [{ "label": "UAE", "value": 35 }], "say": "..." } ] }
+```
+- Look at the preview sheet (`--sheet-only` stops there) before the full render. Wrong names or fields give one message listing every problem.
+- Numbers and dates in a video must come from a source you checked, not from memory.
+- Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.
+
+## In the open editor (MCP)
+`list_scenes`, `add_scene`, `make_recipe_video`, `script_to_video` (a scene may have `"scene": {"use": ...}` instead of media),
+then `capture_frame` / `review_video` / `export_video`. Noisy sound: `clean_audio`. Hook for the first 3 s: `add_hook`.
+YouTube upload: `prepare_youtube_upload`, show the person, `upload_to_youtube` only after their yes. All tools: [docs/claude-mcp.md](docs/claude-mcp.md).
+
+## Setup and checks
+- `npm run doctor` shows what is missing. Fresh checkout: `bun install`, then `npm run setup:jobs`. ffmpeg must be on PATH.
+- Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`, `npm run smoke`.
+- App: `npm run dev`. Job files: `render:job`, `preview:job`.
+
+## Only when the ready-made parts are not enough
+Search [docs/job-files.md](docs/job-files.md) (long, do not read it whole): hand-written job files, street-level satellite maps, Blender 3D,
+photos and clips with camera moves, transitions, fx overlays, brand kit, loops, two languages, asset library, scene cache.
+
+## Free API keys
+Put in `.env` or `~/.venoxal/keys/<name>`, never in chat or git: `PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY`
+(pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply), `GEMINI_API_KEY` (aistudio.google.com/apikey).
+Library rules: NC, ND and unknown licences are refused; run `node scripts/credits.mjs job.json` before publishing.

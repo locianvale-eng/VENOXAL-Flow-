@@ -1,0 +1,84 @@
+// Real-place terrain for Blender scenes (kind "place"): resolves the bbox, picks DEM + drape zooms and downloads the tiles
+// (AWS Terrarium elevation + the same satellite tiles as the 2D map), so render3d.py can build the mesh offline.
+import { ensureTiles, SOURCES, tilePath } from './tiles.mjs';
+import fs from 'node:fs';
+
+const R = 6378137, C = 2 * Math.PI * R;
+export const lonLatToMerc = (lon, lat) => [(lon * Math.PI / 180) * R, Math.log(Math.tan(Math.PI / 4 + (Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 360)) * R];
+export const tileXY = (lon, lat, z) => { const n = 2 ** z, [mx, my] = lonLatToMerc(lon, lat); return [((mx / C) + 0.5) * n, (0.5 - my / C) * n]; };
+
+/** {bbox:[w,s,e,n]} or {center:[lon,lat], sizeM} -> bbox. sizeM = width; height follows `aspect` (h/w, default 1). */
+export function placeBBox(p) {
+  if (p.bbox) return p.bbox;
+  const [lon, lat] = p.center ?? p.at ?? [0, 0], w = p.sizeM ?? 4000, h = w * (p.aspect ?? 1);
+  const dLon = (w / 2) / (111320 * Math.cos((lat * Math.PI) / 180)), dLat = (h / 2) / 110574;
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+function tilesFor(bbox, z) {
+  const [w, s, e, n] = bbox, [x0, y0] = tileXY(w, n, z), [x1, y1] = tileXY(e, s, z), out = [];
+  for (let x = Math.floor(x0); x <= Math.floor(x1); x++) for (let y = Math.floor(y0); y <= Math.floor(y1); y++) out.push({ z, x, y });
+  return out;
+}
+/** zoom so that the bbox width spans >= `px` tile pixels (capped) */
+function zoomFor(bbox, px, maxZ) {
+  const [w, , e] = bbox;
+  for (let z = 6; z <= maxZ; z++) { const [a] = tileXY(w, 0, z), [b] = tileXY(e, 0, z); if ((b - a) * 256 >= px) return z; }
+  return maxZ;
+}
+
+/** Ground footprint (lon/lat bbox) of a `map` camera key at output size W x H: same scale rule as the 2D geo camera
+ *  (zoomForRes: 1 tile px = 1 screen px at 1080 on the short side). Tilted keys reach further toward the horizon. */
+export function mapKeyFootprint(m, W = 1080, H = 1920, margin = 0.25) {
+  const [lon, lat] = m.center, zr = m.zoom + Math.log2(Math.min(W, H) / 1080);
+  const mpp = (C * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** zr);
+  const pitch = ((m.pitch ?? 0) * Math.PI) / 180, far = 1 + 3 * Math.sin(pitch);
+  const r = (Math.hypot(W, H * far) / 2) * mpp * (1 + margin);   // radius covers any bearing
+  const dLon = r / (111320 * Math.cos((lat * Math.PI) / 180)), dLat = r / 110574;
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}
+const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
+/** Mutates a spec: every {kind:"place"} gets bbox, demZoom, drapeZoom, drapeSource and a `surroundSpec` (bbox + zooms) that covers
+ *  3x the place AND every map camera key's view (so the hand-off frame has no edge); all tiles are fetched into library/tiles.
+ *  opts: {W, H} = render size. */
+export function preparePlaces(spec, log = console.log, opts = {}) {
+  const cams = (Array.isArray(spec.camera) ? spec.camera : spec.camera?.keys ?? []).filter((k) => k.map?.center && k.map.zoom !== undefined);
+  for (const o of spec.objects ?? []) {
+    if (o.kind !== 'place') continue;
+    o.bbox = placeBBox(o);
+    o.demZoom = o.demZoom ?? zoomFor(o.bbox, o.demPx ?? 400, 14);
+    let src = o.drape?.source ?? o.source ?? 'eox';
+    const maxDrape = SOURCES[src]?.maxZoom ?? 13;
+    o.drapeZoom = o.drapeZoom ?? zoomFor(o.bbox, o.drapePx ?? 2048, maxDrape);
+    const dem = tilesFor(o.bbox, o.demZoom).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`);
+    let drape = tilesFor(o.bbox, o.drapeZoom).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
+    if (dem.length + drape.length > 1500) throw new Error(`place: bbox too big for zoom (${dem.length + drape.length} tiles); use a smaller sizeM/bbox or lower drapePx`);
+    log(`place: ${o.bbox.map((v) => v.toFixed(4)).join(',')}  dem z${o.demZoom} (${dem.length} tiles), drape ${src} z${o.drapeZoom} (${drape.length} tiles)`);
+    const r1 = ensureTiles(dem); if (r1.failed.length) throw new Error(`place: ${r1.failed.length} elevation tiles could not be downloaded (needs s3.amazonaws.com)`);
+    let r2 = ensureTiles(drape);
+    if (r2.failed.length > drape.length * 0.2 && src !== 'dem') {   // satellite host blocked -> offline test drape from the DEM
+      log(`place: WARNING ${r2.failed.length}/${drape.length} ${src} tiles unavailable; falling back to the "dem" test drape (hillshade) - final renders need ${src}`);
+      src = 'dem'; o.drapeZoom = Math.min(o.drapeZoom + 1, 15);
+      drape = tilesFor(o.bbox, o.drapeZoom).map((t) => `dem/${t.z}/${t.x}/${t.y}`); r2 = ensureTiles(drape);
+    }
+    o.drapeSource = src;
+    o.demTiles = dem.map((k) => tilePath(k)).filter((f) => fs.existsSync(f)).length;
+    if (o.surround !== false) {
+      const bb = o.bbox, cw = bb[2] - bb[0], ch = bb[3] - bb[1];
+      let sb = [bb[0] - cw, bb[1] - ch, bb[2] + cw, bb[3] + ch];
+      for (const k of cams) sb = union(sb, mapKeyFootprint(k.map, opts.W ?? 1080, opts.H ?? 1920));
+      let sdz = Math.max(6, o.demZoom - 2), szz = Math.max(6, o.drapeZoom - 2);
+      if (o.surroundZooms) [sdz, szz] = o.surroundZooms;
+      // keep the surround to a sane number of tiles: lower its zooms until it fits
+      while (tilesFor(sb, szz).length > 300 && szz > 6) szz--;
+      while (tilesFor(sb, sdz).length > 120 && sdz > 6) sdz--;
+      const sdem = tilesFor(sb, sdz).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`), sdr = tilesFor(sb, szz).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
+      const f1 = ensureTiles(sdem).failed.length, f2 = ensureTiles(sdr).failed.length;
+      log(`place surround: ${sb.map((v) => v.toFixed(4)).join(',')}  dem z${sdz} (${sdem.length}${f1 ? `, ${f1} missing` : ''}), drape z${szz} (${sdr.length}${f2 ? `, ${f2} missing` : ''})`);
+      // parents for missing-tile fallback (render3d fills a missing tile from the nearest cached ancestor)
+      if (f1 || f2) { ensureTiles(tilesFor(sb, Math.max(1, sdz - 2)).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`)); if (src !== 'dem') ensureTiles(tilesFor(sb, Math.max(1, szz - 2)).map((t) => `${src}/${t.z}/${t.x}/${t.y}`)); }
+      o.surroundSpec = { bbox: sb, demZoom: sdz, drapeZoom: szz };
+    }
+  }
+  return spec;
+}

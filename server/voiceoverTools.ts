@@ -8,6 +8,7 @@ import path from 'path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { DIRECTOR_GRADE_IDS, DIRECTOR_TRANSITIONS } from '../src/engine/aiDirector';
+import { checkScenes, type Order } from '../src/engine/scenes/presets';
 import { layoutVoiceLines, splitScript } from '../src/engine/voiceover';
 import { callBrowser } from './browserBridge';
 import { resolveMediaPath, serveMediaFile } from './mediaFiles';
@@ -74,6 +75,13 @@ function stampFolder(prefix: string): string {
 function servedMedia(p: string) {
   const media = resolveMediaPath(p);
   return { url: serveMediaFile(media), name: media.name, mimeType: media.mimeType, kind: media.kind };
+}
+
+/** photos inside a ready-made scene: file paths become links the editor can load */
+export function servedImages(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(servedImages);
+  if (!x || typeof x !== 'object') return x;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'image' && typeof v === 'string' && !/^(https?|data|blob):/.test(v) ? servedMedia(v).url : servedImages(v)]));
 }
 
 export function registerVoiceoverTools(server: McpServer): void {
@@ -178,107 +186,122 @@ export function registerVoiceoverTools(server: McpServer): void {
         'a colour background when a scene has none), adds the title, on-screen headlines, captions of the spoken words and music under the voice, ' +
         'sets the shape (9:16 for Reels/Shorts), grade and transitions, and finally runs review_video. ' +
         'It replaces the whole timeline. Fix anything the review lists with apply_edits, check with contact_sheet, then export_video.',
-      inputSchema: {
-        idea: z.string().max(300).optional().describe('The user\'s one-line idea, for the record.'),
-        title: z.string().max(80).optional().describe('Title shown at the start.'),
-        scenes: z
-          .array(
-            z.object({
-              narration: z.string().min(1).max(1500).describe('What the voice says in this scene (1-3 short sentences works best).'),
-              media: z.array(z.string()).max(8).optional().describe('Video or photo files for this scene (absolute paths, "~" allowed), shown one after another.'),
-              onScreenText: z.string().max(80).optional().describe('Short headline on screen during the scene.'),
-              holdAfter: z.number().min(0).max(5).optional().describe('Extra seconds of picture after the last word.'),
-            })
-          )
-          .min(1)
-          .max(30),
-        music: z.string().optional().describe('Music file (path). It loops if shorter than the video and plays quietly under the voice.'),
-        musicVolume: z.number().min(0).max(1).default(0.18),
-        aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']).default('9:16').describe('9:16 for Reels / Shorts / TikTok, 16:9 for YouTube, 1:1 for a square post.'),
-        resolution: z.enum(['720p', '1080p', '2K', '4K']).default('1080p'),
-        frameRate: z.union([z.literal(24), z.literal(30), z.literal(60)]).default(30),
-        grade: z.enum(DIRECTOR_GRADE_IDS as [string, ...string[]]).optional().describe('Colour grade preset.'),
-        transition: z.enum(DIRECTOR_TRANSITIONS as [string, ...string[]]).default('cross-dissolve'),
-        endText: z.string().max(60).optional().describe('End card text, e.g. "Follow for more".'),
-        captions: z.boolean().default(true),
-        captionMaxLines: z.number().int().min(1).max(2).optional(),
-        ...voiceArgs,
-        review: z.boolean().default(true).describe('Run review_video on the result (frames and sound).'),
-      },
+      inputSchema: scriptToVideoShape,
     },
     async (args) => {
       try {
-        const allText = args.scenes.map((s) => s.narration).join(' ');
-        const v = await resolveVoice(args, allText);
-        const folder = stampFolder('script_video');
-        // Check every file before recording anything.
-        const sceneMedia = args.scenes.map((s) =>
-          (s.media ?? []).map((p) => {
-            const m = servedMedia(p);
-            if (m.kind === 'audio') throw new Error(`"${m.name}" is a sound file; scene media must be videos or photos.`);
-            return m;
-          })
-        );
-        const music = args.music ? servedMedia(args.music) : undefined;
-        if (music && music.kind !== 'audio') throw new Error(`"${music.name}" is not a music file.`);
-
-        const scenes = [];
-        for (let si = 0; si < args.scenes.length; si++) {
-          const s = args.scenes[si];
-          const lines = splitScript(s.narration);
-          const spoken = await speakLines(lines, v, args.speed, path.join(folder, `scene_${String(si + 1).padStart(2, '0')}`));
-          scenes.push({
-            voice: spoken.map((l) => ({ ...servedWav(l.file), text: l.text, duration: l.durationSec })),
-            media: sceneMedia[si],
-            onScreenText: s.onScreenText,
-            holdAfter: s.holdAfter,
-          });
-        }
-        const built = await callBrowser<Record<string, unknown>>(
-          'build_script_video',
-          {
-            scenes,
-            music,
-            options: {
-              title: args.title,
-              endText: args.endText,
-              aspectRatio: args.aspectRatio,
-              resolution: args.resolution,
-              frameRate: args.frameRate,
-              gradeId: args.grade,
-              transition: args.transition,
-              musicVolume: args.musicVolume,
-              captions: args.captions,
-              captionMaxLines: args.captionMaxLines,
-            },
-          },
-          5 * MINUTE + args.scenes.length * 20_000
-        );
-        let review: Record<string, unknown> | undefined;
-        if (args.review) {
-          try {
-            const { image: _img, ...report } = await callBrowser<Record<string, unknown>>(
-              'review_video',
-              { sampleFps: 1, frames: true, audio: true, sheet: false },
-              10 * MINUTE
-            );
-            review = report;
-          } catch (err) {
-            review = { error: `Review failed: ${err instanceof Error ? err.message : String(err)}` };
-          }
-        }
-        return text({
-          idea: args.idea,
-          voice: { engine: v.engine, voice: v.voice || '(system default)', language: v.language },
-          ...built,
-          voiceFiles: path.join(voiceoverDir(), folder),
-          notes: [...v.notes, ...((built.notes as string[]) ?? [])],
-          review,
-          next: 'Fix review issues with apply_edits (fixEdits), look with contact_sheet, then export_video.',
-        });
+        return text(await runScriptToVideo(args));
       } catch (err) {
         return fail(err);
       }
     }
   );
+}
+
+export const scriptToVideoShape = {
+  idea: z.string().max(300).optional().describe('The user\'s one-line idea, for the record.'),
+  title: z.string().max(80).optional().describe('Title shown at the start.'),
+  scenes: z
+    .array(
+      z.object({
+        narration: z.string().min(1).max(1500).describe('What the voice says in this scene (1-3 short sentences works best).'),
+        scene: z.record(z.string(), z.any()).optional().describe('Ready-made scene instead of media: a short order such as {"use":"map.route","from":"India","to":"Dubai"}. list_scenes shows all of them.'),
+        media: z.array(z.string()).max(8).optional().describe('Video or photo files for this scene (absolute paths, "~" allowed), shown one after another.'),
+        onScreenText: z.string().max(80).optional().describe('Short headline on screen during the scene.'),
+        holdAfter: z.number().min(0).max(5).optional().describe('Extra seconds of picture after the last word.'),
+      })
+    )
+    .min(1)
+    .max(30),
+  look: z.string().optional().describe('Look of the ready-made scenes: midnight, earth, daylight, vintage, neon or news.'),
+  music: z.string().optional().describe('Music file (path). It loops if shorter than the video and plays quietly under the voice.'),
+  musicVolume: z.number().min(0).max(1).default(0.18),
+  aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']).default('9:16').describe('9:16 for Reels / Shorts / TikTok, 16:9 for YouTube, 1:1 for a square post.'),
+  resolution: z.enum(['720p', '1080p', '2K', '4K']).default('1080p'),
+  frameRate: z.union([z.literal(24), z.literal(30), z.literal(60)]).default(30),
+  grade: z.enum(DIRECTOR_GRADE_IDS as [string, ...string[]]).optional().describe('Colour grade preset.'),
+  transition: z.enum(DIRECTOR_TRANSITIONS as [string, ...string[]]).default('cross-dissolve'),
+  endText: z.string().max(60).optional().describe('End card text, e.g. "Follow for more".'),
+  captions: z.boolean().default(true),
+  captionMaxLines: z.number().int().min(1).max(2).optional(),
+  ...voiceArgs,
+  review: z.boolean().default(true).describe('Run review_video on the result (frames and sound).'),
+};
+
+export type ScriptToVideoArgs = z.infer<z.ZodObject<typeof scriptToVideoShape>>;
+
+/** script_to_video's work, also used by make_episode. */
+export async function runScriptToVideo(args: ScriptToVideoArgs): Promise<Record<string, unknown>> {
+  const allText = args.scenes.map((s) => s.narration).join(' ');
+  const v = await resolveVoice(args, allText);
+  const folder = stampFolder('script_video');
+  // Check every file before recording anything.
+  const sceneMedia = args.scenes.map((s) =>
+    (s.media ?? []).map((p) => {
+      const m = servedMedia(p);
+      if (m.kind === 'audio') throw new Error(`"${m.name}" is a sound file; scene media must be videos or photos.`);
+      return m;
+    })
+  );
+  const orders = args.scenes.map((s) => (s.scene ? (servedImages({ ...s.scene }) as Order) : undefined));
+  checkScenes(orders.filter((o): o is Order => !!o));
+  const music = args.music ? servedMedia(args.music) : undefined;
+  if (music && music.kind !== 'audio') throw new Error(`"${music.name}" is not a music file.`);
+
+  const scenes = [];
+  for (let si = 0; si < args.scenes.length; si++) {
+    const s = args.scenes[si];
+    const lines = splitScript(s.narration);
+    const spoken = await speakLines(lines, v, args.speed, path.join(folder, `scene_${String(si + 1).padStart(2, '0')}`));
+    scenes.push({
+      voice: spoken.map((l) => ({ ...servedWav(l.file), text: l.text, duration: l.durationSec })),
+      media: sceneMedia[si],
+      scene: orders[si],
+      onScreenText: s.onScreenText,
+      holdAfter: s.holdAfter,
+    });
+  }
+  const built = await callBrowser<Record<string, unknown>>(
+    'build_script_video',
+    {
+      scenes,
+      music,
+      options: {
+        title: args.title,
+        look: args.look,
+        endText: args.endText,
+        aspectRatio: args.aspectRatio,
+        resolution: args.resolution,
+        frameRate: args.frameRate,
+        gradeId: args.grade,
+        transition: args.transition,
+        musicVolume: args.musicVolume,
+        captions: args.captions,
+        captionMaxLines: args.captionMaxLines,
+      },
+    },
+    5 * MINUTE + args.scenes.length * 20_000
+  );
+  let review: Record<string, unknown> | undefined;
+  if (args.review) {
+    try {
+      const { image: _img, ...report } = await callBrowser<Record<string, unknown>>(
+        'review_video',
+        { sampleFps: 1, frames: true, audio: true, sheet: false },
+        10 * MINUTE
+      );
+      review = report;
+    } catch (err) {
+      review = { error: `Review failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+  return {
+    idea: args.idea,
+    voice: { engine: v.engine, voice: v.voice || '(system default)', language: v.language },
+    ...built,
+    voiceFiles: path.join(voiceoverDir(), folder),
+    notes: [...v.notes, ...((built.notes as string[]) ?? [])],
+    review,
+    next: 'Fix review issues with apply_edits (fixEdits), look with contact_sheet, then export_video.',
+  };
 }

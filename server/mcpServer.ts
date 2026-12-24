@@ -5,8 +5,6 @@
  * Claude Code:     claude mcp add --transport http venoxal http://localhost:3000/mcp
  */
 import type { Express } from 'express';
-import fs from 'fs';
-import path from 'path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -22,9 +20,15 @@ import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
+import { registerSceneTools } from './sceneTools';
 import { registerVisionTools } from './visionTools';
 import { registerAudioHookTools } from './audioHookTools';
 import { registerYouTubeTools } from './youtube/tools';
+import { exportVideoToFile } from './exportFile';
+import { registerShortsTools } from './shortsTools';
+import { registerSeriesTools } from './seriesTools';
+import { registerBrandTools } from './brandKit';
+import { registerTranslationTools } from './translationTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -74,12 +78,19 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'search_music + add_music get copyright-safe music by mood; get_credits gives the credit text for the description. ' +
         'For styled, animated titles use list_title_styles, add_title and style_text (free bundled fonts; Hindi works too). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
+        'Maps, charts, timelines, comparisons, lists, name strips, subscribe buttons and whole videos (Top 5, history, country facts...) are READY-MADE: call list_scenes once, then add_scene, script_to_video with "scene", or make_recipe_video. Never build them from text clips. ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
         'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
         'Noisy camera or mic sound (fan, traffic, hum)? clean_audio removes it for free. ' +
         'For Reels/Shorts make the first 3 seconds grab attention with add_hook (punch zoom, popping hook text, sound effects; list_hook_styles). ' +
-        'To post on YouTube: youtube_status, then prepare_youtube_upload (you write title, description, tags), show the person the preview and upload_to_youtube ONLY after they say yes.',
+        'To post on YouTube: youtube_status, then prepare_youtube_upload (you write title, description, tags), show the person the preview and upload_to_youtube ONLY after they say yes. ' +
+        'Brand kit: get_brand_kit shows the saved logo, watermark, colours and fonts; set_brand_kit saves them once (ask the person for their logo file and @handle); ' +
+        'apply_brand_kit puts them on the open video, and with autoApply on export_video and make_thumbnail use them automatically. ' +
+        'Captions in other languages: translate_captions translates the English captions with a free local model (Hindi, Spanish and 30+ more), burns one language in and saves SRT files; restore_original_captions puts English back. ' +
+
+        'To turn one long video into many Shorts: find_shorts (best moments from the speech), write a hook for each, then make_shorts (cut, reframe, captions, hook, export, cover). ' +
+        'For a channel series: save_series once (look, intro/outro, music mood, voice), then make_episode for every episode so they all match.',
     }
   );
 
@@ -172,31 +183,16 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     {
       title: 'Export video',
       description:
-        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Full exports can take a few minutes.',
-      inputSchema: { full: z.boolean().default(true) },
+        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Full exports can take a few minutes. When a brand kit is saved with autoApply on, its logo, watermark and fonts are put on the video first (brand=false to skip).',
+      inputSchema: {
+        full: z.boolean().default(true),
+        brand: z.boolean().default(true).describe('Apply the saved brand kit first (only when it is set to apply automatically).'),
+      },
     },
-    async ({ full }) => {
+    async ({ full, brand }) => {
       try {
-        const res = await callBrowser<{
-          base64: string;
-          fileName: string;
-          mimeType: string;
-          sizeBytes: number;
-          width?: number;
-          height?: number;
-          fps?: number;
-          durationSec?: number;
-        }>(
-          'export_video',
-          { full },
-          15 * 60_000
-        );
-        fs.mkdirSync(exportDir, { recursive: true });
-        const safeName = path.basename(res.fileName).replace(/[^\w.\-]/g, '_') || 'export.webm';
-        const filePath = path.join(exportDir, `${Date.now()}_${safeName}`);
-        fs.writeFileSync(filePath, Buffer.from(res.base64, 'base64'));
-        const { base64: _omit, ...info } = res;
-        return text({ savedTo: filePath, ...info });
+        const res = await exportVideoToFile(exportDir, { full, brand });
+        return text(res);
       } catch (err) {
         return fail(err);
       }
@@ -208,9 +204,14 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerMediaTools(server);
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
+  registerSceneTools(server);
   registerVisionTools(server, exportDir);
   registerAudioHookTools(server);
   registerYouTubeTools(server, exportDir);
+  registerBrandTools(server);
+  registerTranslationTools(server, exportDir);
+  registerShortsTools(server, exportDir);
+  registerSeriesTools(server, exportDir);
 
   return server;
 }
