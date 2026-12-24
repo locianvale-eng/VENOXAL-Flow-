@@ -92,7 +92,7 @@ Spec keys on a `geo` visual (types in `src/engine/{geoRenderer,mapSprites,mapMod
 - Alpha overlay clips: asset kind `image-seq` (`"src":"/abs/seq_%04d.png"`, ProRes 4444 `.mov` is converted to PNGs automatically).
 
 ## Keys, voice, credits, QA (new)
-- Keys: env vars OR files outside the repo: `$VENOXAL_KEYS_DIR/<name>` (default `~/.venoxal/keys/`), names `pixabay pexels freesound gemini sketchfab nasa datagov maptiler`. `npm run doctor` shows which are found and tests each with one request. Never paste keys in chat, never commit them.
+- Keys: env vars OR files outside the repo: `$VENOXAL_KEYS_DIR/<name>` (default `~/.venoxal/keys/`), names `pixabay pexels freesound gemini sketchfab nasa datagov maptiler`. Or all in one file there, `venoxal_keys.txt`, one `name=key` per line. `npm run doctor` shows which are found and tests each with one request. Never paste keys in chat, never commit them.
 - Voice: `node scripts/gen.mjs voice "<script>" [--voice Puck] [--style "calm documentary, warm"]` -> wav + `<name>.words.json` (faster-whisper word times; `--no-words` skips). In story.json `"voice":"gemini"` does this and syncs captions to the real words. Default voice Puck; model via `GEMINI_TTS_MODEL` (falls back through known TTS models on 400/404).
 - story.json defaults: 9:16, 1080x1920 @ 30 fps for Shorts.
 - `node scripts/credits.mjs job.json [--out credits.txt]`: YouTube description credits (EOX, (c) OpenStreetMap contributors when OSM is used, Freesound/Pixabay/Sketchfab authors + licence + link, Incompetech music line). Exit 1 if any asset is NC/ND/unknown licence.

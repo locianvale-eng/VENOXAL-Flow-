@@ -7,6 +7,7 @@
  * Connect Claude Code:  claude mcp add --transport http venoxal http://localhost:3000/mcp
  */
 import 'dotenv/config';
+import './scripts/lib/keys.mjs';
 import express from 'express';
 import http from 'http';
 import path from 'path';
