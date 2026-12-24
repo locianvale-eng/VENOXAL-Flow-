@@ -131,10 +131,14 @@ def mosaic(source, bbox, z, ext):
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
             f = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{ext}')
+            if not os.path.exists(f):   # derived tiles (chains, upsampled mosaics) are .jpg, mosaics are .png: accept either
+                alt_ = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{"png" if ext == "jpg" else "jpg"}')
+                if os.path.exists(alt_): f = alt_
             if not os.path.exists(f) and source not in ('terrarium', 'demauto', 'cop30', 'arcticdem'):       # drape: nearest coarser tile, up-scaled (like the 2D map)
                 done = False
                 for dz in (1, 2, 3, 4):
                     pf = os.path.join(TILES, source, str(z - dz), str(tx >> dz), f'{ty >> dz}.{ext}')
+                    if not os.path.exists(pf): pf = pf[:-len(ext)] + ('png' if ext == 'jpg' else 'jpg')
                     if os.path.exists(pf):
                         sz_ = 256 >> dz; px0 = (tx - ((tx >> dz) << dz)) * sz_; py0 = (ty - ((ty >> dz) << dz)) * sz_
                         sub = tile_rgba(pf)[py0:py0 + sz_, px0:px0 + sz_]; out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = np.repeat(np.repeat(sub, 1 << dz, 0), 1 << dz, 1); done = True; break
@@ -310,12 +314,13 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)] + ([o['demSource']] if o.get('demSource', 'terrarium') != 'terrarium' else [])).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False), bool(o.get('seaIce'))] + ([o['demSource']] if o.get('demSource', 'terrarium') != 'terrarium' else [])).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
     dem, dtx, dty = mosaic(o.get('demSource', 'terrarium'), bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
     hgt = b8[..., 0] * 256 + b8[..., 1] + b8[..., 2] / 256 - 32768
     hgt = np.where(hgt < -11000, 0.0, hgt)       # Terrarium nodata (-32768) = sea level
+    if o.get('seaIce'): hgt = np.maximum(hgt, 0.05)   # D2: ice-covered sea: the satellite ice IS the surface (only dark open leads stay water)
     # drape (same Web Mercator pixels as the 2D map)
     ext = 'jpg'
     drape_f = os.path.join(cdir, 'drape.png'); wmap_f = os.path.join(cdir, 'water.png')
@@ -336,6 +341,7 @@ def build_place(o, name='place', lower=0.0, segs=None):
     hx, hy = merc_to_px(gx_m, gy_m, zd, dtx, dty); hd = bilinear(hgt.astype(np.float32), hx, hy)
     water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
+    if o.get('seaIce'): water = wmask.astype(np.float32)
     water = box_blur(water.astype(np.float32), 1)
     # A1: only water connected to the open sea is sea; ponds / marsh / parking lots stay as the satellite photo shows them
     openm, coast_d = open_sea(water > 0.5)
@@ -1301,6 +1307,7 @@ for o in objs:
             ob.location = (x, y, z); ob.rotation_euler = (0, 0, math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]) - math.pi / 2)
             ob.keyframe_insert('location', frame=f); ob.keyframe_insert('rotation_euler', frame=f)
 
+if SECTION.H.get('cut'): SECTION.apply_cut(SECTION.H['cut'])   # D2: the world in front of the slice fades out (after every object exists)
 # ------------------------------------------------------------------ motion along paths (characters + props), keyframed per frame
 def path_plan(o, speed):
     """-> list of (t, x, y, moving) samples per output frame, following points and stop events {anim, dur} / {t, anim}"""

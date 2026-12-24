@@ -143,6 +143,7 @@ def build_section(o):
             if major:
                 cu = bpy.data.curves.new(f'sec_lab{int(dz)}', 'FONT'); cu.body = f'{dz:g} {ru.get("label", "m")}'; cu.size = ru.get('textM', 1.6); cu.align_y = 'CENTER'
                 tob = bpy.data.objects.new(f'sec_lab{int(dz)}', cu); _link(tob); tob.data.materials.append(em); tob.location = (x0 + 2.0, y0 - 0.05, -dz); tob.rotation_euler = (math.pi / 2, 0, 0)
+    if o.get('cut'): H['cut'] = dict(o['cut'] if isinstance(o['cut'], dict) else {}, W=W, L=L, D=D)
     H['log'](f'section: {W:g} x {L:g} m, {D:g} m deep, {"ice " if ic else ""}{npart} particles')
 
 # ---------------------------------------------------------------- tabular iceberg with strata, translucent ice and a debris cap
@@ -247,3 +248,52 @@ def build_sounding(o):
         ln.scale = (1, 1, d); ln.keyframe_insert('scale', frame=f); w.location = (x, y, z0 - d); w.keyframe_insert('location', frame=f)
 
 KINDS = {'section': build_section, 'iceberg': build_iceberg, 'lidar': build_lidar, 'drill': build_drill, 'gravimeter': build_gravimeter, 'sounding': build_sounding}
+
+# ---------------------------------------------------------------- D2: the cut. Everything that is NOT part of the section (place drape, water, surround,
+# trees...) becomes transparent in front of the slice plane (y < y0) across the section width, fading in over [t, t+dur]: the camera can
+# start top-down on the same view as the 2D map, dive to the waterline and the world in front of the cut falls away -> no hard cut.
+CUT_WORLD = {'place', 'surround', 'water', 'waterfront', 'trees', 'ground'}
+SECTION_PREFIXES = ('sec_', 'iceberg', 'debris_cap', 'cap_rock', 'lidar', 'drill_', 'grav', 'sound_')
+def apply_cut(cut, center=(0.0, 0.0)):
+    fps = H['fps']; W, L, D = cut['W'], cut['L'], cut['D']; t0 = int(cut.get('t', 2.0) * fps) + 1; t1 = t0 + max(1, int(cut.get('dur', 1.0) * fps))
+    done = 0
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.name.startswith(SECTION_PREFIXES) or m.name in ('lidar',): continue
+        users = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material == m for s in o.material_slots)]
+        # only the world around the section (place drape, surround, sea, trees, waterfront, OSM): never props / helicopters / characters
+        if not users or not all(o.name.split('.')[0] in CUT_WORLD or o.name.startswith(('tree', 'osm_', 'buildings', 'waterfront', 'bld')) for o in users): continue
+        t = m.node_tree; out = next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None) or next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+        if out is None or not out.inputs['Surface'].links: continue
+        src = out.inputs['Surface'].links[0].from_socket
+        geo = t.nodes.new('ShaderNodeNewGeometry'); sp = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Position'], sp.inputs[0])
+        def mm(op, a, b=None):
+            n = t.nodes.new('ShaderNodeMath'); n.operation = op
+            (t.links.new(a, n.inputs[0]) if not isinstance(a, (int, float)) else n.inputs[0].__setattr__('default_value', a))
+            if b is not None: (t.links.new(b, n.inputs[1]) if not isinstance(b, (int, float)) else n.inputs[1].__setattr__('default_value', b))
+            return n.outputs[0]
+        inY = mm('LESS_THAN', sp.outputs['Y'], center[1] + L / 2 + 0.5)   # in front of the slice AND over the box (else the box is in shadow)
+        inX = mm('LESS_THAN', mm('ABSOLUTE', mm('SUBTRACT', sp.outputs['X'], center[0])), W / 2)
+        inZ = mm('GREATER_THAN', sp.outputs['Z'], -D - 80)
+        k = t.nodes.new('ShaderNodeValue'); k.outputs[0].default_value = 0.0; k.outputs[0].keyframe_insert('default_value', frame=max(1, t0))
+        k.outputs[0].default_value = 1.0; k.outputs[0].keyframe_insert('default_value', frame=t1)
+        fac = mm('MULTIPLY', mm('MULTIPLY', mm('MULTIPLY', inY, inX), inZ), k.outputs[0])
+        tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(fac, mx.inputs[0]); t.links.new(src, mx.inputs[1]); t.links.new(tr.outputs[0], mx.inputs[2])
+        t.links.new(mx.outputs[0], out.inputs['Surface']); done += 1
+    # the lower-res surround ring (1.5 m under the place) keeps the box in shadow: switch it off when the cut opens (camera is at the waterline then)
+    sr = bpy.data.objects.get('surround')
+    if sr is not None:
+        sr.hide_render = False; sr.keyframe_insert('hide_render', frame=max(1, t0)); sr.hide_render = True; sr.keyframe_insert('hide_render', frame=t0 + 1)
+    # the section's own surface pieces (ice slabs, water sheet, cut-face glass) appear only with the cut, else they poke through the map view
+    for nm in ('sec_seaice', 'sec_surface', 'sec_glass'):
+        m = bpy.data.materials.get(nm)
+        if not m: continue
+        t = m.node_tree; out = next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+        if out is None or not out.inputs['Surface'].links: continue
+        src = out.inputs['Surface'].links[0].from_socket; k = t.nodes.new('ShaderNodeValue'); k.outputs[0].default_value = 1.0; k.outputs[0].keyframe_insert('default_value', frame=max(1, t0))
+        k.outputs[0].default_value = 0.0; k.outputs[0].keyframe_insert('default_value', frame=t1)
+        tr = t.nodes.new('ShaderNodeBsdfTransparent'); mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(k.outputs[0], mx.inputs[0]); t.links.new(src, mx.inputs[1]); t.links.new(tr.outputs[0], mx.inputs[2]); t.links.new(mx.outputs[0], out.inputs['Surface'])
+    import os as _os
+    if _os.environ.get('VENOXAL_DEBUG_CUT'):
+        for o_ in bpy.data.objects:
+            if o_.type == 'MESH' and not o_.name.startswith(SECTION_PREFIXES): H['log']('cut-debug', o_.name, [s_.material.name for s_ in o_.material_slots if s_.material], [round(v, 1) for v in o_.dimensions], [round(v, 1) for v in o_.location])
+    H['log'](f'cut: {done} materials fade out in front of the slice between {t0 / fps:.1f}s and {t1 / fps:.1f}s')

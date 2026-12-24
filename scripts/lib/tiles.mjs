@@ -93,7 +93,9 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
   const dk = keys.filter((k) => isDerived(k) && !fs.existsSync(path.join(tilesDir, k + '.jpg')));
-  if (dk.length) { console.log(`building ${dk.length} derived tiles (chain / de-blocked)...`); deriveTiles(dk); keys = keys.filter((k) => !isDerived(k)); }
+  if (dk.length) { console.log(`building ${dk.length} derived tiles (chain / de-blocked)...`); deriveTiles(dk); }
+  const dFail = keys.filter((k) => isDerived(k) && !fs.existsSync(path.join(tilesDir, k + '.jpg')));   // derived = never downloaded
+  keys = keys.filter((k) => !isDerived(k));
   const db = keys.filter((k) => SOURCES[k.split('/')[0]]?.demBuild && !fs.existsSync(tilePath(k)));
   if (db.length) {   // B1: DEM tiles from Copernicus / ArcticDEM COGs (demauto also needs the terrarium tile to judge it)
     const auto = db.filter((k) => k.startsWith('demauto/')); if (auto.length) ensureTiles(auto.map((k) => k.replace(/^demauto\//, 'terrarium/')));
@@ -112,13 +114,14 @@ export function ensureTiles(keys) {
   }
   let todo = keys.filter((k) => !fs.existsSync(tilePath(k)));
   const failed = [], total = todo.length;
-  if (!total) return { fetched: 0, failed };
+  if (!total) return { fetched: 0, failed: [...failed, ...dFail] };
   console.log(`downloading ${total} map tiles...`);
   for (let attempt = 1; attempt <= 3 && todo.length; attempt++) {
     if (attempt > 1) { console.log(`retry ${attempt - 1}: ${todo.length} tile(s) failed, waiting...`); nap(attempt === 2 ? 1 : 3); }
     todo = fetchOnce(todo, failed).filter((k) => !failed.includes(k));
   }
   for (const k of todo) if (!failed.includes(k)) failed.push(k);
+  failed.push(...dFail);
   return { fetched: total - failed.length, failed };
 }
 
@@ -134,3 +137,4 @@ export function pruneTiles(maxMB, { dryRun = false } = {}) {
   return { files: files.length, removed, beforeMB: +(before / 1048576).toFixed(1), afterMB: +(total / 1048576).toFixed(1) };
 }
 export function tileStats() { return pruneTiles(Infinity, { dryRun: true }); }
+mosaicRegistry();   // mosaics built by scripts/imagery.mjs are sources everywhere (2D chains, Blender drapes, place.mjs)
