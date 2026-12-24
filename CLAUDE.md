@@ -40,6 +40,6 @@ Search [docs/job-files.md](docs/job-files.md) (long, do not read it whole): hand
 photos and clips with camera moves, transitions, fx overlays, brand kit, loops, two languages, asset library, scene cache.
 
 ## Free API keys
-Put in `.env` or `~/.venoxal/keys/<name>`, never in chat or git: `PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY`
+Put in `.env`, `~/.venoxal/keys/<name>`, or one file `~/.venoxal/keys/venoxal_keys.txt` (`name=key` lines), never in chat or git: `PIXABAY_API_KEY` (pixabay.com/api/docs), `PEXELS_API_KEY`
 (pexels.com/api), `FREESOUND_API_KEY` (freesound.org/apiv2/apply), `GEMINI_API_KEY` (aistudio.google.com/apikey).
 Library rules: NC, ND and unknown licences are refused; run `node scripts/credits.mjs job.json` before publishing.
