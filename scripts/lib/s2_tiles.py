@@ -1,5 +1,5 @@
 """Web-map tiles from Sentinel-2 L2A pictures (10 m per pixel, free also in monetised videos).
-usage: s2_tiles.py <tiles dir> z/x/y [z/x/y ...]      -> <tiles dir>/s2/z/x/y.jpg, scenes used in <tiles dir>/s2/scenes/<square>.json
+usage: s2_tiles.py <tiles dir> z/x/y [z/x/y ...]      -> <tiles dir>/s2/z/x/y.webp, scenes used in <tiles dir>/s2/scenes/<square>.json
 For every 100 km square the least cloudy pictures are chosen: STAC search first; where that host is not reachable the public
 bucket is listed instead. Only the needed parts of the pictures are read."""
 import datetime, io, json, math, os, sys, urllib.request
@@ -211,13 +211,16 @@ def block(root, z, bx, by, n, want):
             for r in ex.map(rd, jobs):
                 if r is None: continue
                 w = r[1] * hole; out += r[0] * w; wt += w
-    out = (out / np.maximum(wt, 1e-6) + .5).clip(0, 255).astype(np.uint8)
+    out = out / np.maximum(wt, 1e-6); seen = wt > 0
+    # no picture here (a strip along the date line, far seas): see-through with a soft edge, the ready-made map goes on below
+    a = np.clip(wt / .25, 0, 1); a = a * a * (3 - 2 * a); out = np.where(seen, out, np.array([13, 41, 69], np.float32)[:, None, None])
+    out = np.concatenate([out + .5, a[None] * 255]).clip(0, 255).astype(np.uint8)
     im = Image.fromarray(np.moveaxis(out, 0, 2))
     for x, y in want:
         t = out[:, (y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256]
-        if not t.any(): continue
-        f = os.path.join(root, 's2', str(z), str(x), f'{y}.jpg'); os.makedirs(os.path.dirname(f), exist_ok=True)
-        im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f, quality=90)
+        if not seen[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].any(): continue
+        f = os.path.join(root, 's2', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True)
+        im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f, quality=90, exact=True)
 
 
 if __name__ == '__main__':

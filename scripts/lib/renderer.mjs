@@ -14,7 +14,7 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
 
 export function ensureBuilt() {
-  const src = ['src', 'render.html', 'vite.config.ts'].map((p) => path.join(root, p));
+  const src = ['src', 'public', 'render.html', 'vite.config.ts'].map((p) => path.join(root, p));
   const built = path.join(root, 'dist/render.html');
   const newest = (p) => { const s = fs.statSync(p); return s.isDirectory() ? Math.max(...fs.readdirSync(p).map((f) => newest(path.join(p, f)))) : s.mtimeMs; };
   if (!fs.existsSync(built) || Math.max(...src.map(newest)) > fs.statSync(built).mtimeMs) {

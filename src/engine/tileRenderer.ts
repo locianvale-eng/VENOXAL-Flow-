@@ -61,7 +61,7 @@ export function preloadTiles(keys: string[]): Promise<number> {
     const im = new Image();
     im.onload = () => { images.set(k, im); res(); };
     im.onerror = () => { images.set(k, null); missing++; res(); };
-    im.src = `/__tiles/${k}.jpg`;
+    im.src = `/__tiles/${k}.${k.startsWith('s2/') ? 'webp' : 'jpg'}`;
   }));
   return Promise.all(jobs).then(() => missing);
 }
@@ -86,7 +86,7 @@ uniform float u_sat; uniform float u_con; uniform vec3 u_gain;
 void main(){ vec4 c = texture(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
   float r = u_dz + log2(u_f / v_depth);
   float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
-  a *= 1.0 - u_far * smoothstep(5.0, 8.0, v_depth / u_f);
+  a *= c.a; a *= 1.0 - u_far * smoothstep(5.0, 8.0, v_depth / u_f);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
   vec3 g = mix(vec3(l), c.rgb, u_sat); g = (g - 0.5) * u_con + 0.5;
   o = vec4(clamp(g,0.0,1.0), a); }`;
@@ -104,7 +104,7 @@ precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_F
 void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
 // pass 3: final composite;  u_mode 0 = picture, 1 = land mask
 const FS3 = `#version 300 es
-precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band;
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band; uniform float u_under;
 ${WATER_FN}
 void main(){
   // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
@@ -140,7 +140,11 @@ void main(){
   float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * seaF * blueish;
   vec3 g = mix(c, sea, k * 0.88);
   g *= (1.0 - u_dim);
-  o = vec4(g, texture(u_t, v_p).a);
+  // open sea belongs to the ready-made map below: one even sea, no dark squares, no loose clouds or edges of pictures
+  float open = u_under * big * (1.0 - smoothstep(0.02, 0.4, landNear)), grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
+  float gone = max(u_under * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
+  o = vec4(g, texture(u_t, v_p).a * (1.0 - gone));
 }`;
 
 class GL {
@@ -257,7 +261,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.p3); const a3 = aP(g.p3);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
-  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.St); gl.uniform1i(U(g.p3, 'u_sea'), 2); gl.uniform1f(U(g.p3, 'u_band'), cfg.seaBand ?? 24);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.St); gl.uniform1i(U(g.p3, 'u_sea'), 2); gl.uniform1f(U(g.p3, 'u_band'), cfg.seaBand ?? 24); gl.uniform1f(U(g.p3, 'u_under'), cfg.under ? 1 : 0);
   gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0); gl.uniform2f(U(g.p3, 'u_res'), v.W, v.H);
   gl.viewport(0, 0, v.W, v.H);
   gl.uniform1f(U(g.p3, 'u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6);

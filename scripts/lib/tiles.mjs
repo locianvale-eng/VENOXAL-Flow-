@@ -8,7 +8,7 @@ export const SOURCES = {
   eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13 },
   ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
   // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
-  s2: { url: null, python: 's2_tiles.py', minZoom: 8, maxZoom: 14, metres: 10 },
+  s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10 },
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
