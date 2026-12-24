@@ -3,16 +3,16 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const tilesDir = path.join(root, 'library/tiles');
+// licences and credits: imagery.mjs
 export const SOURCES = {
-  eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13, license: 'CC BY 4.0', credit: 'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)' },
-  eox2021: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13, license: 'CC BY 4.0', credit: 'Sentinel-2 cloudless 2021 - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2021)' },
-  ne: { url: null, maxZoom: 5, license: 'Public domain', credit: 'Natural Earth' }, // built locally by scripts/dev/make-ne-tiles.py
+  eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13 },
+  ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
-  terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15, license: 'Mapzen terrain tiles (various open sources)', credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
+  terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15 },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
-  dem: { url: null, from: 'terrarium', maxZoom: 15, license: 'Mapzen terrain tiles', credit: 'Terrain tiles: Mapzen/AWS Open Data' },
+  dem: { url: null, from: 'terrarium', maxZoom: 15 },
   // TEST-only: dem + painted urban roofs / inland ponds (scripts/dev/make-eoxsim.py), to check the open-sea mask offline
-  eoxsim: { url: null, from: 'dem', maxZoom: 15, license: 'test', credit: 'test tiles' },
+  eoxsim: { url: null, from: 'dem', maxZoom: 15 },
 };
 export const tilePath = (key) => path.join(tilesDir, `${key}.${SOURCES[key.split('/')[0]]?.ext ?? 'jpg'}`);
 

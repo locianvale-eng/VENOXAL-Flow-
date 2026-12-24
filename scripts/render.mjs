@@ -45,7 +45,7 @@ const grab = async (i) => {
 // C5: H.264 High, yuv420p, CRF 18, veryfast (--best = slow preset), GOP 2 s; audio AAC 192k 48 kHz; +faststart
 const VIDEO = ['-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', argv.includes('--best') ? 'slow' : 'veryfast', '-crf', '18', '-g', String(Math.round(fps * 2))];
 const runFF = (a) => spawnSync('ffmpeg', a, { encoding: 'utf8' }).stderr;
-let audio = buildAudioTwoPass(collectAudio(job), fullDur, runFF);
+let audio = buildAudioTwoPass(collectAudio(job), fullDur, runFF, { loop: !!L });
 if (audio && L) {   // loop: mix the full track to a wav, then crossfade its tail into its head (see loopAudioFile)
   const tmp = outFile.replace(/\.mp4$/i, '') + '.loopmix.wav', mix = tmp + '.full.wav';
   runFF(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${fullDur}`, ...audio.inArgs, '-filter_complex', audio.filter, '-map', audio.map, '-c:a', 'pcm_s16le', mix]);

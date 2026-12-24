@@ -3,6 +3,7 @@
  * Every edit goes through commitProject, so the person watching sees it live
  * and can undo it like any other change.
  */
+import { hasMedia, packProject, unpackProject } from './projectBundle';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaAsset, StudioProject } from '../types/studio';
 import {
@@ -171,8 +172,10 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
           };
         }
 
-        case 'get_project':
-          return { project: d.project };
+        case 'get_project': {
+          if (!args.media || !hasMedia(d.project, d.assets)) return { project: d.project };
+          return { project: d.project, media: await blobToBase64(await packProject(d.project, d.assets)) };
+        }
 
         case 'load_project': {
           const raw = args.project as Partial<StudioProject> | undefined;
@@ -180,11 +183,18 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
             throw new Error('Not a Venoxal Flow project: it has no "tracks" list.');
           }
           const loaded = hydrateProject(raw);
+          if (typeof args.mediaUrl === 'string') {
+            const res = await fetch(args.mediaUrl);
+            if (!res.ok) throw new Error(`Could not read the media of this project (${res.status}).`);
+            const packed = await unpackProject(await res.blob());
+            for (const a of packed.assets) d.addAsset?.(a);
+            await nextTick();
+          }
           d.commitProject(() => loaded);
           d.notify(`Claude opened ${loaded.title}`);
           const missingMedia = loaded.tracks
             .flatMap((t) => t.clips)
-            .filter((c) => c.assetId && !d.assets[c.assetId])
+            .filter((c) => c.assetId && !ref.current.assets[c.assetId])
             .map((c) => ({ clipId: c.id, name: c.name, assetId: c.assetId }));
           await nextTick();
           const n = ref.current;

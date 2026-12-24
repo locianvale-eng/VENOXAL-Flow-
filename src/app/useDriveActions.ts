@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { DriveCategory, DriveFileRecord, MediaAsset, Prop3DItem, TimelineClip } from '../types/studio';
 import { computeProjectDuration, createTrack, SPEED_CURVE_PRESETS } from '../engine/timelineEngine';
 import { deleteDriveFile, getDriveFileBlob, listDriveFiles, saveDriveFile } from '../engine/projectStorage';
+import { mediaKindFromName } from '../engine/mediaImport';
+import { isModelSet, loadModel, modelFormatOf, packModelFiles } from '../engine/modelLoader';
+import { storeModelFile } from '../engine/modelFiles';
 import { createSfxWavBlob, SFX_CATALOG } from '../engine/sfxLibrary';
 import { dataUrlToBlob } from './utils';
 import type { StudioState } from './useStudioState';
@@ -28,46 +31,32 @@ export function useDriveActions(st: StudioState) {
     listDriveFiles().then(setDriveFiles);
   }, []);
 
-  const handleUpload3DModelFile = useCallback(
-    async (file: File) => {
-      const lower = file.name.toLowerCase();
-      const format: 'glb' | 'gltf' | 'obj' = lower.endsWith('.obj')
-        ? 'obj'
-        : lower.endsWith('.gltf')
-          ? 'gltf'
-          : 'glb';
+  // files saved anywhere in the app (3D models from the timeline too) show up in the Drive list
+  useEffect(() => {
+    const onFile = (e: Event) => {
+      const rec = (e as CustomEvent<DriveFileRecord>).detail;
+      setDriveFiles((prev) => [rec, ...prev.filter((f) => f.id !== rec.id)]);
+    };
+    window.addEventListener('venoxal:drive-file', onFile);
+    return () => window.removeEventListener('venoxal:drive-file', onFile);
+  }, []);
 
-      const record: DriveFileRecord = {
-        id: `drv_3d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: file.name,
-        category: '3d-model',
-        mimeType: file.type || 'model/gltf-binary',
-        sizeBytes: file.size,
-        createdAt: Date.now(),
-        formatTag: format.toUpperCase(),
-      };
-      await saveDriveFile(record, file);
-      setDriveFiles((prev) => [record, ...prev]);
-      showToast(`Saved "${file.name}" to Cloud Drive & spawned in 3D`);
-      return {
-        url: URL.createObjectURL(file),
-        format,
-        driveFileId: record.id,
-      };
-    },
-    [showToast]
-  );
+  /** One 3D model (one file, or a .gltf/.obj with its .bin, .mtl and textures). Throws the real reason if it cannot be shown. */
+  const handleUpload3DModelFile = useCallback(async (files: File[]) => storeModelFile(await packModelFiles(files)), []);
 
   const handleUploadDriveMediaFiles = useCallback(
     async (fileList: FileList) => {
       const filesArr = Array.from(fileList);
       for (const file of filesArr) {
         const mime = file.type;
-        let category: DriveCategory = 'photo';
-        let formatTag = file.name.split('.').pop()?.toUpperCase() || 'FILE';
-        if (mime.startsWith('video/')) category = 'video';
-        else if (mime.startsWith('audio/')) category = 'audio';
-        else if (mime.startsWith('image/')) category = 'photo';
+        const kind = mediaKindFromName(file.name, mime);
+        if (!kind) {
+          if (modelFormatOf(file.name)) await handleUpload3DModelFile([file]).catch((e) => showToast(e instanceof Error ? e.message : String(e)));
+          else showToast(`"${file.name}" is not a file the app can use.`);
+          continue;
+        }
+        const category: DriveCategory = kind === 'image' ? 'photo' : kind;
+        const formatTag = file.name.split('.').pop()?.toUpperCase() || 'FILE';
 
         let previewDataUrl: string | undefined;
         if (category === 'photo') {
@@ -99,12 +88,18 @@ export function useDriveActions(st: StudioState) {
 
   const handleUploadDrive3DFiles = useCallback(
     async (fileList: FileList) => {
-      const filesArr = Array.from(fileList);
-      for (const file of filesArr) {
-        await handleUpload3DModelFile(file);
+      const files = Array.from(fileList);
+      const models = files.length > 1 && isModelSet(files.map((f) => f.name)) && files.some((f) => !modelFormatOf(f.name)) ? [files] : files.map((f) => [f]);
+      for (const m of models) {
+        try {
+          const saved = await handleUpload3DModelFile(m);
+          showToast(`Saved "${saved.name}" to Cloud Drive`);
+        } catch (e) {
+          showToast(e instanceof Error ? e.message : String(e));
+        }
       }
     },
-    [handleUpload3DModelFile]
+    [handleUpload3DModelFile, showToast]
   );
 
   const handleSavePhotoDataUrlToDrive = useCallback(
@@ -177,12 +172,12 @@ export function useDriveActions(st: StudioState) {
         showToast('Could not read 3D file from local Drive vault');
         return;
       }
-      const lower = file.name.toLowerCase();
-      const format: 'glb' | 'gltf' | 'obj' = lower.endsWith('.obj')
-        ? 'obj'
-        : lower.endsWith('.gltf')
-          ? 'gltf'
-          : 'glb';
+      try {
+        await loadModel({ driveFileId: file.id, name: file.name });
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : String(e));
+        return;
+      }
       const customProp: Prop3DItem = {
         id: `prop_custom_${Date.now()}`,
         kind: 'custom-model',
@@ -196,8 +191,7 @@ export function useDriveActions(st: StudioState) {
         roughness: 0.5,
         metalness: 0.2,
         accentColor: '#FF4D33',
-        customModelUrl: URL.createObjectURL(blob),
-        customModelFormat: format,
+        customModelFormat: modelFormatOf(file.name) ?? undefined,
         driveFileId: file.id,
       };
       commitProject((p) => ({

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { AppView, AspectRatioOption, FrameRateOption, ProjectCategory, StudioProject } from '../types/studio';
 import { createInitialProject } from '../engine/initialProject';
 import { createHistory } from '../engine/timelineEngine';
+import { packProject, unpackProject } from '../engine/projectBundle';
 import { hydrateProject, saveProjectsListSync } from '../engine/projectStorage';
 import type { ToolsSubTab } from '../components/ToolsHubView';
 import type { StudioState } from './useStudioState';
@@ -22,6 +23,8 @@ export function useProjectLibrary(st: StudioState) {
     setSelectedClipId,
     setCurrentTime,
     showToast,
+    assets,
+    addAsset,
   } = st;
 
   const handleNavigate = useCallback((view: AppView, tab?: ToolsSubTab) => {
@@ -148,7 +151,55 @@ export function useProjectLibrary(st: StudioState) {
     [projects, project.id, showToast]
   );
 
+  /** A project as one file with all its media and 3D models, to keep or to send to someone. */
+  const handleShareProject = useCallback(
+    async (projectId: string) => {
+      const p = project.id === projectId ? project : projects.find((x) => x.id === projectId);
+      if (!p) return;
+      try {
+        showToast(`Packing "${p.title}"...`);
+        const name = `${p.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'project'}.venoxal.zip`;
+        const file = new File([await packProject(p, assets)], name, { type: 'application/zip' });
+        const url = URL.createObjectURL(file);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        showToast(`Saved ${name} (${(file.size / 1e6).toFixed(1)} MB) with all media and 3D models`);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [projects, project, assets, showToast]
+  );
+
+  const handleOpenProjectFile = useCallback(
+    async (file: File) => {
+      try {
+        const opened = await unpackProject(file);
+        opened.assets.forEach(addAsset);
+        const p: StudioProject = { ...opened.project, id: `proj_${Date.now()}`, updatedAt: Date.now() };
+        const next = [p, ...projects];
+        setProjects(next);
+        saveProjectsListSync(next);
+        setHistory(createHistory(p));
+        setSelectedClipId(null);
+        setCurrentTime(0);
+        setActiveScreen('editor');
+        setWorkspaceTab('timeline');
+        setActiveView('video-editor');
+        showToast(`Opened "${p.title}"`);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [projects, addAsset, showToast]
+  );
+
   return {
+    handleShareProject,
+    handleOpenProjectFile,
     handleNavigate,
     handleOpenProject,
     handleCreateProject,

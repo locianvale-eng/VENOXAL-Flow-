@@ -27,6 +27,8 @@ import type {
   TextStyle,
   TimelineClip,
 } from '../types/studio';
+import { AUDIO_ROLES } from '../engine/audioRole';
+import { Clip3DPanel } from './Clip3DPanel';
 import { SPEED_CURVE_PRESETS } from '../engine/timelineEngine';
 import { findFont, HINDI_FONTS } from '../engine/hindiFonts';
 import { TEXT_ANIMATIONS } from '../engine/textAnimation';
@@ -1127,6 +1129,8 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
         </div>
       )}
 
+      {clip?.scene3d ? <Clip3DPanel clip={clip} onUpdate={(u) => onUpdateClip(clip.id, u, true)} /> : null}
+
       {/* AUDIO TOOL (Import + Volume + Mute + Fade In/Out + Built-In BGM/SFX Library) */}
       {tool === 'audio' && (
         <div className="space-y-2.5">
@@ -1137,7 +1141,7 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
               className="px-3 py-1.5 rounded-xl bg-[#FF4D33] hover:bg-[#FF624A] text-white text-xs font-semibold flex items-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Import MP3 / WAV</span>
+              <span>Import sound</span>
             </button>
 
             {clip && (
@@ -1154,6 +1158,21 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
                 >
                   {clip.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                 </button>
+                {clip.kind === 'audio' && (
+                  <div className="inline-flex p-0.5 rounded-lg bg-[#0E1015] border border-[#262A34]" role="group" aria-label="What this sound is">
+                    {AUDIO_ROLES.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        aria-pressed={clip.audioRole === r.id}
+                        onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, audioRole: r.id }), true)}
+                        className={`px-2 py-1 rounded-md text-xs ${clip.audioRole === r.id ? 'bg-[#FF4D33] text-white' : 'text-[#94A3B8]'}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center gap-2 flex-1 min-w-[110px]">
                   <span className="text-xs text-[#94A3B8]">Vol</span>
                   <input

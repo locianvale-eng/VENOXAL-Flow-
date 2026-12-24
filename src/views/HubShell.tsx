@@ -36,6 +36,8 @@ export function HubShell({ studio }: { studio: Studio }) {
     handleOpenProject,
     handleCreateProject,
     handleDuplicateProject,
+    handleShareProject,
+    handleOpenProjectFile,
     handleDeleteProject,
     driveFiles,
     handleUploadDriveMediaFiles,
@@ -161,6 +163,8 @@ export function HubShell({ studio }: { studio: Studio }) {
             onOpenProject={handleOpenProject}
             onCreateProject={handleCreateProject}
             onDuplicateProject={handleDuplicateProject}
+            onShareProject={handleShareProject}
+            onOpenProjectFile={handleOpenProjectFile}
             onDeleteProject={handleDeleteProject}
             onNavigate={handleNavigate}
             onOpenPhotoTool={handleOpenPhotoTool}

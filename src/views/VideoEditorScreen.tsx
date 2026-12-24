@@ -1,3 +1,4 @@
+import { IMPORT_ACCEPT } from '../engine/mediaImport';
 import type {
   ChromaKeySettings,
   ColorAdjustments,
@@ -66,6 +67,7 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
     preGradingSnapshotRef,
     selectedClip,
     handleUpload3DModelFile,
+    handleAdd3DClip,
     handleAddSfxToTimeline,
     handleDuplicateClip,
     handleTrimClipToPlayhead,
@@ -119,7 +121,7 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="video/mp4,video/webm,video/quicktime,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/ogg,audio/mp4"
+        accept={IMPORT_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
         aria-hidden="true"
@@ -364,6 +366,7 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
                 }
                 onCapture3DToTimeline={handleCaptureImageToTimeline}
                 onUpload3DModelFile={handleUpload3DModelFile}
+                onAdd3DClip={handleAdd3DClip}
                 onRunAIDirectorAction={handleRunAIDirectorAction}
                 onImportMediaClick={() => triggerImport('auto')}
               />

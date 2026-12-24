@@ -28,7 +28,7 @@ if (brand?.logo?.file) { items.push({ type: 'logo', src: brand.logo.file, positi
 if (items.length) {
   const tmpl = job.project.tracks.find((x) => x.type === 'video').clips[0], ot = job.project.tracks.find((x) => x.type === 'overlay');
   job.assets ??= {}; job.assets.thumbfx = { id: 'thumbfx', name: 'thumb', kind: 'procedural-fx', duration: 20, spec: { items } };
-  ot.clips.push({ ...tmpl, id: 'clip_thumbfx', kind: 'overlay', trackId: ot.id, assetId: 'thumbfx', name: 'thumb', startTime: Math.max(0, t - 5), duration: 10, sourceDuration: 20, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', trans: undefined, cam: undefined, remap: undefined, opacity: 1, blendMode: 'source-over' });
+  ot.clips.push({ ...tmpl, id: 'clip_thumbfx', kind: 'overlay', trackId: ot.id, assetId: 'thumbfx', name: 'thumb', startTime: Math.max(0, t - 5), duration: Math.min(10, job.project.duration - Math.max(0, t - 5)), sourceDuration: 20, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', trans: undefined, cam: undefined, remap: undefined, opacity: 1, blendMode: 'source-over' });
   // items animate from their own t: start them 5 s before the chosen frame so everything is settled
   items.forEach((i) => { i.t = 0; });
 }

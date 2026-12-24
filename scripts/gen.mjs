@@ -31,7 +31,6 @@ const rec = lib.add({
 console.log(`saved ${rec.id}  ->  library/${rec.file}${rec.duration ? `  (${rec.duration}s)` : ''}`);
 if (kind === 'voice' && flags['no-words'] === undefined) {
   const wav = path.join(lib.root, rec.file), words = wav.replace(/\.wav$/, '.words.json');
-  const n = transcribeWords(wav, words, { lang: flags.lang });
-  if (n != null && fs.existsSync(words)) console.log(`words  ->  ${path.relative(root, words)}  (${n} words; use "words": "<abs path>" in story.json)`);
-  else console.log('words.json not made (pip install faster-whisper, then: python3 scripts/lib/whisper.py voice.wav words.json)');
+  try { console.log(`words  ->  ${path.relative(root, words)}  (${transcribeWords(wav, words, { lang: flags.lang })} words; use "words": "<abs path>" in story.json)`); }
+  catch (e) { console.log(`⚠ ${e.message}`); }
 }

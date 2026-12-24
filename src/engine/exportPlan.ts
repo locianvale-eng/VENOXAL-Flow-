@@ -117,6 +117,8 @@ export interface SampleAudioEvent {
   fadeOut: number;
   /** Full clip duration, used for the fade-out position even when the clip is cut by the render range. */
   clipDuration: number;
+  /** voice clips make the music clips quieter while they speak */
+  role?: import('../types/studio').AudioRole;
   /** Video soundtracks loop with the picture when the clip outlasts the file. */
   loop: boolean;
 }
@@ -206,6 +208,7 @@ export function collectAudioEvents(
         fadeIn: Math.max(0, clip.fadeIn),
         fadeOut: Math.max(0, clip.fadeOut),
         clipDuration: clip.duration,
+        role: isAudioFile ? clip.audioRole ?? asset.audioRole : undefined,
         loop: isVideoFile,
       });
     }

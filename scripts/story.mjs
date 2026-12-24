@@ -15,12 +15,15 @@ import { createHash } from 'node:crypto';
 import { renderBlender } from './blender.mjs';
 import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
 import { Library } from './lib/library.mjs';
-import { generateSpeech, transcribeWords } from './lib/gemini.mjs';
+import { generateSpeech } from './lib/gemini.mjs';
+import { imageryProblems } from './lib/imagery.mjs';
+import { geoSpecProblems, blenderSpecProblems } from './lib/speccheck.mjs';
+import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
-import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords } from './lib/sync.mjs';
+import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
@@ -47,6 +50,10 @@ if (story.brand) {
   if (brand.endcard && story.endcard !== false) { const e = merge(brand.endcard, typeof story.endcard === 'object' ? story.endcard : undefined); scenes.push({ narration: '', duration: e.dur ?? 2.5, visual: { type: 'title', theme: 'dark', text: e.title, sub: e.sub }, _endcard: true }); }
 }
 
+// hand-written geo / blender scenes: every typo in one message, before a voice, tile or render is made
+{ const bad = scenes.flatMap((s, i) => { const v = s.visual, w = `scene ${i + 1}`; return v?.type === 'geo' ? geoSpecProblems(v.spec, w) : v?.type === 'blender' ? [...blenderSpecProblems(v.spec, w), ...imageryProblems({ assets: { [w]: v } })] : []; });
+  if (bad.length) { console.error(`INVALID story, ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); process.exit(1); } }
+
 // voice: "gemini" -> synthesise the narration with Gemini TTS (needs GEMINI_API_KEY), cached in library/media/audio
 if (story.voice === 'gemini' || story.voice?.gemini) {
   const opt = typeof story.voice === 'object' ? story.voice : {};
@@ -62,8 +69,24 @@ if (story.voice === 'gemini' || story.voice?.gemini) {
     console.log(`generated voice (${out.seconds.toFixed(1)}s) -> ${path.relative(root, file)}`);
   }
   story.voice = file;
-  const wj = file.replace(/\.wav$/, '.words.json');
-  if (!story.words) { if (!fs.existsSync(wj)) { const n = transcribeWords(file, wj, { lang: opt.lang }); if (n != null) console.log(`whisper: ${n} words -> ${path.relative(root, wj)}`); } if (fs.existsSync(wj)) story.words = wj; }
+}
+
+// ---- real word times: any voice file is listened to once (cached); the script keeps its own spelling ----
+let spoken = null;
+if (story.voice && !fs.existsSync(story.voice)) { console.error(`voice file not found: ${story.voice}`); process.exit(1); }
+if (story.voice && story.words !== false) {
+  let wj = story.words;
+  if (!wj) {
+    const sha = (await import('node:crypto')).createHash('sha1').update(fs.readFileSync(story.voice)).digest('hex').slice(0, 12);
+    wj = path.join(root, `library/media/audio/words-${sha}.json`);
+    if (!fs.existsSync(wj)) { fs.mkdirSync(path.dirname(wj), { recursive: true }); try { console.log(`word timings: ${transcribeWords(story.voice, wj, { lang: story.lang ?? story.voiceLang ?? 'auto' })} words heard`); } catch (e) { wj = null; console.log(`⚠ ${e.message}\n  Caption and scene times are ESTIMATED from the pauses in the voice.`); } }
+  }
+  if (wj) {
+    const heard = wordsFromAsr(JSON.parse(fs.readFileSync(wj, 'utf8'))), script = scenes.map((s) => s.narration ?? '').join(' ');
+    const r = scriptOnAsr(script, heard);
+    if (r.words.length) spoken = r.words;
+    if (r.diffs.length) console.log(`words that differ from the script (${r.diffs.length}, captions use the script):\n${r.diffs.slice(0, 20).map((d) => `  ${d.at.toFixed(1)}s  script "${d.script || '-'}"  heard "${d.heard || '-'}"`).join('\n')}`);
+  }
 }
 
 // ---- timing ----
@@ -73,7 +96,7 @@ let total;
 if (story.voice) {
   const flat = allSentences.flat();
   const { segs, duration } = detectSpeech(story.voice);
-  const al = alignSentences(flat, segs);
+  const al = spoken ? sentencesFromWords(flat, spoken) : alignSentences(flat, segs);
   let k = 0;
   sentenceTimes = allSentences.map((ss) => ss.map(() => al[k++]));
   total = duration + (story.tail ?? 0.8);
@@ -88,7 +111,7 @@ if (story.voice) {
 }
 // ---- word timeline (real ASR words if story.words points to a Whisper JSON, else script words placed on the voice) ----
 let allWords = [];
-if (story.words) allWords = wordsFromAsr(JSON.parse(fs.readFileSync(story.words, 'utf8')));
+if (spoken) allWords = spoken;
 else if (story.voice) allWords = alignWords(scenes.map((s) => s.narration ?? '').join(' '), detectSpeech(story.voice).segs);
 else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.text), tot = ws.reduce((a, w) => a + weightOf(w), 0); let t = s.start; return ws.map((w) => { const d = ((s.end - s.start) * weightOf(w)) / tot; const r = { text: w, start: t, end: t + d }; t += d; return r; }); });
 const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
@@ -161,7 +184,7 @@ scenes.forEach((s, i) => {
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
-      eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+      imagery: [...new Set(objs.filter((o) => o.kind === 'place').map((o) => o.drape?.source ?? o.source ?? 'eox'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
     v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;

@@ -47,14 +47,21 @@ export const sources = {
     }));
   },
 
-  // 3D models, all CC0. No key. download_files = [{url, path}] (gltf + bin + textures).
-  async polyhaven({ query, limit = 10 }, { f = fetch } = {}) {
-    const all = await json(f, 'https://api.polyhaven.com/assets?t=models');
+  // 3D models, HDRI skies and textures, all CC0. No key. download_files = [{url, path}] (gltf + bin + textures).
+  async polyhaven({ query, type = 'model3d', limit = 10 }, { f = fetch } = {}) {
+    const t = { hdri: 'hdris', texture: 'textures' }[type] ?? 'models';
+    const all = await json(f, `https://api.polyhaven.com/assets?t=${t}`);
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = Object.entries(all).filter(([id, a]) => words.every((w) => [id, a.name, ...(a.categories ?? []), ...(a.tags ?? [])].join(' ').toLowerCase().includes(w))).slice(0, limit);
     const out = [];
     for (const [id, a] of hit) {
       const files = await json(f, `https://api.polyhaven.com/files/${id}`);
+      const base = { source: 'polyhaven', id: `polyhaven-${id}`, title: a.name, creator: (Object.keys(a.authors ?? {})[0]) || 'Poly Haven', source_url: `https://polyhaven.com/a/${id}`, license: 'cc0', tags: [...(a.categories ?? []), ...(a.tags ?? [])] };
+      if (t === 'hdris') { const h = files.hdri?.['2k']?.hdr ?? files.hdri?.['1k']?.hdr; if (h) out.push({ ...base, type: 'hdri', download_url: h.url }); continue; }
+      if (t === 'textures') {
+        const pick = (k) => files[k]?.['2k']?.jpg ?? files[k]?.['1k']?.jpg, maps = [['Diffuse', 'color'], ['nor_gl', 'normal'], ['Rough', 'roughness'], ['Displacement', 'height']].map(([k, n]) => [pick(k), n]).filter(([m]) => m);
+        if (maps.length && maps[0][1] === 'color') out.push({ ...base, type: 'texture', download_files: maps.map(([m, n]) => ({ url: m.url, path: `${n}.jpg` })) }); continue;
+      }
       const g = files.gltf?.['1k']?.gltf; if (!g) continue;
       out.push({
         source: 'polyhaven', type: 'model3d', id: `polyhaven-${id}`, title: a.name, creator: (Object.keys(a.authors ?? {})[0]) || 'Poly Haven', source_url: `https://polyhaven.com/a/${id}`,
@@ -74,6 +81,20 @@ export const sources = {
       source: 'freesound', type: 'audio', id: `freesound-${r.id}`, title: r.name, creator: r.username, source_url: r.url, download_url: r.previews['preview-hq-mp3'],
       license: /zero|\/0\//i.test(r.license) ? 'cc0' : 'by', license_url: r.license, tags: r.tags, duration: r.duration,
       attribution: `"${r.name}" by ${r.username} (freesound.org) — ${r.license}`,
+    }));
+  },
+
+  // Free downloadable 3D models. Only CC0 and CC BY are asked for; the licence of every result is checked again by the library.
+  async sketchfab({ query, limit = 10 }, { f = fetch, env = process.env } = {}) {
+    const headers = { Authorization: `Token ${need(env, 'SKETCHFAB_API_KEY')}` };
+    const q = new URLSearchParams({ type: 'models', q: query, downloadable: 'true', sort_by: '-likeCount', count: '24' });
+    const { classifyLicense } = await import('./library.mjs');
+    const d = await json(f, `https://api.sketchfab.com/v3/search?${q}`, { headers });
+    return d.results.filter((m) => m.license && ['none', 'attribution'].includes(classifyLicense(m.license.label).risk)).slice(0, limit).map((m) => ({
+      source: 'sketchfab', type: 'model3d', id: `sketchfab-${m.uid}`, title: m.name, creator: m.user?.displayName || m.user?.username || 'unknown', source_url: m.viewerUrl,
+      license: classifyLicense(m.license.label).risk === 'none' ? 'cc0' : 'by', tags: (m.tags ?? []).map((t) => t.name ?? t.slug), faces: m.faceCount, animations: m.animationCount,
+      attribution: `"${m.name}" by ${m.user?.displayName || m.user?.username} (${m.license.label}) ${m.viewerUrl}`,
+      resolve_download: async () => { const x = await json(f, `https://api.sketchfab.com/v3/models/${m.uid}/download`, { headers }); if (!x.glb?.url) throw new Error(`sketchfab ${m.uid}: no GLB download offered`); return x.glb.url; },
     }));
   },
 };

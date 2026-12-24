@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { serveMediaFile } from './mediaFiles';
 import { callBrowser } from './browserBridge';
 
 export const PROJECTS_DIR = path.resolve(process.env.VENOXAL_PROJECTS_DIR || 'projects');
@@ -28,6 +29,8 @@ export function resolveProjectPath(nameOrPath: string): string {
   return path.join(PROJECTS_DIR, withExt.replace(/[^\w.\-]/g, '_'));
 }
 
+const mediaFileOf = (jsonPath: string) => jsonPath.replace(/\.json$/i, '.venoxal.zip');
+
 export function registerProjectFileTools(server: McpServer): void {
   server.registerTool(
     'save_project',
@@ -36,16 +39,18 @@ export function registerProjectFileTools(server: McpServer): void {
       description:
         `Saves the open project as JSON. A bare name is saved in ${PROJECTS_DIR}; a path is used as given. ` +
         'Render the file later without opening a browser: npm run render -- <file>. ' +
-        'Media the person imported in their browser is not inside the file.',
+        'Media and 3D models the person imported are saved beside it as <name>.venoxal.zip; open_project loads both, and the app opens that zip on its own too.',
       inputSchema: { name: z.string().describe('File name (e.g. "teaser") or a full path ending in .json.') },
     },
     async ({ name }) => {
       try {
         const filePath = resolveProjectPath(name);
-        const { project } = await callBrowser<{ project: unknown }>('get_project');
+        const { project, media } = await callBrowser<{ project: unknown; media?: string }>('get_project', { media: true }, 5 * 60_000);
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, JSON.stringify(project, null, 2));
-        return text({ savedTo: filePath });
+        const mediaPath = mediaFileOf(filePath);
+        if (media) fs.writeFileSync(mediaPath, Buffer.from(media, 'base64'));
+        return text({ savedTo: filePath, ...(media ? { media: mediaPath } : {}) });
       } catch (err) {
         return fail(err);
       }
@@ -66,7 +71,9 @@ export function registerProjectFileTools(server: McpServer): void {
         const filePath = resolveProjectPath(name);
         if (!fs.existsSync(filePath)) throw new Error(`No project file at ${filePath}.`);
         const project = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        return text(await callBrowser('load_project', { project }));
+        const media = mediaFileOf(filePath);
+        const mediaUrl = fs.existsSync(media) ? serveMediaFile({ path: media, name: path.basename(media) }) : undefined;
+        return text(await callBrowser('load_project', { project, ...(mediaUrl ? { mediaUrl } : {}) }, 5 * 60_000));
       } catch (err) {
         return fail(err);
       }
