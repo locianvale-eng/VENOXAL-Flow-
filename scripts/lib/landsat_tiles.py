@@ -25,19 +25,19 @@ def signed(href): return f'/vsicurl/{href}?{token()}' if href.startswith('http')
 
 
 def search(box, lat):
-    """sunny, nearly cloudless pictures of the last years, best first"""
+    """pictures taken with a high sun first (low sun makes the surface values useless), then the ones with few clouds"""
     f = os.environ.get('VENOXAL_LANDSAT_ITEMS')
     if f: got = json.load(open(f))['features']
     else:
-        y = datetime.date.today().year; got = []
-        summer = ('05-10', '08-31') if lat > 0 else ('11-10', '12-31')
-        for k in (1, 2, 3, 4):
-            q = {'collections': ['landsat-c2-l2'], 'bbox': box, 'limit': 60, 'datetime': f'{y - k}-{summer[0]}T00:00:00Z/{y - k}-{summer[1]}T23:59:59Z',
-                 'query': {'platform': {'in': ['landsat-8', 'landsat-9']}, 'eo:cloud_cover': {'lt': 25}}}
-            got += json.loads(get(f'{PC}/stac/v1/search', q, timeout=40))['features']
-            if len(got) >= 40: break
-    out = [i for i in got if all(b in i['assets'] for b in ('red', 'green', 'blue'))]
-    return sorted(out, key=lambda i: i['properties'].get('eo:cloud_cover', 100) - 0.3 * i['properties'].get('view:sun_elevation', 0))[:14]
+        got, y = [], datetime.date.today().year; q = {'collections': ['landsat-c2-l2'], 'bbox': box, 'limit': 250, 'datetime': f'2013-04-01T00:00:00Z/{y}-12-31T23:59:59Z',
+             'query': {'platform': {'in': ['landsat-8', 'landsat-9']}, 'eo:cloud_cover': {'lt': 60}}, 'sortby': [{'field': 'eo:cloud_cover', 'direction': 'asc'}]}
+        for _ in range(4):
+            r = json.loads(get(f'{PC}/stac/v1/search', q, timeout=40)); got += r['features']; more = next((l for l in r.get('links', []) if l.get('rel') == 'next' and l.get('body')), None)
+            if not more: break
+            q = more['body']
+    out = [i for i in got if all(b in i['assets'] for b in ('red', 'green', 'blue'))]; sun = lambda i: i['properties'].get('view:sun_elevation', 40)
+    best = max([sun(i) for i in out], default=0); high = [i for i in out if sun(i) > best - 8]; rest = [i for i in out if sun(i) <= best - 8 and sun(i) > 17]
+    return sorted(high, key=lambda i: i['properties'].get('eo:cloud_cover', 100))[:18] + sorted(rest, key=lambda i: -sun(i))[:10]
 
 
 def read(item, bounds, w, h):
@@ -50,7 +50,9 @@ def read(item, bounds, w, h):
 
 def tone(a):
     """reflectance -> picture: rock and sea a little lighter, ice below white so its cracks and slopes stay visible"""
-    r = np.clip(a.astype(np.float32) * 2.75e-5 - 0.2, 0, 1.3); lum = np.maximum(r.mean(0), 1e-3)
+    r = a.astype(np.float32) * 2.75e-5 - 0.2; ok = (a > 0).all(0)
+    if ok.any(): r -= np.array([min(0.0, float(np.percentile(c[ok], 2)) - .015) for c in r], np.float32)[:, None, None]   # low sun: dark ground comes out below zero, lift it back
+    r = np.clip(r, 0, 1.3); lum = np.maximum(r.mean(0), 1e-3)
     t = np.where(lum < .25, (lum / .25) ** .8 * .34, .34 + .56 * np.tanh((lum - .25) / .62)); return np.clip(r * (t / lum), 0, 1)
 
 
@@ -67,6 +69,8 @@ def block(root, z, bx, by, n, want):
             for r in ex.map(rd, items[k:k + 4]):
                 if r is None: continue
                 new = r[1] & ~done; out[:, new] = tone(r[0])[:, new]; done |= r[1]
+    full = np.mean([done[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].mean() for x, y in want])
+    if full < .97: print(f'landsat: only {full * 100:.0f}% of {len(want)} tile(s) at zoom {z} have a picture ({len(items)} pictures found); the rest shows the wide map', file=sys.stderr)
     im = Image.fromarray(np.moveaxis(np.concatenate([out * 255 + .5, done[None] * 255.]).clip(0, 255).astype(np.uint8), 0, 2))
     for x, y in want:
         c = (x - bx) * 256, (y - by) * 256
