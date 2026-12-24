@@ -13,7 +13,7 @@
 import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
 import { seaMask, type SeaMaskOpts } from './seaMask';
 
-export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean;
+export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
   /** shallow-sea band width in px at 1080 (default 24); sea-region rule, see seaMask.ts */ seaBand?: number; sea?: SeaMaskOpts }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
 const images = new Map<string, HTMLImageElement | null>();
@@ -51,7 +51,7 @@ export function planTiles(cfg: TileCfg, views: View[]): string[] {
   for (const v of views) {
     const zs = layersFor(v, minZ, maxZ);
     for (const z of zs) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t));
-    for (let d = 1; d <= 3; d++) { const z = zs[0] - d; if (z >= minZ) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t)); }
+    if (!cfg.under) for (let d = 1; d <= 3; d++) { const z = zs[0] - d; if (z >= minZ) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t)); }
   }
   return [...set];
 }
@@ -104,7 +104,7 @@ precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_F
 void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
 // pass 3: final composite;  u_mode 0 = picture, 1 = land mask
 const FS3 = `#version 300 es
-precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band; uniform float u_under;
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band; uniform float u_under; uniform sampler2D u_land; uniform float u_far; uniform sampler2D u_gnd; uniform float u_match;
 ${WATER_FN}
 void main(){
   // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
@@ -139,18 +139,22 @@ void main(){
   float blueish = smoothstep(0.05, 0.10, c.b - c.r);
   float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * seaF * blueish;
   vec3 g = mix(c, sea, k * 0.88);
+  // the wide-area colour of the land comes from the ready-made map, all detail from the picture: no colour jump when flying in
+  if (u_match > 0.0) { vec4 lo = textureLod(u_t, v_p, LO(7.0)); vec3 gl = textureLod(u_gnd, vec2(v_p.x, 1.0 - v_p.y), LO(7.0)).rgb; g *= mix(vec3(1.0), clamp((gl + 0.02) / (lo.rgb / max(lo.a, 0.05) + 0.02), 0.5, 1.7), u_match * (1.0 - s6.a) * (1.0 - k)); }
   g *= (1.0 - u_dim);
   // open sea belongs to the ready-made map below: one even sea, no dark squares, no loose clouds or edges of pictures
   float open = u_under * big * (1.0 - smoothstep(0.02, 0.4, landNear)), grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
   float gone = max(u_under * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
-  o = vec4(g, texture(u_t, v_p).a * (1.0 - gone));
+  // more than about 10 km from any land: sun glint, cloud banks and picture edges go, green islands and reefs stay
+  float lost = u_far < 0.0 ? 0.0 : (1.0 - smoothstep(0.004, 0.05, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), max(0.0, u_far + lodK)).r)) * (1.0 - smoothstep(0.14, 0.24, grey));
+  o = vec4(g, texture(u_t, v_p).a * (1.0 - max(gone, lost)));
 }`;
 
 class GL {
   c: HTMLCanvasElement; gl: WebGL2RenderingContext;
   p1: WebGLProgram; p2: WebGLProgram; p3: WebGLProgram; buf: WebGLBuffer; quad: WebGLBuffer;
-  tex = new Map<string, WebGLTexture>();
+  tex = new Map<string, WebGLTexture>(); Lt?: WebGLTexture; Gt?: WebGLTexture;
   T: WebGLTexture; Wt: WebGLTexture; fbT: WebGLFramebuffer; fbW: WebGLFramebuffer; St: WebGLTexture; fbR: WebGLFramebuffer; rd: Uint8Array;
   constructor(public W: number, public H: number) {
     this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H;
@@ -262,6 +266,11 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.uniform1i(U(g.p3, 'u_t'), 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.Wt); gl.uniform1i(U(g.p3, 'u_w'), 1);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.St); gl.uniform1i(U(g.p3, 'u_sea'), 2); gl.uniform1f(U(g.p3, 'u_band'), cfg.seaBand ?? 24); gl.uniform1f(U(g.p3, 'u_under'), cfg.under ? 1 : 0);
+  const mpp = (156543 * Math.cos((v.cam.lat * Math.PI) / 180)) / 2 ** v.zoom0; gl.activeTexture(gl.TEXTURE3); gl.uniform1i(U(g.p3, 'u_land'), 3); gl.uniform1f(U(g.p3, 'u_far'), cfg.under && cfg.land ? Math.max(3, Math.min(9, Math.log2(10000 / mpp))) : -1);
+  const put = (unit: number, old: WebGLTexture | undefined, img: TexImageSource) => { const t = old ?? gl.createTexture()!; gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  if (cfg.under && cfg.land) g.Lt = put(gl.TEXTURE3, g.Lt, cfg.land);
+  gl.uniform1i(U(g.p3, 'u_gnd'), 4); gl.uniform1f(U(g.p3, 'u_match'), cfg.under && cfg.ground ? 0.8 : 0);
+  if (cfg.under && cfg.ground) { g.Gt = put(gl.TEXTURE4, g.Gt, cfg.ground as TexImageSource); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
   gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0); gl.uniform2f(U(g.p3, 'u_res'), v.W, v.H);
   gl.viewport(0, 0, v.W, v.H);
   gl.uniform1f(U(g.p3, 'u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6);

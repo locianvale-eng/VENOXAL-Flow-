@@ -126,6 +126,7 @@ def tile_range(bbox, z):
     x0, y0 = txy(bbox[0], bbox[3]); x1, y1 = txy(bbox[2], bbox[1])
     return int(math.floor(x0)), int(math.floor(y0)), int(math.floor(x1)), int(math.floor(y1))
 def mosaic(source, bbox, z, ext):
+    if source == 's2': ext = 'webp'
     tx0, ty0, tx1, ty1 = tile_range(bbox, z)
     out = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 4), np.float32); miss = 0
     for tx in range(tx0, tx1 + 1):
@@ -276,6 +277,12 @@ def build_place(o, name='place', lower=0.0, segs=None):
     ext = 'jpg'
     drape_f = os.path.join(cdir, 'drape.png'); wmap_f = os.path.join(cdir, 'water.png')
     dr, stx, sty = mosaic(src, bbox, zs, ext)
+    if src == 's2' and dr[..., 3].min() < 0.5:   # gaps in the pictures: take the colour of the land around them
+        ok = (dr[..., 3] > 0.5).astype(np.float32); w_ = ok.copy(); c_ = dr[..., :3] * ok[..., None]; acc = np.zeros_like(c_); done = np.zeros(ok.shape, np.float32)
+        for r_ in (4, 24, 120):
+            bw = box_blur(ok, r_); bc = np.stack([box_blur(c_[..., i], r_) for i in range(3)], -1); use = (done < 0.5) & (bw > 0.01)
+            acc[use] = (bc / np.maximum(bw, 1e-3)[..., None])[use]; done[use] = 1
+        acc[done < 0.5] = (0.05, 0.13, 0.2); dr = dr.copy(); dr[..., :3] = np.where(ok[..., None] > 0.5, dr[..., :3], acc)
     rgb = dr[..., :3]
     # crop the drape to the bbox (keeps the texture small)
     mxw, myn = merc(bbox[0], bbox[3]); mxe, mys = merc(bbox[2], bbox[1])
@@ -519,7 +526,7 @@ def build_osm(o, place):
         pts = [ll2xy(*p[:2]) for p in ring]; base = min(ground_z(x, y) for x, y in pts)
         hgt_ = float(pr.get('height') or 0) or float(pr.get('levels') or pr.get('building:levels') or 3) * 3.2
         k = len(verts); n = len(pts)
-        verts += [(x, y, base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
+        low = float(pr.get('minHeight') or 0); verts += [(x, y, base + low if low else base - 1) for x, y in pts] + [(x, y, base + hgt_) for x, y in pts]
         for i in range(n): j = (i + 1) % n; faces.append((k + i, k + j, k + n + j, k + n + i))
         faces.append(tuple(k + n + i for i in range(n)))
     if not faces: return

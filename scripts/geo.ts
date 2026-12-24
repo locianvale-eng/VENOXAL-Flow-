@@ -14,7 +14,7 @@ if (cmd === 'find' && arg) {
   // node --import tsx scripts/geo.ts osm "Sable Island" [--bbox W,S,E,N] [--layers coast,buildings] [--radius 0.05]
   const { execFileSync } = await import('node:child_process');
   const fs = await import('node:fs'), path = await import('node:path');
-  const { buildQuery, toGeoJSON, OVERPASS } = await import('./lib/osm.mjs');
+  const { fetchOSM } = await import('./lib/osm.mjs');
   const flag = (n: string) => { const i = rest.indexOf('--' + n); return i >= 0 ? rest[i + 1] : undefined; };
   let bbox = flag('bbox')?.split(',').map(Number);
   if (!bbox) {
@@ -29,9 +29,8 @@ if (cmd === 'find' && arg) {
   const layers = (flag('layers') ?? 'coast,buildings').split(',');
   const name = (flag('name') ?? arg).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const out = path.join(path.dirname(new URL(import.meta.url).pathname), '../library/osm'); fs.mkdirSync(out, { recursive: true });
-  let body = '';
-  try { body = execFileSync('curl', ['-sS', '--fail', '-m', '120', '--data-urlencode', `data=${buildQuery(bbox as [number, number, number, number], layers)}`, process.env.OVERPASS_URL ?? OVERPASS], { maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] }).toString(); } catch (e) { console.error(`Overpass request failed (${process.env.OVERPASS_URL ?? OVERPASS}): ${String((e as Error).message).split('\n')[0]}\nNeeds internet access to overpass-api.de (set OVERPASS_URL for a mirror).`); process.exit(1); }
-  const gj = toGeoJSON(JSON.parse(body)); fs.writeFileSync(path.join(out, `${name}.geojson`), JSON.stringify(gj));
+  let gj: any; try { gj = fetchOSM(bbox, layers); } catch (e) { console.error((e as Error).message); process.exit(1); }
+  fs.writeFileSync(path.join(out, `${name}.geojson`), JSON.stringify(gj));
   const by: Record<string, number> = {}; for (const f of gj.features) by[f.properties.kind] = (by[f.properties.kind] ?? 0) + 1;
   console.log(`saved library/osm/${name}.geojson  bbox=${bbox.map((n) => +n.toFixed(4))}  ${gj.features.length} features ${JSON.stringify(by)}`);
   console.log(`use in a geo spec:  "osm": [{ "file": "${name}", "layer": "coast" }, { "file": "${name}", "layer": "buildings", "rise": true }]\n${gj.attribution}`);

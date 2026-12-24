@@ -133,7 +133,7 @@ function drawBasemap(ctx: CanvasRenderingContext2D, im: HTMLImageElement, proj: 
   }
 }
 /** which tile sources lie on the ready-made satellite map (test maps and drawn maps do not) */
-const usesBase = (b: NonNullable<GeoSpec['basemap']>) => b.base ?? !['ne', 'dem', 'eoxsim'].includes(b.source ?? '');
+export const usesBase = (b: NonNullable<GeoSpec['basemap']>) => b.base ?? !['ne', 'dem', 'eoxsim'].includes(b.source ?? '');
 function redToAlpha(x: CanvasRenderingContext2D): HTMLCanvasElement { const im = x.getImageData(0, 0, x.canvas.width, x.canvas.height), d = im.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; } x.putImageData(im, 0, 0); return x.canvas; }
 /** places -> screen for the tilted satellite camera; `lift` = world px per metre of height (0 = flat ground) */
 function tiledProjection(v: View, lift: number) {
@@ -283,7 +283,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     ctx = poolC('geo-ground', width, height); path = geoPath(proj, ctx); ctx.fillStyle = '#0d2a45'; ctx.fillRect(0, 0, width, height); paint = poolC('geo-paint', width, height);
     const under = usesBase(bmap!) ? drawBase(spec, view!) : null, k = under ? smooth(clamp01((view!.zoom0 - BASE_ZOOM[0]) / (BASE_ZOOM[1] - BASE_ZOOM[0]))) : 1;
     if (under) { ctx.drawImage(under.picture, 0, 0); if (bmap!.dim) { ctx.fillStyle = `rgba(0,0,0,${bmap!.dim})`; ctx.fillRect(0, 0, width, height); } }
-    if (k > 0) { ctx.globalAlpha = k; ctx.drawImage(renderTiles(view!, { source: bmap!.source!, ...tileRange(bmap!), sat: bmap!.sat, contrast: bmap!.contrast, dim: bmap!.dim, water: bmap!.water, harmonise: bmap!.harmonise, under: !!under, seaBand: bmap!.seaBand, sea: bmap!.sea }), 0, 0); ctx.globalAlpha = 1; }
+    if (k > 0) { ctx.globalAlpha = k; ctx.drawImage(renderTiles(view!, { source: bmap!.source!, ...tileRange(bmap!), sat: bmap!.sat, contrast: bmap!.contrast, dim: bmap!.dim, water: bmap!.water, harmonise: bmap!.harmonise, under: !!under, land: under?.land, ground: under?.picture, seaBand: bmap!.seaBand, sea: bmap!.sea }), 0, 0); ctx.globalAlpha = 1; }
     if (k >= 0.5) landOf = getLandMask(); else if (under) { const lm = poolC('geo-land', width, height); lm.drawImage(under.land, 0, 0); landOf = redToAlpha(lm); }
   }
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }

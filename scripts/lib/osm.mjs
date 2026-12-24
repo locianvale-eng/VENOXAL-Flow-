@@ -1,4 +1,6 @@
 // OpenStreetMap (Overpass) -> GeoJSON.  Data (c) OpenStreetMap contributors, ODbL: credit is added automatically by qa/credits.
+import { execFileSync } from 'node:child_process';
+import { fetchVector, estimateHeight } from './vectortiles.mjs';
 export const OVERPASS = 'https://overpass-api.de/api/interpreter';
 
 /** Overpass QL for one bbox [W,S,E,N] and a list of layers: coast|water|buildings|roads|borders|parks */
@@ -46,7 +48,7 @@ const geomOf = (g) => g.map((p) => [p.lon, p.lat]);
 export function toGeoJSON(op) {
   const features = [];
   for (const el of op.elements ?? []) {
-    const props = { kind: kindOf(el.tags), id: `${el.type}/${el.id}`, name: el.tags?.name, ...(el.tags?.height ? { height: Number(el.tags.height) || undefined } : {}), ...(el.tags?.['building:levels'] ? { levels: Number(el.tags['building:levels']) || undefined } : {}), ...(el.tags?.admin_level ? { admin_level: Number(el.tags.admin_level) } : {}) };
+    const props = { kind: kindOf(el.tags), ...(el.tags?.highway ? { highway: el.tags.highway } : {}), id: `${el.type}/${el.id}`, name: el.tags?.name, ...(el.tags?.height ? { height: Number(el.tags.height) || undefined } : {}), ...(el.tags?.['building:levels'] ? { levels: Number(el.tags['building:levels']) || undefined } : {}), ...(el.tags?.admin_level ? { admin_level: Number(el.tags.admin_level) } : {}) };
     if (el.type === 'way' && el.geometry) {
       const c = geomOf(el.geometry), closed = c.length > 3 && same(c[0], c.at(-1)) && props.kind !== 'road' && props.kind !== 'coast' && props.kind !== 'border';
       features.push({ type: 'Feature', properties: props, geometry: closed ? { type: 'Polygon', coordinates: [c] } : { type: 'LineString', coordinates: c } });
@@ -63,3 +65,21 @@ export function toGeoJSON(op) {
 /** planar polygon area (square degrees) and point-in-polygon: helpers for picking / masking */
 export const ringArea = (r) => Math.abs(r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + (p[0] * q[1] - q[0] * p[1]); }, 0)) / 2;
 export const inRing = (pt, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > pt[1]) !== (r[j][1] > pt[1]) && pt[0] < ((r[j][0] - r[i][0]) * (pt[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+
+const VECTOR = new Set(['buildings', 'roads', 'water', 'parks']);
+/** One box of map data: OpenFreeMap vector tiles first, Overpass for what they do not have (coast, borders) or when they cannot be reached. */
+export function fetchOSM(bbox, layers, { vector = fetchVector, overpass = overpassGet, log = console.log } = {}) {
+  const a = layers.filter((l) => VECTOR.has(l)); let rest = layers.filter((l) => !VECTOR.has(l)), out = { type: 'FeatureCollection', features: [], attribution: '© OpenStreetMap contributors (ODbL) — openstreetmap.org/copyright' };
+  const short = (e) => (String(e.stderr || '') || e.message).trim().split('\n').pop().slice(0, 160); let first = '';
+  if (a.length) try { out = vector(bbox, a); } catch (e) { if (/too large/.test(e.message)) throw e; first = `tiles.openfreemap.org: ${short(e)}`; log(`${first}; trying Overpass`); rest = layers; }
+  if (rest.length) {
+    let gj; try { gj = toGeoJSON(overpass(buildQuery(bbox, rest))); } catch (e) {
+      const m = `overpass-api.de: ${short(e)}`; if (out.features.length) { log(`${m}; without ${rest.join(', ')}`); return out; }
+      throw new Error(`map data could not be loaded.\n  ${[first, m].filter(Boolean).join('\n  ')}\nAllow tiles.openfreemap.org (or overpass-api.de) in the network settings.`);
+    }
+    for (const f of gj.features) if (f.properties.kind === 'building' && !f.properties.height && !f.properties.levels && f.geometry.type === 'Polygon') { const r = f.geometry.coordinates[0], k = 111320 ** 2 * Math.cos((r[0][1] * Math.PI) / 180); Object.assign(f.properties, { height: estimateHeight({ areaM2: ringArea(r) * k, seed: r[0][0] * 1e4 + r[0][1] * 1e4 }), estimated: true }); }
+    out = { ...out, features: [...out.features, ...gj.features] };
+  }
+  return out;
+}
+const overpassGet = (q) => JSON.parse(execFileSync('curl', ['-sS', '--fail', '-m', '120', '--data-urlencode', `data=${q}`, process.env.OVERPASS_URL ?? OVERPASS], { maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] }).toString());

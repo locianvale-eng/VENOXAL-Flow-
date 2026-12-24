@@ -1,3 +1,4 @@
+import { resolvePlace } from './places';
 import { BACKGROUND_LIST, LOOK_LIST, MAP_STYLE_LIST, OVERLAYS, RECIPES, SCENES } from './presets';
 
 /** the catalogue as short text: names first, details of one thing on request */
@@ -11,3 +12,6 @@ export function describeScenes(name?: string): string {
   if (RECIPES[name]) { const r = RECIPES[name]; return `${name}: ${r.what}\nneeds: ${r.needs.join(', ')}\nmay have: ${r.may.join(', ')}\nexample data: ${JSON.stringify(r.example)}`; }
   if (OVERLAYS[name]) return `overlay ${name}: ${JSON.stringify(OVERLAYS[name])}`; throw new Error(`Nothing called "${name}". Call list_scenes without a name to see all.`);
 }
+
+/** the coordinates of a place name, for the command line tools */
+export function placeOf(name: string) { return resolvePlace(name, 'point'); }

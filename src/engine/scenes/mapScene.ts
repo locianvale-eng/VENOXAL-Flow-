@@ -4,15 +4,16 @@
  * Pure function of (spec, time) after prepareMap(), so the app, the hidden browser and job files draw the same picture.
  */
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
-import { autoMoves, nearLon, type Cam, type CamKey, type Motion } from '../mapCamera';
-import { addFlyer, drawBefore, MELT, startOf, type After, type Pose } from '../flight';
+import { autoMoves, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
+import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { TYPICAL, type ModelPose } from '../modelPose';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
-import { bbox, landPicture, visible } from './baseMap';
+import { BASE_ZOOM, bbox, landPicture, visible } from './baseMap';
+import { planTiles, renderTiles } from '../tileRenderer';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
 import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
 import { camAt, fitCam, globeZoom, mapView, seenBox, type LL, type MapView, type ViewKind } from './mapView';
@@ -32,7 +33,8 @@ export interface MapSpec {
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
   /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** another number = other directions, angles and speeds */ seed?: number;
-  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the scene before: this one goes on from its camera */ after?: After;
+  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean;
+  /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, whole world (default), usgs = 1 m, United States only; false = never */ source?: 's2' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After;
 }
 interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
@@ -64,6 +66,15 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   if (box) r.hi = await loadHiRelief(box);
   r.riders = await Promise.all((spec.routes ?? []).map((x) => riderOf(x, x.color ?? style.hi)));
   let m = ready.get(spec); if (!m) ready.set(spec, (m = new Map())); m.set(`${W}x${H}`, r);
+}
+/** satellite pictures for close views: only the photo look, only where the camera comes nearer than the ready-made map is sharp */
+export const closeSource = (spec: MapSpec): string | null => (spec.source === false || (spec.view ?? 'flat') !== 'flat' || !(spec.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > BASE_ZOOM[0]) || (spec.style ?? lookOf(spec.look).map) !== 'satellite' ? null : spec.source ?? 's2');
+const tileCfg = (source: string) => ({ source, minZoom: 8, maxZoom: ({ s2: 14, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true });
+const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
+/** the tiles a prepared map scene needs ("source/z/x/y") */
+export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: number): string[] {
+  const r = ready.get(spec)?.get(`${W}x${H}`), src = closeSource(spec); if (!r || !src) return [];
+  const views: View[] = []; for (let t = 0; t <= duration + 1e-6; t += 0.1) { const v = tileView(r, W, H, t); if (v.zoom0 > BASE_ZOOM[0]) views.push(v); } return planTiles(tileCfg(src), views);
 }
 /** the 3D vehicle of a route; null = the flat icon is drawn instead */
 async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
@@ -180,6 +191,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c] of fills) { p.beginPath(); pp(f as never); p.fillStyle = c; p.fill(); } paint = p.canvas; }
 
   let ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
+  const src = closeSource(spec), nearK = src && kind === 'flat' ? smooth((v.cam.zoom - BASE_ZOOM[0]) / (BASE_ZOOM[1] - BASE_ZOOM[0])) : 0;
+  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = nearK * (1 - dim * 0.6); c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!), land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
   // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them
   const tilted = kind === 'flat' && v.sinP > 0.02, screen = ctx; if (tilted) ctx = poolC('sm-flat', W, H);
   ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';

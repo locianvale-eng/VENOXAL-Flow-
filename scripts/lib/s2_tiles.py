@@ -136,7 +136,8 @@ def reference(b):
     if _ref is None: _ref = Image.open(REF).convert('RGB')
     W, H = _ref.size; box = ((b[0] + 180) / 360 * W, (90 - b[3]) / 180 * H, (b[2] + 180) / 360 * W, (90 - b[1]) / 180 * H)
     a = np.asarray(_ref.resize((G, G), Image.BILINEAR, box=(max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3]))), np.float32) / 255
-    l = (a @ [.299, .587, .114])[..., None]; return np.clip((l + (a - l) * 1.12) * 1.42, 0, 1)
+    l = (a @ [.299, .587, .114])[..., None]; c = np.maximum(0, (l + (a - l) * 1.12) * 1.42)
+    t = np.maximum(c.max(-1, keepdims=True), 1e-3); return c * np.where(t > .5, .5 + .28 * np.tanh((t - .5) / .28), t) / t   # deserts and snow stay below white
 
 
 def smooth(a, w, n=5):
