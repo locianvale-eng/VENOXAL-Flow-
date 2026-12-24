@@ -157,6 +157,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     frameMix: async (a, b, w) => Buffer.from((await page.evaluate((x) => window.venoxal.frameMix(...x), [a, b, w])).split(',')[1], 'base64'),
     frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),
     geoStats: async () => page.evaluate(() => window.venoxal.geoStats?.() ?? []),
+    layoutStats: async () => page.evaluate(() => window.venoxal.layoutStats?.() ?? []),
     close: async () => { await browser.close(); server.close(); },
   };
 }

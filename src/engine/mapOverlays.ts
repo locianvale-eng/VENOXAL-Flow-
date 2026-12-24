@@ -3,6 +3,7 @@
  * terrain), terrain-preserving tints (+ dim outside), vector props with pop-in bounce, a drifting cloud layer.
  * Everything is a pure function of t and the projection `proj` (lon/lat -> screen px or null), so it is deterministic.
  */
+import { placeBox, logBox, type Box } from './layout';
 import { geoInterpolate } from 'd3-geo';
 
 export type LL = [number, number];
@@ -96,7 +97,7 @@ export function drawGlowLines(ctx: CanvasRenderingContext2D, proj: Proj, lines: 
 }
 
 /** text lying flat on the ground: an affine map (east, north unit vectors on screen) built from the projection around the anchor */
-export function drawDecals(ctx: CanvasRenderingContext2D, proj: Proj, decals: Decal[], t: number, px: number, resolve: (p: LL | string) => LL, font: string) {
+export function drawDecals(ctx: CanvasRenderingContext2D, proj: Proj, decals: Decal[], t: number, px: number, resolve: (p: LL | string) => LL, font: string, placed: Box[] = []) {
   for (const d of decals) {
     const end = d.dur != null ? d.t + d.dur : Infinity;
     const a = Math.min(c01((t - d.t) / 0.6), end === Infinity ? 1 : c01((end - t) / 0.4)); if (a <= 0) continue;
@@ -109,6 +110,10 @@ export function drawDecals(ctx: CanvasRenderingContext2D, proj: Proj, decals: De
     // 1 local unit = size metres; map x -> east, y -> -north (text y grows downward), rotated by bearing
     const ux = [ex[0] * lonPerM * size, ex[1] * lonPerM * size], uy = [-ny[0] * latPerM * size, -ny[1] * latPerM * size];
     const cos = Math.cos(br), sin = Math.sin(br);
+    // E3: screen box of the text; if it would cover the caption band / a label / another decal, move it a little (or shrink)
+    const sPx = Math.hypot(ux[0], ux[1]), bw = sPx * 0.62 * d.text.length, bh = sPx * 1.1, pl = placeBox({ x: o[0] - bw / 2, y: o[1] - bh / 2, w: bw, h: bh }, placed, ctx.canvas.width, ctx.canvas.height);
+    logBox(t, 'decal', d.text, { x: o[0] - bw / 2 + pl.dx, y: o[1] - bh / 2 + pl.dy, w: bw * pl.scale, h: bh * pl.scale }, ctx.canvas.width, ctx.canvas.height, pl.ok);
+    o[0] += pl.dx; o[1] += pl.dy; if (pl.scale !== 1) { ux[0] *= pl.scale; ux[1] *= pl.scale; uy[0] *= pl.scale; uy[1] *= pl.scale; }
     ctx.save(); ctx.globalAlpha *= a;
     ctx.transform(ux[0] * cos + uy[0] * sin, ux[1] * cos + uy[1] * sin, -ux[0] * sin + uy[0] * cos, -ux[1] * sin + uy[1] * cos, o[0], o[1]);
     ctx.font = `${d.weight ?? 800} 1px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';

@@ -14,6 +14,7 @@ import {
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { prepareModels, renderModels, type MapModel, type MapIsland, type Sun } from './mapModels';
 import { uiScale } from './uiScale';
+import { logBox } from './layout';
 import { drawFlyClouds, type CloudKey } from './cloudPass';
 import { sourceKey, maxZoomOf, nativeResAt, isBlurry } from './sources.js';
 import { metresPerPixel as mppAtZoom } from './mapCamera';
@@ -207,7 +208,7 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
     if (!placed.some((r) => overlaps(cand, r))) { top = cand.y; break; }
     top = cand.y;
   }
-  placed.push({ x: left, y: top, w, h });
+  placed.push({ x: left, y: top, w, h }); logBox(-1, 'label', text, { x: left, y: top, w, h }, ctx.canvas.width, ctx.canvas.height, true);
   ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = size * 0.5; ctx.shadowOffsetY = size * 0.15;
   ctx.fillStyle = 'rgba(255,255,255,0.96)';
   ctx.beginPath(); ctx.roundRect(left, top, w, h, h / 2); ctx.fill();
@@ -427,7 +428,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // 3D islands + models sit on the map; rulers / glow lines / decals are drawn over them (measurements must stay readable)
   if (tiled && (spec.models?.length || spec.islands?.length)) { const mc = renderModels(view!, spec.models ?? [], t, resolvePoint, spec.sun, spec.islands); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.glowLines?.length) drawGlowLines(ctx, proj, spec.glowLines, t, px, resolvePoint, theme.highlight);
-  if (spec.decals?.length) drawDecals(ctx, proj, spec.decals, t, px, resolvePoint, FONT);
+  if (spec.decals?.length) drawDecals(ctx, proj, spec.decals, t, px, resolvePoint, FONT, placed);
 
   // pins
   for (const pin of spec.pins ?? []) {
@@ -449,7 +450,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
 
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
   if (tiled && spec.camera?.some((k) => k.clouds)) drawFlyClouds(ctx, width, height, [...spec.camera].sort((a, b) => a.t - b.t) as never, t, view!.zoom0);   // A5: under labels/sprites, over the map + 3D layer
-  if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
+  if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT, placed);
   if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT, placed);
 
   // free labels

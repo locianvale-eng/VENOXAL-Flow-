@@ -114,6 +114,22 @@ j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundar
 j.project.filterIntensity = 0;
 j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };
 j.project.exportSettings = { ...(j.project.exportSettings ?? {}), resolution: story.resolution ?? '1080p', aspectRatio: aspect, frameRate: story.fps ?? 30 };
+// E4: "look": "ggt" (vibrant but natural grade, crisp highlights, thin bright outlines with a soft glow, light grain) | "knowledgia"
+// (calmer paper-like grade, warmer, darker outlines, more vignette). Only fills what the story/scene did not set.
+const LOOKS = {
+  ggt: { adj: { contrast: 8, saturation: 12, highlights: -6, shadows: 4, sharpen: 18 }, basemap: { sat: 1.18, contrast: 1.1 }, country: { stroke: { width: 2, color: '#ffffff' }, glow: 10, alpha: 0.28 }, atmosphere: { vignette: 0.18, grain: 0.035 } },
+  knowledgia: { adj: { contrast: 4, saturation: -6, temperature: 5, sharpen: 10 }, basemap: { sat: 0.96, contrast: 1.04 }, country: { stroke: { width: 3, color: '#1d2733' }, glow: 0, alpha: 0.4 }, atmosphere: { vignette: 0.3, grain: 0.06, grade: { warm: 0.08 } } },
+};
+if (story.look) {
+  const L = LOOKS[story.look]; if (!L) { console.error(`look "${story.look}" unknown (${Object.keys(LOOKS).join('|')})`); process.exit(1); }
+  for (const [k, v] of Object.entries(L.adj)) if (!(story.grade && k in story.grade)) j.project.adjustments[k] = v;
+  for (const sc of scenes) {
+    const sp = sc.visual?.type === 'geo' ? sc.visual.spec : null; if (!sp) continue;
+    if (sp.basemap && (sp.basemap.source || sp.basemap.chain)) for (const [k, v] of Object.entries(L.basemap)) sp.basemap[k] ??= v;
+    for (const c of sp.countries ?? []) for (const [k, v] of Object.entries(L.country)) c[k] ??= v;
+    sp.atmosphere = { ...L.atmosphere, ...(sp.atmosphere ?? {}) };
+  }
+}
 if (story.grade) Object.assign(j.project.adjustments, story.grade);
 
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds

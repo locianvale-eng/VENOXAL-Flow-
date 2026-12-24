@@ -3,6 +3,7 @@
  * area fills (hatched / two-colour split, clipped to land), georeferenced high-res inserts (single image or PNG sequence),
  * atmosphere finishing (vignette, film grain, sky tint). Pure functions of (spec, t, projection) -> deterministic.
  */
+import { placeBox, logBox, type Box } from './layout';
 import { backOut, type LL } from './mapOverlays';
 import { maskEdge, poolC } from './maskOps';
 
@@ -104,7 +105,7 @@ function spritePos(s: Sprite, t: number, resolve: Resolve): LL {
   }
   return resolve(ks[ks.length - 1].at);
 }
-export function drawSprites(ctx: CanvasRenderingContext2D, proj: Proj, sprites: Sprite[], t: number, px: number, resolve: Resolve, mpp: (at: LL) => number, font: string) {
+export function drawSprites(ctx: CanvasRenderingContext2D, proj: Proj, sprites: Sprite[], t: number, px: number, resolve: Resolve, mpp: (at: LL) => number, font: string, placed: Box[] = []) {
   for (const s of sprites) {
     const end = s.dur != null ? s.t + s.dur : Infinity;
     if (t < s.t || t > end + 0.35) continue;
@@ -124,9 +125,13 @@ export function drawSprites(ctx: CanvasRenderingContext2D, proj: Proj, sprites: 
     ctx.drawImage(im, -w / 2, s.anchor === 'bottom' ? -h : -h / 2, w, h);
     ctx.restore();
     if (s.label) {
-      const size = 26 * px; ctx.save(); ctx.globalAlpha *= c01(a) * fade; ctx.font = `800 ${size}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      const ty = xy[1] + (s.anchor === 'bottom' ? 6 * px : h / 2 + 6 * px);
-      ctx.lineWidth = size * 0.28; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.strokeText(s.label, xy[0], ty); ctx.fillStyle = s.labelColor ?? '#fff'; ctx.fillText(s.label, xy[0], ty); ctx.restore();
+      let size = 26 * px; ctx.save(); ctx.globalAlpha *= c01(a) * fade; ctx.font = `800 ${size}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      let ty = xy[1] + (s.anchor === 'bottom' ? 6 * px : h / 2 + 6 * px), lx = xy[0];
+      // E3: the label moves (or shrinks) away from the caption band, pins and other texts
+      const lw = ctx.measureText(s.label).width, pl = placeBox({ x: lx - lw / 2, y: ty, w: lw, h: size * 1.1 }, placed, ctx.canvas.width, ctx.canvas.height);
+      lx += pl.dx; ty += pl.dy; if (pl.scale !== 1) { size *= pl.scale; ctx.font = `800 ${size}px ${font}`; }
+      logBox(t, 'sprite-label', s.label, { x: lx - lw * pl.scale / 2, y: ty, w: lw * pl.scale, h: size * 1.1 }, ctx.canvas.width, ctx.canvas.height, pl.ok);
+      ctx.lineWidth = size * 0.28; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.strokeText(s.label, lx, ty); ctx.fillStyle = s.labelColor ?? '#fff'; ctx.fillText(s.label, lx, ty); ctx.restore();
     }
   }
 }

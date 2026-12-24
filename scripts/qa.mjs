@@ -40,8 +40,14 @@ for (const c of textClips) {
 // A4: blurry imagery (screen m/px < native/1.5) -- renders a low-res pass of the geo scenes
 if (Object.values(job.assets ?? {}).some((a) => a.kind === 'procedural-geo' && (a.spec?.basemap?.source || a.spec?.basemap?.chain)) && !args.includes('--no-res')) {
   const { openJob } = await import('./lib/renderer.mjs'); const { sampleGeoStats, blurRanges, describeRanges } = await import('./lib/resguard.mjs');
-  const r = await openJob(JSON.parse(JSON.stringify(job)), { scale: 0.25 });
-  const br = blurRanges(await sampleGeoStats(r, 0.5)); await r.close();
+  const r = await openJob(JSON.parse(JSON.stringify(job)), { scale: 0.25 }), frames = [];
+  const br = blurRanges(await sampleGeoStats(r, 0.5, frames)); await r.close();
+  // E3: map texts vs each other and vs the captions on screen at the same time
+  const { layoutProblems } = await import('./lib/resguard.mjs');
+  const caps = textClips.map((c) => { const b = box(c); return { t0: c.startTime, t1: c.startTime + c.duration, text: c.textStyle.content, x: b.x0 / W, y: b.y0 / H, w: (b.x1 - b.x0) / W, h: (b.y1 - b.y0) / H }; });
+  const lp = layoutProblems(frames, caps);
+  for (const m of lp.slice(0, 12)) warn(`layout: ${m}`); if (lp.length > 12) warn(`layout: ... ${lp.length - 12} more`);
+  if (!lp.length) info.push('map labels / decals / sprite labels: no overlaps with each other or with captions');
   if (br.length) warn(`blurry imagery: ${describeRanges(br)} -- add a sharper source (scripts/imagery.mjs build ...) to the basemap chain, or zoom out`);
   else info.push('imagery resolution OK at every sampled frame');
 }
@@ -69,6 +75,34 @@ const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed 
 cr.notes.forEach((n) => info.push(`note: ${n}`));
 
 // ---- video checks ----
+// E1: --look <reference_dir>: sharpness / colourfulness / flat-area per frame (1 fps) vs reference stills (e.g. GeoGlobeTales frames);
+// frames below the reference 25th percentile (flat: above the 75th) are flagged as time ranges + a contact sheet of the worst ones
+const lookI = args.indexOf('--look');
+if (lookI >= 0 && video) {
+  const refDir = args[lookI + 1] && !args[lookI + 1].startsWith('--') ? args[lookI + 1] : null;
+  const os = await import('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')), fd = path.join(tmp, 'f'), rd = path.join(tmp, 'r'); fs.mkdirSync(fd); fs.mkdirSync(rd);
+  spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-vf', 'fps=1,scale=540:-2', path.join(fd, 'f%04d.png')]);
+  let refArg = refDir;
+  if (refDir) for (const f of fs.readdirSync(refDir)) if (/\.(mp4|mov|webm|mkv)$/i.test(f)) { spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(refDir, f), '-vf', 'fps=1,scale=540:-2', path.join(rd, `${f}_%04d.png`)]); refArg = rd; }
+  if (refDir && refArg === rd) for (const f of fs.readdirSync(refDir)) if (/\.(png|jpe?g|webp)$/i.test(f)) fs.copyFileSync(path.join(refDir, f), path.join(rd, f));
+  const res = spawnSync('python3', [path.join(root, 'scripts/lib/look_metrics.py'), fd, ...(refArg ? [refArg] : [])], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (res.status !== 0) warn('look: metrics failed ' + res.stderr.slice(-200));
+  else {
+    const m = JSON.parse(res.stdout), R = m.reference ?? { sharpness: { p25: 120 }, colourful: { p25: 18 }, flat: { p75: 0.35 } };   // defaults when no reference stills are given
+    const bad = m.frames.map((f, i) => ({ t: i, f, why: [f.sharpness < R.sharpness.p25 && 'soft', f.colourful < R.colourful.p25 && 'dull', f.flat > R.flat.p75 && 'flat'].filter(Boolean) })).filter((x) => x.why.length);
+    const ranges = []; for (const b of bad) { const l = ranges.at(-1); if (l && b.t - l.to <= 1 && l.why === b.why.join('+')) l.to = b.t; else ranges.push({ from: b.t, to: b.t, why: b.why.join('+') }); }
+    info.push(`look: ${m.frames.length} frames checked against ${m.reference ? `${m.reference.n} reference stills` : 'built-in defaults (pass --look <dir> with reference stills)'}; reference p25 sharpness ${R.sharpness.p25?.toFixed?.(0)}, colourfulness ${R.colourful.p25?.toFixed?.(1)}, flat p75 ${R.flat.p75?.toFixed?.(2)}`);
+    for (const r of ranges.slice(0, 10)) warn(`look: ${r.from}-${r.to + 1}s ${r.why} (below the reference 25th percentile)`);
+    if (bad.length) {
+      const worst = [...bad].sort((a, b) => a.f.sharpness / R.sharpness.p25 + a.f.colourful / R.colourful.p25 - b.f.sharpness / R.sharpness.p25 - b.f.colourful / R.colourful.p25).slice(0, 8);
+      const sheet = video.replace(/\.mp4$/i, '') + '.look_worst.png', wd = path.join(tmp, 'w'); fs.mkdirSync(wd);
+      worst.sort((a, b) => a.t - b.t).forEach((w, k) => fs.copyFileSync(path.join(fd, w.f.file), path.join(wd, `w${String(k).padStart(2, '0')}.png`)));
+      spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '1', '-i', path.join(wd, 'w%02d.png'), '-vf', `tile=${Math.min(4, worst.length)}x${Math.ceil(worst.length / 4)}:padding=4`, '-frames:v', '1', sheet]);
+      info.push(`look: worst frames (${worst.map((w) => w.t + 's').join(', ')}) -> ${sheet}`);
+    }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
 if (video) {
   const ff = (a) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...a], { encoding: 'utf8' }).stderr;
   const dur = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout);

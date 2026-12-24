@@ -7,13 +7,14 @@
 //        [--no-resume]                with segments: ignore pieces from an earlier run
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { openJob } from './lib/renderer.mjs';
 import { buildAudioTwoPass, collectAudio, loopAudioFile } from './lib/audio.mjs';
 import { segmentRanges, segmentHash } from './lib/segcache.mjs';
 
 const argv = process.argv.slice(2);
-const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds']);
+const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds', 'jobs', 'part']);
 const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1]?.startsWith('--') && (flagWithValue.has(argv[i - 1].slice(2)) || (argv[i - 1] === '--blur' && /^\d+$/.test(a)))));
 const [jobFile, outFile] = pos;
 const opt = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? Number(argv[i + 1]) : undefined; };
@@ -52,7 +53,7 @@ const grab = async (i) => {
 };
 const VIDEO = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-preset', argv.includes('--best') ? 'slow' : 'veryfast', '-crf', '18', '-g', String(Math.round(fps * 2))];
 const runFF = (a) => spawnSync('ffmpeg', a, { encoding: 'utf8' }).stderr;
-let audio = buildAudioTwoPass(collectAudio(job), fullDur, runFF);
+let audio = argv.includes('--part') ? null : buildAudioTwoPass(collectAudio(job), fullDur, runFF);
 if (audio && L) {   // loop: mix the full track to a wav, then crossfade its tail into its head (see loopAudioFile)
   const tmp = outFile.replace(/\.mp4$/i, '') + '.loopmix.wav', mix = tmp + '.full.wav';
   runFF(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${fullDur}`, ...audio.inArgs, '-filter_complex', audio.filter, '-map', audio.map, '-c:a', 'pcm_s16le', mix]);
@@ -75,6 +76,45 @@ async function encode(from, to, out, withAudio) {
 }
 
 let code;
+// F1: --jobs N renders frame ranges in N parallel processes (each with its own headless browser), then joins them with -c copy + one audio mix.
+// --part a-b is the worker mode (frames [a,b), no audio).
+const jobsN = Number(opt('jobs') ?? 1), partArg = argv[argv.indexOf('--part') + 1];
+if (argv.includes('--part')) {
+  const [pa, pb] = partArg.split('-').map(Number);
+  code = await encode(pa, Math.min(pb, total), outFile, false);
+  await r.close(); process.exit(code ?? 0);
+}
+if (jobsN > 1 && !useCache) {
+  await r.close();
+  const dir = outFile.replace(/\.mp4$/i, '') + '.jobs'; fs.mkdirSync(dir, { recursive: true });
+  const chunks = Math.max(jobsN, Math.min(jobsN * 3, Math.ceil(total / (fps * 2)))), per = Math.ceil(total / chunks), parts = [], t0 = Date.now();
+  const todo = []; for (let k = 0, from = 0; from < total; k++, from += per) { const to = Math.min(total, from + per), f = path.join(dir, `part${String(k).padStart(3, '0')}_${from}-${to}.mp4`); parts.push(f); if (!(fs.existsSync(f) && fs.statSync(f).size > 1000)) todo.push([from, to, f]); }
+  console.log(`--jobs ${jobsN}: ${todo.length}/${parts.length} chunks to render`);
+  const passArgs = argv.filter((x, i) => !['--jobs', '--part'].includes(x) && !['--jobs', '--part'].includes(argv[i - 1]) && x !== jobFile && x !== outFile && x !== pos[0] && x !== pos[1]);
+  let failed = false;
+  await new Promise((resolve) => {
+    let running = 0, next = 0;
+    const launch = () => {
+      while (running < jobsN && next < todo.length) {
+        const [from, to, f] = todo[next++]; running++;
+        const ch = spawn(process.execPath, [fileURLToPath(import.meta.url), pos[0], f + '.tmp.mp4', '--part', `${from}-${to}`, ...passArgs], { stdio: ['ignore', 'ignore', 'inherit'] });
+        ch.on('close', (c) => { running--; if (c === 0) fs.renameSync(f + '.tmp.mp4', f); else failed = true; console.log(`chunk ${path.basename(f)} ${c === 0 ? 'done' : 'FAILED'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`); if (next >= todo.length && running === 0) resolve(); else launch(); });
+      }
+      if (!todo.length) resolve();
+    };
+    launch();
+  });
+  if (failed) code = 1;
+  else {
+    const list = path.join(dir, 'list.txt'); fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
+    const tail = audio ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-t', String(duration), '-movflags', '+faststart', outFile] : ['-c', 'copy', '-movflags', '+faststart', outFile];
+    code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
+    const sec = (Date.now() - t0) / 1000; console.log(`--jobs ${jobsN}: ${total} frames in ${sec.toFixed(1)} s = ${(sec / total).toFixed(3)} s/frame`);
+    if (code === 0) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  if (L) fs.rmSync(outFile.replace(/\.mp4$/i, '') + '.loopmix.wav', { force: true });
+  process.exit(code ?? 0);
+}
 if (useCache) {
   const dir = outFile.replace(/\.mp4$/i, '') + '.cache';
   fs.mkdirSync(dir, { recursive: true });
