@@ -119,7 +119,7 @@ export function registerFreeAssetTools(server: McpServer): void {
     {
       title: 'Search free music',
       description:
-        'Finds copyright-safe music by mood on Openverse (Jamendo, Free Music Archive, ccMixter, Wikimedia...). No key needed. ' +
+        'Finds copyright-safe music by mood on Openverse (Jamendo, Free Music Archive, ccMixter, Wikimedia...). No key needed (Freesound is used when Openverse is over its daily limit and FREESOUND_API_KEY is set). ' +
         'Only CC0, public domain and CC BY tracks are returned, which are allowed in any video, also monetised ones; CC BY needs the artist credited in the description. ' +
         `Moods: ${MUSIC_MOODS.map((m) => `${m.id} (${m.label})`).join(', ')}. ` +
         'Add a query for more detail ("piano", "flute", "female vocal"). Then add_music with the id you pick.',

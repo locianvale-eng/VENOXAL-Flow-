@@ -6,7 +6,7 @@ import path from 'path';
 import type { FetchLike } from './freeAssets';
 import { creditsText, readCredits } from './freeAssets';
 import { downloadStock, filterResults, interleave, orientationOf, parsePexelsPhoto, parsePexelsVideo, parsePixabayPhoto, parsePixabayVideo, pickFile, searchStock } from './stockMedia';
-import { downloadMusic, filterTracks, musicQuery, parseOpenverseTrack, searchMusic } from './musicLibrary';
+import { downloadMusic, filterTracks, parseFreesoundTrack, musicQuery, parseOpenverseTrack, searchMusic } from './musicLibrary';
 
 process.env.VENOXAL_ASSET_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'venoxal-assets-'));
 
@@ -199,4 +199,32 @@ test('music lookup refuses licenses that are not safe for every video', async ()
   const id = '11111111-2222-3333-4444-555555555555';
   const f = fakeFetch({ [`api.openverse.org/v1/audio/${id}/`]: { ...openverseTrack, id, license: 'by-nc' } });
   await assert.rejects(downloadMusic(`openverse-${id}`, f), /not safe/);
+});
+
+test('music falls back to Freesound when Openverse is over its limit, with safe licenses only and no key in the address', async () => {
+  const before = process.env.FREESOUND_API_KEY;
+  const sound = (id: number, license: string) => ({
+    id, name: `Loop ${id}`, username: 'maker', url: `https://freesound.org/s/${id}/`, duration: 61.23, tags: ['music'],
+    license, previews: { 'preview-hq-mp3': `https://cdn.freesound.org/${id}.mp3` },
+  });
+  const urls: string[] = [];
+  const f = async (url: string, init?: { headers?: Record<string, string> }) => {
+    urls.push(url);
+    const limited = url.includes('openverse');
+    if (!limited) assert.equal(init?.headers?.Authorization, 'Token secret-key');
+    const body = { results: [sound(1, 'http://creativecommons.org/publicdomain/zero/1.0/'), sound(2, 'https://creativecommons.org/licenses/by/4.0/'), sound(3, 'https://creativecommons.org/licenses/by-nc/4.0/')] };
+    return { ok: !limited, status: limited ? 429 : 200, json: async () => body, arrayBuffer: async () => new ArrayBuffer(0), headers: { get: () => null } };
+  };
+  try {
+    delete process.env.FREESOUND_API_KEY;
+    await assert.rejects(searchMusic({ mood: 'calm' }, f), /FREESOUND_API_KEY/);
+    process.env.FREESOUND_API_KEY = 'secret-key';
+    const res = await searchMusic({ mood: 'calm' }, f);
+    assert.deepEqual(res.results.map((t) => [t.id, t.license, t.attributionRequired]), [['freesound-1', 'CC0', false], ['freesound-2', 'CC BY 4.0', true]]);
+    assert.match(res.note, /Freesound/);
+    assert.ok(urls.every((u) => !u.includes('secret-key')));
+    assert.equal(parseFreesoundTrack(sound(2, 'https://creativecommons.org/licenses/by/4.0/')).durationSec, 61.2);
+  } finally {
+    if (before === undefined) delete process.env.FREESOUND_API_KEY; else process.env.FREESOUND_API_KEY = before;
+  }
 });
