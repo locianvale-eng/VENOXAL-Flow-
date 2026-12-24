@@ -57,6 +57,9 @@ for (const [name, envVar] of Object.entries(KEY_FILES)) {
 { let py = null; try { py = blenderPython(); } catch { /* not installed */ }
   const ver = py ? sh(py, ['-c', 'import bpy; print(bpy.app.version_string)'])?.trim() : null;
   row(!!py, 'Blender (bpy)', py ? `bpy ${ver ?? '?'} via ${py}` : 'optional, for Blender scenes: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or BLENDER_PYTHON=/path/python)', false); }
+// satellite pictures (sources "s2" and "landsat"): Python with rasterio, made by itself at the first use
+{ const env = path.join(os.homedir(), '.venoxal/geoenv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), py = [process.env.VENOXAL_GEO_PYTHON, env, 'python3'].find((p) => p && sh(p, ['-c', 'import rasterio; print(rasterio.__version__)']));
+  row(!!py, 'satellite pictures (rasterio)', py ? `via ${py}` : 'optional: installed by itself at the first close-up map', false); }
 // C6: disk space (renders + Blender frames + tiles need room) and what the caches take
 { const dirSize = (d) => { let n = 0; try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); n += e.isDirectory() ? dirSize(p) : e.isFile() ? fs.statSync(p).size : 0; } } catch { /* missing */ } return n; };
   const gb = (b) => (b / 1e9).toFixed(b < 1e9 ? 2 : 1) + ' GB';

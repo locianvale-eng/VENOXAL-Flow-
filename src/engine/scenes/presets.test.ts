@@ -50,3 +50,9 @@ test('story recipes: hook first, reveal and ending last, the answer is not given
   assert.throws(() => buildRecipe('border', { ...d, hook: { say: 'It is a river.' } }), /already said in the hook/); assert.throws(() => buildRecipe('island', { place: 'Malta', hook: { say: 'x' }, beats: [{ q: 'no words' }] }), /beats\[0\]/);
   assert.match(buildRecipe('border', { ...d, beats: Array.from({ length: 4 }, () => ({ say: 'word '.repeat(20), places: ['Spain'] })) }).notes[0], /without a new question/);
 });
+
+test('close: city and district fly down onto satellite pictures, street is refused with the reason', () => {
+  const zoom = (close: string) => { const s = expandScene({ use: 'map.place', place: 'Delhi', close }, 5) as { camera: { zoom?: number }[] }; return Math.max(...s.camera.map((k) => k.zoom ?? 0)); };
+  assert.ok(zoom('region') < zoom('city') && zoom('city') < zoom('district')); assert.ok(zoom('city') >= 10);
+  assert.match(checkOrder({ use: 'map.place', place: 'Delhi', close: 'street' }) || '', /10 m per pixel/); assert.match(checkOrder({ use: 'map.place', place: 'Delhi', zoom: 17 }) || '', /closer than/);
+});

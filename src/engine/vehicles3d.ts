@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { poseBasis, type ModelPose } from './modelPose';
+import { measurePose } from './modelMeasure';
 import { instantiateModel, loadModel } from './modelLoader';
 import { rnd } from './mapCamera';
 
@@ -113,8 +114,8 @@ export async function vehicleGlb(kind: Vehicle, color?: string): Promise<ArrayBu
 /** seconds after which the movement starts again */
 const LOOP: Partial<Record<Vehicle, number>> = { helicopter: (Math.PI * 2) / 23, submarine: (Math.PI * 2) / 6, car: (Math.PI * 2) / 9, truck: (Math.PI * 2) / 9, walk: (Math.PI * 2) / 6.2, soldier: (Math.PI * 2) / 6.2, camel: Math.PI / 2 };
 /** a model file: turned to look along +Z, standing on the ground (or as deep in the water as its pose says), 1 unit big */
-export async function fileVehicle(url: string, pose: ModelPose, o: { clip?: string | number; speed?: number } = {}): Promise<Vehicle3D> {
-  const { object, play } = instantiateModel(await loadModel({ url, name: url.split('?')[0] })), root = new THREE.Group(), turned = new THREE.Group(), [r, u, f] = poseBasis(pose);
+export async function fileVehicle(url: string, given: ModelPose | null, o: { clip?: string | number; speed?: number; name?: string } = {}): Promise<Vehicle3D> {
+  const { object, play } = instantiateModel(await loadModel({ url, name: url.split('?')[0] })), pose = given ?? measurePose(object, o.name ?? url), root = new THREE.Group(), turned = new THREE.Group(), [r, u, f] = poseBasis(pose);
   turned.applyMatrix4(new THREE.Matrix4().set(r[0], r[1], r[2], 0, u[0], u[1], u[2], 0, f[0], f[1], f[2], 0, 0, 0, 0, 1)); turned.add(object); turned.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(turned, true), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), k = 1 / Math.max(s.x, s.y, s.z, 1e-6), g = new THREE.Group();
   g.add(turned); g.scale.setScalar(k); g.position.set(-c.x * k, -(b.min.y + s.y * pose.ground) * k, -c.z * k); root.add(g);

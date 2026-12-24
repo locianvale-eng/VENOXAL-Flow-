@@ -11,7 +11,7 @@ import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
-import { TYPICAL, type ModelPose } from '../modelPose';
+import { type ModelPose } from '../modelPose';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
 import { BASE_ZOOM, bbox, landPicture, visible } from './baseMap';
 import { planTiles, renderTiles } from '../tileRenderer';
@@ -35,7 +35,7 @@ export function nearPart(lists: LL[][]): LL[] {
 const SIDES = ['#ffb020', '#3fb6ff'];
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** degrees east of the place the camera looks at: the globe turns while it comes nearer */ spin?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
 export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** second in which the name is spoken: the label waits for it */ said?: number }
-export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
+export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { name?: string; url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
 export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
 export interface MapSpec {
@@ -106,7 +106,7 @@ export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: numbe
 async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
   const kind = x.vehicle ?? 'plane'; if (kind === 'dot' || kind === 'none') return null;
   try {
-    if (x.model && typeof x.model === 'object') return await fileVehicle(x.model.url, x.model.pose ?? { front: '+z', up: '+y', lengthM: TYPICAL.other, ground: 0, sure: 0, kind: 'other' }, { clip: x.model.clip });
+    if (x.model && typeof x.model === 'object') return await fileVehicle(x.model.url, x.model.pose ?? null, { clip: x.model.clip, name: x.model.name });
     return isVehicle(kind) ? builtInVehicle(kind, color) : null;
   } catch (e) { console.warn(`3D vehicle not usable (${(e as Error).message}); the icon is drawn instead`); return null; }
 }
