@@ -4,14 +4,14 @@ import { createTrack, SPEED_CURVE_PRESETS } from '../timelineEngine';
 import { expandScene, type Order } from './presets';
 import { createInitialProject } from '../initialProject';
 
-/** every scene of the project loaded for this picture size (before capture, review and export) */
-export async function prepareProjectScenes(project: StudioProject, W: number, H: number, only?: number): Promise<void> {
+/** every scene of the project loaded for this picture size (before capture, review and export). waitSharpMs: how long to wait for the satellite pictures of close-ups; they go on loading after that */
+export async function prepareProjectScenes(project: StudioProject, W: number, H: number, only?: number, waitSharpMs = 0): Promise<void> {
   const at = (c: TimelineClip) => only === undefined || (only >= c.startTime - 0.01 && only <= c.startTime + c.duration + 0.01);
   const live3d = project.tracks.filter((t) => t.visible).flatMap((t) => t.clips).filter((c) => c.scene3d && at(c));
   if (live3d.length) { const { prepareScene3D } = await import('../scene3dRenderer'); for (const c of live3d) await prepareScene3D(c.scene3d as never); }
   const clips = project.tracks.filter((t) => t.visible).flatMap((t) => t.clips).filter((c) => c.scene && (only === undefined || (only >= c.startTime - 0.01 && only <= c.startTime + c.duration + 0.01)));
-  if (!clips.length) return; const { prepareScene } = await import('./index');
-  await Promise.all(clips.map((c) => prepareScene(c.scene!.spec as never, W, H, c.scene!.dur)));
+  if (!clips.length) return; const { prepareScene, sharpenScene } = await import('./index');
+  await Promise.all(clips.map(async (c) => { const spec = c.scene!.spec as never; await prepareScene(spec, W, H, c.scene!.dur); const more = sharpenScene(spec, W, H, c.scene!.dur); if (waitSharpMs) await Promise.race([more, new Promise((r) => setTimeout(r, waitSharpMs))]); else more.catch(() => {}); }));
 }
 const r3 = (n: number) => Number(n.toFixed(3));
 export function sceneClip(trackId: string, id: string, name: string, start: number, dur: number, spec: unknown, kind: 'video' | 'overlay' = 'video', transition: TimelineClip['transitionIn'] = 'none', transitionDuration = 0): TimelineClip {

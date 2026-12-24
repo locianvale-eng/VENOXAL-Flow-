@@ -30,9 +30,9 @@ function ScenePreview({ order, seconds, aspect, onProblem }: { order: Order | nu
     if (!order) return; let live = true, raf = 0; setLoading(true);
     (async () => {
       try {
-        const { prepareScene, renderScene } = await import('../engine/scenes');
+        const { prepareScene, renderScene, sharpenScene } = await import('../engine/scenes');
         const over = overlaySpec(order), spec = (over ?? expandScene(order, seconds)) as Parameters<typeof prepareScene>[0], back = { scene: 'background', look: order.look, background: 'waves' } as Parameters<typeof prepareScene>[0];
-        await prepareScene(spec, W, H, seconds); if (!live) return; setLoading(false); onProblem('');
+        await prepareScene(spec, W, H, seconds); if (!live) return; setLoading(false); onProblem(''); if (!over) sharpenScene(spec, W, H, seconds).catch(() => {});
         const ctx = ref.current?.getContext('2d'); if (!ctx) return; const t0 = performance.now(); let last = -1;
         const draw = (now: number) => {
           if (!live) return; raf = requestAnimationFrame(draw); if (now - last < 40) return; last = now;   // 25 pictures a second are enough here
