@@ -78,6 +78,7 @@ async function renderPart(w, p) {
 
 // each browser takes the next part; a part that fails gets one more try in a new browser
 let failure = null; const queue = [...todo];
+void sound.then((s) => { failure ??= s.error ?? null; });   // no sound: stop now, not after an hour of drawing
 await Promise.all(Array.from({ length: todo.length ? workers : 0 }, async (_, n) => {
   let w = null;
   while (queue.length && !failure) {

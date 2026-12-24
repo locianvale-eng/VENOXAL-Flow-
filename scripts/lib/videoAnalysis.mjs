@@ -44,7 +44,7 @@ export class FrameMeter {
     if (this.prevL) { for (let i = 0; i < L.length; i++) d += Math.abs(L[i] - this.prevL[i]); d /= L.length; for (let i = 0; i < 64; i++) hd += Math.abs(H[i] - this.prevH[i]); hd /= 2 * L.length; }
     // a blend: the picture in the middle is the average of the ones 0.2 s before and after it. A camera move or a hard cut is not.
     const past = this.past, sp = this.span; past.push(L); if (past.length > 2 * sp + 1) past.shift();
-    if (past.length === 2 * sp + 1) { const a = past[0], m = past[sp]; let far = 0, off = 0; for (let i = 0; i < L.length; i++) { far += Math.abs(L[i] - a[i]); off += Math.abs(m[i] - (L[i] + a[i]) / 2); } this.mix[this.n - sp] = far / L.length > 10 && off < far * 0.22 ? far / L.length : 0; }
+    if (past.length === 2 * sp + 1) { const a = past[0], m = past[sp]; let far = 0, off = 0; for (let i = 0; i < L.length; i++) { far += Math.abs(L[i] - a[i]); off += Math.abs(m[i] - (L[i] + a[i]) / 2); } this.mix[this.n - sp] = [far / L.length, far ? off / far : 1]; }
     this.diff.push(d); this.hist.push(hd); this.light.push(light / L.length / 255); this.sat.push(sat / L.length); this.prevL = L; this.prevH = H; this.prevEdge = edge; this.n++;
   }
   palette(k = 5) {
@@ -66,10 +66,16 @@ export function findCuts(diff, hist, fps, { minShot = 0.25, mix = [] } = {}) {
     if (!peak || diff[i] < 9 || diff[i] < base * 3 + 4 || (hist[i] < 0.12 && diff[i] < 30)) continue;
     const t = i / fps; if (cuts.length && t - cuts.at(-1) < minShot) continue; cuts.push(r(t));
   }
-  // each run of blend frames is one change, at its strongest frame, unless a hard cut is already there
+  // a blend shows as a short dip: only in its middle is the picture the average of both sides (0 = exactly, 0.5 = not at all)
+  const sp = Math.max(1, Math.round(fps * 0.2)), at = (i) => mix[i] ?? [0, 1], soft = [];
   for (let i = 0; i < mix.length; i++) {
-    if (!mix[i]) continue; let j = i, top = i; while (mix[j]) { if (mix[j] > mix[top]) top = j; j++; }
-    const t = r(top / fps); if (j - i >= Math.max(2, fps * 0.12) && t > 0.4 && cuts.every((c) => Math.abs(c - t) > 0.6)) cuts.push(t); i = j;
+    const [far, off] = at(i), strong = far > 10 && off < 0.22, dip = far > 4.5 && off < 0.28 && at(i - sp)[1] > 0.38 && at(i + sp)[1] > 0.38;
+    if ((strong || dip) && i / fps > 0.4) soft.push([i, off]);
+  }
+  for (let i = 0; i < soft.length;) {
+    let j = i, best = i; while (j < soft.length && (j === i || soft[j][0] - soft[j - 1][0] <= 2)) { if (soft[j][1] < soft[best][1]) best = j; j++; }
+    const t = r(soft[best][0] / fps), known = cuts.some((c) => Math.abs(c - t) <= 0.6); i = j;
+    if (!known) cuts.push(t);
   }
   return cuts.sort((x, y) => x - y);
 }

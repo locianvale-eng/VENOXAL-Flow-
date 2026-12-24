@@ -47,16 +47,16 @@ export function mergeSfx(entries, duration, out) {
 
 /** mixes everything to `out` (length: duration - loop) */
 export function mixdown({ entries, duration, loop = 0 }, out) {
-  const sfx = entries.filter((e) => e.role === 'sfx' && !e.loop), tmp = `${out}.sfx.wav`, full = `${out}.full.wav`;
+  const sfx = entries.filter((e) => e.role === 'sfx' && !e.loop), own = `${out}.${process.pid}`, tmp = `${own}.sfx.wav`, full = `${own}.full.wav`, done = `${own}.part.wav`;   // own names: a stopped render can still have a mix running
   let list = entries;
   try {
     if (sfx.length > 1) { mergeSfx(sfx, duration, tmp); list = [...entries.filter((e) => !sfx.includes(e)), { role: 'sfx', file: tmp }]; }
-    const a = buildAudioTwoPass(list, duration, runFF), target = loop ? full : `${out}.part.wav`;
+    const a = buildAudioTwoPass(list, duration, runFF), target = loop ? full : done;
     const err = runFF(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, '-c:a', 'pcm_s16le', '-rf64', 'auto', target]);
     if (!fs.existsSync(target) || fs.statSync(target).size < 100) throw new Error(`sound mix failed: ${err}`);
-    if (loop) loopAudioFile(full, `${out}.part.wav`, duration, loop, runFF);
-    fs.renameSync(`${out}.part.wav`, out);
-  } finally { for (const f of [tmp, full]) fs.rmSync(f, { force: true }); }
+    if (loop) loopAudioFile(full, done, duration, loop, runFF);
+    fs.renameSync(done, out);
+  } finally { for (const f of [tmp, full, done]) fs.rmSync(f, { force: true }); }
 }
 
 const sig = (f) => { try { const s = fs.statSync(f); return `${f}:${s.size}:${Math.round(s.mtimeMs)}`; } catch { return f; } };
@@ -71,8 +71,9 @@ export function startMixdown(request, dir) {
   const req = `${out}.json`; fs.writeFileSync(req, JSON.stringify(request));
   return new Promise((res, rej) => {
     const p = spawn(process.execPath, [fileURLToPath(import.meta.url), req, out], { stdio: ['ignore', 'inherit', 'pipe'] }); let err = '';
+    const stop = () => p.kill(); process.once('exit', stop);
     p.stderr.on('data', (d) => (err += d)); p.on('error', rej);
-    p.on('close', (c) => { fs.rmSync(req, { force: true }); c === 0 ? res(out) : rej(new Error(err.trim() || `sound mix stopped (${c})`)); });
+    p.on('close', (c) => { process.off('exit', stop); fs.rmSync(req, { force: true }); c === 0 ? res(out) : rej(new Error(err.trim() || `sound mix stopped (${c})`)); });
   });
 }
 
