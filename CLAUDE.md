@@ -21,6 +21,8 @@ Or pick scenes yourself (`say` = the spoken words, timing and captions follow fr
 ```
 - Look at the preview sheet (`--sheet-only` stops there) before the full render. Wrong names or fields give one message listing every problem.
 - Numbers and dates in a video must come from a source you checked, not from memory.
+- Long videos (10 min and more) work the same way; check with `render.mjs job.json out.mp4 --draft` first. Stopped halfway: run it again, it goes on.
+- `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.
 
 ## In the open editor (MCP)

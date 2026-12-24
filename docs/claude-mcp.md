@@ -59,11 +59,12 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `add_scene` | Puts one ready-made scene or overlay on the timeline |
 | `make_recipe_video` | A whole narrated video from a recipe (top5, history, country, compare, news, data, quiz): Claude gives only words and numbers |
 | `undo` / `redo` | Same as the editor buttons |
-| `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/` (listed at `/exports`). `full: false` gives a quick 5 s preview |
+| `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/` (listed at `/exports`). `full: false` gives a quick 5 s preview. Any length: the video is written to disk while it renders and sent in pieces |
 | `contact_sheet` | Many frames of the video in one image, with times, so Claude sees the whole edit at once |
 | `audio_overview` | Picture of the mixed soundtrack (loudness, peaks, silence, clipping, caption spans, cuts) plus peak dB, approximate LUFS and issues |
 | `transcribe_audio` | What is said in the video, with timings (free Whisper model in the browser) |
 | `auto_captions` | Transcribes the speech and adds timed, wrapped captions on an "Auto captions" track as one undo step; returns SRT text too |
+| `analyze_video` | Measures a finished video file on this computer: shots, cuts, pace, hook, captions, colours, loudness, beat, silences, with what to fix, plus one picture (first 3 s and a frame per shot). `compareWith` sets a second video beside it, `withPlan` returns a scene list with the same rhythm |
 | `review_video` | Watches every frame, listens to the mix and checks the timeline; returns a verdict, each issue with its time and ready-made `fixEdits` for `apply_edits`, and an image of the problem frames |
 | `list_media_files` | Lists the video, photo and audio files in a folder on your computer |
 | `import_media` | Imports files from your computer into the timeline (videos and photos in order on the video track, music on an audio track). `replace: true` starts from a clean timeline |
