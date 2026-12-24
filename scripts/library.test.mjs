@@ -102,7 +102,7 @@ test('import-zip records licence + credit, skips NC and unlisted files', async (
     'wave.ogg': { name: 'Wave', author: 'B', license: 'CC0' },
     'chirp.opus': { name: 'Chirp', author: 'C', license: 'CC-BY-NC-4.0' },
   }, { prefix: 'p' });
-  expect(r.added.map((a) => a.id).sort()).toEqual(['p-ship', 'p-wave']);
+  expect(r.added.map((a) => a.id).sort()).toEqual(['p-music-wave', 'p-ship']);
   expect(r.skipped.length).toBe(2);
   expect(lib.get('p-ship').type).toBe('model3d');
   const job = { assets: { s: { id: 's', kind: 'video', src: '/x.mp4', credits: { library: ['p-ship'], eox: true } } } };

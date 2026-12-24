@@ -43,6 +43,7 @@ export function jobCredits(job, lib) {
     const src = sp.basemap?.source;
     if (src === 'eox' || src === 'eox2021') lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
     if (sp.basemap && !src) lines.add('Map relief: Natural Earth (public domain) - naturalearthdata.com');
+    if (sp.scene === 'map') { lines.add('Map data: Natural Earth (public domain) - naturalearthdata.com'); if (!['light', 'political', 'neon', 'dark'].includes(sp.style)) lines.add('Earth pictures: NASA (Blue Marble, city lights)'); }
     if (a.credits?.eox) lines.add('Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0');
     if (a.credits?.osm) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
     if (sp.osm?.length || sp.osmUsed) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');

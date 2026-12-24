@@ -55,6 +55,9 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `get_timeline` | Project, clips (ids, times, text), grades and transitions |
 | `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
 | `capture_frame` | Renders a frame at a time and returns the image |
+| `list_scenes` | Ready-made maps, charts, explainer scenes, overlays and recipes; with a name: its fields and an example ([scenes.md](scenes.md)) |
+| `add_scene` | Puts one ready-made scene or overlay on the timeline |
+| `make_recipe_video` | A whole narrated video from a recipe (top5, history, country, compare, news, data, quiz): Claude gives only words and numbers |
 | `undo` / `redo` | Same as the editor buttons |
 | `export_video` | Renders in the tab with the project's export settings (MP4/MOV with sound, or GIF) and saves the file to `exports/` (listed at `/exports`). `full: false` gives a quick 5 s preview |
 | `contact_sheet` | Many frames of the video in one image, with times, so Claude sees the whole edit at once |

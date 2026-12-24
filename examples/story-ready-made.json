@@ -1,0 +1,16 @@
+{
+  "title": "India is number one",
+  "look": "earth",
+  "transition": "dissolve",
+  "scenes": [
+    { "use": "map.country", "place": "India", "say": "One country now has more people than any other on Earth." },
+    { "use": "text.title", "look": "midnight", "kicker": "POPULATION", "text": "India is *number one*", "say": "India." },
+    { "use": "chart.race", "look": "midnight", "title": "Millions of people", "unit": "M", "source": "UN World Population Prospects 2024", "frames": ["1950", "1980", "2000", "2010", "2024"],
+      "series": [ { "name": "India", "values": [346, 687, 1058, 1243, 1451], "flag": "India", "color": "#ffb020" }, { "name": "China", "values": [544, 983, 1270, 1352, 1419], "flag": "China", "color": "#3aa5ee" } ],
+      "say": "In 1950, China was far ahead. Then India kept growing, and by 2024 it had passed China." },
+    { "use": "map.versus", "a": "India", "b": "China", "style": "dark", "say": "Together, the two neighbours hold about a third of all people." },
+    { "use": "map.state", "country": "India", "state": "Uttar Pradesh", "value": "200 million (2011)", "say": "One Indian state, Uttar Pradesh, already had 200 million people in 2011." },
+    { "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "plane", "style": "night", "say": "And millions of Indians live abroad, many of them in the Gulf." },
+    { "use": "text.outro", "look": "midnight", "text": "Follow for *more*", "say": "Follow for more stories told with maps." }
+  ]
+}
