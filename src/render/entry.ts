@@ -1,7 +1,8 @@
 /**
  * Headless render entry. The CLI (scripts/render.mjs) loads this page in Chromium and drives it:
- *   await window.venoxal.setup(job)  -> prepares canvas + preloads media
+ *   await window.venoxal.setup(job)  -> prepares the canvas and fonts (media loads per stretch of the timeline, see load())
  *   await window.venoxal.frame(t)    -> draws timeline time `t` (seconds), returns PNG data URL
+ *   await window.venoxal.renderRange(from, to, opts) -> draws many frames and posts them as raw pixels
  * Frame-by-frame (not real time), so output is deterministic and independent of machine speed.
  */
 import { prepareFx } from '../engine/fxRenderer';
@@ -70,20 +71,44 @@ async function setup(job: RenderJob, scale = 1) {
   sctx = scratch.getContext('2d')!;
   document.body.appendChild(canvas);
   await Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"', '800 20px "Noto Sans"', '700 20px "Noto Sans Devanagari"', '800 20px "Montserrat"', '700 20px "Montserrat"'].map((f) => document.fonts.load(f, 'Aअ')));
-  for (const a of Object.values(assets)) {
-    if (a.kind === 'procedural-geo' && a.spec) {
-      await prepareGeoSpec(a.spec as never);
-      const keys = tileKeys(a, width, height);
-      if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
-    }
-    if (a.kind === 'procedural-fx' && a.spec) await prepareFx(a.spec as never);
-    if (a.kind === 'procedural-scene' && a.spec) await prepareScene(a.spec as SceneSpec, width, height, a.duration);
-    if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
-    const el = ensureMediaLoaded(a, cache);
-    if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
-    else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
-  }
   return { width, height, duration: project.duration, fps: project.exportSettings.frameRate };
+}
+
+const prepared = new Map<string, MediaAsset>();   // assets as given in the job; `assets` holds the working copies of the prepared ones
+/** the scenes on screen somewhere in [from, to] */
+function assetsBetween(from: number, to: number): Set<string> {
+  const ids = new Set<string>();
+  for (const track of project.tracks) for (const c of track.clips) if (c.assetId && assets[c.assetId] && c.startTime <= to + 1e-6 && c.startTime + c.duration >= from - 1e-6) ids.add(c.assetId);
+  return ids;
+}
+/**
+ * Loads what the given stretches of the timeline need and lets go of everything else, so a one-hour video needs no more
+ * memory than a one-minute one (a close-up map alone holds a picture of up to 100 MB).
+ */
+async function load(...spans: [number, number][]) {
+  const want = new Set(spans.flatMap(([a, b]) => [...assetsBetween(a, b)]));
+  for (const [id, original] of prepared) if (!want.has(id)) {
+    const v = cache.videos.get(id); if (v) { v.removeAttribute('src'); v.load(); cache.videos.delete(id); }
+    cache.images.delete(id); assets[id] = original; prepared.delete(id);   // prepared data hangs on the copied spec and goes with it
+  }
+  for (const id of want) {
+    if (prepared.has(id)) continue;
+    const original = assets[id], a = (assets[id] = original.spec ? { ...original, spec: structuredClone(original.spec) } : original);
+    await prepare(a, canvas.width, canvas.height); prepared.set(id, original);
+  }
+}
+async function prepare(a: MediaAsset, width: number, height: number) {
+  if (a.kind === 'procedural-geo' && a.spec) {
+    await prepareGeoSpec(a.spec as never);
+    const keys = tileKeys(a, width, height);
+    if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
+  }
+  if (a.kind === 'procedural-fx' && a.spec) await prepareFx(a.spec as never);
+  if (a.kind === 'procedural-scene' && a.spec) await prepareScene(a.spec as SceneSpec, width, height, a.duration);
+  if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
+  const el = ensureMediaLoaded(a, cache);
+  if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
+  else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
 }
 
 async function draw(t: number, withText = true) {
@@ -118,7 +143,8 @@ async function draw(t: number, withText = true) {
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
   renderCompositeFrame(sctx, project, assets, cache, t, false, false, undefined, false);
-  ctx.filter = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
+  const grade = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
+  ctx.filter = /^brightness\(1\.000\) contrast\(1\.000\) saturate\(1\.000\)$/.test(grade) ? 'none' : grade;   // no grade: a plain copy is 20x cheaper
   ctx.drawImage(scratch, 0, 0);
   ctx.filter = 'none';
   // captions/text on top of the graded picture (never graded, blurred or blended by transitions)
@@ -126,6 +152,7 @@ async function draw(t: number, withText = true) {
 }
 
 async function frame(t: number) {
+  await load([t, t]);
   await draw(t);
   return canvas.toDataURL('image/png');
 }
@@ -146,9 +173,9 @@ function motion(t: number, fps: number): number {
 }
 
 /** motion blur: average `maxSamples` sub-frames across a `shutter` fraction of the frame time, only when the camera moves fast */
-async function frameBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5) {
+async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5) {
   const n = Math.max(1, Math.min(maxSamples, Math.round(motion(t, fps) / pxPerSample)));
-  if (n < 2) return { url: await frame(t), n: 1 };
+  if (n < 2) { await draw(t); return 1; }
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
   for (let k = 0; k < n; k++) {
@@ -158,17 +185,52 @@ async function frameBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, 
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
   renderTextLayer(ctx, project, t);                // sharp captions at the frame time
-  return { url: canvas.toDataURL('image/png'), n };
+  return n;
 }
 
 /** loop seam: pixel mix of the picture at tA and at tB (w = weight of tB) */
-async function frameMix(tA: number, tB: number, w: number) {
+async function drawMix(tA: number, tB: number, w: number) {
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
   await draw(tA); actx.drawImage(canvas, 0, 0);
   await draw(tB); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
-  return canvas.toDataURL('image/png');
 }
 
-(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix };
+export interface RangeOptions {
+  fps: number;
+  /** most sub-frames of motion blur (0 = off) */
+  blur: number;
+  /** seamless loop: seconds of the end blended into the start */
+  loop: number;
+  /** length of the timeline before the loop cut */
+  fullDuration: number;
+  /** address that takes the raw frames, one POST each, in order */
+  post: string;
+}
+/**
+ * Draws frames from..to-1 and posts them as raw RGBA. No PNG in between: packing and unpacking PNGs took longer than
+ * drawing most scenes. The next frame is drawn while the last one is on its way. An empty body means "same as before".
+ */
+async function renderRange(from: number, to: number, o: RangeOptions) {
+  let sending: Promise<void> = Promise.resolve(), failed: Error | null = null, last: Uint32Array | null = null, blurred = 0, repeated = 0;
+  const { width, height } = canvas, a = from / o.fps, b = to / o.fps, pad = o.blur ? 0.5 / o.fps : 0;
+  await load([a - pad, b + pad], ...(o.loop && a < o.loop ? [[o.fullDuration - o.loop + a, o.fullDuration] as [number, number]] : []));
+  for (let i = from; i < to; i++) {
+    const t = i / o.fps;
+    if (o.loop && t < o.loop) await drawMix(Math.min(o.fullDuration - 0.01, o.fullDuration - o.loop + t), t, t / o.loop);
+    else if (o.blur) blurred += (await drawBlur(t, o.fps, o.blur, 0.5)) > 1 ? 1 : 0;
+    else await draw(t);
+    const px = ctx.getImageData(0, 0, width, height).data, now = new Uint32Array(px.buffer);
+    let same = last !== null;
+    if (last) for (let k = 0; k < now.length; k++) if (now[k] !== last[k]) { same = false; break; }
+    if (same) repeated++; else last = now;
+    await sending; if (failed) throw failed;
+    // a Blob goes out about six times faster than the bare array
+    sending = fetch(o.post, { method: 'POST', body: same ? null : new Blob([px]) }).then((r) => { if (!r.ok) failed = new Error(`frame ${i} was refused (${r.status})`); }, (e) => { failed = e as Error; });
+  }
+  await sending; if (failed) throw failed;
+  return { blurred, repeated };
+}
+
+(window as any).venoxal = { setup, frame, plan, renderRange };
