@@ -72,7 +72,8 @@ def by_bucket(sq, years, lat):
     # sunny half of the year first: summer away from the tropics, dry season near them
     months = [4, 5, 6, 7, 8, 9] if lat > 35 else [10, 11, 12, 1, 2, 3] if lat < -23 else [1, 2, 3, 11, 12, 4] if lat > 0 else [6, 7, 8, 9, 5, 10]
     if lat > 35: months = [6, 7, 8, 5, 9, 4]
-    found = []
+    found = []; have = re.findall(r'<Prefix>[^<]*/(\d{4})/</Prefix>', get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/').decode())
+    years = [y for y in years if str(y) in have]   # open sea has no pictures at all: one question is enough
     def month(ym):
         y, m = ym
         try: xml = get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/').decode()
@@ -98,13 +99,16 @@ def scenes(root, sq, lat):
     this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
     global _stac
     try: found = by_stac(sq, years) if _stac else by_bucket(sq, years, lat)
-    except Exception: _stac = False; found = by_bucket(sq, years, lat)
+    except Exception:
+        _stac = False
+        try: found = by_bucket(sq, years, lat)
+        except Exception as e: print('s2:', sq, str(e)[:120], file=sys.stderr); return []
     # one clear full picture first, then others to fill what it does not cover
     best_month = 7 if lat > 23 else 1 if lat < -23 else 2 if lat > 0 else 7
     off = lambda i: min((int(i['date'][5:7]) - best_month) % 12, (best_month - int(i['date'][5:7])) % 12)
     found.sort(key=lambda i: i['cloud'] + i['empty'] * 0.35 + i['snow'] * 0.7 + max(0, off(i) - 1) * 2.5)
     os.makedirs(os.path.dirname(f), exist_ok=True); best = found[:6]
-    if best: json.dump(best, open(f, 'w'), indent=1)
+    json.dump(best, open(f, 'w'), indent=1)   # also 'nothing here', so it is not asked again
     return best
 
 
@@ -198,7 +202,7 @@ def block(root, z, bx, by, n, want):
         try:
             a, w = warp(j['url'], box, size, size); return (np.maximum(1, tint(a, colour(root, j), lon, lat_)), w) if w.any() else None
         except Exception as e: print('s2:', j['id'], str(e)[:120], file=sys.stderr); return None
-    with ThreadPoolExecutor(6) as ex: list(ex.map(lambda q: scenes(root, *q), sqs.items()))
+    with ThreadPoolExecutor(12) as ex: list(ex.map(lambda q: scenes(root, *q), sqs.items()))
     for rank in range(6):
         hole = wt <= 0
         if hole.mean() < .0005: break

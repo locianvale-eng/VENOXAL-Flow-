@@ -14,7 +14,7 @@ import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import { seqFrameReady } from '../engine/mapSprites';
-import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, type GeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, tileRange, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
 import { modelCheck } from './modelCheck';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
@@ -47,7 +47,7 @@ function tileKeys(a: MediaAsset, width: number, height: number): string[] {
   const spec = a.spec as GeoSpec | undefined, bm = spec?.basemap;
   if (a.kind !== 'procedural-geo' || !spec || !bm?.source) return [];
   const views = geoTileViews(spec, a.duration, width, height);
-  return planTiles({ source: bm.source, minZoom: bm.minZoom, maxZoom: bm.maxZoom }, tiledViews(spec, views));
+  return planTiles({ source: bm.source, ...tileRange(bm) }, tiledViews(spec, views));
 }
 /** tile keys ("source/z/x/y") the job needs -- the CLI downloads the missing ones before setup(). */
 async function plan(job: RenderJob, scale = 1): Promise<string[]> {
