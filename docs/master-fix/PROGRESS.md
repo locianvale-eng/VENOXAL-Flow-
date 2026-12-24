@@ -33,7 +33,7 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [ ] B14 sprite size preview = render, `inserts` fadeZoom, fx title strokeWidth
 
 ## Phase C: ready-made parts
-- [ ] C1 themes `ggt` / `knowledgia`, `seed`, `scenes.mjs sheet`
+- [x] C1 themes `ggt` / `knowledgia`, `seed`, `scenes.mjs sheet`
 - [x] C2 border, island, skydive, river, orbit, truesize, zoomout, loop
 - [x] C3 on-map elements (`elementList.ts`, 19 types)
 - [ ] C4 `shot.*`

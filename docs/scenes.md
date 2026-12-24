@@ -163,7 +163,17 @@ Only library tracks with a free licence are used; `credits.txt` lists them.
 - `neon`: loud: gaming, space, future
 - `news`: red newsroom: current events
 
-Map styles: `satellite`, `terrain`, `dark`, `night`, `vintage`, `light`, `neon`, `political`. Backgrounds: `gradient`, `grid`, `particles`, `bokeh`, `paper`, `rays`, `waves`, `stars`, `dots`, `plain`.
+Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light`, `neon`, `political`. Backgrounds: `gradient`, `grid`, `particles`, `bokeh`, `paper`, `rays`, `waves`, `stars`, `dots`, `plain`.
+
+## Themes: one style for the whole video
+`"theme": "ggt"` or `"theme": "knowledgia"` in story.json sets look, map style, transitions, captions, sound volume and music mood in one word. A scene that belongs
+to the other style is refused with the scene to use instead, so the two never mix.
+- `ggt`: satellite Earth, bright yellow and red, playful and fast.
+- `knowledgia`: shaded relief with a slate-blue sea, heraldic country colours, serif letters, slow and orchestral.
+
+`"seed": 7` in story.json (any number) varies camera direction, angle and speed, and which sound and music files are taken. The same seed gives the same video again.
+
+`node scripts/scenes.mjs sheet out.png [--only map,chart.bars] [--theme ggt]` makes one labelled picture of all scenes, about 90 seconds the first time.
 
 ## Good to know
 - India's borders follow Natural Earth's India point of view: all of Jammu and Kashmir, Ladakh with Aksai Chin, and Arunachal Pradesh are inside India.

@@ -17,7 +17,7 @@ if (!jobFile || !out) { console.error('usage: preview.mjs job.json out.png [--at
 const r = await openJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')), { scale: Number(opt('scale') ?? 0.35) });
 const dur = r.info.duration;
 const times = opt('at') ? opt('at').split(',').map(Number) : (() => { const n = Number(opt('grid') ?? 8); return Array.from({ length: n }, (_, i) => +(((i + 0.5) * dur) / n).toFixed(2)); })();
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prev-'));
+const dir = opt('frames') ? path.resolve(opt('frames')) : fs.mkdtempSync(path.join(os.tmpdir(), 'prev-')); fs.mkdirSync(dir, { recursive: true });   // --frames dir: also keep the single pictures
 for (const [i, t] of times.entries()) fs.writeFileSync(path.join(dir, `f${String(i).padStart(3, '0')}.png`), await r.frame(Math.min(t, dur - 0.01)));
 await r.close();
 const guide = process.argv.includes('--safe-guide')

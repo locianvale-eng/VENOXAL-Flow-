@@ -1,6 +1,7 @@
 // node scripts/scenes.mjs            -> every ready-made scene, overlay, look and recipe, one line each
 // node scripts/scenes.mjs map.route  -> fields and an example of one of them
 // node scripts/scenes.mjs docs       -> writes the tables of docs/scenes.md anew from the catalogue
+// node scripts/scenes.mjs sheet out.png [--only map,chart.bars] [--theme ggt] -> one labelled picture of the scenes, to choose by eye
 import fs from 'node:fs';
 import { tsImport } from 'tsx/esm/api';
 const { describeScenes } = await tsImport('../src/engine/scenes/catalog.ts', import.meta.url);
@@ -16,4 +17,7 @@ if (process.argv[2] === 'docs') {
   let s = fs.readFileSync(file, 'utf8');
   for (const [k, rows] of Object.entries(tables)) { const a = `<!-- ${k} -->`, z = `<!-- /${k} -->`, i = s.indexOf(a), j = s.indexOf(z); if (i < 0 || j < 0) throw new Error(`docs/scenes.md has no ${a} ... ${z}`); s = `${s.slice(0, i + a.length)}\n${rows.join('\n')}\n${s.slice(j)}`; }
   fs.writeFileSync(file, s); console.log('docs/scenes.md written');
+} else if (process.argv[2] === 'sheet') {
+  const { SCENES } = await tsImport('../src/engine/scenes/presets.ts', import.meta.url), { sceneSheet } = await import('./sceneSheet.mjs'), a = process.argv.slice(3), opt = (n) => { const i = a.indexOf(`--${n}`); return i < 0 ? undefined : a[i + 1]; }, out = a[0] && !a[0].startsWith('--') ? a[0] : 'scenes.png';
+  try { const r = await sceneSheet(out, { SCENES, only: opt('only')?.split(',') ?? [], theme: opt('theme'), fresh: a.includes('--fresh') }); for (const [k, e] of Object.entries(r.failed)) console.error(`${k}: ${e}`); console.log(`wrote ${out}, ${r.shown} scenes`); if (Object.keys(r.failed).length) process.exitCode = 1; } catch (e) { console.error(e.message); process.exit(1); }
 } else try { console.log(describeScenes(process.argv[2])); } catch (e) { console.error(e.message); process.exit(1); }

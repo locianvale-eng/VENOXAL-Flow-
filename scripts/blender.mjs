@@ -75,7 +75,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 3)), step: opt('step') ? Number(opt('step')) : undefined, alpha: argv.includes('--alpha'),
     engine: opt('engine'), threads: opt('threads') ? Number(opt('threads')) : 0, frames: opt('frames'), resume: argv.includes('--resume'), keepFrames: argv.includes('--keep-frames') };
   if (opt('keys')) {   // C1: quick look: N evenly spaced frames, low res, one contact sheet PNG
-    const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * i / Math.max(1, k - 1))));
+    const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * (k === 1 ? 0.8 : i / (k - 1)))));
     const t0 = Date.now(), res = argv.includes('--res') ? O.res : (O.res.split('x')[0] > O.res.split('x')[1] ? '480x270' : '270x480');
     const dir = renderBlender(spec, out, { ...O, res, samples: argv.includes('--samples') ? O.samples : 4, frames: fr.join(','), resume: true });
     const ins = fr.flatMap((f) => ['-i', path.join(dir, `f${String(f).padStart(4, '0')}.png`)]);

@@ -371,7 +371,7 @@ function nameTag(ctx: CanvasRenderingContext2D, v: MapView, spec: MapSpec, x: Hi
     const k = lerp(0.85, 1, outBack(p)); ctx.save(); ctx.globalAlpha = a; ctx.translate(at[0], at[1]); ctx.scale(k, k); ctx.font = font(f.size, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 16 * u;
     f.lines.forEach((l, i) => { const yy = (i - (f.lines.length - 1) / 2) * f.lh; ctx.lineWidth = f.size * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.82)'; ctx.strokeText(l, 0, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(l, 0, yy); });
-    let hh = f.h; if (x.h.value) { ctx.font = font(f.size * 0.72, 800, look.display); const yy = f.h / 2 + f.size * 0.42; ctx.lineWidth = f.size * 0.16; ctx.strokeText(x.h.value, 0, yy); ctx.fillStyle = mix(x.color, '#ffffff', 0.25); ctx.fillText(x.h.value, 0, yy); hh += f.size; }
+    let hh = f.h; if (x.h.value) { ctx.font = font(f.size * 0.72, 800, look.display); const yy = f.h / 2 + f.size * 0.42; ctx.lineWidth = f.size * 0.16; ctx.strokeText(x.h.value, 0, yy); ctx.fillStyle = st.title ? look.accent : mix(x.color, '#ffffff', 0.25); ctx.fillText(x.h.value, 0, yy); hh += f.size; }
     ctx.restore(); placed.push({ x: at[0] - f.w / 2, y: at[1] - f.h / 2, w: f.w, h: hh }); return;
   }
   const flag = x.p.kind === 'country' ? flagImage(x.p.a2) : null, m = tagBox(ctx, text, x.h.value, flag, look, u), gap = Math.min(230 * u, (b0[1][1] - b0[0][1]) / 2 + 14 * u), b = spot(v, r, placed, q[0], y, m.w, m.h, gap); if (!b) return; placed.push(b); a *= clearOf(b, moving, u);

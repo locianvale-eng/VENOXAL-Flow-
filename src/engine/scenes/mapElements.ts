@@ -104,7 +104,7 @@ function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: n
 function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
 
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
-  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = show(e, t, 0.3), c = e.color ?? st.hi, size = e.size ?? 1; if (a <= 0) return;
+  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = show(e, t, 0.3), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; if (a <= 0) return;
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
   const put = (text: string, x: number, y: number, s: number, sub?: string) => { env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
   ctx.save(); ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
