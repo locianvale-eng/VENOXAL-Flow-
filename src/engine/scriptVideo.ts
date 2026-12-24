@@ -31,7 +31,7 @@ import {
   type VoiceLine,
 } from './voiceover';
 
-import { chainMaps, expandScene, type Order } from './scenes/presets';
+import { chainMaps, expandScene, syncLabels, type Order } from './scenes/presets';
 import { overlaySpec, sceneClip } from './scenes/sceneClips';
 
 export const SCRIPT_VIDEO_PREFIX = 'clip_sv_';
@@ -293,6 +293,7 @@ export function buildScriptVideo(
     if (scene.scene) {
       const id = `${SCRIPT_VIDEO_PREFIX}scene_${stamp}_${si}`, base = { look: opts.look, captions: opts.captions }, spec = expandScene(scene.scene, r3(dur), base), now = { spec, dur: r3(dur), order: scene.scene, transition: scene.scene.transition }, fly = lastMap ? chainMaps([lastMap, now])[1] : false;
       lastMap = now;
+      syncLabels(spec, lines.flatMap((l) => { const ws = l.text.split(/\s+/).filter(Boolean), all = ws.reduce((a, w) => a + w.length + 1, 0); let at = 0; return ws.map((w) => { const o = { text: w, start: l.start - sceneStart + (l.duration * at) / all }; at += w.length + 1; return o; }); }));
       videoTrack.clips.push(sceneClip(videoTrack.id, id, scene.scene.use, sceneStart, dur, spec, 'video', fly || si === 0 || scene.scene.transition === 'none' ? 'none' : transition, transitionDuration));
       const ov = overlaySpec(scene.scene, opts.look);
       if (ov) overlayTrack.clips.push(sceneClip(overlayTrack.id, `${id}_ov`, 'overlay', sceneStart, dur, ov, 'overlay'));

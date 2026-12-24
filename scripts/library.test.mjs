@@ -152,3 +152,11 @@ test('A6: sketchfab keeps only free licences and asks for the GLB link late; pol
   const t = await sources.polyhaven({ query: 'grass', type: 'texture' }, { f: fake({ 'assets?t=textures': { grass: { name: 'Grass' } }, 'files/grass': { Diffuse: { '2k': { jpg: { url: 'https://x/d.jpg' } } }, nor_gl: { '1k': { jpg: { url: 'https://x/n.jpg' } } } } }) });
   expect(t[0].download_files.map((x) => x.path)).toEqual(['color.jpg', 'normal.jpg']);
 });
+
+test('B7/B8: a 3D model is found by word, and Blender gets its front', async () => {
+  const { blenderForward } = await import('./lib/library.mjs'); const lib = tmp();
+  lib.add({ id: 'an225', type: 'model3d', title: 'Antonov', file: 'media/model3d/a.glb', license: 'cc0', source: 'test', tags: ['plane'], pose: { front: '-z', up: '+y', lengthM: 84, ground: 0, sure: 0.9, kind: 'plane' } }, Buffer.from('x'));
+  lib.add({ id: 'sa', type: 'model3d', title: 'Helicopter', file: 'media/model3d/h.glb', license: 'by-sa', source: 'test', attribution: 'x', tags: ['helicopter'] }, Buffer.from('x'));
+  expect(lib.model('plane').id).toBe('an225'); expect(lib.model('an225').id).toBe('an225'); expect(lib.model('helicopter')).toBeUndefined(); expect(lib.model('train')).toBeUndefined();
+  expect(blenderForward(lib.model('plane').pose)).toBe('+Y'); expect(blenderForward({ front: '+z' })).toBe('-Y');
+});

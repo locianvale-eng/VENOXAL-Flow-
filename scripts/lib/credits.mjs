@@ -12,7 +12,7 @@ export function usedLibraryIds(job, lib) {
   for (const a of job.audio ?? []) { if (a.id) ids.push(a.id); else if (a.file && byFile.has(path.resolve(a.file))) ids.push(byFile.get(path.resolve(a.file))); }
   if (job.project?.music?.library) ids.push(job.project.music.library);
   for (const a of Object.values(job.assets ?? {})) {
-    for (const x of [...(a.spec?.sprites ?? []), ...(a.spec?.models ?? []), ...(a.spec?.objects ?? [])]) if (x.library) ids.push(x.library);
+    for (const x of [...(a.spec?.sprites ?? []), ...(a.spec?.models ?? []), ...(a.spec?.objects ?? []), ...(a.spec?.routes ?? []).map((r) => r.model ?? {})]) if (x.library) ids.push(x.library);
     if (a.src && byFile.has(path.resolve(a.src))) ids.push(byFile.get(path.resolve(a.src)));
     if (a.kind === 'procedural-scene') for (const m of JSON.stringify(a.spec ?? {}).matchAll(/"image":"([^"]+)"/g)) { if (lib.get(m[1])) ids.push(m[1]); else if (byFile.has(path.resolve(m[1]))) ids.push(byFile.get(path.resolve(m[1]))); }
     for (const id of a.credits?.library ?? []) ids.push(id);   // e.g. GLBs inside a Blender scene

@@ -30,6 +30,9 @@ export function classifyLicense(text) {
   return { risk: 'blocked', commercial_ok: false, attribution_required: true };
 }
 
+const tagsOf = (i) => (i.tags ?? []).map((t) => String(t).toLowerCase());
+/** Blender's name for the axis a glTF model looks along (glTF +Z is Blender -Y) */
+export const blenderForward = (pose) => ({ '+z': '-Y', '-z': '+Y', '+x': '+X', '-x': '-X' })[pose?.front] ?? '-Y';
 export class Library {
   constructor(root) {
     this.root = root;
@@ -64,6 +67,13 @@ export class Library {
     return rec;
   }
 
+  /** the 3D model for a word: an id, else a model of that kind ("helicopter"), else a tag or a word of the title. Only free licences without conditions that stop a video */
+  model(word) {
+    const own = this.get(word); if (own?.type === 'model3d') return own;
+    const w = String(word).toLowerCase().trim(), ok = this.items.filter((i) => i.type === 'model3d' && i.risk !== 'blocked' && i.risk !== 'share-alike' && fs.existsSync(this.filePath(i))), kind = { walk: 'person', walker: 'person', soldier: 'soldier' }[w] ?? w;
+    const score = (i) => { const tags = (i.tags ?? []).map((t) => String(t).toLowerCase()), title = String(i.title ?? i.id).toLowerCase(); return (tags.includes(w) || tags.includes(kind) ? 4 : 0) + (i.pose?.kind === kind ? 3 : 0) + (new RegExp(`\\b${w.replace(/[^\w ]/g, '')}\\b`).test(title.replace(/[-_]/g, ' ')) ? 2 : 0); };
+    const best = ok.map((i) => [score(i) + (score(i) && i.pose?.sure > 0.5 ? 0.5 : 0) + (score(i) && tagsOf(i).includes('default') ? 9 : 0), i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || String(a[1].id).localeCompare(b[1].id)); return best[0]?.[1];
+  }
   search(query = '', { type, safe = true } = {}) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return this.items.filter((i) => {

@@ -56,13 +56,14 @@ def square(lon, lat):
 def info(item):
     p = item['properties']
     href = item['assets']['visual']['href'].replace('s3://sentinel-cogs', BUCKET)
+    if not href.startswith(BUCKET): raise ValueError('not in the public bucket')   # some entries point to the paid original
     return {'id': item['id'], 'date': p['datetime'][:10], 'cloud': p.get('eo:cloud_cover', 100), 'empty': p.get('s2:nodata_pixel_percentage', 0), 'snow': p.get('s2:snow_ice_percentage', 0) or 0, 'url': href}
 
 
 def by_stac(sq, years):
     out = get(STAC, {'collections': ['sentinel-2-l2a'], 'limit': 40, 'query': {'grid:code': {'eq': 'MGRS-' + sq}, 'eo:cloud_cover': {'lt': 15}},
                      'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
-    return [info(f) for f in json.loads(out)['features']]
+    return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
 
 
 def by_bucket(sq, years, lat):
@@ -93,7 +94,7 @@ _stac = os.environ.get('VENOXAL_STAC') != '0'
 
 def scenes(root, sq, lat):
     f = os.path.join(root, 's2', 'scenes', sq + '.json')
-    if os.path.exists(f): return json.load(open(f))
+    if os.path.exists(f): return [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
     this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
     global _stac
     try: found = by_stac(sq, years) if _stac else by_bucket(sq, years, lat)
@@ -174,7 +175,9 @@ def tint(a, field, lon, lat):
 
 def needed(root, first, hole, lon, lat):
     """is anything still empty inside this square?"""
-    b = colour(root, first)[1]; x = np.where(lon < b[0] - 180, lon + 360, lon)
+    try: b = colour(root, first)[1]
+    except Exception: return True   # the first picture cannot be read: take the next one
+    x = np.where(lon < b[0] - 180, lon + 360, lon)
     i, j = np.flatnonzero((x > b[0]) & (x < b[2])), np.flatnonzero((lat > b[1]) & (lat < b[3]))
     return len(i) > 0 and len(j) > 0 and hole[j[0]:j[-1] + 1, i[0]:i[-1] + 1].mean() > .002
 

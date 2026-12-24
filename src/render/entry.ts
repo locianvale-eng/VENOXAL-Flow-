@@ -16,6 +16,7 @@ import '@fontsource/noto-sans-devanagari/700.css';
 import { seqFrameReady } from '../engine/mapSprites';
 import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
+import { modelCheck } from './modelCheck';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
@@ -173,4 +174,4 @@ async function frameMix(tA: number, tB: number, w: number) {
   return canvas.toDataURL('image/png');
 }
 
-(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix };
+(window as any).venoxal = { setup, frame, plan, frameBlur, frameMix, modelCheck };

@@ -9,6 +9,8 @@ import { addFlyer, drawBefore, MELT, startOf, type After, type Pose } from '../f
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
+import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
+import { TYPICAL, type ModelPose } from '../modelPose';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
 import { bbox, landPicture, visible } from './baseMap';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
@@ -20,18 +22,19 @@ import { biggestCities as bigCities, shortName, countriesAt, framePoints, loadHd
 
 export type PlaceRef = string | LL;
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
-export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string }
-export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: 'plane' | 'ship' | 'car' | 'train' | 'truck' | 'walk' | 'dot' | 'none'; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
-export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
+export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** second in which the name is spoken: the label waits for it */ said?: number }
+export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
+export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
 export interface MapSpec {
   scene: 'map'; look?: string; style?: string; view?: ViewKind; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
+  /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** another number = other directions, angles and speeds */ seed?: number;
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the scene before: this one goes on from its camera */ after?: After;
 }
-interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
+interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
@@ -59,7 +62,16 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
     const b = seenBox(v); if (!box) { box = b; continue; } const sh: number = Math.round((box[0] - b[0]) / 360) * 360; box = [Math.min(box[0], b[0] + sh), Math.min(box[1], b[1]), Math.max(box[2], b[2] + sh), Math.max(box[3], b[3])];
   }
   if (box) r.hi = await loadHiRelief(box);
+  r.riders = await Promise.all((spec.routes ?? []).map((x) => riderOf(x, x.color ?? style.hi)));
   let m = ready.get(spec); if (!m) ready.set(spec, (m = new Map())); m.set(`${W}x${H}`, r);
+}
+/** the 3D vehicle of a route; null = the flat icon is drawn instead */
+async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
+  const kind = x.vehicle ?? 'plane'; if (kind === 'dot' || kind === 'none') return null;
+  try {
+    if (x.model && typeof x.model === 'object') return await fileVehicle(x.model.url, x.model.pose ?? { front: '+z', up: '+y', lengthM: TYPICAL.other, ground: 0, sure: 0, kind: 'other' }, { clip: x.model.clip });
+    return isVehicle(kind) ? builtInVehicle(kind, color) : null;
+  } catch (e) { console.warn(`3D vehicle not usable (${(e as Error).message}); the icon is drawn instead`); return null; }
 }
 function tryPlace(n: PlaceRef, want: 'area' | 'point', homes: string[]) { return resolvePlace(n, want, homes); }
 
@@ -105,7 +117,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   };
   const last = given[given.length - 1], end = Math.max(duration, last.t), v = mapView(kind, camAt(given, Math.min(end, last.t + 0.01)), W, H, box);
   const valueAreas = Object.entries(spec.values?.data ?? {}).sort((a, b) => sizeOf(places.get(areaKey(b[0], 'area'))!) - sizeOf(places.get(areaKey(a[0], 'area'))!)).map(([n, val]) => { const p = places.get(areaKey(n, 'area'))!; if (!p.feature) throw new Error(`Map values need countries or states, but "${n}" is a ${p.kind}.`); return { f: p.feature, v: val, at: p.lonLat }; });
-  return { style, look, places, keys: given, cam, kind, hi: null, W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)) };
+  return { style, look, places, keys: given, cam, riders: [], kind, hi: null, W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)) };
 }
 
 const sizeOf = (p: Place) => { if (!p.feature) return 0; const b = bbox(p.feature); return (b[2] - b[0]) * (b[3] - b[1]); };
@@ -187,15 +199,18 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const liftH = 26 * u;
   for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
 
-  const placed: Box[] = [];
-  const moving: Box[] = [];
-  for (const rt of spec.routes ?? []) route(ctx, v, r, spec, rt, t, u, st, look, moving);
-  for (const x of his) if (x.h.label !== false) nameTag(ctx, v, x, t, u, look, st, r, placed, liftH);
-  for (const p of spec.pins ?? []) pin(ctx, v, r, spec, p, t, u, st, look, placed, liftH);
+  const placed: Box[] = [], moving: Box[] = [];
+  // where a vehicle starts and stops, names keep their distance
+  (spec.routes ?? []).forEach((x, i) => { if (!r.riders[i]) return; for (const p of x.points) { const q = v.at(Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))!.lonLat); if (q) placed.push({ x: q[0] - 85 * u, y: q[1] - 85 * u, w: 170 * u, h: 150 * u }); } });
+  const onTop: (() => void)[] = [];   // vehicles stand on their stops, never under them
+  for (const rt of spec.routes ?? []) route(ctx, v, r, spec, rt, t, u, st, look, moving, onTop);
+  for (const x of his) if (x.h.label !== false) nameTag(ctx, v, spec, x, t, u, look, st, r, placed, liftH, moving);
+  for (const p of spec.pins ?? []) pin(ctx, v, r, spec, p, t, u, st, look, placed, liftH, moving);
+  for (const f of onTop) f();
   const tags = placed;
   // names on the map
   const labA = smooth((t - 0.5) / 0.6), last = r.keys[r.keys.length - 1].zoom ?? 3, near = c01(1 - Math.abs(v.cam.zoom - last) / 1.2) * labA;
-  if (near > 0) for (const l of r.labelSet) { const q = v.at(l.at); if (q) { const y = q[1] - liftOf(spec, r, l.at, t, liftH), bx = { x: q[0] - l.text.length * 7 * u, y: y - 18 * u, w: l.text.length * 14 * u, h: 36 * u }; if (tags.some((b) => hit(b, bx))) continue; if (spec.labels === 'cities') { ctx.globalAlpha = near; ctx.beginPath(); ctx.arc(q[0], y, 5 * u, 0, 7); ctx.fillStyle = st.label; ctx.fill(); halo(ctx, l.text, q[0], y - 22 * u, 25 * u, look.body, st, near, 700); } else halo(ctx, vals?.showValues ? l.text : l.text, q[0], y, 25 * u, look.body, st, near * 0.92, 700); } }
+  if (near > 0) for (const l of r.labelSet) { const q = v.at(l.at); if (q) { const y = q[1] - liftOf(spec, r, l.at, t, liftH), bx = { x: q[0] - l.text.length * 7 * u, y: y - 18 * u, w: l.text.length * 14 * u, h: 36 * u }; if (tags.some((b) => hit(b, bx)) || moving.some((b) => hit(b, bx))) continue; if (spec.labels === 'cities') { ctx.globalAlpha = near; ctx.beginPath(); ctx.arc(q[0], y, 5 * u, 0, 7); ctx.fillStyle = st.label; ctx.fill(); halo(ctx, l.text, q[0], y - 22 * u, 25 * u, look.body, st, near, 700); } else halo(ctx, vals?.showValues ? l.text : l.text, q[0], y, 25 * u, look.body, st, near * 0.92, 700); } }
   if (vals && scale && vals.showValues) { const taken: Box[] = []; for (const x of r.valueAreas) { const q = v.at(x.at); if (!q) continue; const bx = { x: q[0] - 42 * u, y: q[1] - 17 * u, w: 84 * u, h: 34 * u }; if (taken.some((b) => hit(b, bx))) continue; taken.push(bx); halo(ctx, num(x.v, { unit: vals.unit, prefix: vals.prefix, short: true, decimals: scale.dec }), q[0], q[1] + (spec.labels && spec.labels !== 'none' ? 28 * u : 0), 26 * u, look.body, st, near, 800); } }
 
   if (vals && scale) legend(ctx, r, vals, scale, u, look, st, smooth((t - 0.2) / 0.6));
@@ -271,33 +286,38 @@ function drawTag(ctx: CanvasRenderingContext2D, b: Box, text: string, sub: strin
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(m.s, 800, look.display); ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.fillText(text, x, b.y + (sub ? b.h * 0.36 : b.h * 0.53));
   if (sub) { ctx.font = font(m.s2, 600, look.body); ctx.fillStyle = st.dark ? 'rgba(255,255,255,0.78)' : 'rgba(23,33,44,0.75)'; ctx.fillText(sub, x, b.y + b.h * 0.72); }
 }
-/** first free spot near (x, y) that stays in the picture */
-function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: number, h: number, gap: number): Box {
+/** names come with the spoken word and go again after a moment */
+function labelAlpha(spec: MapSpec, t: number, from: number, said?: number): number { const s = Math.max(from, (said ?? from) - 0.05), hold = spec.labelHold ?? 2; return t < s ? 0 : c01((t - s) / 0.35) * (hold > 0 ? 1 - smooth((t - s - hold) / 0.35) : 1); }
+/** 1 = far from everything that moves, 0 = touched by it */
+function clearOf(b: Box, moving: Box[], u: number): number { let a = 1; for (const m of moving) { const dx = Math.max(m.x - b.x - b.w, b.x - m.x - m.w, 0), dy = Math.max(m.y - b.y - b.h, b.y - m.y - m.h, 0); a = Math.min(a, smooth(Math.hypot(dx, dy) / (26 * u))); } return a; }
+/** first free spot near (x, y) that stays in the picture; null = no room, better no name than one over something else */
+function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: number, h: number, gap: number): Box | null {
   const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: r.box.y + r.box.h + 40 }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
-  const tries: [number, number][] = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2]];
+  const tries: [number, number][] = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [1, -2], [-1, -2], [1, 2], [-1, 2], [1.6, 0], [-1.6, 0], [0, -3], [0, 3], [0, -4], [0, 4]];
   for (const [i, j] of tries) { const b = mk(x + i * (w / 2 + gap), y + j * (h / 2 + gap)); if (!placed.some((p) => hit(p, b))) return b; }
-  return mk(x, y - h / 2 - gap);
+  return null;
 }
-function nameTag(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, t: number, u: number, look: Look, st: MapStyle, r: Ready, placed: Box[], liftH: number) {
+function nameTag(ctx: CanvasRenderingContext2D, v: MapView, spec: MapSpec, x: Hi, t: number, u: number, look: Look, st: MapStyle, r: Ready, placed: Box[], liftH: number, moving: Box[]) {
   const q = v.at(x.p.lonLat); if (!q || q[0] < -50 || q[0] > v.W + 50 || q[1] < 0 || q[1] > v.H) return;
-  const p = c01((t - (x.h.t ?? 0) - 0.35) / 0.45), a = Math.min(p, x.a); if (a <= 0) return;
+  const from = (x.h.t ?? 0) + 0.35, p = c01((t - Math.max(from, (x.h.said ?? from) - 0.05)) / 0.45); let a = Math.min(labelAlpha(spec, t, from, x.h.said), x.a); if (a <= 0) return;
   const text = typeof x.h.label === 'string' ? x.h.label : x.p.name, b0 = v.path(null).bounds(x.f as never), aw = b0[1][0] - b0[0][0], y = q[1] - (x.look === 'lift' ? liftH : 0);
   // big areas carry their name inside, small ones get a tag beside them
   const pins = r.pinAt.map((l) => v.at(l)).filter((q2): q2 is [number, number] => !!q2).map((q2) => ({ x: q2[0] - 40 * u, y: q2[1] - 95 * u, w: 80 * u, h: 110 * u }));
   const f = fitText(ctx, text.toUpperCase(), { w: Math.min(aw * 0.62, v.W * 0.7), h: 160 * u, max: 62 * u, min: 10 * u, family: look.display, maxLines: 2 });
   if (f.size > 33 * u && x.look !== 'flag') {
-    const nh = f.h + (x.h.value ? f.size : 0), at = [[0, 0], [0, 1.1], [0, -1.1], [-0.6, 0], [0.6, 0], [0, 2], [0, -2], [-0.7, 1.2], [0.7, 1.2]].map(([i, j]) => [q[0] + i * f.w, y + j * nh]).find(([X, Y]) => X - f.w / 2 > 0 && X + f.w / 2 < v.W && !pins.some((b) => hit(b, { x: X - f.w / 2, y: Y - f.h / 2, w: f.w, h: nh }))) ?? [q[0], y];
+    const nh = f.h + (x.h.value ? f.size : 0), at = [[0, 0], [0, 1.1], [0, -1.1], [-0.6, 0], [0.6, 0], [0, 2], [0, -2], [-0.7, 1.2], [0.7, 1.2]].map(([i, j]) => [q[0] + i * f.w, y + j * nh]).find(([X, Y]) => X - f.w / 2 > 0 && X + f.w / 2 < v.W && ![...pins, ...placed].some((b) => hit(b, { x: X - f.w / 2, y: Y - f.h / 2, w: f.w, h: nh }))); if (!at) return;
+    a *= clearOf({ x: at[0] - f.w / 2, y: at[1] - f.h / 2, w: f.w, h: nh }, moving, u);
     const k = lerp(0.85, 1, outBack(p)); ctx.save(); ctx.globalAlpha = a; ctx.translate(at[0], at[1]); ctx.scale(k, k); ctx.font = font(f.size, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 16 * u;
     f.lines.forEach((l, i) => { const yy = (i - (f.lines.length - 1) / 2) * f.lh; ctx.lineWidth = f.size * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.82)'; ctx.strokeText(l, 0, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(l, 0, yy); });
     let hh = f.h; if (x.h.value) { ctx.font = font(f.size * 0.72, 800, look.display); const yy = f.h / 2 + f.size * 0.42; ctx.lineWidth = f.size * 0.16; ctx.strokeText(x.h.value, 0, yy); ctx.fillStyle = mix(x.color, '#ffffff', 0.25); ctx.fillText(x.h.value, 0, yy); hh += f.size; }
     ctx.restore(); placed.push({ x: at[0] - f.w / 2, y: at[1] - f.h / 2, w: f.w, h: hh }); return;
   }
-  const flag = x.p.kind === 'country' ? flagImage(x.p.a2) : null, m = tagBox(ctx, text, x.h.value, flag, look, u), gap = Math.min(230 * u, (b0[1][1] - b0[0][1]) / 2 + 14 * u), b = spot(v, r, placed, q[0], y, m.w, m.h, gap); placed.push(b);
+  const flag = x.p.kind === 'country' ? flagImage(x.p.a2) : null, m = tagBox(ctx, text, x.h.value, flag, look, u), gap = Math.min(230 * u, (b0[1][1] - b0[0][1]) / 2 + 14 * u), b = spot(v, r, placed, q[0], y, m.w, m.h, gap); if (!b) return; placed.push(b); a *= clearOf(b, moving, u);
   ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(p)) * 20 * u); drawTag(ctx, b, text, x.h.value, flag, look, st, u, x.color, 1, m); ctx.restore();
 }
 
-function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, p: MapPin, t: number, u: number, st: MapStyle, look: Look, placed: Box[], liftH: number) {
+function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, p: MapPin, t: number, u: number, st: MapStyle, look: Look, placed: Box[], liftH: number, moving: Box[]) {
   const t0 = t - (p.t ?? 0.4); if (t0 <= 0) return; const pl = typeof p.at === 'string' ? r.places.get(areaKey(p.at, 'point'))! : null, ll = pl?.lonLat ?? (p.at as LL), q = v.at(ll); if (!q) return;
   const out = p.until !== undefined ? 1 - smooth((t - p.until) / 0.4) : 1; if (out <= 0) return;
   const x = q[0], y = q[1] - liftOf(spec, r, ll, t, liftH), c = p.color ?? st.hi, style = p.style ?? 'pin', drop = outBack(t0 / 0.55, 1.2); let top = 0;
@@ -316,12 +336,12 @@ function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec,
   }
   ctx.restore();
   const label = p.label === false ? '' : typeof p.label === 'string' ? p.label : pl?.name ?? ''; if (!label) return;
-  const a = c01((t0 - 0.35) / 0.35) * out; if (a <= 0) return; const m = tagBox(ctx, label, p.sub, null, look, u, 0.94);
-  placed.push({ x: x - 20 * u, y: y - top, w: 40 * u, h: top }); const b = spot(v, r, placed, x, y - top / 2, m.w, m.h, top / 2 + 10 * u); placed.push(b);
+  let a = labelAlpha(spec, t, (p.t ?? 0.4) + 0.35, p.said) * out; if (a <= 0 || x < 0 || x > v.W || y < 0 || y > r.box.y + r.box.h + 60 * u) return; const m = tagBox(ctx, label, p.sub, null, look, u, 0.94);
+  placed.push({ x: x - 20 * u, y: y - top, w: 40 * u, h: top }); const b = spot(v, r, placed, x, y - top / 2, m.w, m.h, top / 2 + 10 * u); if (!b) return; placed.push(b); a *= clearOf(b, moving, u);
   ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(a)) * 14 * u); drawTag(ctx, b, label, p.sub, null, look, st, u, c, 0.94, m); ctx.restore();
 }
 
-function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, rt: MapRoute, t: number, u: number, st: MapStyle, look: Look, placed: Box[]) {
+function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, rt: MapRoute, t: number, u: number, st: MapStyle, look: Look, placed: Box[], onTop: (() => void)[]) {
   const t0 = rt.t ?? 0.6, dur = rt.dur ?? 2.6, k = smooth((t - t0) / dur); if (t < t0 - 0.3) return;
   const pts = rt.points.map((p) => (Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))!.lonLat)), c = rt.color ?? st.hi, vehicle = rt.vehicle ?? 'plane', N = 72;
   const arc = (rt.line ?? (vehicle === 'plane' ? 'arc' : 'straight')) === 'arc';
@@ -340,9 +360,37 @@ function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpe
   }
   if (rt.stops !== false) pts.forEach((p, i) => { const q = v.at(p), on = k >= i / (pts.length - 1) - 1e-3; if (!q) return; ctx.beginPath(); ctx.arc(q[0], q[1], (on ? 13 : 9) * u, 0, 7); ctx.fillStyle = on ? c : '#fff'; ctx.fill(); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); });
   const n = k * (S.length - 1), i = Math.min(S.length - 2, Math.floor(n)), a = S[i].p, b = S[i + 1].p;
-  if (a && b && vehicle !== 'none') { const x = lerp(a[0], b[0], n - i), y = lerp(a[1], b[1], n - i), i0 = S[Math.max(0, i - 2)].p ?? a, i1 = S[Math.min(S.length - 1, i + 3)].p ?? b; vehicleIcon(ctx, vehicle, x, y, Math.atan2(i1[1] - i0[1], i1[0] - i0[0]), u, c); placed.push({ x: x - 44 * u, y: y - 44 * u, w: 88 * u, h: 88 * u }); }
+  if (a && b && vehicle !== 'none') {
+    const mix2 = (key: 'g' | 'p', m: number): [number, number] | null => { const j = Math.max(0, Math.min(S.length - 2, Math.floor(m))), A = S[j][key], B = S[j + 1][key], f = c01(m - j); return A && B ? [lerp(A[0], B[0], f), lerp(A[1], B[1], f)] : null; };
+    const [x, y] = mix2('p', n)!, i0 = mix2('p', n - 2) ?? a, i1 = mix2('p', n + 3) ?? b, rider = r.riders[(spec.routes ?? []).indexOf(rt)];
+    if (!rider) { vehicleIcon(ctx, vehicle, x, y, Math.atan2(i1[1] - i0[1], i1[0] - i0[0]), u, c); placed.push({ x: x - 44 * u, y: y - 44 * u, w: 88 * u, h: 88 * u }); }
+    else {
+      const air = ['plane', 'fighter', 'helicopter', 'rocket'].includes(vehicle), tall = ['walk', 'soldier', 'camel'].includes(vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(air ? 32 : tall ? 58 : 44, Math.min(74, deg)), ct = Math.max(0.35, v.kind === 'flat' ? v.cosP : 0.9);
+      // grows out of its start, stands still a little smaller at the end
+      const size = ({ ship: 215, train: 230, truck: 170, plane: 200, car: 130, walk: 150, soldier: 150, camel: 150, helicopter: 250 } as Record<string, number>)[vehicle] ?? 180, px = size * u * (rt.size ?? 1) * lerp(0.55, 1, outCubic((t - t0 + 0.3) / 0.5));
+      const dirAt = (m: number): number | null => { const p0 = mix2('p', m - 2), p1 = mix2('p', m + 2); return p0 && p1 && Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.01 ? Math.atan2((p1[1] - p0[1]) / ct, p1[0] - p0[0]) : null; };
+      const d = dirAt(n) ?? 0, e0 = dirAt(n - 5) ?? d, e1 = dirAt(n + 5) ?? d, turn = Math.atan2(Math.sin(e1 - e0), Math.cos(e1 - e0)), bank = air ? Math.max(-0.6, Math.min(0.6, turn * 1.6)) : 0, dir: [number, number] = [Math.cos(d), Math.sin(d)];
+      const shot = () => vehiclePicture(rider, { dir, tilt, bank, t: Math.max(0, t - t0), size: px }), pic = shot(), w = px * SPAN, foot = rider.mid * Math.sin((tilt * Math.PI) / 180) * px, g = mix2('g', n) ?? [x, y];
+      if (vehicle === 'ship' || vehicle === 'boat') wake(ctx, (m) => mix2('g', m), n, px, k, u);
+      // shadow: the same shape, dark and soft, on the ground below
+      const q = 96, sh = poolC('sm-shadow', q, q); sh.drawImage(pic, 0, 0, q, q); sh.globalCompositeOperation = 'source-in'; sh.fillStyle = '#000'; sh.fillRect(0, 0, q, q); sh.globalCompositeOperation = 'source-over';
+      const sw = w * (air ? 0.86 : 1.02), sx = (air ? g[0] + 16 * u : x + 6 * u) - sw / 2, sy = (air ? g[1] + 22 * u : y - foot * 0.55 + 5 * u) - (sw * (air ? 1 : 0.94)) / 2; ctx.save(); ctx.globalAlpha *= air ? 0.34 : 0.4; ctx.imageSmoothingEnabled = true; ctx.drawImage(sh.canvas, sx, sy, sw, sw * (air ? 1 : 0.94)); ctx.restore();
+      const al = ctx.globalAlpha; onTop.push(() => { ctx.save(); ctx.globalAlpha *= al; ctx.drawImage((spec.routes ?? []).length > 1 ? shot() : pic, x - w / 2, y - (air ? 0 : foot) - w / 2, w, w); ctx.restore(); }); const bw = px * 0.92, bh = px * (tall ? 1 : 0.8); placed.push({ x: x - bw / 2, y: y - (air ? 0 : foot) - bh / 2, w: bw, h: bh });
+    }
+  }
   ctx.restore();
-  if (rt.label) { const m = S[Math.floor(S.length / 2)].p, la = smooth((k - 0.5) / 0.25); if (m && la > 0) { const tb = tagBox(ctx, rt.label, undefined, null, look, u, 0.9), bx = spot(v, r, placed, m[0], m[1], tb.w, tb.h, 34 * u); placed.push(bx); ctx.save(); ctx.globalAlpha = la; drawTag(ctx, bx, rt.label, undefined, null, look, st, u, c, 0.9, tb); ctx.restore(); } }
+  if (rt.label) { const m = S[Math.floor(S.length / 2)].p, la = labelAlpha(spec, t, t0 + dur * 0.56, rt.said); if (m && la > 0) { const tb = tagBox(ctx, rt.label, undefined, null, look, u, 0.9), bx = spot(v, r, placed, m[0], m[1], tb.w, tb.h, 34 * u); if (!bx) return; placed.push(bx); ctx.save(); ctx.globalAlpha = la * clearOf(bx, placed.filter((q) => q !== bx), u); drawTag(ctx, bx, rt.label, undefined, null, look, st, u, c, 0.9, tb); ctx.restore(); } }
+}
+
+/** foam behind a ship: two widening lines and a bright strip, along the way it came */
+function wake(ctx: CanvasRenderingContext2D, at: (m: number) => [number, number] | null, n: number, px: number, k: number, u: number) {
+  const pts: [number, number][] = []; let left = px * 2.1, prev = at(n); if (!prev || k <= 0) return; pts.push(prev);
+  for (let m = n - 0.25; m > 0 && left > 0; m -= 0.25) { const q = at(m); if (!q) break; left -= Math.hypot(q[0] - prev[0], q[1] - prev[1]); pts.push(q); prev = q; }
+  if (pts.length < 3) return; let run = 0; const L = [] as { x: number; y: number; nx: number; ny: number; d: number }[];
+  for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 2)], b = pts[Math.min(pts.length - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; if (i) run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push({ x: pts[i][0], y: pts[i][1], nx: -(b[1] - a[1]) / l, ny: (b[0] - a[0]) / l, d: run }); }
+  const max = px * 2.1, gone = 1 - smooth((k - 0.93) / 0.07) * 0.8; ctx.save(); ctx.lineCap = 'round'; ctx.shadowBlur = 0;
+  for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], f = (1 - b.d / max) * gone; if (f <= 0) break; for (const s of [-1, 1]) { const wa = s * (px * 0.05 + a.d * 0.17), wb = s * (px * 0.05 + b.d * 0.17); ctx.beginPath(); ctx.moveTo(a.x + a.nx * wa, a.y + a.ny * wa); ctx.lineTo(b.x + b.nx * wb, b.y + b.ny * wb); ctx.strokeStyle = `rgba(255,255,255,${0.6 * f})`; ctx.lineWidth = (2 + 5 * f) * u; ctx.stroke(); } ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = `rgba(225,242,250,${0.34 * f})`; ctx.lineWidth = px * (0.09 + (0.1 * b.d) / max); ctx.lineCap = 'butt'; ctx.stroke(); }
+  ctx.restore();
 }
 
 export function vehicleIcon(ctx: CanvasRenderingContext2D, kind: NonNullable<MapRoute['vehicle']>, x: number, y: number, ang: number, u: number, c: string) {

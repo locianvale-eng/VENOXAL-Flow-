@@ -50,6 +50,34 @@ function cardVideoFrames(file, fps) {
 }
 
 /** opts.scale: 1 = full export size, 0.25 = quick preview. */
+/** the hidden browser with the render page; `files` are served as /__files/<index>.<ext> */
+export async function openPage(files = []) {
+  ensureBuilt();
+  const server = http.createServer((req, res) => {
+    const u = decodeURIComponent(req.url.split('?')[0]);
+    const m = u.match(/^\/__files\/(\d+)/) || (u.startsWith('/__tiles/') && !u.includes('..') ? [u, 'tile'] : null);
+    const f = m ? (m[1] === 'tile' ? path.join(root, 'library/tiles', u.slice(9)) : files[Number(m[1])]) : path.join(root, 'dist', u === '/' ? 'index.html' : u);
+    if (!f || (!m && !f.startsWith(path.join(root, 'dist'))) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    const size = fs.statSync(f).size, ct = mime[path.extname(f)] ?? 'application/octet-stream';
+    const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+    if (range) {
+      const s = Number(range[1] || 0), e = range[2] ? Number(range[2]) : size - 1;
+      res.writeHead(206, { 'Content-Type': ct, 'Content-Range': `bytes ${s}-${e}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e - s + 1 });
+      return fs.createReadStream(f, { start: s, end: e }).pipe(res);
+    }
+    res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+    fs.createReadStream(f).pipe(res);
+  }).listen(0);
+
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
+  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
+  await page.waitForFunction('window.venoxal');
+  return { server, browser, page, pageErrors, close: async () => { await browser.close(); server.close(); } };
+}
+
 export async function openJob(jobIn, { scale = 1 } = {}) {
   const job = JSON.parse(JSON.stringify(jobIn));
   resolveJobAssets(job, new Library(path.join(root, 'library')));
@@ -90,7 +118,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         }
         return { ...r2, src: serve(src) };
       });
-      if (a.spec.models?.length) spec2.models = a.spec.models.map((md) => { const { library, file, url, ...r2 } = md; return { ...r2, url: serve(library ? libFile(library) : (file ?? url)) }; });
+      if (a.spec.models?.length) spec2.models = a.spec.models.map((md) => { const { library, file, url, ...r2 } = md, pose = library && lib.get(library)?.pose; return { ...(pose ? { front: pose.front } : {}), ...r2, url: serve(library ? libFile(library) : (file ?? url)) }; });
       rest.spec = spec2;
     }
     if (a.kind === 'procedural-3d' && a.spec?.objects?.some((o) => o.library || (o.url && !/^https?:|^data:|^\/__/.test(o.url)))) {   // GLB files -> served URLs
@@ -123,6 +151,10 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         files.push(f); return [k, `/__files/${files.length - 1}${path.extname(f)}`];
       })) : x;
       rest.spec = walk(a.spec);
+      if (rest.spec?.routes) rest.spec.routes = rest.spec.routes.map((r) => { // 3D vehicles
+        const m = r.model; if (!m || typeof m !== 'object' || m.url) return r; const it = m.library ? lib.get(m.library) : null, f = it ? lib.filePath(it) : m.file; if (!f || !fs.existsSync(f)) throw new Error(`3D model missing: ${m.library ?? m.file}`);
+        files.push(path.resolve(f)); return { ...r, model: { url: `/__files/${files.length - 1}${path.extname(f)}`, pose: m.pose ?? it?.pose, clip: m.clip } };
+      });
     }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
@@ -130,28 +162,10 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
       else { files.push(path.resolve(src)); assets[id].objectUrl = `/__files/${files.length - 1}${path.extname(src)}`; }
     }
   }
-  const server = http.createServer((req, res) => {
-    const u = decodeURIComponent(req.url.split('?')[0]);
-    const m = u.match(/^\/__files\/(\d+)/) || (u.startsWith('/__tiles/') && !u.includes('..') ? [u, 'tile'] : null);
-    const f = m ? (m[1] === 'tile' ? path.join(root, 'library/tiles', u.slice(9)) : files[Number(m[1])]) : path.join(root, 'dist', u === '/' ? 'index.html' : u);
-    if (!f || (!m && !f.startsWith(path.join(root, 'dist'))) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
-    const size = fs.statSync(f).size, ct = mime[path.extname(f)] ?? 'application/octet-stream';
-    const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
-    if (range) {
-      const s = Number(range[1] || 0), e = range[2] ? Number(range[2]) : size - 1;
-      res.writeHead(206, { 'Content-Type': ct, 'Content-Range': `bytes ${s}-${e}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': e - s + 1 });
-      return fs.createReadStream(f, { start: s, end: e }).pipe(res);
-    }
-    res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
-    fs.createReadStream(f).pipe(res);
-  }).listen(0);
-
-  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage();
-  const pageErrors = [];
-  page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
-  await page.waitForFunction('window.venoxal');
+  // a flight goes on from the scene before: use that scene's spec with its files already served
+  const bare = (x) => { if (!x) return ''; const { after, ...r } = x; return JSON.stringify(r); }, made = new Map(Object.entries(job.assets ?? {}).filter(([, a]) => a.spec).map(([id, a]) => [bare(a.spec), assets[id].spec]));
+  for (const a of Object.values(assets)) { const before = a.spec?.after?.spec, hit = before && made.get(bare(before)); if (hit) { const { after, ...r } = hit; a.spec.after = { ...a.spec.after, spec: { ...r, after: before.after } }; } }
+  const { server, browser, page, pageErrors } = await openPage(files);
   const jobArg = { job: { project: job.project, assets }, scale };
   const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
   if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);

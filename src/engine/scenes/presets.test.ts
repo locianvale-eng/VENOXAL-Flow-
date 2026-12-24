@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
+import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
 
 test('every scene in the catalogue has an example that works', () => {
   for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; assert.equal(checkOrder(o) || '', '', use); const spec = expandScene(o, 5) as { scene: string }; assert.ok(spec.scene, use); for (const s of sceneSounds(spec, 5)) assert.ok(s.t >= 0 && s.t < 5, use); }
@@ -23,4 +23,9 @@ test('B5: map after map is one flight, a text or an own transition stops it', ()
   assert.deepEqual(chainMaps(l), [false, true, true, false, false, false]);
   assert.equal(l[1].spec.after.dur, 4); assert.equal(l[2].spec.after.spec.after.spec, null); assert.equal(l[2].spec.view, 'flat'); assert.equal(l[4].spec.after, undefined);
   const s = buildRecipe('country', RECIPES.country.example).scenes, i = s.findIndex((x, k) => k > 0 && x.use.startsWith('map') && s[k - 1].use.startsWith('map')); if (i > 0) assert.equal(s[i].transition, undefined);
+});
+
+test('B6: a name on the map waits for its spoken word', () => {
+  const spec: any = expandScene({ use: 'map.route', from: 'Mumbai', to: 'Dubai' }, 5); syncLabels(spec, 'A plane from Mumbai flies to Dubai now'.split(' ').map((text, i) => ({ text, start: i * 0.4 })));
+  const said = Object.fromEntries((spec.pins ?? []).map((p: any) => [p.label && p.label !== true ? p.label : p.at, p.said])); assert.equal(said.Mumbai, 1.2); assert.equal(said.Dubai, 2.4);
 });

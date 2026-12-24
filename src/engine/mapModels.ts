@@ -24,6 +24,7 @@ export interface MapModel {
   sizeM?: number; scale?: number;
   /** compass heading, degrees clockwise from north (fixed models, or an offset added to the travel direction) */
   heading?: number;
+  /** axis of the file the model looks along (default '+z'; library models know it) */ front?: string;
   /** metres above the ground */
   heightM?: number;
   /** animation clip name or index (default 0); animSpeed = clip seconds per scene second; loop (default true) */
@@ -109,7 +110,7 @@ export function renderModels(v: View, models: MapModel[], t: number, resolve: (p
     const unit = (m.sizeM ? m.sizeM / L.size : (m.scale ?? 1)) / mpp;   // model units -> world px
     const popD = m.pop ?? 0.4, pop = popD > 0 ? Math.max(0.001, backOut((t - t0) / popD)) : 1;
     const out = end === Infinity ? 1 : smooth((end + 0.01 - t) / 0.3);
-    const hd = (m.heading ?? 0) + (dirDeg ?? 0);
+    const hd = (m.heading ?? 0) + (dirDeg ?? 0) + ({ '-z': 180, '+x': 90, '-x': -90 }[m.front ?? ''] ?? 0);
     L.holder.position.set(dx, ((m.heightM ?? 0) / mpp), dz);
     L.holder.rotation.y = Math.PI - (hd * Math.PI) / 180;      // model forward = +Z; compass heading is clockwise from north (-Z)
     L.holder.scale.setScalar(unit * pop * Math.max(0.001, out));
