@@ -97,16 +97,58 @@ test('import-zip records licence + credit, skips NC and unlisted files', async (
   const { spawnSync } = await import('node:child_process');
   spawnSync('python3', ['-I', '-c', 'import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],"w"); [z.write(os.path.join(sys.argv[2],f),"assets/"+f) for f in sys.argv[3:]]; z.close()', zip, d, 'ship.glb', 'wave.ogg', 'chirp.opus', 'tex.webp']);
   const lib = tmp();
-  const r = importZip(lib, zip, {
+  const r = await importZip(lib, zip, {
     'ship.glb': { name: 'Ship', author: 'A. Maker', license: 'CC-BY-4.0', url: 'https://example.org/ship', credit: '"Ship" by A. Maker (CC BY 4.0)' },
     'wave.ogg': { name: 'Wave', author: 'B', license: 'CC0' },
     'chirp.opus': { name: 'Chirp', author: 'C', license: 'CC-BY-NC-4.0' },
   }, { prefix: 'p' });
-  expect(r.added.map((a) => a.id).sort()).toEqual(['p-music-wave', 'p-ship']);
+  expect(r.added.map((a) => a.id).sort()).toEqual(['p-sfx-wave', 'p-ship']);
   expect(r.skipped.length).toBe(2);
   expect(lib.get('p-ship').type).toBe('model3d');
   const job = { assets: { s: { id: 's', kind: 'video', src: '/x.mp4', credits: { library: ['p-ship'], eox: true } } } };
   const { lines } = jobCredits(job, lib);
   expect(lines).toContain('"Ship" by A. Maker (CC BY 4.0)');
   expect(lines.some((l) => l.includes('EOX'))).toBe(true);
+});
+
+test('A6: licence names of Sketchfab and Creative Commons links; NC and ND stay blocked', () => {
+  const risk = (l) => classifyLicense(l).risk;
+  for (const l of ['CC Attribution', 'Creative Commons Attribution 4.0 International', 'https://creativecommons.org/licenses/by/4.0/', 'CC BY 3.0', 'Attribution']) expect([l, risk(l)]).toEqual([l, 'attribution']);
+  for (const l of ['CC0 Public Domain', 'CC0', 'Creative Commons 0', 'http://creativecommons.org/publicdomain/zero/1.0/', 'Public Domain', 'https://creativecommons.org/publicdomain/mark/1.0/']) expect([l, risk(l)]).toEqual([l, 'none']);
+  for (const l of ['CC Attribution-ShareAlike', 'https://creativecommons.org/licenses/by-sa/3.0/']) expect([l, risk(l)]).toEqual([l, 'share-alike']);
+  for (const l of ['CC Attribution-NonCommercial', 'CC Attribution-NonCommercial-ShareAlike', 'CC Attribution-NoDerivs', 'CC Attribution-NonCommercial-NoDerivs', 'CC BY Non Commercial', 'https://creativecommons.org/licenses/by-nc/4.0/', 'https://creativecommons.org/licenses/by-nd/4.0', 'Free Standard', 'Editorial', '', undefined, 'attribution, personal use only', 'not public domain']) expect([l, risk(l)]).toEqual([l, 'blocked']);
+});
+
+test('A6: a folder of parts with a separate licence list, other extensions, LICENSES.md, long sounds', async () => {
+  const { importZip, parseLicensesMd } = await import('./lib/importZip.mjs');
+  const { spawnSync } = await import('node:child_process');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'parts-')), src = path.join(d, 'src'), pack = path.join(d, 'pack');
+  for (const x of ['sfx', 'sounds', 'calm']) fs.mkdirSync(path.join(src, x), { recursive: true }); fs.mkdirSync(pack);
+  const tone = (f, s) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=duration=${s}`, f]);
+  tone(path.join(src, 'sfx/whoosh_0.ogg'), 1); tone(path.join(src, 'sounds/wind_long.ogg'), 8); tone(path.join(src, 'calm/song.ogg'), 8); tone(path.join(src, 'sounds/listed.ogg'), 1);
+  fs.writeFileSync(path.join(src, 'cube.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  const zip = (n, files) => spawnSync('python3', ['-I', '-c', 'import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],"w"); [z.write(os.path.join(sys.argv[2],f),f) for f in sys.argv[3:]]; z.close()', path.join(pack, n), src, ...files]);
+  zip('part1.zip', ['sfx/whoosh_0.ogg', 'sounds/wind_long.ogg']); zip('part2.zip', ['calm/song.ogg', 'sounds/listed.ogg', 'cube.obj']);
+  fs.writeFileSync(path.join(pack, 'pack_licenses.json'), JSON.stringify({ 'whoosh_0.wav': { license: 'CC0', author: 'A' }, 'wind_long.wav': { license: 'CC0 Public Domain' }, 'song.ogg': { license: 'CC0', mood: 'calm' }, 'cube.obj': { license: 'CC Attribution', author: 'C' } }));
+  fs.writeFileSync(path.join(pack, 'LICENSES.md'), '# Licences\n\n| File | Title | Author | License | URL |\n|---|---|---|---|---|\n| `listed.ogg` | Listed | Dee | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://example.org/l |\n');
+  const lib = tmp(), r = await importZip(lib, pack);
+  const by = Object.fromEntries(r.added.map((a) => [a.id, a.tags]));
+  expect(by['sfx-whoosh-0']).toContain('sfx');
+  expect(by['sfx-wind-long']).toEqual(expect.arrayContaining(['sfx', 'ambience']));
+  expect(by['music-song']).toEqual(expect.arrayContaining(['music', 'calm']));
+  expect(lib.get('sfx-listed')).toMatchObject({ creator: 'Dee', source_url: 'https://example.org/l', attribution: '"Listed" by Dee (CC BY 4.0) https://example.org/l' });
+  if (lib.get('cube')) { expect(lib.get('cube').file).toBe('media/model3d/cube.glb'); expect(fs.readFileSync(lib.filePath(lib.get('cube'))).subarray(0, 4).toString()).toBe('glTF'); }
+  else expect(r.skipped.join()).toMatch(/need Blender/);
+  expect(parseLicensesMd('- `hit.wav`: "Hit" by Eve (CC-BY-NC 4.0) https://x.y/z')['hit.wav']).toMatchObject({ license: 'CC-BY-NC 4.0', author: 'Eve' });
+}, 120000);
+
+test('A6: sketchfab keeps only free licences and asks for the GLB link late; polyhaven HDRI and textures', async () => {
+  const env = { SKETCHFAB_API_KEY: 'k' }, m = (uid, label) => ({ uid, name: uid, viewerUrl: `https://sketchfab.com/${uid}`, license: { label }, user: { displayName: 'Z' }, tags: [] });
+  const r = await sources.sketchfab({ query: 'plane' }, { env, f: fake({ '/v3/search': { results: [m('a', 'CC Attribution'), m('b', 'CC Attribution-NonCommercial'), m('c', 'CC0 Public Domain')] }, '/v3/models/a/download': { glb: { url: 'https://x/a.glb' } } }) });
+  expect(r.map((x) => [x.id, x.license])).toEqual([['sketchfab-a', 'by'], ['sketchfab-c', 'cc0']]);
+  expect(await r[0].resolve_download()).toBe('https://x/a.glb');
+  const h = await sources.polyhaven({ query: 'sky', type: 'hdri' }, { f: fake({ 'assets?t=hdris': { sky1: { name: 'Sky' } }, 'files/sky1': { hdri: { '2k': { hdr: { url: 'https://x/s.hdr' } } } } }) });
+  expect(h[0]).toMatchObject({ type: 'hdri', download_url: 'https://x/s.hdr' });
+  const t = await sources.polyhaven({ query: 'grass', type: 'texture' }, { f: fake({ 'assets?t=textures': { grass: { name: 'Grass' } }, 'files/grass': { Diffuse: { '2k': { jpg: { url: 'https://x/d.jpg' } } }, nor_gl: { '1k': { jpg: { url: 'https://x/n.jpg' } } } } }) });
+  expect(t[0].download_files.map((x) => x.path)).toEqual(['color.jpg', 'normal.jpg']);
 });

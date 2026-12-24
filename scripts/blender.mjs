@@ -5,6 +5,7 @@
 // Slow on CPU (about 11-24 s/frame at 540x960, 4-8 samples + OIDN, 2 cores): use the in-app "3d" type for drafts, Blender for the final hero shot.
 import fs from 'node:fs';
 import os from 'node:os';
+import { blenderSpecProblems } from './lib/speccheck.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,9 +19,11 @@ export function blenderPython() {
   throw new Error('bpy not found. Install: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or set BLENDER_PYTHON)');
 }
 export function renderBlender(specFile, outFile, o = {}) {
-  const py = blenderPython(), fps = o.fps ?? 30;
+  const fps = o.fps ?? 30;
   // kind "place": resolve bbox + download elevation/satellite tiles here (node has the tile cache + fallbacks), then hand a resolved spec to Blender
   const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
+  { const bad = blenderSpecProblems(spec); if (bad.length) throw new Error(`the Blender scene has ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); }
+  const py = blenderPython();
   const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);
   preparePlaces(spec, console.log, { W: rw, H: rh });
   const resolved = path.join(os.tmpdir(), `bl-spec-${process.pid}-${Date.now()}.json`);

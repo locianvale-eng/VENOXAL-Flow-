@@ -1,3 +1,5 @@
+import { IMPORT_ACCEPT } from '../engine/mediaImport';
+import { MODEL_ACCEPT } from '../engine/modelLoader';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
@@ -81,7 +83,7 @@ export const CloudDriveView: React.FC<CloudDriveViewProps> = ({
         ref={mediaInputRef}
         type="file"
         multiple
-        accept="video/*,image/*,audio/*"
+        accept={IMPORT_ACCEPT}
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
             onUploadMediaFiles(e.target.files);
@@ -94,7 +96,7 @@ export const CloudDriveView: React.FC<CloudDriveViewProps> = ({
         ref={model3DInputRef}
         type="file"
         multiple
-        accept=".glb,.gltf,.obj"
+        accept={MODEL_ACCEPT}
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
             onUpload3DModelFiles(e.target.files);

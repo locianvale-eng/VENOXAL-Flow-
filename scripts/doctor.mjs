@@ -2,9 +2,11 @@
 // One command to check the setup:  node scripts/doctor.mjs   (npm run doctor)
 import 'dotenv/config';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { transcribeWords } from './lib/whisper.mjs';
 import { findChromium } from './lib/chromium.mjs';
 import { Library } from './lib/library.mjs';
 import { FOUND, keysDir } from './lib/keys.mjs';
@@ -45,7 +47,12 @@ for (const [name, envVar] of Object.entries(KEY_FILES)) {
   // 5xx = the service itself is down: the key was NOT tested, so don't blame it
   row(ok || down, name, `found in ${where[name]}; ` + (st == null ? 'could not reach the service (network blocked?)' : ok ? 'works' : down ? `service down (HTTP ${st}), key not tested - try again later` : `service answered HTTP ${st} (key wrong/expired?)`), false);
 }
-row(!!sh('python3', ['-c', 'import faster_whisper']) || (() => { try { execFileSync('python3', ['-c', 'import faster_whisper'], { stdio: 'ignore' }); return true; } catch { return false; } })(), 'faster-whisper', 'word timestamps for voice (pip install faster-whisper)', false);
+// word timings: really transcribe a 2-second file, an import alone does not show a broken decoder
+{ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'venoxal-doctor-')), wav = path.join(dir, 't.wav');
+  sh('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-ar', '16000', wav]);
+  try { transcribeWords(wav, path.join(dir, 't.json'), { lang: 'en', model: process.env.WHISPER_MODEL || 'tiny', timeout: 180000 }); row(true, 'faster-whisper', 'word timings work (2 s test file transcribed)', false); }
+  catch (e) { row(false, 'faster-whisper', e.message, false); }
+  fs.rmSync(dir, { recursive: true, force: true }); }
 // Blender (bpy) for "type":"blender" scenes / scripts/blender.mjs (optional)
 { let py = null; try { py = blenderPython(); } catch { /* not installed */ }
   const ver = py ? sh(py, ['-c', 'import bpy; print(bpy.app.version_string)'])?.trim() : null;

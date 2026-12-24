@@ -9,12 +9,12 @@ const LS_PROJECTS_KEY = 'venoxal_studio_projects_v2';
 const LS_LEGACY_KEY = 'venoxal_studio_project_v1';
 const LS_PLUGINS_KEY = 'venoxal_studio_plugins_v1';
 const DB_NAME = 'VenoxalStudioDB';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const PROJECTS_STORE = 'projects';
 const DRIVE_META_STORE = 'drive_meta';
 const DRIVE_BLOBS_STORE = 'drive_blobs';
 
-function openStudioDb(): Promise<IDBDatabase | null> {
+export function openStudioDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
@@ -30,8 +30,15 @@ function openStudioDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(DRIVE_BLOBS_STORE)) {
           db.createObjectStore(DRIVE_BLOBS_STORE);
         }
+        if (!db.objectStoreNames.contains('media_assets')) {
+          db.createObjectStore('media_assets', { keyPath: 'id' }); // see assetStore.ts
+        }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // a newer version of the app in another tab may upgrade the database
+        req.result.onversionchange = () => req.result.close();
+        resolve(req.result);
+      };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -330,18 +337,17 @@ export async function saveDriveFile(
 ): Promise<DriveFileRecord> {
   const db = await openStudioDb();
   if (db) {
-    await new Promise<void>((resolve) => {
-      try {
+    try {
+      await new Promise<void>((resolve, reject) => {
         const tx = db.transaction([DRIVE_META_STORE, DRIVE_BLOBS_STORE], 'readwrite');
         tx.objectStore(DRIVE_META_STORE).put(record);
         tx.objectStore(DRIVE_BLOBS_STORE).put(blob, record.id);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-    db.close();
+        tx.onerror = tx.onabort = () => reject(new Error(`"${record.name}" could not be saved on this device (${tx.error?.message ?? 'not enough free space'}).`));
+      });
+    } finally {
+      db.close();
+    }
   }
   return record;
 }

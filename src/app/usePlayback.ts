@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AppView, MediaAsset, ProceduralAudioStyle, StudioProject } from '../types/studio';
+import type { AppView, AudioRole, MediaAsset, ProceduralAudioStyle, StudioProject } from '../types/studio';
 import { StudioAudioEngine } from '../engine/audioSynth';
 
 /** Playhead, transport state and the audio engine, with the requestAnimationFrame playback loop. */
@@ -66,6 +66,7 @@ export function usePlayback({
 
         const activeAudio: Array<{
           assetId?: string;
+          role?: AudioRole;
           isProcedural: boolean;
           audioStyle?: ProceduralAudioStyle;
           clipLocalTime: number;
@@ -83,6 +84,7 @@ export function usePlayback({
               const asset = c.assetId ? assets[c.assetId] : undefined;
               activeAudio.push({
                 assetId: c.assetId,
+                role: c.audioRole,
                 isProcedural: !asset || asset.kind === 'procedural-audio',
                 audioStyle: asset?.audioStyle || 'shrine-koto',
                 clipLocalTime: (next - c.startTime) * c.speed + c.mediaOffset,
@@ -96,6 +98,9 @@ export function usePlayback({
             }
           }
         }
+        // music is quiet while a voice clip plays (the export follows the voice word by word)
+        const speaking = project.tracks.some((tr) => tr.type === 'audio' && tr.visible && !tr.muted && tr.clips.some((c) => c.audioRole === 'voice' && !c.muted && next >= c.startTime && next < c.startTime + c.duration));
+        if (speaking) for (const a of activeAudio) if (a.role === 'music') a.volume *= 0.14;
         const level = audioEngineRef.current?.tick(next, activeAudio) ?? 0;
         setAudioLevel(level);
         return next;

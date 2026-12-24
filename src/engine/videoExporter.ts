@@ -1,4 +1,5 @@
 import { ensureProjectFonts } from './fontLoader';
+import { addPower, applyDucking, duckingPlan, envelopeFor } from './ducking';
 import { prepareProjectScenes } from './scenes/sceneClips';
 import {
   ALL_FORMATS,
@@ -373,6 +374,10 @@ export async function mixTimelineAudio(
   master.connect(limiter);
   limiter.connect(ctx.destination);
 
+  const musicBus = ctx.createGain();
+  musicBus.connect(master);
+  const voiceEnv = envelopeFor(duration), musicEnv = envelopeFor(duration);
+
   const decoded = new Map<string, AudioBuffer | null>();
   let scheduled = 0;
 
@@ -414,7 +419,10 @@ export async function mixTimelineAudio(
     }
 
     src.connect(gain);
-    gain.connect(master);
+    gain.connect(event.role === 'music' ? musicBus : master);
+    if (event.role === 'voice' || event.role === 'music') {
+      addPower(event.role === 'voice' ? voiceEnv : musicEnv, buffer.getChannelData(0), buffer.sampleRate, { ...event, start: event.startTime });
+    }
     const offset = event.loop ? event.offset % Math.max(0.01, buffer.duration) : event.offset;
     if (!event.loop && offset >= buffer.duration) continue;
     src.start(start, offset);
@@ -423,6 +431,7 @@ export async function mixTimelineAudio(
   }
 
   if (scheduled === 0) return null;
+  applyDucking(musicBus.gain, duckingPlan(voiceEnv, musicEnv));
   onProgress?.(4, 'Mixing audio tracks...');
   return ctx.startRendering();
 }

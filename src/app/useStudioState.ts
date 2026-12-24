@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActiveScreen,
   AppView,
@@ -12,6 +12,7 @@ import type {
 import { createInitialAssets } from '../engine/initialProject';
 import { findClipById } from '../engine/timelineEngine';
 import { createMediaElementCache } from '../engine/canvasCompositor';
+import { keepAsset, restoreAssets } from '../engine/assetStore';
 import { loadPlugins } from '../engine/projectStorage';
 import { useClaudeBridge } from '../engine/useClaudeBridge';
 import type { PhotoEditorTab } from '../components/PhotoEditorView';
@@ -94,6 +95,20 @@ export function useStudioState() {
     audioEngineRef,
   } = usePlayback({ activeView, project, assets });
 
+  // Imported media is kept on this device: back again after a reload, saved as soon as it is added.
+  useEffect(() => {
+    void restoreAssets().then((list) => {
+      if (!list.length) return;
+      for (const a of list) if (a.kind === 'audio' && a.objectUrl) audioEngineRef.current?.registerUploadedAudio(a.id, a.objectUrl);
+      setAssets((prev) => ({ ...Object.fromEntries(list.map((a) => [a.id, a])), ...prev }));
+    });
+  }, []);
+  useEffect(() => {
+    for (const a of Object.values(assets)) {
+      if (a.objectUrl) keepAsset(a).catch((e) => showToast(`"${a.name}" is not saved for next time: ${e instanceof Error ? e.message : e}`));
+    }
+  }, [assets]);
+
   const addAssetFromClaude = useCallback((asset: MediaAsset) => {
     if (asset.kind === 'audio' && asset.objectUrl) {
       audioEngineRef.current?.registerUploadedAudio(asset.id, asset.objectUrl);
@@ -124,6 +139,7 @@ export function useStudioState() {
   }, [project, selectedClipId]);
 
   return {
+    addAsset: addAssetFromClaude,
     projects,
     setProjects,
     activeView,

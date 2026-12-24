@@ -4,6 +4,7 @@
  * ready-made templates. Each change is committed as one undo step.
  */
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
+import { guessAudioRole } from './audioRole';
 import { extractAudioWaveform } from './audioSynth';
 import { extractVideoThumbnails } from './canvasCompositor';
 import { detectBeats, mixdownForAnalysis, proceduralBeatTimes, sourceBeatsToTimeline, type BeatAnalysis } from './beatDetection';
@@ -66,8 +67,8 @@ async function readAsset(file: IncomingFile, index: number, seed: string): Promi
   const id = `asset_imp_${seed}_${index}`;
 
   if (kind === 'audio') {
-    const { waveform, duration } = await extractAudioWaveform(typed, 96);
-    return { kind, asset: { id, name: file.name, kind: 'audio', objectUrl, duration, waveform } };
+    const { waveform, duration, shape } = await extractAudioWaveform(typed, 96);
+    return { kind, asset: { id, name: file.name, kind: 'audio', objectUrl, duration, waveform, audioRole: guessAudioRole(file.name, shape) } };
   }
   if (kind === 'video') {
     const meta = await loadVideoMeta(objectUrl);

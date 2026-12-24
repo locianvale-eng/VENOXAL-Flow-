@@ -5,7 +5,11 @@
  * frame(t) is a pure function of t: animation clips use mixer.setTime, noise is seeded, nothing uses wall-clock.
  */
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Scene3DState } from '../types/studio';
+import { instantiateModel, loadModel, propModelRef } from './modelLoader';
+import { applyShadingToGroup, buildCompositeProp, buildStageEnvironment, createContactShadowTexture, LIGHTING_PRESETS } from './stage3d';
 import { TILE } from './mapCamera';
 
 type V3 = [number, number, number];
@@ -21,6 +25,8 @@ export interface Obj3D {
   /** stand on the terrain: y = terrain height at the object's x,z (+ pos[1] as an offset) */
   snap?: boolean;
   url?: string; library?: string; clip?: string | number;
+  /** model file stored in the app; it is centred, put on the ground and made about 2.4 units big */
+  driveFileId?: string; name?: string; format?: string; animSpeed?: number; animLoop?: boolean;
   /** terrain / water */
   size?: number; amp?: number; seed?: number; segments?: number;
 }
@@ -30,7 +36,23 @@ export interface Scene3DSpec {
   sky?: string | [string, string]; fog?: { color?: string; near?: number; far?: number };
   sun?: { azimuth?: number; elevation?: number; intensity?: number }; ambient?: number;
   camera: Cam3Key[]; objects: Obj3D[];
+  /** no sky, ground or fog: the scene lies over the clips below it */
+  transparent?: boolean;
+  /** ready-made camera move, used when `camera` is empty; it goes on for as long as the clip is */
+  move?: CameraMove;
+  /** the 3D screen's stage (lights, ground, props, imported models) as it was when the clip was made */
+  stage?: Scene3DState;
+  /** starting view for `move`: where the camera is and what it looks at */
+  view?: { pos: V3; look: V3; fov?: number };
 }
+export type CameraMove = 'orbit' | 'push' | 'rise' | 'still';
+export const CAMERA_MOVES: { id: CameraMove; label: string }[] = [{ id: 'orbit', label: 'Orbit' }, { id: 'push', label: 'Push in' }, { id: 'rise', label: 'Rise' }, { id: 'still', label: 'Still' }];
+/** A model on its own as a clip: soft ground and sky, or see-through. */
+export const modelClipSpec = (o: { driveFileId: string; name: string; format?: string; transparent?: boolean }): Scene3DSpec => ({
+  sky: ['#7fb2de', '#e6eef5'], camera: [], move: 'orbit', transparent: !!o.transparent, sun: { azimuth: 140, elevation: 48, intensity: 1.7 }, ambient: 0.15,
+  view: { pos: [2.6, 1.9, 4.6], look: [0, 1.05, 0], fov: 38 },
+  objects: [{ kind: 'glb', driveFileId: o.driveFileId, name: o.name, format: o.format }],
+});
 
 const c01 = (x: number) => Math.max(0, Math.min(1, x));
 const ease = (k: Cam3Key['ease'], u: number) => (k === 'linear' ? u : k === 'out' ? 1 - (1 - u) ** 3 : u * u * (3 - 2 * u));
@@ -54,10 +76,10 @@ function camFromMap(m: MapCamKey, origin: [number, number], H: number): { pos: T
   return { pos: target.clone().addScaledVector(fwd, -d * Math.sin(p)).add(new THREE.Vector3(0, d * Math.cos(p), 0)), look: target };
 }
 
-interface Built { spec: Scene3DSpec; scene: THREE.Scene; objs: { o: Obj3D; node: THREE.Object3D; mixer?: THREE.AnimationMixer; base: THREE.Vector3; baseScale: THREE.Vector3; limbs?: Record<string, THREE.Object3D> }[]; cam: THREE.PerspectiveCamera; terrain?: Obj3D }
-const built = new WeakMap<Scene3DSpec, Built>();
+interface Built { envMap?: boolean; players: ((t: number) => void)[]; spec: Scene3DSpec; scene: THREE.Scene; objs: { pose?: ((t: number) => void) | null;  o: Obj3D; node: THREE.Object3D; mixer?: THREE.AnimationMixer; base: THREE.Vector3; baseScale: THREE.Vector3; limbs?: Record<string, THREE.Object3D> }[]; cam: THREE.PerspectiveCamera; terrain?: Obj3D }
+const built = new WeakMap<Scene3DSpec, Built>(), building = new WeakMap<Scene3DSpec, Promise<void>>(), failed = new WeakMap<Scene3DSpec, string>();
 const gltf = new GLTFLoader();
-let renderer: THREE.WebGLRenderer | null = null;
+let renderer: THREE.WebGLRenderer | null = null, envTex: THREE.Texture | null = null;
 const mat = (c: string, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0.02, flatShading: false });
 
 /** terrain height (metres) at x,z for a terrain object: shared by the mesh and by `snap` objects standing on it */
@@ -104,10 +126,47 @@ function nodeFor(o: Obj3D): { node: THREE.Object3D; limbs?: Record<string, THREE
   }
 }
 
-/** Loads GLBs and builds the three.js scene once per spec (call before the first frame). */
-export async function prepareScene3D(spec: Scene3DSpec): Promise<void> {
-  if (built.has(spec)) return;
-  const scene = new THREE.Scene();
+/** Loads models and builds the three.js scene once per spec (call before the first frame). */
+export function prepareScene3D(spec: Scene3DSpec): Promise<void> {
+  if (built.has(spec)) return Promise.resolve();
+  let p = building.get(spec);
+  if (!p) { p = buildScene3D(spec); building.set(spec, p); p.catch((e) => { building.delete(spec); failed.set(spec, e instanceof Error ? e.message : String(e)); }); }
+  return p;
+}
+/** For the live preview: draws the scene when it is ready, else starts loading it and asks for a new picture later. */
+export function previewScene3D(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Scene3DSpec, t: number): void {
+  if (built.has(spec)) { renderScene3D(ctx, W, H, spec, t); return; }
+  const err = failed.get(spec);
+  if (!err) void prepareScene3D(spec).catch(() => {}).then(() => window.dispatchEvent(new Event('venoxal:scene-ready')));
+  ctx.save(); ctx.fillStyle = err ? '#ff8a7a' : 'rgba(255,255,255,0.75)'; ctx.textAlign = 'center'; ctx.font = `${Math.round(W * 0.035)}px sans-serif`;
+  const words = (err ?? 'Loading 3D...').split(' '), lines: string[] = []; for (const w of words) { const l = lines[lines.length - 1]; if (l && ctx.measureText(`${l} ${w}`).width < W * 0.8) lines[lines.length - 1] = `${l} ${w}`; else lines.push(w); }
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, H / 2 + (i - (lines.length - 1) / 2) * W * 0.05)); ctx.restore();
+}
+/** The stage of the 3D screen inside a clip. */
+async function addStage(scene: THREE.Scene, st: Scene3DState, transparent: boolean): Promise<((t: number) => void)[]> {
+  const mood = LIGHTING_PRESETS[st.lightingMood], players: ((t: number) => void)[] = [], shading = st.shadingMode ?? 'rendered', contact = createContactShadowTexture();
+  if (!transparent) { scene.background = new THREE.Color(mood.sky); scene.fog = new THREE.FogExp2(mood.fog, (st.fogDensity / 100) * 0.065); scene.add(buildStageEnvironment().group); }
+  scene.add(new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, 0.9));
+  const e = (st.sunElevation * Math.PI) / 180, key = new THREE.DirectionalLight(mood.keyColor, mood.keyIntensity), rim = new THREE.DirectionalLight(mood.accent, 1.1);
+  key.position.set(Math.cos(e) * 9, Math.sin(e) * 9 + 1.5, 5); rim.position.set(-5, 4, -6);
+  shadowBox(key, 8); scene.add(key, rim);
+  for (const p of st.props) {
+    if (!p.visible) continue;
+    if (p.kind !== 'custom-model') { scene.add(buildCompositeProp(p, contact, shading)); continue; }
+    const inst = instantiateModel(await loadModel(propModelRef(p)));
+    const holder = new THREE.Group(); holder.add(inst.object); holder.position.set(p.x, p.y, p.z); holder.scale.set(p.scale * (p.scaleX ?? 1), p.scale * (p.scaleY ?? 1), p.scale * (p.scaleZ ?? 1));
+    holder.rotation.set(((p.rotationX ?? 0) * Math.PI) / 180, (p.rotationY * Math.PI) / 180, ((p.rotationZ ?? 0) * Math.PI) / 180); applyShadingToGroup(holder, shading, p); scene.add(holder);
+    const play = inst.play({ clip: p.animClip, speed: p.animSpeed, loop: p.animLoop ?? true }); if (play) players.push(play);
+  }
+  return players;
+}
+function shadowBox(l: THREE.DirectionalLight, r: number) {
+  l.castShadow = true; l.shadow.mapSize.set(1024, 1024); Object.assign(l.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 60 }); l.shadow.bias = -0.0005; l.shadow.normalBias = 0.02;
+}
+async function buildScene3D(spec: Scene3DSpec): Promise<void> {
+  const scene = new THREE.Scene(), own = !!spec.stage || !!spec.view; let players: Built['players'] = [];
+  if (spec.stage) players = await addStage(scene, spec.stage, !!spec.transparent);
+  else {
   const [top, bot] = Array.isArray(spec.sky) ? spec.sky : [spec.sky ?? '#8fc4ea', spec.sky ?? '#dcecf7'];
   const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256; const cx = cv.getContext('2d')!; const gr = cx.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, top); gr.addColorStop(1, bot); cx.fillStyle = gr; cx.fillRect(0, 0, 2, 256);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; scene.background = tex;
@@ -115,22 +174,44 @@ export async function prepareScene3D(spec: Scene3DSpec): Promise<void> {
   const az = ((spec.sun?.azimuth ?? 40) * Math.PI) / 180, el = ((spec.sun?.elevation ?? 45) * Math.PI) / 180;
   const sun = new THREE.DirectionalLight('#fff4e0', spec.sun?.intensity ?? 2.0); sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(3000); scene.add(sun);
   scene.add(new THREE.HemisphereLight('#bcd8f5', '#5a6b4a', spec.ambient ?? 0.9));
+  if (spec.transparent) { scene.background = null; scene.fog = null; }
+  if (spec.view) {   // a model on its own: room light for metal, a shadow under it
+    sun.position.normalize().multiplyScalar(12); shadowBox(sun, 4);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(40, 48), spec.transparent ? new THREE.ShadowMaterial({ opacity: 0.35 }) : new THREE.MeshStandardMaterial({ color: '#8b999c', roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor); if (!spec.transparent) scene.fog = new THREE.Fog(bot, 12, 38);
+  }
+  }
   const objs: Built['objs'] = [];
   for (const o of spec.objects) {
     let node: THREE.Object3D, mixer: THREE.AnimationMixer | undefined, limbs: Record<string, THREE.Object3D> | undefined;
-    if (o.kind === 'glb') {
+    let pose: ((t: number) => void) | null = null;
+    if (o.kind === 'glb' && o.driveFileId) {
+      const inst = instantiateModel(await loadModel({ driveFileId: o.driveFileId, url: o.url, name: o.name, format: o.format }));
+      node = inst.object; pose = inst.play({ clip: o.clip, speed: o.animSpeed, loop: o.animLoop ?? true });
+    } else if (o.kind === 'glb') {
       if (!o.url) throw new Error('scene3d: glb object needs "url" (or "library")');
       const g = await gltf.loadAsync(o.url); node = g.scene;
       if (g.animations.length) { mixer = new THREE.AnimationMixer(g.scene); const clip = typeof o.clip === 'string' ? THREE.AnimationClip.findByName(g.animations, o.clip) : g.animations[o.clip ?? 0]; if (clip) mixer.clipAction(clip).play(); }
     } else ({ node, limbs } = nodeFor(o));
     const holder = new THREE.Group(); holder.add(node); scene.add(holder);
     const base = new THREE.Vector3(...(o.pos ?? [0, 0, 0])), sc = typeof o.scale === 'number' ? new THREE.Vector3(o.scale, o.scale, o.scale) : new THREE.Vector3(...(o.scale ?? [1, 1, 1]));
-    objs.push({ o, node: holder, mixer, base, baseScale: sc, limbs });
+    objs.push({ o, node: holder, mixer, pose, base, baseScale: sc, limbs });
   }
-  built.set(spec, { spec, scene, objs, terrain: spec.objects.find((o) => o.kind === 'terrain'), cam: new THREE.PerspectiveCamera(36.87, 1, 1, 200000) });
+  built.set(spec, { envMap: own, players, spec, scene, objs, terrain: spec.objects.find((o) => o.kind === 'terrain'), cam: new THREE.PerspectiveCamera(36.87, 1, 1, 200000) });
+}
+
+/** The ready-made moves: a quick start that settles into a slow drift, never a frozen camera (except "still"). */
+function movedView(spec: Scene3DSpec, t: number, aspect: number) {
+  const v = spec.view!, look = new THREE.Vector3(...v.look), off = new THREE.Vector3(...v.pos).sub(look), m = spec.move ?? 'orbit', settle = 1 - Math.exp(-t / 0.9), up = new THREE.Vector3(0, 1, 0);
+  if (aspect < 1) off.multiplyScalar(Math.min(1.7, 0.75 / aspect + 0.12));   // a tall picture needs more distance for the same width
+  if (m === 'orbit') off.applyAxisAngle(up, ((settle * 26 + t * 9) * Math.PI) / 180);
+  if (m === 'push') off.multiplyScalar(1.35 - 0.45 * settle - 0.25 * (1 - Math.exp(-t / 9))).applyAxisAngle(up, (t * 1.5 * Math.PI) / 180);
+  if (m === 'rise') { off.applyAxisAngle(up, (t * 4 * Math.PI) / 180); off.y = off.y * 0.35 + settle * 1.6 + (1 - Math.exp(-t / 8)) * 1.6; }
+  return { pos: look.clone().add(off), look, fov: v.fov ?? 40, up };
 }
 
 function camAt(spec: Scene3DSpec, t: number, W: number, H: number): { pos: THREE.Vector3; look: THREE.Vector3; fov: number; up: THREE.Vector3 } {
+  if (!spec.camera.length && spec.view) return movedView(spec, t, W / H);
   const keys = [...spec.camera].sort((a, b) => a.t - b.t), origin = spec.origin ?? [0, 0];
   const at = (k: Cam3Key) => {
     const UP = new THREE.Vector3(0, 1, 0);
@@ -157,9 +238,13 @@ export function renderScene3D(ctx: CanvasRenderingContext2D, W: number, H: numbe
   const b = built.get(spec); if (!b) throw new Error('scene3d: call prepareScene3D(spec) first');
   if (!renderer || renderer.domElement.width !== W || renderer.domElement.height !== H) {
     renderer?.dispose();
-    renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false }); renderer.setSize(W, H, false); renderer.setPixelRatio(1);
+    renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true, premultipliedAlpha: true }); renderer.setSize(W, H, false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; envTex = null; renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   }
+  // clips made in the app get the 3D screen's look; hand-written specs keep their plain colours
+  renderer.toneMapping = b.envMap ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.1;
+  if (b.envMap) { if (!envTex) { const g = new THREE.PMREMGenerator(renderer); envTex = g.fromScene(new RoomEnvironment(), 0.04).texture; g.dispose(); } b.scene.environment = envTex; b.scene.environmentIntensity = spec.stage ? 1 : 0.45; }
+  for (const p of b.players) p(t);
   for (const it of b.objs) {
     const { o, node, base, baseScale } = it, lt = t - (o.t ?? 0);
     node.visible = lt >= 0; if (lt < 0) continue;
@@ -176,11 +261,12 @@ export function renderScene3D(ctx: CanvasRenderingContext2D, W: number, H: numbe
       const ph = lt * o.speed * 1.8, l = it.limbs;
       if (l) { l.legL.rotation.x = Math.sin(ph) * 0.7; l.legR.rotation.x = -Math.sin(ph) * 0.7; l.armL.rotation.x = -Math.sin(ph) * 0.6; l.armR.rotation.x = Math.sin(ph) * 0.6; node.position.y += Math.abs(Math.cos(ph)) * 0.06; }
     }
-    it.mixer?.setTime(lt);
+    it.mixer?.setTime(lt); it.pose?.(lt);
   }
-  const c = camAt(spec, t, W, H); b.cam.aspect = W / H; b.cam.fov = c.fov; b.cam.near = Math.max(0.5, c.pos.length() * 0.0005); b.cam.far = 400000; b.cam.updateProjectionMatrix();
+  const c = camAt(spec, t, W, H); b.cam.aspect = W / H; b.cam.fov = c.fov; b.cam.near = b.envMap ? 0.05 : Math.max(0.5, c.pos.length() * 0.0005); b.cam.far = 400000; b.cam.updateProjectionMatrix();
   b.cam.position.copy(c.pos); b.cam.up.copy(c.up); b.cam.lookAt(c.look);
   if (b.scene.fog instanceof THREE.Fog && spec.fog) { const k = Math.max(1, c.pos.distanceTo(c.look) / ((spec.fog.far ?? 6000) * 0.35)); b.scene.fog.near = (spec.fog.near ?? 500) * k; b.scene.fog.far = (spec.fog.far ?? 6000) * k; }   // fog follows the camera distance so high shots stay clear
+  renderer.setClearColor(0x000000, spec.transparent ? 0 : 1);
   renderer.render(b.scene, b.cam);
   ctx.drawImage(renderer.domElement, 0, 0, W, H);
 }

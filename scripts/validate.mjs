@@ -2,6 +2,8 @@
 // Validates a Venoxal job file: { project, assets?, audio? }.  Usage: node scripts/validate.mjs job.json
 import fs from 'node:fs';
 import path from 'node:path';
+import { imageryProblems } from './lib/imagery.mjs';
+import { geoSpecProblems } from './lib/speccheck.mjs';
 import { Library, resolveJobAssets } from './lib/library.mjs';
 export function validateJob(job) {
   const errs = [];
@@ -25,11 +27,13 @@ export function validateJob(job) {
     }
   }
   for (const [id, a] of Object.entries(assets)) {
+    if (a.kind === 'procedural-geo' && a.spec) errs.push(...geoSpecProblems(a.spec, `assets.${id}.spec`));
     if ((a.kind === 'procedural-geo' || a.kind === 'procedural-infographic' || a.kind === 'procedural-3d' || a.kind === 'procedural-fx' || a.kind === 'procedural-scene') && (!a.spec || typeof a.spec !== 'object')) errs.push(`assets.${id} (scene) needs a "spec" object`);
     if ((a.kind === 'video' || a.kind === 'image' || a.kind === 'image-seq') && !a.src && !a.objectUrl && !a.spec?.urls) errs.push(`assets.${id} needs "src" (file path or URL)`);
     if (a.src && /%0?\d*d/.test(a.src)) { if (!fs.existsSync(a.src.replace(/%0?(\d*)d/, (m, n) => String(a.startFrame ?? 0).padStart(Number(n || 0), '0')))) errs.push(`assets.${id}.src: first frame of the sequence not found: ${a.src}`); }
     else if (a.src && !/^https?:|^data:/.test(a.src) && !fs.existsSync(a.src)) errs.push(`assets.${id}.src file not found: ${a.src}`);
   }
+  errs.push(...imageryProblems(job));
   for (const [i, a] of (job.audio ?? []).entries()) if (!a.file || !fs.existsSync(a.file)) errs.push(`audio[${i}].file not found: ${a.file}`);
   return errs;
 }

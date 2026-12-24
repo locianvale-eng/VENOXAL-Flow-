@@ -1,7 +1,4 @@
 import './keys.mjs';
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 // Gemini REST helpers (image + speech). Key: GEMINI_API_KEY (free tier from aistudio.google.com/apikey; limits apply).
 // Model names change often -> override with --model or GEMINI_IMAGE_MODEL / GEMINI_TTS_MODEL.
 export const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
@@ -77,9 +74,4 @@ async function speakOnce({ text, voice = DEFAULT_VOICE, model, style }, opts = {
   return { data: wav, mime: 'audio/wav', ext: '.wav', seconds: (wav.length - 44) / (rate * 2) };
 }
 
-/** faster-whisper word timestamps for an audio file -> writes `outJson` ([{word,start,end}]). Returns the word count, or null if whisper is unavailable. */
-export function transcribeWords(audio, outJson, { lang = 'auto', model = 'small' } = {}) {
-  const py = path.join(path.dirname(fileURLToPath(import.meta.url)), 'whisper.py');
-  try { return Number(String(execFileSync('python3', [py, audio, outJson, lang, model], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).split(' ')[0]); }
-  catch (e) { return null; }
-}
+export { transcribeWords } from './whisper.mjs';

@@ -98,7 +98,7 @@ export function listMediaFiles(folder: string, recursive = false, limit = 200): 
 }
 
 /** Registers a checked file and returns the same-origin URL the tab can fetch it from. */
-export function serveMediaFile(media: ResolvedMedia): string {
+export function serveMediaFile(media: Pick<ResolvedMedia, 'path' | 'name'> & Partial<ResolvedMedia>): string {
   const now = Date.now();
   for (const [k, v] of served) if (v.expires < now) served.delete(k);
   const token = randomUUID();

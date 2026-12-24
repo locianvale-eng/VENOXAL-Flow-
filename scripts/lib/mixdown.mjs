@@ -51,7 +51,7 @@ export function mixdown({ entries, duration, loop = 0 }, out) {
   let list = entries;
   try {
     if (sfx.length > 1) { mergeSfx(sfx, duration, tmp); list = [...entries.filter((e) => !sfx.includes(e)), { role: 'sfx', file: tmp }]; }
-    const a = buildAudioTwoPass(list, duration, runFF), target = loop ? full : done;
+    const a = buildAudioTwoPass(list, duration, runFF, { loop: !!loop }), target = loop ? full : done;
     const err = runFF(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, '-c:a', 'pcm_s16le', '-rf64', 'auto', target]);
     if (!fs.existsSync(target) || fs.statSync(target).size < 100) throw new Error(`sound mix failed: ${err}`);
     if (loop) loopAudioFile(full, done, duration, loop, runFF);

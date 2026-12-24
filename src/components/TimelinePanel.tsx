@@ -10,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   Upload,
+  Box,
   Film,
   Layers,
   Type as TypeIcon,
@@ -539,7 +540,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             {/* Video Filmstrip Track Rendering */}
                             {clip.kind === 'video' && (
                               <div className="w-full h-full flex items-stretch overflow-hidden relative">
-                                {asset?.kind === 'image' && asset.objectUrl ? (
+                                {clip.scene3d || clip.scene || asset?.spec ? (
+                                  // drawn live: no film pictures, so say what it is
+                                  <span className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-white bg-[#24304A] w-full">
+                                    {clip.scene3d ? <Box className="w-4 h-4 shrink-0" /> : <Film className="w-4 h-4 shrink-0" />}
+                                    <span className="truncate">{clip.name}</span>
+                                  </span>
+                                ) : asset?.kind === 'image' && asset.objectUrl ? (
                                   <img
                                     src={asset.objectUrl}
                                     alt={clip.name}

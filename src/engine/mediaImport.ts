@@ -11,7 +11,7 @@ export type ImportTrackChoice = 'auto' | 'video' | 'overlay' | 'audio';
 const EXT_KIND: Record<string, ImportKind> = {
   mp4: 'video', mov: 'video', m4v: 'video', webm: 'video', mkv: 'video', ogv: 'video',
   png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', bmp: 'image', avif: 'image',
-  mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', ogg: 'audio', oga: 'audio', flac: 'audio', opus: 'audio',
+  amr: 'audio', '3gp': 'video', weba: 'audio', aif: 'audio', aiff: 'audio', mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', ogg: 'audio', oga: 'audio', flac: 'audio', opus: 'audio',
 };
 
 const EXT_MIME: Record<string, string> = {
@@ -28,6 +28,9 @@ function ext(name: string): string {
 }
 
 export function mediaKindFromName(name: string, mimeType = ''): ImportKind | null {
+  const byName = EXT_KIND[ext(name)];
+  // phones give no type, or a wrong one (.ogg and .m4a as video): the file name decides for sounds
+  if (byName === 'audio') return 'audio';
   if (mimeType.startsWith('video/')) return 'video';
   if (mimeType.startsWith('image/')) return 'image';
   if (mimeType.startsWith('audio/')) return 'audio';
@@ -53,12 +56,13 @@ export interface PlacedClip {
   clipId: string;
   assetId: string;
   name: string;
-  kind: ImportKind;
+  kind: ImportKind | 'model';
   trackId: string;
   startTime: number;
   duration: number;
 }
 
+const ROLE_LABEL = { voice: 'Voice', music: 'Music', sfx: 'SFX' } as const;
 const r3 = (n: number) => Number(n.toFixed(3));
 
 function baseClip(id: string, trackId: string, asset: MediaAsset, kind: TimelineClip['kind'], start: number, duration: number): TimelineClip {
@@ -104,7 +108,7 @@ function overlaps(clips: TimelineClip[], start: number, end: number): boolean {
  */
 export function placeImportedMedia(
   project: StudioProject,
-  items: { asset: MediaAsset; kind: ImportKind }[],
+  items: { asset: MediaAsset; kind: ImportKind | 'model'; scene3d?: unknown }[],
   placement: ImportPlacement = {},
   idSeed: string = Date.now().toString(36)
 ): { project: StudioProject; placed: PlacedClip[] } {
@@ -125,15 +129,18 @@ export function placeImportedMedia(
     return t;
   };
 
-  items.forEach(({ asset, kind }, i) => {
+  items.forEach(({ asset, kind, scene3d }, i) => {
     const choice = placement.track ?? 'auto';
     const id = `clip_imp_${idSeed}_${i}`;
     if (kind === 'audio' || choice === 'audio') {
       if (kind !== 'audio') throw new Error(`"${asset.name}" is not an audio file, so it cannot go on an audio track.`);
       const start = placement.startTime ?? 0;
       const dur = Math.max(0.25, asset.duration);
-      const track = ensureTrack('audio', (t) => !overlaps(t.clips, start, start + dur));
-      track.clips.push(baseClip(id, track.id, asset, 'audio', start, dur));
+      // a voice, music and effects each have their own track, so one can be changed without the others
+      const role = asset.audioRole;
+      const track = ensureTrack('audio', (t) => !overlaps(t.clips, start, start + dur) && (!role || t.clips.every((c) => c.audioRole === role)));
+      if (role && !track.clips.length) track.label = ROLE_LABEL[role];
+      track.clips.push({ ...baseClip(id, track.id, asset, 'audio', start, dur), ...(role ? { audioRole: role, volume: role === 'voice' ? 1 : 0.9, ...(role === 'music' ? {} : { fadeIn: 0, fadeOut: 0 }) } : {}) });
       track.subtitle = asset.name;
       placed.push({ clipId: id, assetId: asset.id, name: asset.name, kind, trackId: track.id, startTime: r3(start), duration: r3(dur) });
       return;
@@ -141,9 +148,11 @@ export function placeImportedMedia(
 
     const type: TrackType = choice === 'overlay' ? 'overlay' : 'video';
     const track = ensureTrack(type, () => true);
-    const dur = kind === 'image' ? Math.max(0.5, placement.imageDuration ?? 3) : Math.max(0.25, asset.duration);
+    const dur = kind === 'model' ? 6 : kind === 'image' ? Math.max(0.5, placement.imageDuration ?? 3) : Math.max(0.25, asset.duration);
     const start = cursor ?? (type === 'overlay' ? 0 : trackEnd(track.clips));
-    track.clips.push(baseClip(id, track.id, asset, type === 'overlay' ? 'overlay' : 'video', start, dur));
+    const clip = baseClip(id, track.id, asset, type === 'overlay' ? 'overlay' : 'video', start, dur);
+    if (kind === 'model') { delete clip.assetId; clip.scene3d = scene3d; clip.sourceDuration = 3600; clip.pipScale = 1; }   // a live 3D scene, as long as wanted
+    track.clips.push(clip);
     track.subtitle = asset.name;
     cursor = start + dur;
     placed.push({ clipId: id, assetId: asset.id, name: asset.name, kind, trackId: track.id, startTime: r3(start), duration: r3(dur) });
@@ -152,3 +161,7 @@ export function placeImportedMedia(
   const duration = computeProjectDuration(tracks, 1);
   return { project: { ...project, tracks, duration }, placed };
 }
+
+/** For file pickers. Types and endings: phones often give .m4a, .opus or .glb no type at all. */
+export const AUDIO_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.amr,.weba';
+export const IMPORT_ACCEPT = `video/*,image/*,${AUDIO_ACCEPT},.mp4,.mov,.webm,.mkv,.m4v,.glb,.gltf,.obj,.fbx,.zip,.bin,.mtl,.ktx2,application/octet-stream`;
