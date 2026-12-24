@@ -27,6 +27,8 @@ import type {
   TimelineClip,
   WorkspaceTab,
 } from '../types/studio';
+import type { StoredModel } from '../engine/modelFiles';
+import type { Scene3DSpec } from '../engine/scene3dRenderer';
 import { ThreeSceneStage } from './ThreeSceneStage';
 
 export type AIDirectorAction =
@@ -47,7 +49,8 @@ interface WorkspaceViewsProps {
   onUpdateClip: (clipId: string, updater: (c: TimelineClip) => TimelineClip, commit?: boolean) => void;
   onUpdateScene3D: (next: Scene3DState) => void;
   onCapture3DToTimeline: (dataUrl: string, name: string, targetTrack: 'video' | 'overlay') => void;
-  onUpload3DModelFile?: (file: File) => Promise<{ url: string; format: 'glb' | 'gltf' | 'obj'; driveFileId?: string } | null>;
+  onUpload3DModelFile: (files: File[]) => Promise<StoredModel>;
+  onAdd3DClip: (spec: Scene3DSpec, name: string, targetTrack: 'video' | 'overlay') => void;
   onRunAIDirectorAction: (action: AIDirectorAction, aspect?: AspectRatioOption) => void;
   onImportMediaClick: () => void;
 }
@@ -64,6 +67,7 @@ export const WorkspaceViews: React.FC<WorkspaceViewsProps> = ({
   onUpdateScene3D,
   onCapture3DToTimeline,
   onUpload3DModelFile,
+  onAdd3DClip,
   onRunAIDirectorAction,
   onImportMediaClick,
 }) => {
@@ -76,6 +80,7 @@ export const WorkspaceViews: React.FC<WorkspaceViewsProps> = ({
         onUpdateScene3D={onUpdateScene3D}
         onCaptureToTimeline={onCapture3DToTimeline}
         onUpload3DModelFile={onUpload3DModelFile}
+        onAdd3DClip={onAdd3DClip}
       />
     );
   }
@@ -89,6 +94,7 @@ export const WorkspaceViews: React.FC<WorkspaceViewsProps> = ({
         onUpdateScene3D={onUpdateScene3D}
         onCaptureToTimeline={onCapture3DToTimeline}
         onUpload3DModelFile={onUpload3DModelFile}
+        onAdd3DClip={onAdd3DClip}
       />
     );
   }

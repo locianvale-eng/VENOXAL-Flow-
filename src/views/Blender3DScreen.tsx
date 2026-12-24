@@ -14,6 +14,7 @@ export function Blender3DScreen({ studio }: { studio: Studio }) {
     setWorkspaceTab,
     notice,
     handleUpload3DModelFile,
+    handleAdd3DClip,
     handleCaptureImageToTimeline,
   } = studio;
 
@@ -76,6 +77,7 @@ export function Blender3DScreen({ studio }: { studio: Studio }) {
           }
           onCaptureToTimeline={handleCaptureImageToTimeline}
           onUpload3DModelFile={handleUpload3DModelFile}
+          onAdd3DClip={handleAdd3DClip}
         />
       </div>
       <Toast notice={notice} />

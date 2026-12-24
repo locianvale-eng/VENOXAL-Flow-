@@ -1,3 +1,4 @@
+import { soundShape, type SoundShape } from './audioRole';
 import type { ProceduralAudioStyle } from '../types/studio';
 import { proceduralStepSeconds } from './exportPlan';
 
@@ -224,30 +225,22 @@ export function scheduleProceduralNote(
   osc.stop(when + 0.68);
 }
 
-export async function extractAudioWaveform(file: File, bars = 96): Promise<{ waveform: number[]; duration: number }> {
+export async function extractAudioWaveform(file: File, bars = 96): Promise<{ waveform: number[]; duration: number; shape: SoundShape }> {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  let buffer: AudioBuffer;
   try {
-    const arrayBuffer = await file.arrayBuffer();
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    const channelData = audioBuffer.getChannelData(0);
-    const blockSize = Math.max(1, Math.floor(channelData.length / bars));
-    const waveform: number[] = [];
-    for (let i = 0; i < bars; i++) {
-      let sum = 0;
-      const start = i * blockSize;
-      for (let j = 0; j < blockSize; j++) {
-        sum += Math.abs(channelData[start + j] || 0);
-      }
-      waveform.push(Math.min(1, Math.max(0.1, (sum / blockSize) * 3.2)));
-    }
-    const duration = Math.max(1, audioBuffer.duration);
-    await ctx.close();
-    return { waveform, duration };
+    buffer = await ctx.decodeAudioData(await file.arrayBuffer());
   } catch {
-    return {
-      waveform: Array.from({ length: bars }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.45))),
-      duration: 12,
-    };
+    throw new Error(`This browser cannot read the sound file "${file.name}". Try it as MP3 or WAV.`);
+  } finally {
+    void ctx.close();
   }
+  const data = buffer.getChannelData(0), block = Math.max(1, Math.floor(data.length / bars));
+  const waveform = Array.from({ length: bars }, (_, i) => {
+    let sum = 0;
+    for (let j = i * block; j < (i + 1) * block; j++) sum += Math.abs(data[j] || 0);
+    return Math.min(1, Math.max(0.1, (sum / block) * 3.2));
+  });
+  return { waveform, duration: buffer.duration, shape: soundShape(data, buffer.sampleRate) };
 }

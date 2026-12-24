@@ -6,15 +6,15 @@ no NC or unknown licences, no keys in git, never overwrite other chats' branches
 Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns videos over 1 minute, the video analyzer and general speed.
 
 ## Phase A: broken things
-- [ ] A1 3D import in the editor: off-centre models, reload, real errors, animated + rigged models, Draco/Meshopt/KTX2, GLTF zip/FBX/OBJ, 3D clip in the timeline and MP4
-- [ ] A2 Full-length voice and music, all formats, voice/music/sfx guess, voice track + ducking
+- [x] A1 One model loader `src/engine/modelLoader.ts` (GLB, GLTF + files or zip, FBX, OBJ, Draco, Meshopt, KTX2), animation picker, models kept after reload, live 3D clips on the timeline and in the MP4, whole project as one `.venoxal.zip` (`modelLoader.test.ts`, `npm run smoke:media` in a phone-size browser)
+- [x] A2 Full-length sound, all formats also without a type, Voice/Music/SFX guess with own tracks, music ducks under the voice, media kept after reload (`audioImport.test.ts`, `npm run smoke:media`: 65 s m4a, 90 s opus)
 - [x] A3 Music stays after the voice ends, 22 dB under the voice, rises in pauses, loop videos without fades (`scripts/audio.test.mjs`); `inspect.mjs --job` measures music under speech and silence > 1 s
 - [x] A4 `scripts/requirements.txt` (av<16), `setup-whisper.mjs`, errors shown, `doctor` transcribes 2 s, script spelling on real word times + list of differing words (`scripts/whisper.test.mjs`). Not testable in the cloud sandbox: the model download (huggingface.co is blocked there)
 - [x] A5 `make.mjs` finishes every step, one summary, `--verbose`, `--json`, logs in `out/logs/`
 - [x] A6 Licence names (Sketchfab, CC links), FBX/OBJ -> GLB, folder import with separate licence lists and LICENSES.md, ambience, Sketchfab, Poly Haven HDRIs and textures (`scripts/library.test.mjs`). Real Sketchfab/Poly Haven downloads not run (no key, host blocked in the sandbox)
 - [x] A7 Blender camera follows static objects; geo and blender specs are checked with "did you mean" (`scripts/speccheck.test.mjs`)
 - [x] A8 One imagery licence table `scripts/lib/imagery.mjs`; EOX 2018+ NC, MapTiler, Google, Esri refused (`scripts/imagery.test.mjs`)
-- [ ] A9 `.github/workflows/check.yml` (tick when green on GitHub)
+- [x] A9 `.github/workflows/check.yml`: green on GitHub for PR 19
 
 ## Phase B: map and 3D quality
 - [ ] B1 old satellite engine colours = ready-made maps, no jump between them

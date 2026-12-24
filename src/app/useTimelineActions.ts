@@ -1,3 +1,5 @@
+import { placeImportedMedia } from '../engine/mediaImport';
+import type { Scene3DSpec } from '../engine/scene3dRenderer';
 import { useCallback, useEffect } from 'react';
 import type { BottomToolId, MediaAsset, ProceduralAudioStyle, TextStyle, TimelineClip } from '../types/studio';
 import {
@@ -319,6 +321,22 @@ export function useTimelineActions(st: StudioState) {
     showToast(`Added "${label}" to Audio track`);
   };
 
+  const handleAdd3DClip = useCallback(
+    (scene3d: Scene3DSpec, name: string, targetTrack: 'video' | 'overlay') => {
+      const seed = Date.now().toString(36);
+      commitProject((prev) => {
+        const placed = placeImportedMedia(prev, [{ asset: { id: `s3d_${seed}`, name, kind: 'procedural-3d', duration: 3600 }, kind: 'model', scene3d }], {
+          track: targetTrack === 'overlay' ? 'overlay' : 'auto',
+          startTime: targetTrack === 'overlay' ? currentTime : undefined,
+        }, seed).project;
+        return { ...placed, duration: Math.max(prev.duration, placed.duration) };
+      });
+      setSelectedClipId(`clip_imp_${seed}_0`);
+      showToast(`Added "${name}" to the timeline as a live 3D clip`);
+    },
+    [commitProject, currentTime, showToast]
+  );
+
   const handleCaptureImageToTimeline = useCallback(
     (dataUrl: string, name: string, targetTrack: 'video' | 'overlay' = 'overlay') => {
       if (!dataUrl) return;
@@ -409,6 +427,7 @@ export function useTimelineActions(st: StudioState) {
     handleAddTextClip,
     handleAddBuiltInAudio,
     handleCaptureImageToTimeline,
+    handleAdd3DClip,
     handleReorderTrack,
   };
 }

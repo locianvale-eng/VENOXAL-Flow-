@@ -1,10 +1,35 @@
 import React, { useCallback, useRef } from 'react';
-import type { DriveFileRecord, MediaAsset, TimelineClip, TrackType } from '../types/studio';
-import { computeProjectDuration, createTrack, SPEED_CURVE_PRESETS } from '../engine/timelineEngine';
+import type { DriveFileRecord, MediaAsset } from '../types/studio';
+import { guessAudioRole } from '../engine/audioRole';
+import { mediaKindFromName, placeImportedMedia } from '../engine/mediaImport';
+import { isModelSet, modelFormatOf, packModelFiles } from '../engine/modelLoader';
+import { modelClipSpec } from '../engine/scene3dRenderer';
+import { storeModelFile } from '../engine/modelFiles';
 import { extractVideoThumbnails } from '../engine/canvasCompositor';
 import { extractAudioWaveform } from '../engine/audioSynth';
 import { getDriveFileBlob } from '../engine/projectStorage';
 import type { StudioState } from './useStudioState';
+
+const videoDuration = (url: string, name: string) =>
+  new Promise<number>((resolve, reject) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => {
+      if (Number.isFinite(v.duration)) return resolve(Math.max(0.1, v.duration));
+      // recordings without a length in the file: jump to the end to find it
+      v.ondurationchange = () => Number.isFinite(v.duration) && resolve(v.duration);
+      v.currentTime = 1e7;
+    };
+    v.onerror = () => reject(new Error(`This browser cannot play the video "${name}". Try it as MP4 (H.264).`));
+    v.src = url;
+  });
+const imageReadable = (url: string, name: string) =>
+  new Promise<void>((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve();
+    im.onerror = () => reject(new Error(`This browser cannot open the picture "${name}".`));
+    im.src = url;
+  });
 
 /** Importing files (from the file picker or the Cloud Drive) onto the timeline. */
 export function useMediaImport(st: StudioState) {
@@ -29,199 +54,59 @@ export function useMediaImport(st: StudioState) {
   };
 
   const ingestFilesIntoTimeline = useCallback(
-    async (files: File[], mode: 'auto' | 'overlay' | 'audio' = 'auto') => {
+    async (picked: File[], mode: 'auto' | 'overlay' | 'audio' = 'auto') => {
+      // the files of one 3D model (.gltf + .bin + textures) are one import
+      let files = picked;
+      if (picked.length > 1 && isModelSet(picked.map((f) => f.name))) {
+        try { files = [await packModelFiles(picked)]; } catch (e) { showToast(e instanceof Error ? e.message : String(e)); return; }
+      }
+      let start = Number(currentTime.toFixed(2));
       for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const objectUrl = URL.createObjectURL(file);
-        const assetId = `asset_${Date.now()}_${i}`;
-        const mime = file.type;
-        const offsetTime = Number((currentTime + i * 0.5).toFixed(2));
-
-        if (mime.startsWith('audio/') || mode === 'audio') {
-          const { waveform, duration } = await extractAudioWaveform(file, 96);
-          const newAsset: MediaAsset = {
-            id: assetId,
-            name: file.name,
-            kind: 'audio',
-            objectUrl,
-            duration,
-            waveform,
-          };
-          audioEngineRef.current?.registerUploadedAudio(assetId, objectUrl);
-          setAssets((prev) => ({ ...prev, [assetId]: newAsset }));
-
-          const newClipId = `clip_aud_${Date.now()}_${i}`;
+        const file = files[i], seed = `${Date.now().toString(36)}${i}`, id = `asset_${seed}`;
+        try {
+          showToast(`Reading "${file.name}"...`);
+          const kind = modelFormatOf(file.name) ? 'model' : mediaKindFromName(file.name, file.type);
+          if (!kind) throw new Error(`"${file.name}" is not a video, picture, sound or 3D model the app can read.`);
+          let asset: MediaAsset, scene3d: unknown;
+          if (kind === 'model') {
+            const m = await storeModelFile(file);
+            asset = { id, name: m.name, kind: 'procedural-3d', duration: 3600 };
+            scene3d = modelClipSpec({ driveFileId: m.driveFileId, name: file.name, format: m.format, transparent: mode === 'overlay' });
+          } else {
+            const objectUrl = URL.createObjectURL(file);
+            if (kind === 'audio') {
+              const { waveform, duration, shape } = await extractAudioWaveform(file, 96);
+              asset = { id, name: file.name, kind: 'audio', objectUrl, duration, waveform, audioRole: guessAudioRole(file.name, shape) };
+              audioEngineRef.current?.registerUploadedAudio(id, objectUrl);
+            } else if (kind === 'video') {
+              const duration = await videoDuration(objectUrl, file.name);
+              asset = { id, name: file.name, kind: 'video', objectUrl, duration, thumbnails: await extractVideoThumbnails(objectUrl, 6) };
+            } else {
+              await imageReadable(objectUrl, file.name);
+              asset = { id, name: file.name, kind: 'image', objectUrl, duration: 3600 };
+            }
+          }
+          if (kind !== 'model') setAssets((prev) => ({ ...prev, [id]: asset }));
+          const at = start;
+          let clipId = `clip_imp_${seed}_0`;
           commitProject((prev) => {
-            const audioTrack =
-              prev.tracks.find((t) => t.type === 'audio') ||
-              createTrack('audio', prev.tracks.length + 1);
-            const newClip: TimelineClip = {
-              id: newClipId,
-              trackId: audioTrack.id,
-              assetId,
-              name: file.name,
-              kind: 'audio',
-              startTime: offsetTime,
-              duration: Math.min(30, duration),
-              mediaOffset: 0,
-              sourceDuration: duration,
-              speed: 1,
-              speedCurvePreset: 'Linear',
-              speedCurve: [...SPEED_CURVE_PRESETS.Linear],
-              opacity: 1,
-              blendMode: 'source-over',
-              volume: 0.9,
-              muted: false,
-              fadeIn: 0.3,
-              fadeOut: 0.5,
-              transitionIn: 'none',
-              transitionOut: 'none',
-              transitionDuration: 0,
-              keyframes: [],
-              waveform,
-            };
-            const exists = prev.tracks.some((t) => t.id === audioTrack.id);
-            const tracks = exists
-              ? prev.tracks.map((t) =>
-                  t.id === audioTrack.id
-                    ? { ...t, subtitle: file.name, clips: [...t.clips, newClip] }
-                    : t
-                )
-              : [...prev.tracks, { ...audioTrack, clips: [newClip] }];
-            return { ...prev, tracks, duration: computeProjectDuration(tracks, prev.duration) };
+            // the first own video or 3D scene takes the place of the demo clip; after that everything is added, nothing replaced
+            const demo = mode === 'auto' && (kind === 'video' || kind === 'model');
+            const base = demo ? { ...prev, tracks: prev.tracks.map((t) => (t.type === 'video' && !t.locked ? { ...t, clips: t.clips.filter((c) => c.assetId !== 'asset_shrine_main') } : t)) } : prev;
+            const placed = placeImportedMedia(base, [{ asset, kind, scene3d }], {
+              track: kind === 'audio' ? 'audio' : mode === 'overlay' ? 'overlay' : 'auto',
+              startTime: kind === 'audio' || mode === 'overlay' ? at : undefined,
+              imageDuration: 6,
+            }, seed);
+            clipId = placed.placed[0].clipId;
+            return { ...placed.project, duration: Math.max(prev.duration, placed.project.duration) };
           });
-          setSelectedClipId(newClipId);
-          showToast(`Imported audio "${file.name}"`);
-          continue;
+          if (kind !== 'audio') start = Number((start + 0.5).toFixed(2));
+          setSelectedClipId(clipId);
+          showToast(kind === 'audio' ? `Imported "${file.name}" as ${asset.audioRole === 'sfx' ? 'a sound effect' : asset.audioRole} (${Math.round(asset.duration)} s)` : `Imported "${file.name}"`);
+        } catch (e) {
+          showToast(e instanceof Error ? e.message : String(e));
         }
-
-        if (mime.startsWith('video/')) {
-          const duration = await new Promise<number>((resolve) => {
-            const v = document.createElement('video');
-            v.preload = 'metadata';
-            v.onloadedmetadata = () => resolve(Math.max(1, v.duration || 8));
-            v.onerror = () => resolve(8);
-            v.src = objectUrl;
-          });
-          const thumbnails = await extractVideoThumbnails(objectUrl, 6);
-          const newAsset: MediaAsset = {
-            id: assetId,
-            name: file.name,
-            kind: 'video',
-            objectUrl,
-            duration,
-            thumbnails,
-          };
-          setAssets((prev) => ({ ...prev, [assetId]: newAsset }));
-
-          const targetType: TrackType = mode === 'overlay' ? 'overlay' : 'video';
-          const newClipId = `clip_vid_${Date.now()}_${i}`;
-          commitProject((prev) => {
-            const track =
-              prev.tracks.find((t) => t.type === targetType) ||
-              createTrack(targetType, prev.tracks.length + 1);
-            const newClip: TimelineClip = {
-              id: newClipId,
-              trackId: track.id,
-              assetId,
-              name: file.name,
-              kind: targetType === 'overlay' ? 'overlay' : 'video',
-              startTime: targetType === 'overlay' ? offsetTime : 0,
-              duration: Math.min(30, duration),
-              mediaOffset: 0,
-              sourceDuration: duration,
-              speed: 1,
-              speedCurvePreset: 'Linear',
-              speedCurve: [...SPEED_CURVE_PRESETS.Linear],
-              opacity: 1,
-              blendMode: 'source-over',
-              maskShape: 'none',
-              pipX: 50,
-              pipY: 50,
-              pipScale: targetType === 'overlay' ? 0.65 : 1,
-              pipRotation: 0,
-              volume: 1,
-              muted: false,
-              fadeIn: 0,
-              fadeOut: 0,
-              transitionIn: 'cross-dissolve',
-              transitionOut: 'none',
-              transitionDuration: 0.4,
-              keyframes: [],
-            };
-            const exists = prev.tracks.some((t) => t.id === track.id);
-            const tracks = exists
-              ? prev.tracks.map((t) =>
-                  t.id === track.id
-                    ? {
-                        ...t,
-                        subtitle: file.name,
-                        clips: targetType === 'video' && i === 0 ? [newClip] : [...t.clips, newClip],
-                      }
-                    : t
-                )
-              : [...prev.tracks, { ...track, clips: [newClip] }];
-            return { ...prev, tracks, duration: computeProjectDuration(tracks, prev.duration) };
-          });
-          setSelectedClipId(newClipId);
-          showToast(`Imported video "${file.name}"`);
-          continue;
-        }
-
-        // Default image import (PNG/JPG/WebP)
-        const newAsset: MediaAsset = {
-          id: assetId,
-          name: file.name,
-          kind: 'image',
-          objectUrl,
-          duration: 8,
-        };
-        setAssets((prev) => ({ ...prev, [assetId]: newAsset }));
-        const targetType: TrackType = mode === 'overlay' ? 'overlay' : 'video';
-        const newClipId = `clip_img_${Date.now()}_${i}`;
-        commitProject((prev) => {
-          const track =
-            prev.tracks.find((t) => t.type === targetType) ||
-            createTrack(targetType, prev.tracks.length + 1);
-          const newClip: TimelineClip = {
-            id: newClipId,
-            trackId: track.id,
-            assetId,
-            name: file.name,
-            kind: targetType === 'overlay' ? 'overlay' : 'video',
-            startTime: offsetTime,
-            duration: 6,
-            mediaOffset: 0,
-            sourceDuration: 30,
-            speed: 1,
-            speedCurvePreset: 'Linear',
-            speedCurve: [...SPEED_CURVE_PRESETS.Linear],
-            opacity: targetType === 'overlay' ? 0.92 : 1,
-            blendMode: 'source-over',
-            maskShape: 'none',
-            pipX: 50,
-            pipY: 50,
-            pipScale: targetType === 'overlay' ? 0.65 : 1,
-            pipRotation: 0,
-            volume: 0,
-            muted: true,
-            fadeIn: 0.2,
-            fadeOut: 0.2,
-            transitionIn: 'cross-dissolve',
-            transitionOut: 'none',
-            transitionDuration: 0.4,
-            keyframes: [],
-          };
-          const exists = prev.tracks.some((t) => t.id === track.id);
-          const tracks = exists
-            ? prev.tracks.map((t) =>
-                t.id === track.id ? { ...t, subtitle: file.name, clips: [...t.clips, newClip] } : t
-              )
-            : [...prev.tracks, { ...track, clips: [newClip] }];
-          return { ...prev, tracks, duration: computeProjectDuration(tracks, prev.duration) };
-        });
-        setSelectedClipId(newClipId);
-        showToast(`Imported image "${file.name}"`);
       }
     },
     [currentTime, commitProject, showToast]

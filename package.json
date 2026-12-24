@@ -8,6 +8,7 @@
     "dev:client": "vite --port=3000 --host=0.0.0.0",
     "render": "tsx scripts/render.ts",
     "smoke": "tsx scripts/smoke.ts",
+    "smoke:media": "tsx scripts/media-smoke.ts",
     "share": "tsx scripts/share.ts",
     "setup": "tsx scripts/setup.ts",
     "demo": "tsx scripts/demo.ts",

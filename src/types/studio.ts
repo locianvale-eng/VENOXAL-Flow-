@@ -101,8 +101,13 @@ export interface Prop3DItem {
   accentColor: string;
   secondaryColor?: string;
   customModelUrl?: string;
-  customModelFormat?: 'glb' | 'gltf' | 'obj';
+  customModelFormat?: 'glb' | 'gltf' | 'obj' | 'fbx' | 'zip';
+  /** the stored file: the model is loaded from here after a reload */
   driveFileId?: string;
+  /** animation of the model: clip name ('none' = still), speed and loop */
+  animClip?: string;
+  animSpeed?: number;
+  animLoop?: boolean;
 }
 
 export interface Scene3DState {
@@ -220,6 +225,7 @@ export interface TextStyle {
   maxWidth?: number;
 }
 
+export type AudioRole = 'voice' | 'music' | 'sfx';
 export interface MediaAsset {
   id: string;
   name: string;
@@ -231,6 +237,8 @@ export interface MediaAsset {
   waveform?: number[];
   thumbnails?: string[];
   audioStyle?: ProceduralAudioStyle;
+  /** guess made on import, see engine/audioRole.ts */
+  audioRole?: AudioRole;
   /** Scene description for procedural scene kinds (e.g. 'procedural-geo' -> GeoSpec in engine/geoRenderer.ts). */
   spec?: unknown;
 }
@@ -241,6 +249,10 @@ export interface TimelineClip {
   assetId?: string;
   /** ready-made scene drawn by this clip (src/engine/scenes); saved with the project, needs no media file */
   scene?: { dur: number; spec: unknown };
+  /** live 3D scene drawn by this clip (engine/scene3dRenderer.ts: Scene3DSpec); its models are stored files (driveFileId) */
+  scene3d?: unknown;
+  /** what a sound is: a voice ducks the music while it speaks */
+  audioRole?: AudioRole;
   name: string;
   kind: 'video' | 'overlay' | 'text' | 'audio';
   startTime: number; // seconds on timeline

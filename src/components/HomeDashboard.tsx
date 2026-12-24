@@ -31,6 +31,8 @@ import {
   Type,
   Layers,
   List,
+  Share2,
+  FolderOpen,
 } from 'lucide-react';
 import type {
   AppView,
@@ -60,6 +62,8 @@ interface HomeDashboardProps {
     frameRate: FrameRateOption;
   }) => void;
   onDuplicateProject: (projectId: string) => void;
+  onShareProject: (projectId: string) => void;
+  onOpenProjectFile: (file: File) => void;
   onDeleteProject: (projectId: string) => void;
   onNavigate: (view: AppView, toolsTab?: ToolsSubTab) => void;
   onOpenPhotoTool: (tab: PhotoEditorTab) => void;
@@ -100,6 +104,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenProject,
   onCreateProject,
   onDuplicateProject,
+  onShareProject,
+  onOpenProjectFile,
   onDeleteProject,
   onNavigate,
   onOpenPhotoTool,
@@ -856,6 +862,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 )}
               </button>
 
+              <label
+                title="Open a project file"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                  isLight ? 'hover:bg-[#F3F5F7] text-[#111318]' : 'hover:bg-[#181C26] text-white'
+                }`}
+              >
+                <FolderOpen className="w-5 h-5 stroke-[2]" />
+                <input
+                  type="file"
+                  aria-label="Open a project file"
+                  accept=".zip,.json,application/zip,application/json,application/octet-stream"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) onOpenProjectFile(file);
+                  }}
+                />
+              </label>
+
               <button
                 type="button"
                 aria-label="Filter or manage projects"
@@ -948,6 +974,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() => onShareProject(proj.id)}
+                        aria-label={`Share ${proj.title}`}
+                        className={`p-1.5 rounded-lg ${
+                          isLight ? 'bg-[#ECEFF4] hover:bg-[#DFE4EC] text-[#334155]' : 'bg-[#1D2230] hover:bg-[#272D3F] text-[#CBD5E1]'
+                        }`}
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onDuplicateProject(proj.id)}
                         aria-label={`Duplicate ${proj.title}`}
                         className={`p-1.5 rounded-lg ${
@@ -1038,6 +1074,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onShareProject(proj.id)}
+                          aria-label={`Share ${proj.title}`}
+                          title="Share project"
+                          className={`p-1.5 rounded-lg transition-colors ${
+                            isLight
+                              ? 'bg-[#ECEFF4] hover:bg-[#DFE4EC] text-[#334155]'
+                              : 'bg-[#1D2230] hover:bg-[#272D3F] text-[#CBD5E1]'
+                          }`}
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => onDuplicateProject(proj.id)}
