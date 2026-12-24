@@ -96,6 +96,10 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `save_series` | Saves a reusable series look in `series/`: shape, grade, title and caption style, music mood, voice, template, intro and outro cards, episode title format |
 | `list_series` | Lists saved series, their next episode number and the episodes made |
 | `make_episode` | Makes the next episode in the series look, from scenes (narrated, like `script_to_video`) or from the open video; adds intro/outro, music, numbering, review, export and thumbnail, and records the episode |
+| `clean_audio` | Removes background noise (fan, hum, traffic, hiss) from speech with free offline RNNoise, cuts rumble and evens the voice level; video clips get their cleaned sound on a "Clean audio" track (one undo step); cleaned WAVs saved in `cleaned-audio/` |
+| `list_hook_styles` / `add_hook` / `remove_hooks` | Viral first seconds: punch-in zooms or camera shake on the video, a big popping hook title and free sound effects on a "Hook SFX" track; styles `punch-zoom`, `text-pop`, `impact`, `glitch`, `story` |
+| `youtube_status` / `youtube_connect` / `youtube_disconnect` | Set up and check uploading to your own channel with your own Google sign-in (see [youtube.md](youtube.md)) |
+| `prepare_youtube_upload` / `upload_to_youtube` | Claude writes title, description and tags; step 1 shows exactly what will be posted and gives a code, step 2 uploads only with that code after you say yes |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
 
@@ -348,6 +352,28 @@ and records the episode so the next one gets the next number. A saved brand kit
 with autoApply goes on every Short and episode too (logo, watermark, thumbnail
 font). Running it again
 on the same video replaces the cards instead of stacking them.
+
+## Clean sound, viral hooks and YouTube upload (free)
+
+**Clean sound.** `clean_audio` runs RNNoise (a small neural noise remover, as
+WebAssembly, no key and no internet) on the sound of video clips, or on the audio
+clips you name. It also cuts rumble below 80 Hz and brings the voice to about
+-20 dBFS. The video clip is muted and its cleaned sound goes on a "Clean audio"
+track with the same cut, so undo or deleting that clip brings the original back.
+It reports how much quieter the background got. RNNoise keeps only voices, so do
+not run it on music. `strength` 0.8 keeps a little room sound.
+
+**Hooks.** `add_hook` makes the first ~3 seconds stop the scroll: zoom keyframes
+(composed on top of an auto-reframe path, so the face stays centred), a hook title
+of 3-6 words that pops in near the top (clear of captions), and synthesized sound
+effects at a level that does not clip over a voice. `punchTimes` punches in on
+chosen words. Running it again replaces the old hook; `remove_hooks` takes it all
+out and restores the clip's own keyframes.
+
+**YouTube.** See [youtube.md](youtube.md) for the one-time setup. Claude writes
+the details, calls `prepare_youtube_upload`, shows you the preview and waits for
+your yes before `upload_to_youtube`. New Google Cloud projects can only upload
+private videos until Google's free audit.
 
 ## How it works
 

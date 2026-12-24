@@ -19,5 +19,7 @@ media/
 voiceovers/
 .venoxal-voices/
 .venoxal-tools/
+cleaned-audio/
+.venoxal-youtube/
 /series/
 /brand/

@@ -25,7 +25,8 @@ Or pick scenes yourself (`say` = the spoken words, timing and captions follow fr
 
 ## In the open editor (MCP)
 `list_scenes`, `add_scene`, `make_recipe_video`, `script_to_video` (a scene may have `"scene": {"use": ...}` instead of media),
-then `capture_frame` / `review_video` / `export_video`. All tools: [docs/claude-mcp.md](docs/claude-mcp.md).
+then `capture_frame` / `review_video` / `export_video`. Noisy sound: `clean_audio`. Hook for the first 3 s: `add_hook`.
+YouTube upload: `prepare_youtube_upload`, show the person, `upload_to_youtube` only after their yes. All tools: [docs/claude-mcp.md](docs/claude-mcp.md).
 
 ## Setup and checks
 - `npm run doctor` shows what is missing. Fresh checkout: `bun install`, then `npm run setup:jobs`. ffmpeg must be on PATH.
