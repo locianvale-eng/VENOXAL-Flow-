@@ -52,7 +52,9 @@ export function preparePlaces(spec, log = console.log) {
     let src = o.drape?.source ?? o.source ?? 'eox';
     const maxDrape = SOURCES[src]?.maxZoom ?? 13;
     o.drapeZoom = o.drapeZoom ?? zoomFor(o.bbox, o.drapePx ?? 2048, maxDrape);
-    const dem = tilesFor(o.bbox, o.demZoom).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`);
+    // B1: "dem": "auto" (default: terrarium unless junk -> ArcticDEM/Copernicus) | "terrarium" | "cop30" | "arcticdem"
+    o.demSource = { auto: 'demauto', terrarium: 'terrarium', cop30: 'cop30', arcticdem: 'arcticdem' }[o.dem ?? 'auto'] ?? 'demauto';
+    const dem = tilesFor(o.bbox, o.demZoom).map((t) => `${o.demSource}/${t.z}/${t.x}/${t.y}`);
     let drape = tilesFor(o.bbox, o.drapeZoom).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
     if (dem.length + drape.length > 1500) throw new Error(`place: bbox too big for zoom (${dem.length + drape.length} tiles); use a smaller sizeM/bbox or lower drapePx`);
     log(`place: ${o.bbox.map((v) => v.toFixed(4)).join(',')}  dem z${o.demZoom} (${dem.length} tiles), drape ${src} z${o.drapeZoom} (${drape.length} tiles)`);
@@ -71,7 +73,7 @@ export function preparePlaces(spec, log = console.log) {
       const cw = o.bbox[2] - o.bbox[0], ch = o.bbox[3] - o.bbox[1];     // never smaller than the old 3x ring
       sb = [Math.min(sb[0], o.bbox[0] - cw), Math.min(sb[1], o.bbox[1] - ch), Math.max(sb[2], o.bbox[2] + cw), Math.max(sb[3], o.bbox[3] + ch)];
       const sDem = o.surroundZooms?.[0] ?? zoomFor(sb, 900, 12), sDrape = o.surroundZooms?.[1] ?? zoomFor(sb, 2048, SOURCES[src]?.maxZoom ?? 13);
-      const sd = tilesFor(sb, sDem).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`), sr = tilesFor(sb, sDrape).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
+      const sd = tilesFor(sb, sDem).map((t) => `${o.demSource}/${t.z}/${t.x}/${t.y}`), sr = tilesFor(sb, sDrape).map((t) => `${src}/${t.z}/${t.x}/${t.y}`);
       log(`place: surround ${sb.map((v) => v.toFixed(3)).join(',')}  dem z${sDem} (${sd.length}), drape z${sDrape} (${sr.length})`);
       if (sd.length + sr.length <= 1500) { const f1 = ensureTiles(sd), f2 = ensureTiles(sr); if (f1.failed.length || f2.failed.length) log(`place: WARNING ${f1.failed.length} elevation / ${f2.failed.length} drape surround tiles unavailable (sea level / coarser tile used)`); o.surroundSpec = { bbox: sb, demZoom: sDem, drapeZoom: sDrape }; }
       else log('place: surround too big, using the old 3x ring');

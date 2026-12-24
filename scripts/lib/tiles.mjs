@@ -11,6 +11,11 @@ export const SOURCES = {
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
   terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15, license: 'Mapzen terrain tiles (various open sources)', credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
+  // B1: better DEMs in the same Terrarium encoding (built by scripts/lib/dem_build.py with rasterio): Copernicus GLO-30, ArcticDEM 32 m,
+  // and demauto = terrarium unless that tile is junk (flat/constant), then ArcticDEM (> 60 N) or Copernicus
+  cop30: { url: null, ext: 'png', maxZoom: 13, demBuild: true, license: 'Copernicus DEM GLO-30 (free, attribution)', credit: 'Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA' },
+  arcticdem: { url: null, ext: 'png', maxZoom: 13, demBuild: true, license: 'CC BY 4.0', credit: 'ArcticDEM - Porter, Claire, et al., 2023, "ArcticDEM - Mosaics, Version 4.1", Harvard Dataverse (PGC, University of Minnesota), CC BY 4.0' },
+  demauto: { url: null, ext: 'png', maxZoom: 15, demBuild: true, license: 'see member DEMs', credit: 'Terrain: Mapzen/AWS terrain tiles, ArcticDEM (PGC, CC BY 4.0) and/or Copernicus DEM GLO-30 where those are better' },
   dem: { url: null, from: 'terrarium', maxZoom: 15, license: 'Mapzen terrain tiles', credit: 'Terrain tiles: Mapzen/AWS Open Data' },
 };
 // ---- A1/A2/A3: registered mosaics (library/tiles/img_<name>/source.json), NASA GIBS, chains --------------------------
@@ -89,6 +94,15 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
 export function ensureTiles(keys) {
   const dk = keys.filter((k) => isDerived(k) && !fs.existsSync(path.join(tilesDir, k + '.jpg')));
   if (dk.length) { console.log(`building ${dk.length} derived tiles (chain / de-blocked)...`); deriveTiles(dk); keys = keys.filter((k) => !isDerived(k)); }
+  const db = keys.filter((k) => SOURCES[k.split('/')[0]]?.demBuild && !fs.existsSync(tilePath(k)));
+  if (db.length) {   // B1: DEM tiles from Copernicus / ArcticDEM COGs (demauto also needs the terrarium tile to judge it)
+    const auto = db.filter((k) => k.startsWith('demauto/')); if (auto.length) ensureTiles(auto.map((k) => k.replace(/^demauto\//, 'terrarium/')));
+    const py = [process.env.IMAGERY_PYTHON, path.join(os.homedir(), '.venoxal/geoenv/bin/python')].find((p) => p && fs.existsSync(p));
+    if (!py) console.warn('WARNING: DEM sources cop30/arcticdem/demauto need rasterio (python3 -m venv ~/.venoxal/geoenv && ~/.venoxal/geoenv/bin/pip install rasterio): using terrarium');
+    for (let i = 0; py && i < db.length; i += 300) spawnSync(py, [path.join(root, 'scripts/lib/dem_build.py'), tilesDir, ...db.slice(i, i + 300)], { stdio: 'inherit' });
+    if (!py) for (const k of db) { const t = tilePath(k.replace(/^[^/]+/, 'terrarium')); ensureTiles([k.replace(/^[^/]+/, 'terrarium')]); if (fs.existsSync(t)) { fs.mkdirSync(path.dirname(tilePath(k)), { recursive: true }); fs.copyFileSync(t, tilePath(k)); } }
+    keys = keys.filter((k) => !SOURCES[k.split('/')[0]]?.demBuild);
+  }
   const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
   if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }

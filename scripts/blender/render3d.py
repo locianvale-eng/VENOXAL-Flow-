@@ -131,7 +131,7 @@ def mosaic(source, bbox, z, ext):
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
             f = os.path.join(TILES, source, str(z), str(tx), f'{ty}.{ext}')
-            if not os.path.exists(f) and source != 'terrarium':       # drape: nearest coarser tile, up-scaled (like the 2D map)
+            if not os.path.exists(f) and source not in ('terrarium', 'demauto', 'cop30', 'arcticdem'):       # drape: nearest coarser tile, up-scaled (like the 2D map)
                 done = False
                 for dz in (1, 2, 3, 4):
                     pf = os.path.join(TILES, source, str(z - dz), str(tx >> dz), f'{ty >> dz}.{ext}')
@@ -141,10 +141,10 @@ def mosaic(source, bbox, z, ext):
                 if done: continue
             if not os.path.exists(f):
                 miss += 1
-                if source == 'terrarium': out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = (128 / 255, 0, 0, 1)   # Terrarium encoding of 0 m: missing = sea level, not a -32 km pit
+                if source in ('terrarium', 'demauto', 'cop30', 'arcticdem'): out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = (128 / 255, 0, 0, 1)   # Terrarium encoding of 0 m: missing = sea level, not a -32 km pit
                 continue
             out[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = tile_rgba(f)
-    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}' + (' (filled with sea level)' if source == 'terrarium' else ''))
+    if miss: log(f'WARNING {miss} {source} tiles missing at z{z}' + (' (filled with sea level)' if source in ('terrarium', 'demauto', 'cop30', 'arcticdem') else ''))
     return out, tx0, ty0
 def merc_to_px(mx, my, z, tx0, ty0):
     n = 256 * 2 ** z; return ((mx / CIRC) + 0.5) * n - 0.5 - tx0 * 256, (0.5 - my / CIRC) * n - 0.5 - ty0 * 256
@@ -310,10 +310,10 @@ CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 def build_place(o, name='place', lower=0.0, segs=None):
     global place_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
-    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)] + ([o['demSource']] if o.get('demSource', 'terrarium') != 'terrarium' else [])).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
     # heights (Terrarium) -> metres
-    dem, dtx, dty = mosaic('terrarium', bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
+    dem, dtx, dty = mosaic(o.get('demSource', 'terrarium'), bbox, zd, 'png'); b8 = np.round(dem[..., :3] * 255)
     hgt = b8[..., 0] * 256 + b8[..., 1] + b8[..., 2] / 256 - 32768
     hgt = np.where(hgt < -11000, 0.0, hgt)       # Terrarium nodata (-32768) = sea level
     # drape (same Web Mercator pixels as the 2D map)
