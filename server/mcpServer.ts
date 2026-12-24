@@ -16,6 +16,7 @@ import {
 } from '../src/engine/aiDirector';
 import { callBrowser } from './browserBridge';
 import { registerProjectFileTools } from './projectFileTools';
+import { registerAnalyzeTools } from './analyzeTools';
 import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
@@ -201,6 +202,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
 
   registerProjectFileTools(server);
   registerReviewTools(server);
+  registerAnalyzeTools(server);
   registerMediaTools(server);
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);

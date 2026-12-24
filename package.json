@@ -21,6 +21,7 @@
     "test:jobs": "bun test scripts",
     "validate": "node scripts/validate.mjs",
     "render:job": "node scripts/render.mjs",
+    "analyze": "node scripts/analyze.mjs",
     "preview:job": "node scripts/preview.mjs",
     "setup:jobs": "npm install && vite build && node scripts/doctor.mjs",
     "library": "node scripts/library.mjs",
