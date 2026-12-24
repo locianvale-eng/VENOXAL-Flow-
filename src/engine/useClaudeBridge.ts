@@ -15,7 +15,7 @@ import {
 import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor';
 import { exportTimelineVideo } from './videoExporter';
 import { getCanvasDimensions } from './exportEstimator';
-import { blobToBase64, type BridgeContext, connectClaudeBridge } from './claudeBridgeClient';
+import { type BridgeContext, connectClaudeBridge } from './claudeBridgeClient';
 import { hydrateProject } from './projectStorage';
 import { handleReviewCommand } from './reviewBridge';
 import { isMediaCommand, runMediaCommand } from './claudeMediaCommands';
@@ -175,7 +175,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
 
         case 'get_project': {
           if (!args.media || !hasMedia(d.project, d.assets)) return { project: d.project };
-          return { project: d.project, media: await blobToBase64(await packProject(d.project, d.assets)) };
+          return { project: d.project, mediaUploadId: await ctx.upload(await packProject(d.project, d.assets)) };
         }
 
         case 'load_project': {

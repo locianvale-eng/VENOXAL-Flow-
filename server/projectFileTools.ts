@@ -7,7 +7,7 @@ import path from 'path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { serveMediaFile } from './mediaFiles';
-import { callBrowser } from './browserBridge';
+import { callBrowser, takeUpload } from './browserBridge';
 
 export const PROJECTS_DIR = path.resolve(process.env.VENOXAL_PROJECTS_DIR || 'projects');
 
@@ -45,12 +45,12 @@ export function registerProjectFileTools(server: McpServer): void {
     async ({ name }) => {
       try {
         const filePath = resolveProjectPath(name);
-        const { project, media } = await callBrowser<{ project: unknown; media?: string }>('get_project', { media: true }, 5 * 60_000);
+        const { project, mediaUploadId } = await callBrowser<{ project: unknown; mediaUploadId?: string }>('get_project', { media: true }, 5 * 60_000);
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, JSON.stringify(project, null, 2));
         const mediaPath = mediaFileOf(filePath);
-        if (media) fs.writeFileSync(mediaPath, Buffer.from(media, 'base64'));
-        return text({ savedTo: filePath, ...(media ? { media: mediaPath } : {}) });
+        if (mediaUploadId) takeUpload(mediaUploadId, mediaPath);
+        return text({ savedTo: filePath, ...(mediaUploadId ? { media: mediaPath } : {}) });
       } catch (err) {
         return fail(err);
       }
