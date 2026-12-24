@@ -68,7 +68,7 @@ export function tilesToGeoJSON(tiles, layers = ['buildings', 'roads', 'water', '
     const polys = (f, ll, props) => { const list = []; for (const r of f.parts) { if (r.length < 4) continue; if (signed(r) > 0 || !list.length) list.push([r]); else list.at(-1).push(r); } for (const p of list) { const pr = typeof props === 'function' ? props(p[0]) : props; if (pr) features.push({ type: 'Feature', properties: pr, geometry: { type: 'Polygon', coordinates: p.map((r) => r.map(ll)) } }); } };
     if (want.has('buildings')) add('building', (f, ll, E) => { if (f.type !== 3 || f.tags.hide_3d) return; polys(f, ll, (r) => {
       const m = r.slice(0, -1), cx = m.reduce((a, p) => a + p[0], 0) / m.length, cy = m.reduce((a, p) => a + p[1], 0) / m.length; if (cx < 0 || cy < 0 || cx >= E || cy >= E) return null;
-      const lat = ll([cx, cy])[1], mpu = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / n / E, areaM2 = Math.abs(signed(r)) * mpu * mpu, real = Number(f.tags.render_height) || 0;
+      const lat = ll([cx, cy])[1], mpu = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / n / E, areaM2 = Math.abs(signed(r)) * mpu * mpu, given = Number(f.tags.render_height) || 0, real = given === 5 && !Number(f.tags.render_min_height) ? 0 : given;   // the tiles say 5 where nobody entered a height
       return { kind: 'building', height: real > 0 ? real : estimateHeight({ type: f.tags.type ?? f.tags.class, areaM2, seed: x * 7 + y * 13 + cx * 0.37 + cy * 0.73 }), ...(real > 0 ? {} : { estimated: true }), ...(Number(f.tags.render_min_height) ? { minHeight: Number(f.tags.render_min_height) } : {}), ...(f.tags.colour ? { color: f.tags.colour } : {}) }; }); });
     if (want.has('roads')) add('transportation', (f, ll) => { const c = String(f.tags.class ?? ''); if (f.type !== 2 || f.tags.brunnel === 'tunnel' || /^(ferry|aerialway|pier)/.test(c)) return; const rail = /rail|transit/.test(c);
       for (const p of f.parts) if (p.length > 1) features.push({ type: 'Feature', properties: { kind: rail ? 'rail' : 'road', ...(rail ? {} : { highway: ROAD[c] ?? c }), ...(f.tags.brunnel ? { brunnel: f.tags.brunnel } : {}) }, geometry: { type: 'LineString', coordinates: p.map(ll) } }); });
@@ -85,10 +85,17 @@ export function tilesOf([w, s, e, n], z = Z) {
   return out;
 }
 
+/** tiles reach far past the box: keep what touches it or a small rim around it (fewer shapes for Blender) */
+export function cropToBox(fc, [w, s, e, n], rim = 0.15) {
+  const mx = Math.max((e - w) * rim, 0.001), my = Math.max((n - s) * rim, 0.001);
+  const near = (f) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return a <= e + mx && c >= w - mx && b <= n + my && d >= s - my; };
+  return { ...fc, features: fc.features.filter(near) };
+}
+
 const curl = (url) => execFileSync('curl', ['-sS', '--fail', '--compressed', '-m', '40', '--retry', '2', url], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
 /** buildings, roads, water and parks of a box; `get(url)` can be replaced in tests */
 export function fetchVector(bbox, layers, get = curl) {
   const list = tilesOf(bbox); if (list.length > MAX_TILES) throw new Error(`area too large: ${list.length} tiles (at most ${MAX_TILES}, about 30 x 30 km). Use a smaller box.`);
   const url = JSON.parse(get(process.env.OPENFREEMAP_URL ?? OPENFREEMAP).toString()).tiles[0];   // the address has the date of the data in it
-  return tilesToGeoJSON(list.map((t) => ({ ...t, data: get(url.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y)) })), layers);
+  return cropToBox(tilesToGeoJSON(list.map((t) => ({ ...t, data: get(url.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y)) })), layers), bbox);
 }

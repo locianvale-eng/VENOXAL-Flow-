@@ -23,6 +23,7 @@ import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
+import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents, KIND } from './lib/sfx.mjs';
@@ -32,7 +33,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
 const [inFile, outFile] = ARGV.filter((a) => !a.startsWith('--'));
 if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
-const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
+const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md

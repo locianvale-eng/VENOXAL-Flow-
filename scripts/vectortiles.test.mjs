@@ -1,7 +1,7 @@
 // B11: OpenFreeMap vector tiles, with a tile made here (the encoder follows the Mapbox vector tile 2.1 layout)
 import { test, expect } from 'bun:test';
 import zlib from 'node:zlib';
-import { readTile, tilesToGeoJSON, estimateHeight, fetchVector, tilesOf } from './lib/vectortiles.mjs';
+import { cropToBox, readTile, tilesToGeoJSON, estimateHeight, fetchVector, tilesOf } from './lib/vectortiles.mjs';
 import { fetchOSM } from './lib/osm.mjs';
 
 const vi = (n) => { const o = []; do { o.push((n % 128) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return o; };
@@ -22,6 +22,7 @@ export const TILE = Buffer.from([
   ...layer('transportation', [{ type: 2, tags: { class: 'primary' }, parts: [[[0, 0], [300, 40], [4096, 80]]] }, { type: 2, tags: { class: 'rail' }, parts: [[[0, 9], [30, 40]]] }, { type: 2, tags: { class: 'primary', brunnel: 'tunnel' }, parts: [[[0, 9], [30, 40]]] }]),
   ...layer('water', [{ type: 3, tags: { class: 'lake' }, parts: [sq(2000, 2000, 500)] }]), ...layer('landcover', [{ type: 3, tags: { class: 'grass' }, parts: [sq(3000, 100, 200)] }]),
 ]);
+const FIVE = (h) => Buffer.from(layer('building', [{ type: 3, tags: { render_height: h }, parts: [sq(500, 500, 60)] }]));
 const [T] = tilesOf([77.23, 28.65, 77.231, 28.651]);
 
 test('B11: reads a tile, also when it is gzipped, with holes and values of every kind', () => {
@@ -40,10 +41,15 @@ test('B11: estimated heights follow the kind and the footprint and stay the same
   expect(estimateHeight({ type: 'garage', seed: 1 })).toBeLessThan(5); expect(estimateHeight({ type: 'apartments', seed: 1 })).toBeGreaterThan(12); expect(estimateHeight({ areaM2: 20, seed: 3 })).toBeLessThan(estimateHeight({ areaM2: 1000, seed: 3 })); expect(estimateHeight({ areaM2: 90, seed: 5 })).toBe(estimateHeight({ areaM2: 90, seed: 5 }));
 });
 test('B11: vector tiles come first; Overpass is the fallback; both blocked says what to allow', () => {
-  const get = (u) => (u.endsWith('/planet') ? Buffer.from(JSON.stringify({ tiles: ['https://x/{z}/{x}/{y}.pbf'] })) : TILE), box = [77.23, 28.65, 77.231, 28.651], no = () => { throw new Error('403'); }, log = () => {};
-  expect(fetchOSM(box, ['buildings'], { vector: (b, l) => fetchVector(b, l, get), overpass: no, log }).features).toHaveLength(2);
+  const get = (u) => (u.endsWith('/planet') ? Buffer.from(JSON.stringify({ tiles: ['https://x/{z}/{x}/{y}.pbf'] })) : TILE), box = [77.23, 28.65, 77.231, 28.651], n = 2 ** T.z, lonOf = (x) => (x / n) * 360 - 180, latOf = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI, tileBox = [lonOf(T.x) + 1e-6, latOf(T.y + 1) + 1e-6, lonOf(T.x + 1) - 1e-6, latOf(T.y) - 1e-6], no = () => { throw new Error('403'); }, log = () => {};
+  expect(fetchOSM(tileBox, ['buildings'], { vector: (b, l) => fetchVector(b, l, get), overpass: no, log }).features).toHaveLength(2);
   const way = { type: 'way', id: 1, tags: { building: 'yes' }, geometry: [[0, 0], [0, 1e-4], [1e-4, 1e-4], [0, 0]].map(([lon, lat]) => ({ lon, lat })) };
   const f = fetchOSM(box, ['buildings'], { vector: no, overpass: () => ({ elements: [way] }), log }).features[0]; expect(f.properties.estimated).toBe(true); expect(f.properties.height).toBeGreaterThan(2);
   expect(() => fetchOSM(box, ['buildings'], { vector: no, overpass: no, log })).toThrow(/Allow tiles.openfreemap.org/);
   expect(() => fetchVector([0, 0, 5, 5], ['roads'], get)).toThrow(/too large/);
+});
+test('B11: 5 m is what the tiles say when nobody knows the height, so it is estimated; shapes far outside the box are left out', () => {
+  const sq = (h) => tilesToGeoJSON([{ ...T, data: FIVE(h) }]).features[0].properties; expect(sq(5).estimated).toBe(true); expect(sq(6)).toMatchObject({ height: 6 }); expect(sq(6).estimated).toBeUndefined();
+  const at = (x) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[x, 0], [x + 0.001, 0], [x, 0.001], [x, 0]]] } }), line = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-1, 0.005], [1, 0.005]] } };
+  expect(cropToBox({ features: [at(0.005), at(0.0112), at(0.05), line] }, [0, 0, 0.01, 0.01]).features).toHaveLength(3);
 });

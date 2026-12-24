@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { noteRun, readRun } from './lib/runs.mjs';
+import { readStory } from './lib/storyfile.mjs';
 import { thumbPlan } from './lib/pack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
@@ -22,7 +23,7 @@ const [storyFile, outDir] = pos;
 if (!storyFile || !outDir) { console.error('usage: make.mjs story.json out/ [--best] [--no-cache] [--thumb-at S] [--thumb-title "TEXT"] [--sheet-only] [--background]'); process.exit(2); }
 fs.mkdirSync(path.join(outDir, 'logs'), { recursive: true });
 { const r = readRun(outDir); if (r?.running && r.pid !== process.pid) { console.error(`This video is already being made (${r.step ?? 'starting'}${r.percent != null ? `, ${r.percent}%` : ''}). See: node scripts/status.mjs`); process.exit(3); } }
-const story = JSON.parse(fs.readFileSync(storyFile, 'utf8'));
+const story = readStory(storyFile);
 const P = (f) => path.resolve(outDir, f);
 if (argv.includes('--background')) {
   const log = P('logs/make.log'), fd = fs.openSync(log, 'w'), c = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv.filter((a) => a !== '--background')], { detached: true, stdio: ['ignore', fd, fd] });

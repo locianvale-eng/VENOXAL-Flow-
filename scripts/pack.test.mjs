@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { readStory } from './lib/storyfile.mjs';
 import { pinnedQuestion, placesOf, sourcesOf, thumbLines, thumbPlan, TITLE_MAX, uploadPack, uploadTitles } from './lib/pack.mjs';
 
 const job = (o = {}) => ({ project: { title: 'How one *shot* started a world war', duration: 20 }, about: { recipe: 'war', places: ['Austria', 'Serbia', 'Sarajevo'], sources: [] }, scenes: [
@@ -27,4 +29,8 @@ test('places and sources come from the story', () => {
 test('thumbnail: few big words on a picture, not on a chart', () => {
   expect(thumbLines('How one shot started a world war').length).toBeLessThanOrEqual(3); expect(Math.max(...thumbLines('How one shot started a world war').map((l) => l.length))).toBeLessThanOrEqual(13);
   const p = thumbPlan(job(), { data: { title: 'How one shot started a world war', hook: { text: 'One *gunshot*?' } } }); expect(p.text).toBe('ONE\nGUNSHOT?'); expect(p.at).toBeLessThan(12);
+});
+test('files named in a story are found next to the story file', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'story-')); fs.writeFileSync(path.join(d, 'voice.m4a'), 'x'); fs.writeFileSync(path.join(d, 's.json'), JSON.stringify({ voice: 'voice.m4a', music: 'epic', scenes: [{ say: 'Nothing.png', image: 'gone.png' }] }));
+  const s = readStory(path.join(d, 's.json')); expect(s.voice).toBe(path.join(d, 'voice.m4a')); expect(s.music).toBe('epic'); expect(s.scenes[0].image).toBe('gone.png'); fs.rmSync(d, { recursive: true });
 });

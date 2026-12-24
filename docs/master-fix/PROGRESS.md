@@ -27,7 +27,7 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] B8 front/up/size/ground offset per model, 4-view check picture. Done: `model-check.mjs`; files that were never checked are measured on the fly (`modelMeasure.ts`), also `models` on job-file maps
 - [x] B9 date line (Fiji). Done: Fiji looked at
 - [x] B10 sharp imagery `s2`, polar, USGS, `imagery.mjs check`. Done: s2, landsat, gibs, usgs; editor too (`server/tileRoutes.ts`)
-- [ ] B11 OpenFreeMap buildings and roads
+- [x] B11 OpenFreeMap buildings and roads. Done: live check in the open network, central Delhi: 1600 buildings and 2802 roads in 0.7 s; 5 m = unknown height is estimated, result cropped to the box
 - [x] B12 Blender look: no false sea, trees, grass, HDRI, shadows. Done: Kyiv looked at
 - [x] B13 4 s 3D scene under 8 min on 2 cores. Done: 4 min 40 s for 4 s on 2 cores (before 6 min 52 s, first version about 20 min)
 - [x] B14 sprite size preview = render, `inserts` fadeZoom, fx title strokeWidth. Done: done
