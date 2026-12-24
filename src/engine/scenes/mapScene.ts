@@ -24,6 +24,14 @@ import { centroidOf } from '../geoData';
 import { biggestCities as bigCities, shortName, countriesAt, framePoints, loadHd, loadStates, loadWater, resolvePlace, stateOf, statesOf, waterFeatures, placeKey, type AreaFeature, type Place } from './places';
 
 export type PlaceRef = string | LL;
+/** a giant beside small countries (Russia next to Germany): only the part of it that lies near them has to fit in */
+export function nearPart(lists: LL[][]): LL[] {
+  const wide = (l: LL[]) => { const x = l.map((p) => p[0]); return Math.max(...x) - Math.min(...x); }, small = lists.filter((l) => wide(l) < 60).flat(); if (lists.length < 2 || !small.length || wide(small) > 60) return lists.flat();
+  const x = small.map((p) => p[0]), y = small.map((p) => p[1]), a = Math.min(...x) - 20, b = Math.max(...x) + 20, c = Math.min(...y) - 12, d = Math.max(...y) + 12;
+  return lists.flatMap((l) => { if (wide(l) <= 90) return l; const n = l.filter((p) => p[0] >= a && p[0] <= b && p[1] >= c && p[1] <= d); return n.length >= 3 ? n : l; });
+}
+/** the two standard side colours of map.versus: a style with its own country colours replaces them */
+const SIDES = ['#ffb020', '#3fb6ff'];
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** degrees east of the place the camera looks at: the globe turns while it comes nearer */ spin?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
 export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** second in which the name is spoken: the label waits for it */ said?: number }
 export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
@@ -122,7 +130,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
     if (!k.fit || k.fit === 'world') { const z = kind === 'globe' || dive ? globeZoom(W, H, box) : Math.log2((kind === 'world' ? box.w / 5.4 : Math.max(W, H * 0.9) / (2 * Math.PI)) * 2 * Math.PI / 256) - Math.log2(Math.min(W, H) / 1080); return { ...rest, center: [kind === 'globe' || dive ? 60 : 12, kind === 'globe' || dive ? 18 : kind === 'world' ? 6 : 22] as LL, zoom: k.zoom ?? z + (k.closer ?? 0) }; }
     if (k.fit === 'ride') { const l = lines.get(spec.ride!)!, c = fitCam(kind, l, W, H, box, { pitch: k.pitch, maxZoom: 8, pad: 0.08 }); return { ...rest, center: [c.lon, c.lat] as LL, zoom: c.zoom + (k.closer ?? 0) }; }
     const refs = (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? k.fit : [k.fit]) as PlaceRef[];
-    const pts = refs.flatMap((p) => (Array.isArray(p) ? [p] : (() => { const q = places.get(areaKey(p, 'area'))!; const f = framePoints(q); return f.length ? f : [q.lonLat]; })()));
+    const lists = refs.map((p) => (Array.isArray(p) ? [p] : (() => { const q = places.get(areaKey(p, 'area'))!; const f = framePoints(q); return f.length ? f : [q.lonLat]; })())), pts = kind === 'world' ? lists.flat() : nearPart(lists);
     // the whole sea route has to fit in, not only its ends
     (spec.routes ?? []).forEach((x, n) => { if (Array.isArray(k.fit) && x.points.every((p) => refs.some((q) => String(q) === String(p)))) for (const l of sea[n]) if (l) pts.push(...l.filter((_, j) => j % 6 === 0)); });
     const single = pts.length === 1, c = fitCam(kind, pts, W, H, box, { pitch: k.pitch, bearing: k.bearing, maxZoom: single ? 6.2 : 8, pad: refs.length > 1 ? 0.1 : 0.05 });
@@ -201,7 +209,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const detail = v.ppd > 30 ? 'hd' : v.ppd > 7 ? 'mid' : 'low', all = countriesAt(detail), byId = new Map(all.map((f) => [f.properties.a2 ?? f.properties.name, f] as const));
   const seen = kind === 'world' ? all : visible(all, seenBox(v));
   const shape = (p: Place): AreaFeature | undefined => (p.kind === 'country' ? byId.get(p.a2 ?? p.name) ?? p.feature : p.feature);
-  const his = (spec.highlights ?? []).map((h) => { const p = r.places.get(areaKey(h.place, 'area'))!, a = smooth((t - (h.t ?? 0)) / 0.6) * (h.until !== undefined ? 1 - smooth((t - h.until) / 0.5) : 1); return { h, p, a, f: shape(p), color: h.color ?? st.hi, look: h.look ?? 'glow' }; }).filter((x) => x.f && x.a > 0);
+  const many = new Set((spec.highlights ?? []).map((h) => String(h.place))).size > 1, his = (spec.highlights ?? []).map((h, hi) => { const p = r.places.get(areaKey(h.place, 'area'))!, a = smooth((t - (h.t ?? 0)) / 0.6) * (h.until !== undefined ? 1 - smooth((t - h.until) / 0.5) : 1); return { h, p, a, f: shape(p), color: h.color && !(st.fills && SIDES.includes(h.color)) ? h.color : (many && st.fills ? st.fills[hi % st.fills.length] : st.hi), look: h.look ?? 'glow' }; }).filter((x) => x.f && x.a > 0);
 
   // land mask (red) and what stays bright when the rest is darkened (green)
   const m = landPicture('sm-mask', v, seen, u), mp = v.path(m), w = waterFeatures();
@@ -264,8 +272,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
 
   if (vals && scale) legend(ctx, r, vals, scale, u, look, st, smooth((t - 0.2) / 0.6));
   if (spec.title) { const fr = frameOf(W, H, spec.captions !== false), ti = stars(spec.title), f = fitText(ctx, ti.text, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(t / 0.6);
-    ctx.globalAlpha = a; const g = ctx.createLinearGradient(0, 0, 0, fr.box.y + 240 * u); g.addColorStop(0, alpha(st.dark ? '#000000' : st.sky2, 0.72)); g.addColorStop(1, alpha(st.dark ? '#000000' : st.sky2, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, fr.box.y + 240 * u);
-    const cx = fr.box.x + fr.box.w / 2, ink = st.dark ? '#ffffff' : st.label; drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6, hot: ti.hot, hotColor: st.hi });
+    ctx.globalAlpha = a; const g = ctx.createLinearGradient(0, 0, 0, fr.box.y + 240 * u); g.addColorStop(0, alpha(st.dark || st.title ? '#0b1016' : st.sky2, 0.72)); g.addColorStop(1, alpha(st.dark || st.title ? '#0b1016' : st.sky2, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, fr.box.y + 240 * u);
+    const cx = fr.box.x + fr.box.w / 2, ink = st.title ?? (st.dark ? '#ffffff' : st.label); drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6, hot: ti.hot, hotColor: st.title ? look.accent : st.hi });
     if (spec.subtitle) { ctx.font = font(32 * u, 600, look.body); ctx.textAlign = 'center'; ctx.fillStyle = alpha(ink, 0.8); ctx.fillText(spec.subtitle, cx, fr.box.y + f.h + 40 * u); } }
   ctx.restore(); return true;
 }
@@ -347,9 +355,13 @@ function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: numb
   return null;
 }
 function nameTag(ctx: CanvasRenderingContext2D, v: MapView, spec: MapSpec, x: Hi, t: number, u: number, look: Look, st: MapStyle, r: Ready, placed: Box[], liftH: number, moving: Box[]) {
-  const q = v.at(x.p.lonLat); if (!q || q[0] < -50 || q[0] > v.W + 50 || q[1] < 0 || q[1] > v.H) return;
+  let q = v.at(x.p.lonLat); const seen = (p: [number, number] | null): p is [number, number] => !!p && p[0] > 0 && p[0] < v.W && p[1] > 0 && p[1] < v.H;
+  if (!q || !seen(q)) {   // the middle of a giant (Russia) lies outside the picture: its name goes into the part that is seen
+    const b = v.path(null).bounds(x.f as never), X0 = Math.max(0, b[0][0]), X1 = Math.min(v.W, b[1][0]), Y0 = Math.max(0, b[0][1]), Y1 = Math.min(v.H, b[1][1]); if (!(X1 - X0 > v.W * 0.16 && Y1 - Y0 > v.H * 0.06)) return;
+    const pts = framePoints(x.p).map((l) => v.at(l)).filter(seen); if (pts.length < 6) return; q = [(X0 + X1) / 2, (Y0 + Y1) / 2];
+  }
   const from = (x.h.t ?? 0) + 0.35, p = c01((t - Math.max(from, (x.h.said ?? from) - 0.05)) / 0.45); let a = Math.min(labelAlpha(spec, t, from, x.h.said), x.a); if (a <= 0) return;
-  const text = typeof x.h.label === 'string' ? x.h.label : x.p.name, b0 = v.path(null).bounds(x.f as never), aw = b0[1][0] - b0[0][0], y = q[1] - (x.look === 'lift' ? liftH : 0);
+  const text = typeof x.h.label === 'string' ? x.h.label : x.p.name, b0 = v.path(null).bounds(x.f as never), aw = Math.min(v.W, b0[1][0]) - Math.max(0, b0[0][0]), y = q[1] - (x.look === 'lift' ? liftH : 0);
   // big areas carry their name inside, small ones get a tag beside them
   const pins = r.pinAt.map((l) => v.at(l)).filter((q2): q2 is [number, number] => !!q2).map((q2) => ({ x: q2[0] - 40 * u, y: q2[1] - 95 * u, w: 80 * u, h: 110 * u }));
   const f = fitText(ctx, text.toUpperCase(), { w: Math.min(aw * 0.62, v.W * 0.7), h: 160 * u, max: 62 * u, min: 10 * u, family: look.display, maxLines: 2 });

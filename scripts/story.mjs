@@ -34,13 +34,24 @@ const story = JSON.parse(fs.readFileSync(inFile, 'utf8'));
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, sceneSounds } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
+  if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
   if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
   checkScenes((story.scenes ?? []).filter((s) => s.use));
+  if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
+    const own = { look: asked.look, transition: asked.transition }, bad = checkTheme(story.theme, story.recipe ? story.scenes.map((s) => ({ ...s, transition: undefined })) : story.scenes ?? [], own); if (bad) throw new Error(bad);
+    const t = THEMES[story.theme]; story.look = t.look; story.transition = asked.transition ?? t.transition;
+    if (story.recipe) for (const s of story.scenes) if (s.transition === 'dissolve' && t.transition !== 'dissolve') s.transition = t.transition;
+    if (story.captions !== false) story.captions = { ...t.captions, ...(typeof story.captions === 'object' ? story.captions : {}) };
+    if (asked.music === undefined && Array.isArray(story.music)) story.music = story.music.map((m, i) => ({ ...m, mood: t.music[Math.min(i, 1)] })); else story.music ??= [{ mood: t.music[0], auto: true }];
+    if (story.sfx !== false) story.sfx = { volume: t.sfxVolume, ...(typeof story.sfx === 'object' ? story.sfx : {}) };
+  }
 } catch (e) { console.error(e.message); process.exit(1); }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, ...order } = s; s.visual = { type: 'scene', order }; }
-const sceneBase = { look: story.look, captions: story.captions === false ? false : undefined };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion };
+const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
 // brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
@@ -153,7 +164,7 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
 const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 // per-scene camera / time / transition fields -> clip fields
 // a scene order becomes a full spec once its length is known
-scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (isCut(s.visual.order.use)) s.visual = expandCut(s.visual.order, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, sceneBase); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
+scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
 // vehicles: a model from the library when there is one that fits, else the built-in one

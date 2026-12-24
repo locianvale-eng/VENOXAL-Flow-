@@ -69,8 +69,8 @@ export const OVERLAYS: Record<string, Record<string, unknown>> = {
   name: { type: 'name', text: 'Asha Rao', sub: 'Historian', flag: 'India', t: 0.5, dur: 3 }, subscribe: { type: 'subscribe', t: 1 }, location: { type: 'location', text: 'Istanbul', sub: 'Turkey' }, source: { type: 'source', text: 'World Bank' }, handle: { type: 'handle', text: '@yourchannel', platform: 'youtube' },
   progress: { type: 'progress' }, stamp: { type: 'stamp', text: 'FALSE', t: 1.5 }, breaking: { type: 'breaking', text: 'What happened, in one line' }, number: { type: 'number', value: 3, text: 'The Nile' },
 };
-export const LOOK_LIST: Record<string, string> = { midnight: 'navy and amber (default): facts, tech, money', earth: 'satellite maps: countries, nature, travel', daylight: 'bright and clean: education, health', vintage: 'old paper: history', neon: 'loud: gaming, space, future', news: 'red newsroom: current events' };
-export const MAP_STYLE_LIST = ['satellite', 'terrain', 'dark', 'night', 'vintage', 'light', 'neon', 'political'];
+export const LOOK_LIST: Record<string, string> = { ggt: 'bright, playful, satellite (theme ggt)', knowledgia: 'relief maps, heraldic colours, serif (theme knowledgia)', midnight: 'navy and amber (default): facts, tech, money', earth: 'satellite maps: countries, nature, travel', daylight: 'bright and clean: education, health', vintage: 'old paper: history', neon: 'loud: gaming, space, future', news: 'red newsroom: current events' };
+export const MAP_STYLE_LIST = ['satellite', 'terrain', 'dark', 'night', 'vintage', 'relief', 'light', 'neon', 'political'];
 export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper', 'rays', 'waves', 'stars', 'dots', 'plain'];
 
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
@@ -93,11 +93,12 @@ export function checkOrder(o: Order): string {
 export const CLOSE: Record<string, number> = { region: 8.8, city: 11, district: 13.4 };
 const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
-export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean } = {}): any {
+export { THEMES, checkTheme } from './themes';
+export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
-  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ ...f, scene: 'map', ...common });
-  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
+  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
+  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
