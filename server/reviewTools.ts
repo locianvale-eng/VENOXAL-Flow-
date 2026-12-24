@@ -30,8 +30,8 @@ const fail = (err: unknown) => ({
   content: [asText(err instanceof Error ? err.message : String(err))],
 });
 
-/** First speech-model download can take a while on a slow connection. */
-const SPEECH_TIMEOUT_MS = 15 * 60_000;
+/** The first speech-model download and listening to a long video both take a while. */
+const SPEECH_TIMEOUT_MS = 90 * 60_000;
 
 const speechArgs = {
   language: z
@@ -62,7 +62,7 @@ export function registerReviewTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        const res = await callBrowser<{ image: ImageResult; times: number[] }>('contact_sheet', args, 120_000);
+        const res = await callBrowser<{ image: ImageResult; times: number[] }>('contact_sheet', args, 10 * 60_000);
         return { content: [asImage(res.image), asText(`Frames at: ${res.times.map((t) => `${t}s`).join(', ')}`)] };
       } catch (err) {
         return fail(err);
@@ -80,7 +80,7 @@ export function registerReviewTools(server: McpServer): void {
     },
     async () => {
       try {
-        const res = await callBrowser<{ image: ImageResult; summary: unknown; issues: unknown }>('audio_overview', {}, 180_000);
+        const res = await callBrowser<{ image: ImageResult; summary: unknown; issues: unknown }>('audio_overview', {}, 15 * 60_000);
         return { content: [asImage(res.image), asText({ summary: res.summary, issues: res.issues })] };
       } catch (err) {
         return fail(err);
@@ -144,7 +144,7 @@ export function registerReviewTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        const res = await callBrowser<Record<string, unknown> & { image?: ImageResult }>('review_video', args, 10 * 60_000);
+        const res = await callBrowser<Record<string, unknown> & { image?: ImageResult }>('review_video', args, 60 * 60_000);
         const { image, ...report } = res;
         const content: Content[] = [asText(report)];
         if (image) content.push(asImage(image));

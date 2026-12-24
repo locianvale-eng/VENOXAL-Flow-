@@ -4,12 +4,18 @@
  *
  *   browser  --GET  /api/bridge/events  (SSE)-->  receives commands
  *   browser  --POST /api/bridge/result        -->  returns each command's result
+ *   browser  --POST /api/bridge/progress      -->  "still working", for long exports
+ *   browser  --POST /api/bridge/upload        -->  a big finished file, in pieces
  *
  * Claude drives the most recently connected visible tab. When no tab is open,
  * the server opens a hidden one (server/headlessBrowser.ts) and drives that.
  */
 import type { Express, Response } from 'express';
 import { randomUUID } from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { pipeline } from 'stream/promises';
 import { ensureHeadlessBrowser, isHeadlessEnabled, touchHeadless } from './headlessBrowser';
 
 export type BridgeCommand =
@@ -51,6 +57,8 @@ interface Pending {
   resolve: (data: unknown) => void;
   reject: (err: Error) => void;
   timer: NodeJS.Timeout;
+  /** start the time limit again: the tab said it is still working */
+  extend: () => void;
 }
 
 interface Client {
@@ -104,15 +112,41 @@ async function getClient(): Promise<Client> {
   return client;
 }
 
+/** Where the pieces of a file sent by the tab are put together. */
+const uploadPath = (id: string) => path.join(os.tmpdir(), `venoxal-upload-${id}`);
+
+/** Moves a file the tab uploaded to its final place. */
+export function takeUpload(id: string, target: string): void {
+  const from = uploadPath(id);
+  try {
+    fs.renameSync(from, target);
+  } catch {
+    fs.copyFileSync(from, target); // the temp folder can be on another disk
+    fs.rmSync(from, { force: true });
+  }
+}
+
+/** Waits up to timeoutMs for the answer; every progress message from the tab starts that time again. */
 export async function callBrowser<T = unknown>(command: BridgeCommand, args: unknown = {}, timeoutMs = 20_000): Promise<T> {
   const client = await getClient();
   const requestId = randomUUID();
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const expire = () => {
       pending.delete(requestId);
+      fs.rm(uploadPath(requestId), { force: true }, () => {});
       reject(new Error(`The app did not answer "${command}" within ${Math.round(timeoutMs / 1000)}s.`));
-    }, timeoutMs);
-    pending.set(requestId, { resolve: resolve as (d: unknown) => void, reject, timer });
+    };
+    const entry: Pending = {
+      resolve: resolve as (d: unknown) => void,
+      reject,
+      timer: setTimeout(expire, timeoutMs),
+      extend: () => {
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(expire, timeoutMs);
+        if (client.headless) touchHeadless(); // the hidden tab must not close in the middle of a long export
+      },
+    };
+    pending.set(requestId, entry);
     client.res.write(`data: ${JSON.stringify({ requestId, command, args })}\n\n`);
   });
 }
@@ -151,6 +185,31 @@ export function registerBridgeRoutes(app: Express): void {
     if (ok) entry.resolve(data);
     else entry.reject(new Error(typeof error === 'string' ? error : 'The app reported an error.'));
     res.json({ ok: true });
+  });
+
+  app.post('/api/bridge/progress', (req, res) => {
+    pending.get(String(req.body?.requestId))?.extend();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/bridge/upload', async (req, res) => {
+    const id = String(req.query.id);
+    const position = Number(req.query.position);
+    const entry = pending.get(id);
+    if (!entry) {
+      res.status(404).send('Unknown or expired request.');
+      return;
+    }
+    try {
+      const file = uploadPath(id);
+      const have = position === 0 || !fs.existsSync(file) ? 0 : fs.statSync(file).size;
+      if (have !== position) throw new Error(`Piece out of order: at ${position}, expected ${have}.`);
+      await pipeline(req, fs.createWriteStream(file, { flags: position === 0 ? 'w' : 'a' }));
+      entry.extend();
+      res.json({ ok: true });
+    } catch (err) {
+      if (!res.headersSent) res.status(500).send(err instanceof Error ? err.message : String(err));
+    }
   });
 
   app.get('/api/bridge/status', (_req, res) => {

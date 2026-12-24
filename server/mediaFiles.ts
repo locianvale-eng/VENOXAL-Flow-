@@ -13,7 +13,8 @@ import { randomUUID } from 'crypto';
 import { IMPORTABLE_EXTENSIONS, mediaKindFromName, mimeFromName, type ImportKind } from '../src/engine/mediaImport';
 
 const MAX_FILE_BYTES = 2 * 1024 ** 3;
-const TOKEN_TTL_MS = 15 * 60_000;
+// Long scripts are spoken scene by scene before the tab fetches their pictures, so links must live for hours.
+const TOKEN_TTL_MS = 6 * 3_600_000;
 const served = new Map<string, { filePath: string; expires: number }>();
 
 export interface ResolvedMedia {

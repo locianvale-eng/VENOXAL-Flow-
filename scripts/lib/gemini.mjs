@@ -39,7 +39,28 @@ export function pcmToWav(pcm, rate = 24000, channels = 1) {
   return Buffer.concat([h, pcm]);
 }
 
-export async function generateSpeech({ text, voice = DEFAULT_VOICE, model, style }, opts = {}) {
+/** Cuts a long narration at sentence ends into pieces the speech model reads well (one request reads about 3 minutes; longer ones drift or stop early). */
+export function splitForSpeech(text, max = 2500) {
+  const out = [];
+  for (const s of text.split(/(?<=[.!?।])\s+/)) { if (out.length && out.at(-1).length + s.length < max) out[out.length - 1] += ' ' + s; else out.push(s); }
+  return out;
+}
+
+/** Speech for a text of any length: long texts are read in pieces and joined. Waits and tries again when the free limit says so. */
+export async function generateSpeech({ text, ...rest }, opts = {}) {
+  const parts = splitForSpeech(text), wait = opts.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))), got = [];
+  for (const [i, part] of parts.entries()) {
+    for (let n = 0; ; n++) {
+      try { got.push(await speakOnce({ text: part, ...rest }, opts)); break; }
+      catch (e) { if (parts.length === 1 || n >= 4 || !/HTTP (429|500|503)/.test(e.message) || /per ?day/i.test(e.message)) throw parts.length > 1 ? new Error(`voice part ${i + 1} of ${parts.length}: ${e.message}`) : e; await wait((Number(/retry in ([\d.]+)s/i.exec(e.message)?.[1]) || 15 * (n + 1)) * 1000 + 500); }
+    }
+  }
+  if (got.length === 1) return got[0];
+  const rate = got[0].data.readUInt32LE(24), wav = pcmToWav(Buffer.concat(got.map((g) => g.data.subarray(44))), rate);
+  return { ...got[0], data: wav, seconds: (wav.length - 44) / (rate * 2) };
+}
+
+async function speakOnce({ text, voice = DEFAULT_VOICE, model, style }, opts = {}) {
   const env = opts.env ?? process.env;
   const spoken = style ? `${String(style).trim().replace(/:?$/, ':')} ${text}` : text; // delivery instruction prefixed to the text
   const body = {

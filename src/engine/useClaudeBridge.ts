@@ -14,7 +14,7 @@ import {
 import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor';
 import { exportTimelineVideo } from './videoExporter';
 import { getCanvasDimensions } from './exportEstimator';
-import { blobToBase64, connectClaudeBridge } from './claudeBridgeClient';
+import { type BridgeContext, connectClaudeBridge } from './claudeBridgeClient';
 import { hydrateProject } from './projectStorage';
 import { handleReviewCommand } from './reviewBridge';
 import { isMediaCommand, runMediaCommand } from './claudeMediaCommands';
@@ -76,7 +76,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    const handler = async (command: string, args: Record<string, unknown>): Promise<unknown> => {
+    const handler = async (command: string, args: Record<string, unknown>, ctx: BridgeContext): Promise<unknown> => {
       const d = ref.current;
       switch (command) {
         case 'get_timeline':
@@ -153,14 +153,15 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
             d.project,
             d.assets,
             d.mediaCache,
-            () => {},
+            ctx.progress,
             args.full ? {} : { previewSeconds: 5 }
           );
           const blob = await fetch(result.blobUrl).then((r) => r.blob());
-          URL.revokeObjectURL(result.blobUrl);
           d.notify(`Claude exported ${result.fileName}`);
+          const uploadId = await ctx.upload(blob);
+          result.dispose();
           return {
-            base64: await blobToBase64(blob),
+            uploadId,
             fileName: result.fileName,
             mimeType: result.mimeType,
             sizeBytes: result.sizeBytes,

@@ -122,12 +122,12 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
   {
     id: 'youtube-video',
     name: 'YouTube video',
-    description: 'Widescreen 16:9, about 60 s, relaxed cuts every 8 beats with cross-dissolves, warm grade, lower-third title and captions.',
+    description: 'Widescreen 16:9, 60 s unless you give a length (up to 2 hours), relaxed cuts every 8 beats with cross-dissolves, warm grade, lower-third title and captions.',
     aspectRatio: '16:9',
     resolution: '1080p',
     frameRate: 30,
     targetDuration: 60,
-    maxDuration: 600,
+    maxDuration: 7200,
     cutSeconds: 5,
     beatsPerCut: 8,
     transition: 'cross-dissolve',
@@ -257,6 +257,18 @@ function trimTrackTo(track: TimelineTrack, end: number): TimelineTrack {
   return { ...track, clips };
 }
 
+/** Repeats the music on an audio track until `end`, when it stops too early. */
+function repeatMusic(track: TimelineTrack, end: number): TimelineTrack {
+  const last = track.clips.filter((c) => !c.muted).reduce<TimelineClip | null>((a, c) => (a && a.startTime + a.duration >= c.startTime + c.duration ? a : c), null);
+  if (!last || last.duration < 3) return track;
+  const more: TimelineClip[] = [];
+  for (let start = last.startTime + last.duration, i = 1; start < end - 0.05; start += last.duration, i++) {
+    more.push({ ...last, id: `${last.id}_again${i}`, startTime: r2(start), fadeIn: 0.05 });
+  }
+  if (more.length === 0) return track;
+  return { ...track, clips: [...track.clips.map((c) => (c === last ? { ...c, fadeOut: 0.05 } : c)), ...more.map((c, i) => (i < more.length - 1 ? { ...c, fadeOut: 0.05 } : c))] };
+}
+
 export function applyTemplate(
   project: StudioProject,
   assets: Record<string, MediaAsset>,
@@ -335,6 +347,13 @@ export function applyTemplate(
     return t;
   });
   if (newTextTrack) tracks = [...tracks, { ...textTrack, clips: texts }];
+  if (music > 3 && music < duration - 1) {
+    const longest = tracks.filter((t) => t.type === 'audio' && !t.muted && !t.locked).sort((a, b) => Math.max(0, ...b.clips.map((c) => c.startTime + c.duration)) - Math.max(0, ...a.clips.map((c) => c.startTime + c.duration)))[0];
+    if (longest) {
+      tracks = tracks.map((t) => (t === longest ? repeatMusic(t, duration) : t));
+      notes.push(`The music (${r2(music)} s) repeats to fill the video.`);
+    }
+  }
   tracks = tracks.map((t) => (t.locked || t.type === 'camera' ? t : trimTrackTo(t, duration)));
 
   return {
