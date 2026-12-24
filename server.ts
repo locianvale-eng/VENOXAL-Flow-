@@ -18,6 +18,7 @@ import { closeHeadlessBrowser, configureHeadless } from './server/headlessBrowse
 import { registerExportsPage } from './server/exportsPage';
 import { localOnly } from './server/localOnly';
 import { registerMediaRoutes } from './server/mediaFiles';
+import { registerYouTubeRoutes, setYouTubeAppPort } from './server/youtube/tools';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,6 +58,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
 
   registerBridgeRoutes(app);
   registerMediaRoutes(app);
+  registerYouTubeRoutes(app);
   registerMcpRoutes(app, exportDir);
   registerExportsPage(app, exportDir);
 
@@ -87,6 +89,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   });
   const actualPort = (httpServer.address() as AddressInfo).port;
   const url = `http://localhost:${actualPort}`;
+  setYouTubeAppPort(actualPort);
 
   configureHeadless({ appUrl: url, profileDir: opts.headlessProfileDir });
 

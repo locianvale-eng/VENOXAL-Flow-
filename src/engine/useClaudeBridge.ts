@@ -20,6 +20,7 @@ import { handleReviewCommand } from './reviewBridge';
 import { isMediaCommand, runMediaCommand } from './claudeMediaCommands';
 import { isTitleCommand, runTitleCommand } from './claudeTitleCommands';
 import { isVisionCommand, runVisionCommand } from './claudeVisionCommands';
+import { isAudioCommand, runAudioCommand } from './claudeAudioCommands';
 import { isBrandCommand, runBrandCommand } from './claudeBrandCommands';
 import { ensureProjectFonts } from './fontLoader';
 import { isSceneCommand, runSceneCommand } from './claudeSceneCommands';
@@ -195,6 +196,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
           if (isSceneCommand(command)) return runSceneCommand(command, args, d);
           if (isTitleCommand(command)) return runTitleCommand(command, args, d);
           if (isVisionCommand(command)) return runVisionCommand(command, args, d);
+          if (isAudioCommand(command)) return runAudioCommand(command, args, d);
           if (isBrandCommand(command)) return runBrandCommand(command, args, d);
           // contact_sheet, audio_overview, transcribe_audio, auto_captions, review_video
           return handleReviewCommand(command, args, d);

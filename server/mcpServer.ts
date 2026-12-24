@@ -22,6 +22,8 @@ import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
 import { registerSceneTools } from './sceneTools';
 import { registerVisionTools } from './visionTools';
+import { registerAudioHookTools } from './audioHookTools';
+import { registerYouTubeTools } from './youtube/tools';
 import { exportVideoToFile } from './exportFile';
 import { registerShortsTools } from './shortsTools';
 import { registerSeriesTools } from './seriesTools';
@@ -80,6 +82,9 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
         'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
+        'Noisy camera or mic sound (fan, traffic, hum)? clean_audio removes it for free. ' +
+        'For Reels/Shorts make the first 3 seconds grab attention with add_hook (punch zoom, popping hook text, sound effects; list_hook_styles). ' +
+        'To post on YouTube: youtube_status, then prepare_youtube_upload (you write title, description, tags), show the person the preview and upload_to_youtube ONLY after they say yes. ' +
         'Brand kit: get_brand_kit shows the saved logo, watermark, colours and fonts; set_brand_kit saves them once (ask the person for their logo file and @handle); ' +
         'apply_brand_kit puts them on the open video, and with autoApply on export_video and make_thumbnail use them automatically. ' +
         'Captions in other languages: translate_captions translates the English captions with a free local model (Hindi, Spanish and 30+ more), burns one language in and saves SRT files; restore_original_captions puts English back. ' +
@@ -201,6 +206,8 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerVoiceoverTools(server);
   registerSceneTools(server);
   registerVisionTools(server, exportDir);
+  registerAudioHookTools(server);
+  registerYouTubeTools(server, exportDir);
   registerBrandTools(server);
   registerTranslationTools(server, exportDir);
   registerShortsTools(server, exportDir);
