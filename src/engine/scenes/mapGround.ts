@@ -20,7 +20,7 @@ precision highp float; precision highp sampler2D;
 uniform sampler2D uPhoto,uOcean,uRelief,uHi,uMask,uPaint,uLights,uNear,uWide;
 uniform vec4 uHiBox; uniform vec2 uRes,uC,uLL,uSB,uP; uniform float uR,uF; uniform int uKind;
 uniform vec3 cLand,cShade,cSea,cShallow,cCoast,cSky,cSky2,cAir;
-uniform float kPhoto,kRelief,kCoast,kFloor,kLights,kSat,kBright,kPaper,kVig,kGrid,kDim,kHaze,kStars,kHi;
+uniform float kPhoto,kRelief,kCoast,kFloor,kLights,kSat,kBright,kPaper,kVig,kGrid,kDim,kHaze,kStars,kHi,kPaint;
 out vec4 o; const float PI=3.14159265359;
 float h1(vec2 q){ q=fract(q*vec2(.1031,.1030)); q+=dot(q,q.yx+33.33); return fract((q.x+q.y)*q.x*q.y*91.7); }
 float vn(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
@@ -40,20 +40,27 @@ void main(){
   if(!on){ float g=0.; if(uKind==1){ float a=(rr-1.); g=exp(-a*9.)*.75+exp(-a*42.)*.55; } o=vec4(sky+cAir*g,1.); }
   vec2 uv=vec2(lon/(2.*PI)+.5,.5-lat/PI); vec2 gx=dFdx(uv),gy=dFdy(uv); gx.x-=floor(gx.x+.5); gy.x-=floor(gy.x+.5); if(uKind==1){ float cap=.02; gx=clamp(gx,-cap,cap); gy=clamp(gy,-cap,cap); }
   if(!on) return;
+  // Texture reads are what costs time without a graphics card, so each pixel reads only what it shows: land skips the sea floor,
+  // sea skips photo and mountains, and the detailed mountains replace the coarse ones wherever they fully cover.
   vec2 sp=s/uRes; vec4 mk=textureLod(uMask,sp,0.); float land=mk.r;
-  float near=textureLod(uNear,sp,0.).r, wide=textureLod(uWide,sp,0.).r;
-  float lo=textureGrad(uRelief,uv,gx,gy).r, hi=lo; vec2 hq=(vec2(fract(uv.x-uHiBox.x),uv.y)-vec2(0.,uHiBox.y))/uHiBox.zw;
-  if(kHi>0.&&all(greaterThan(hq,vec2(.001)))&&all(lessThan(hq,vec2(.999)))){ vec2 e=min(hq,1.-hq); hi=mix(lo,textureGrad(uHi,hq,gx/uHiBox.zw,gy/uHiBox.zw).r,smoothstep(0.,.03,min(e.x,e.y))*kHi); }
-  float base=.812, sh=(hi-base); float shade=1.+kRelief*sh*(sh<0.?2.1:3.4);
-  vec3 L=mix(cLand,cShade,clamp(-sh*kRelief*2.6,0.,1.)); L*=mix(1.,shade,.75);
-  if(kPhoto>0.){ vec3 ph=textureGrad(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r; ph*=1.+kRelief*(hi-bl)*2.2; ph=mix(vec3(lum(ph)),ph,kSat)*kBright; L=mix(L,ph,kPhoto); }
-  vec4 pt=textureLod(uPaint,sp,0.); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); }
-  vec3 floorC=textureGrad(uOcean,uv,gx,gy).rgb; float dep=clamp((lum(floorC)-.05)/.30,0.,1.);
-  vec3 S=mix(cSea,cShallow,mix(.0,dep,kFloor)); S=mix(S,cShallow,wide*.55); S+=cCoast*(near*.55+wide*.25)*kCoast;
+  float near=textureLod(uNear,sp,0.).r; vec3 L=vec3(0.),S=vec3(0.);
+  if(land>0.){
+    float k=0.,hv=0.; vec2 hq=(vec2(fract(uv.x-uHiBox.x),uv.y)-vec2(0.,uHiBox.y))/uHiBox.zw;
+    if(kHi>0.&&all(greaterThan(hq,vec2(.001)))&&all(lessThan(hq,vec2(.999)))){ vec2 e=min(hq,1.-hq); k=smoothstep(0.,.03,min(e.x,e.y))*kHi; hv=textureGrad(uHi,hq,gx/uHiBox.zw,gy/uHiBox.zw).r; }
+    float hi=k<1.?mix(textureGrad(uRelief,uv,gx,gy).r,hv,k):hv;
+    float base=.812, sh=(hi-base); float shade=1.+kRelief*sh*(sh<0.?2.1:3.4);
+    L=mix(cLand,cShade,clamp(-sh*kRelief*2.6,0.,1.)); L*=mix(1.,shade,.75);
+    if(kPhoto>0.){ vec3 ph=textureGrad(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r; ph*=1.+kRelief*(hi-bl)*2.2; ph=mix(vec3(lum(ph)),ph,kSat)*kBright; L=mix(L,ph,kPhoto); }
+    if(kPaint>0.){ vec4 pt=textureLod(uPaint,sp,0.); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); } }
+  }
+  if(land<1.){
+    float wide=textureLod(uWide,sp,0.).r; vec3 floorC=textureGrad(uOcean,uv,gx,gy).rgb; float dep=clamp((lum(floorC)-.05)/.30,0.,1.);
+    S=mix(cSea,cShallow,mix(.0,dep,kFloor)); S=mix(S,cShallow,wide*.55); S+=cCoast*(near*.55+wide*.25)*kCoast;
+  }
   vec3 c=mix(S,L,land); c*=1.-.22*(1.-kPhoto*.4)*smoothstep(.0,.5,land)*smoothstep(.75,.35,near)*min(1.,kRelief);
   if(kLights>0.){ vec3 nl=textureGrad(uLights,uv,gx,gy).rgb; float li=smoothstep(.02,.42,nl.r-nl.b*.25); vec3 warm=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),li); c+=warm*li*kLights*mix(.3,1.,land); }
   if(kGrid>0.){ vec2 g=vec2(lon,lat)*180./PI/15.; vec2 a=abs(fract(g+.5)-.5)/max(vec2(length(vec2(dFdx(g.y),dFdy(g.y)))),vec2(1e-5)); float gl=1.-clamp(min(a.x*cos(lat),a.y)-.2,0.,1.); c=mix(c,mix(cShade,cCoast,.5),gl*kGrid); }
-  if(kDim>0.){ float out_=1.-textureLod(uMask,sp,0.).g; vec3 dk=mix(vec3(lum(c)),c,.45)*.42; c=mix(c,dk,kDim*out_); }
+  if(kDim>0.){ float out_=1.-mk.g; vec3 dk=mix(vec3(lum(c)),c,.45)*.42; c=mix(c,dk,kDim*out_); }
   if(uKind==1){ vec3 n=vec3(d.x/uR,-d.y/uR,z); float li=clamp(dot(n,normalize(vec3(-.45,.5,.78))),0.,1.); c*=mix(kLights>0.?.75:.34,1.12,smoothstep(-.05,.85,li)); float fr=pow(1.-z,2.6); c=mix(c,cAir,fr*.62); c+=cAir*pow(1.-z,7.)*.35; c=mix(sky+cAir*1.1,c,edge); }
   if(kHaze>0.){ float hz=smoothstep(.42,0.,sp.y)*kHaze; c=mix(c,mix(cSky2,cAir,.5),hz*.75); }
   if(kPaper>0.){ float g=vn(s/u1*.0071)*.55+vn(mat2(.8,.6,-.6,.8)*s/u1*.031)*.33+vn(s/u1*.31+vec2(3.7,9.1))*.18; c*=1.+kPaper*(g-.5)*.3; c=mix(c,c*vec3(1.02,.96,.82),kPaper*.5); }
@@ -133,7 +140,7 @@ class Ground {
     gl.uniform4f(loc('uHiBox'), ...(hi?.box ?? [0, 0, 1, 1])); f('kHi', hi ? 1 : 0);
     col('cLand', st.land); col('cShade', st.landShade); col('cSea', st.sea); col('cShallow', st.seaShallow); col('cCoast', st.coast); col('cSky', st.sky); col('cSky2', st.sky2); col('cAir', st.air);
     f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
-    f('kDim', o.dim); f('kStars', o.stars); f('kHaze', v.kind === 'flat' ? Math.max(0, Math.min(1, (v.sinP - 0.25) / 0.5)) : 0);
+    f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kHaze', v.kind === 'flat' ? Math.max(0, Math.min(1, (v.sinP - 0.25) / 0.5)) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
   }
 }
