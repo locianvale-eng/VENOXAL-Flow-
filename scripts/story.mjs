@@ -200,7 +200,7 @@ scenes.forEach((s, i) => {
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
-    const h = createHash('sha1').update(JSON.stringify(['v2', v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
+    const h = createHash('sha1').update(JSON.stringify(['v3', v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
     const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 3 };
     fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
     let file = mp4;

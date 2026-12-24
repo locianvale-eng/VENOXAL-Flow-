@@ -7,7 +7,7 @@ import type { Cam } from './mapCamera';
 import { groundAt, mapView, type ViewKind } from './scenes/mapView';
 
 /** a camera and the screen point it looks at */
-export interface Pose { cam: Cam; kind: ViewKind; ox: number; oy: number }
+export interface Pose { cam: Cam; kind: ViewKind; ox: number; oy: number; /** 0..1: how far the title of the scene before has gone, so two titles never lie on each other */ gone?: number }
 export interface After { /** the scene before this one */ spec: any; /** its length in seconds */ dur: number }
 interface Flyer {
   prepare(spec: any, W: number, H: number, dur: number): Promise<void>;
@@ -35,5 +35,5 @@ export async function startOf(after: After | undefined, W: number, H: number, ox
 /** draws the scene before with the camera of now; false = nothing to melt from */
 export function drawBefore(ctx: CanvasRenderingContext2D, W: number, H: number, after: After | undefined, t: number, now: Pose): boolean {
   const f = after && flyerOf(after.spec); if (!after || !f) return false;
-  f.draw(ctx, W, H, after.spec, after.dur + t, now); return true;
+  f.draw(ctx, W, H, after.spec, after.dur + t, { ...now, gone: Math.min(1, t / 0.2) }); return true;
 }

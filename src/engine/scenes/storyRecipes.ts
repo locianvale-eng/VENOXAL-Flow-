@@ -13,7 +13,7 @@ export function beatScene(b: any, d: { place?: string; war?: boolean } = {}): Re
   if (x.border) { const { border, ...r } = x; return { ...r, use: 'map.border', a: border[0], b: border[1], ...top }; }
   if (x.river) return { ...x, use: 'map.river', ...top };
   if (x.coast) { const { coast, ...r } = x; return { ...r, use: 'map.coast', place: coast, ...top }; }
-  if (x.from && x.to) { if (d.war && !x.vehicle) { const { from, to, label, ...r } = x; return { ...r, use: 'map', camera: [{ t: 0, fit: [from, to] }], ...top, elements: [{ type: 'arrow', from, to, label, t: 0.6, color: '#e5402f' }, ...(top.elements ?? r.elements ?? [])] }; } return { ...x, use: 'map.route', ...top }; }
+  if (x.from && x.to) { if (d.war && !x.vehicle) { const { from, to, label, ...r } = x; return { ...r, use: 'map', camera: [{ t: 0, fit: [from, to] }], pins: [{ at: from, t: 0.2 }, { at: to, t: 0.9 }], ...top, elements: [{ type: 'arrow', from, to, label, t: 0.6, color: '#e5402f' }, ...(top.elements ?? r.elements ?? [])] }; } return { ...x, use: 'map.route', ...top }; }
   if (x.frames) { const { frames, ...r } = x, places = [...new Set(frames.flatMap((f: any) => [f.places].flat()))]; return { ...r, use: 'map', camera: [{ t: 0, fit: places }], title: q ?? x.title, elements: [{ type: 'years', frames }, ...(x.elements ?? [])] }; }
   if (x.places) return x.places.length > 6 ? { ...x, use: 'map.world', ...top } : { ...x, places: undefined, use: 'map', camera: [{ t: 0, fit: x.places }], ...top, highlights: x.places.map((place: string, i: number) => ({ place, t: 0.4 + i * 0.5, look: 'fill' })) };
   if (x.image) return { ...x, use: 'text.picture', ...(q ? { title: q } : {}), ...(year !== undefined ? { mark: String(year) } : {}), ...(top.elements ? { elements: undefined } : {}) };

@@ -2,7 +2,7 @@
 // C4: one command from a story to an upload-ready folder.
 //   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--verbose] [--json]
 // Steps: story (Blender scenes as drafts + background render) -> preview sheet -> render (scene cache) -> inspect --strict
-//        -> qa -> credits -> pack -> thumbnail. Only a failed story, preview or render stops it (nothing to go on with);
+//        -> qa -> look (every frame, look.mjs) -> credits -> pack -> thumbnail. Only a failed story, preview or render stops it (nothing to go on with);
 // every later step always runs, and one summary at the end lists what needs fixing. Prints a short line per step; the full
 // output of each step is in out/logs/. --verbose prints everything, --json prints the summary as JSON.
 // Safe to run again after an interruption: finished scenes, Blender frames and voices are cached.
@@ -75,6 +75,9 @@ problems.push(...bullets(ins.txt, 'ERRORS \\(').map((m) => `video: ${m}`)); note
 const qa = await step('qa', 'qa.mjs', [out.job, out.video]);
 problems.push(...marked(qa.txt, '✖').map((m) => `check: ${m}`)); notes.push(...marked(qa.txt, '⚠'));
 if (qa.code && !marked(qa.txt, '✖').length) problems.push(`check failed, see ${qa.log}`);
+const lk = await step('look', 'look.mjs', [out.job, out.video, P('look')], { show: (t) => /LOOK: (.*?)(, pictures|$)/m.exec(t)?.[1] });
+problems.push(...marked(lk.txt, '✖').map((m) => `look: ${m}`)); notes.push(...marked(lk.txt, '⚠').map((m) => `look: ${m}`));
+if (lk.code && !marked(lk.txt, '✖').length) notes.push(`the look check did not finish, see ${lk.log}`);
 const cr = await step('credits', 'credits.mjs', [out.job, '--out', out.credits]);
 if (cr.code) problems.push(`credits: an asset has a licence that is not allowed, see ${cr.log}`);
 const pk = await step('pack', 'pack.mjs', [out.job, '--video', out.video, '--out', out.upload]);
@@ -85,7 +88,7 @@ const title = flag('thumb-title') ?? th.title ?? (typeof story.title === 'string
 const tb = await step('thumbnail', 'thumb.mjs', [out.job, '--at', String(at), out.thumb, ...(title ? ['--title', title] : []), ...(th.size ? ['--size', th.size] : [])]);
 if (tb.code) problems.push(`thumbnail was not made, see ${tb.log}`);
 
-const minutes = (Date.now() - t00) / 60000, files = Object.fromEntries(Object.entries({ video: out.video, sheet: out.sheet, upload: out.upload, thumbnail: out.thumb, credits: out.credits, report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
+const minutes = (Date.now() - t00) / 60000, files = Object.fromEntries(Object.entries({ video: out.video, sheet: out.sheet, upload: out.upload, thumbnail: out.thumb, credits: out.credits, 'problem frames': P('look/problems.jpg'), report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
 const uniq = (a) => [...new Set(a)];
 const summary = { ok: !problems.length, minutes: +minutes.toFixed(1), seconds: +dur.toFixed(1), problems: uniq(problems), notes: uniq(notes), steps: Object.fromEntries(times.map(([n, s]) => [n, Math.round(s)])), files };
 if (asJson) console.log(JSON.stringify(summary));

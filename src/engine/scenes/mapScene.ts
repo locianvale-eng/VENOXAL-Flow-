@@ -3,6 +3,7 @@
  * Give it names ("India", "Kerala", "Mumbai"); framing, mountains, borders, labels and sizes are worked out here.
  * Pure function of (spec, time) after prepareMap(), so the app, the hidden browser and job files draw the same picture.
  */
+import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
@@ -271,9 +272,10 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (vals && scale && vals.showValues) { const taken: Box[] = []; for (const x of r.valueAreas) { const q = v.at(x.at); if (!q) continue; const bx = { x: q[0] - 42 * u, y: q[1] - 17 * u, w: 84 * u, h: 34 * u }; if (taken.some((b) => hit(b, bx))) continue; taken.push(bx); halo(ctx, num(x.v, { unit: vals.unit, prefix: vals.prefix, short: true, decimals: scale.dec }), q[0], q[1] + (spec.labels && spec.labels !== 'none' ? 28 * u : 0), 26 * u, look.body, st, near, 800); } }
 
   if (vals && scale) legend(ctx, r, vals, scale, u, look, st, smooth((t - 0.2) / 0.6));
-  if (spec.title) { const fr = frameOf(W, H, spec.captions !== false), ti = stars(spec.title), f = fitText(ctx, ti.text, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(t / 0.6);
+  const tt = spec.after ? t - 0.18 : t, stay = 1 - (pose?.gone ?? 0);
+  if (spec.title && tt > 0 && stay > 0) { const fr = frameOf(W, H, spec.captions !== false), ti = stars(spec.title), f = fitText(ctx, ti.text, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(tt / 0.6) * stay;
     ctx.globalAlpha = a; const g = ctx.createLinearGradient(0, 0, 0, fr.box.y + 240 * u); g.addColorStop(0, alpha(st.dark || st.title ? '#0b1016' : st.sky2, 0.72)); g.addColorStop(1, alpha(st.dark || st.title ? '#0b1016' : st.sky2, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, fr.box.y + 240 * u);
-    const cx = fr.box.x + fr.box.w / 2, ink = st.title ?? (st.dark ? '#ffffff' : st.label); drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6, hot: ti.hot, hotColor: st.title ? look.accent : st.hi });
+    const cx = fr.box.x + fr.box.w / 2, ink = st.title ?? (st.dark ? '#ffffff' : st.label); drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: tt / 0.6, hot: ti.hot, hotColor: st.title ? look.accent : st.hi });
     if (spec.subtitle) { ctx.font = font(32 * u, 600, look.body); ctx.textAlign = 'center'; ctx.fillStyle = alpha(ink, 0.8); ctx.fillText(spec.subtitle, cx, fr.box.y + f.h + 40 * u); } }
   ctx.restore(); return true;
 }
@@ -424,6 +426,10 @@ function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpe
   if (a && b && vehicle !== 'none') {
     const mix2 = (key: 'g' | 'p', m: number): [number, number] | null => { const j = Math.max(0, Math.min(S.length - 2, Math.floor(m))), A = S[j][key], B = S[j + 1][key], f = c01(m - j); return A && B ? [lerp(A[0], B[0], f), lerp(A[1], B[1], f)] : null; };
     const [x, y] = mix2('p', n)!, i0 = mix2('p', n - 2) ?? a, i1 = mix2('p', n + 3) ?? b, rider = r.riders[(spec.routes ?? []).indexOf(rt)];
+    if (probe.models) { // only for the look check
+      const L = pts.length - 1, m = Math.min(L - 1e-6, (n / (S.length - 1)) * L), i2 = Math.floor(m), leg = r.sea[(spec.routes ?? []).indexOf(rt)]?.[i2], ll = leg ? leg[Math.round((m - i2) * N)] : (geoInterpolate(pts[i2], pts[i2 + 1])(m - i2) as LL);
+      const s = rider ? 130 * u * (rt.size ?? 1) : 80 * u; probe.models.push({ name: vehicle, x: x - s / 2, y: y - s / 2, w: s, h: s, a: ctx.globalAlpha, needs: needsOf(vehicle), on: groundAt(seaMask(true), GRID_W, GRID_H, ll) });
+    }
     if (!rider) { vehicleIcon(ctx, vehicle, x, y, Math.atan2(i1[1] - i0[1], i1[0] - i0[0]), u, c); placed.push({ x: x - 44 * u, y: y - 44 * u, w: 88 * u, h: 88 * u }); }
     else {
       const air = ['plane', 'fighter', 'helicopter', 'rocket'].includes(vehicle), tall = ['walk', 'soldier', 'camel'].includes(vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(air ? 32 : tall ? 58 : 44, Math.min(74, deg)), ct = Math.max(0.35, v.kind === 'flat' ? v.cosP : 0.9);

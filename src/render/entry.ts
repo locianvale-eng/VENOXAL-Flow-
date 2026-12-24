@@ -18,6 +18,7 @@ import { seqFrameReady } from '../engine/mapSprites';
 import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, tileRange, usesBase, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
 import { modelCheck } from './modelCheck';
+import { probe, watchTexts } from '../engine/scenes/probe';
 import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
@@ -169,6 +170,16 @@ async function frame(t: number) {
   return canvas.toDataURL('image/png');
 }
 
+/** texts and models of the frames at `times`, with their boxes (fractions of the frame): scripts/look.mjs */
+async function look(times: number[]) {
+  const out = [];
+  for (const t of times) {
+    await load([t, t]);
+    out.push({ t, ...watchTexts(canvas.width, canvas.height, () => { renderCompositeFrame(sctx, project, assets, cache, t, false, false, undefined, false); probe.caption = true; try { renderTextLayer(sctx, project, t); } finally { probe.caption = false; } }) });
+  }
+  return out;
+}
+
 /** screen-space camera motion (px per frame) of the busiest map clip at time t */
 function motion(t: number, fps: number): number {
   let m = 0;
@@ -247,4 +258,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, look, plan, renderRange, modelCheck, vehicleGlb };

@@ -50,6 +50,7 @@ export function renderBlender(specFile, outFile, o = {}) {
   const dir = o.framesDir ?? path.resolve(outFile) + '.frames';
   if (!o.resume) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
+  if (spec.objects?.some((x) => x.kind === 'cut')) spec.interpolate ??= false;   // cut-aways have words in them: letters smear in made-up frames, and their frames are quick
   // B13: every second frame is rendered, the ones between are made from the movement of the picture ("interpolate": false in the spec turns it off)
   const total = Math.max(2, Math.round((o.seconds ?? 6) * fps)), step = o.frames || o.alpha || spec.interpolate === false || fps < 24 ? 1 : (o.step ?? 2);
   const picked = step > 1 ? Array.from({ length: Math.ceil((total - 1) / step) + 1 }, (_, i) => Math.min(total, 1 + i * step)) : null;
