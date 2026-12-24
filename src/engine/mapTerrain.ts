@@ -63,7 +63,9 @@ export function heightAt(lon: number, lat: number, c?: GroundCam): number {
  */
 export function heightScale(c: Pick<GroundCam, 'world' | 'lat' | 'sinP' | 'W' | 'H'>, relief = 1): number {
   const mpp = (40075016.7 * Math.cos(c.lat * D)) / c.world, u = Math.min(c.W, c.H) / 1080, tilt = Math.min(1, Math.max(0, (c.sinP - 0.05) / 0.2));
-  const real = 1 / mpp, seen = (92 * u) / 5000; return relief * tilt * Math.max(real * 1.35, Math.min(real * 45, seen));
+  // a whole continent in the picture: single mountains would stand up like thorns
+  const wide = Math.min(1, Math.max(0.08, (Math.log2(c.world / 256 / u) - 3.4) / 1.8));
+  const real = 1 / mpp, seen = (92 * u) / 5000; return relief * tilt * wide * Math.max(real * 1.35, Math.min(real * 45, seen));
 }
 /** metres that count as "flat": the land around the place the camera looks at, so that place stays where it is on the screen */
 export function restHeight(c: Pick<GroundCam, 'mx' | 'my' | 'world' | 'H'>): number {
@@ -92,7 +94,7 @@ void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), d=s-uC; float k=
   float up=clamp((uC.y-uF*uP.y/max(uP.x,.001)-s.y)/(uRes.y*.55),0.,1.); vec3 skyC=mix(cHor,cTop,pow(up,.62));
   if(onlyPaint){ sky=false; sp=s; light=1.; }
   if(sky){ o=vec4(skyC,1.); return; }
-  vec2 uv=sp/uRes; uv=clamp(uv-2.*max(vec2(0.),uv-.999),vec2(.0005),vec2(.9995)); /* just outside the picture: mirrored */ vec3 c=textureLod(uFlat,uv,0.).rgb;
+  vec2 uv=sp/uRes; uv=abs(uv); uv=clamp(uv-2.*max(vec2(0.),uv-.999),vec2(.0005),vec2(.9995)); /* just outside the picture: mirrored */ vec3 c=textureLod(uFlat,uv,0.).rgb;
   if(hasPaint){ vec4 pt=textureLod(uPaint,uv,0.); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; float L=lum(c),B=max(.1,lum(textureLod(uFlat,uv,5.).rgb)); vec3 lit=pc*clamp(1.+.62*(L-B)/B,.55,1.45); lit=mix(lit,pc*(.45+1.1*L),.3); c=mix(c,lit,pt.a); } }
   c*=light; float hz=(1.-exp(-max(0.,far-2.)*.24))*uHaze; o=vec4(mix(c,mix(cHaze,cHor,smoothstep(5.,18.,far)),hz),1.); }`;
 

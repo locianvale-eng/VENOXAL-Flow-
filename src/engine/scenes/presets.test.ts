@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
+import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES, ELEMENTS } from './presets';
 
 test('every scene in the catalogue has an example that works', () => {
   for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; if (use.startsWith('cut.')) continue; // Blender: cuts.test.ts
@@ -29,4 +29,14 @@ test('B5: map after map is one flight, a text or an own transition stops it', ()
 test('B6: a name on the map waits for its spoken word', () => {
   const spec: any = expandScene({ use: 'map.route', from: 'Mumbai', to: 'Dubai' }, 5); syncLabels(spec, 'A plane from Mumbai flies to Dubai now'.split(' ').map((text, i) => ({ text, start: i * 0.4 })));
   const said = Object.fromEntries((spec.pins ?? []).map((p: any) => [p.label && p.label !== true ? p.label : p.at, p.said])); assert.equal(said.Mumbai, 1.2); assert.equal(said.Dubai, 2.4);
+});
+test('elements of a map are checked and explained', () => {
+  for (const [type, e] of Object.entries(ELEMENTS)) assert.equal(checkOrder({ use: 'map.country', place: 'India', elements: [{ type, ...e.example }] }), '', type);
+  assert.match(checkOrder({ use: 'map.country', place: 'India', elements: [{ type: 'arow' }] }), /unknown element "arow".*arrow/);
+  assert.match(checkOrder({ use: 'map.country', place: 'India', elements: [{ type: 'ruler', from: 'Delhi' }] }), /needs to\. Example/);
+  assert.match(checkOrder({ use: 'map.country', place: 'India', elements: [{ type: 'flag', at: 'India', colour: 'red' }] }), /does not know colour/);
+});
+test('map.loop goes back to the first camera of the video', () => {
+  const list = [{ use: 'map.country', place: 'India' }, { use: 'text.title', text: 'x' }, { use: 'map.loop' }].map((order) => ({ order, dur: 4, spec: expandScene(order, 4) })); chainMaps(list);
+  assert.deepEqual([list[2].spec.camera[0].fit, list[2].spec.view], ['world', 'dive']); assert.ok(list[2].spec.camera[0].t < 4);
 });

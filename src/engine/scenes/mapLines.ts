@@ -36,7 +36,7 @@ export function lineOf(r: LineRef): LL[] {
   let parts: LL[][] = [], what = '';
   if (r.points) parts = [r.points];
   else if (r.border) { const [a, b] = r.border.map((x) => resolvePlace(x)); what = `a land border between ${a.name} and ${b.name}`; parts = a.a2 && b.a2 ? (sharedBorder(a.a2, b.a2) as LL[][]) : []; }
-  else if (r.river) { const k = placeKey(r.river).replace(/^(the )?(river )?/, '').replace(/ river$/, ''), names = (RIVERS[k] ?? RIVERS[`${k} river`] ?? [k]).map(placeKey); what = `a river called "${r.river}". Known: ${riverNames().slice(0, 60).join(', ')}`; parts = (waterFeatures()?.rivers ?? []).filter((f) => names.includes(placeKey(f.properties.name ?? ''))).flatMap((f) => f.geometry.coordinates as LL[][]); }
+  else if (r.river) { const k = placeKey(r.river).replace(/^(the )?(river )?/, '').replace(/ river$/, ''), names = (RIVERS[k] ?? RIVERS[`${k} river`] ?? [k]).map(placeKey); what = `a river called "${r.river}". Known: ${riverNames().slice(0, 60).join(', ')}`; parts = (waterFeatures()?.rivers ?? []).filter((f) => names.includes(placeKey(f.properties.name ?? ''))).flatMap((f) => { const g = f.geometry as any; return (g.type === 'LineString' ? [g.coordinates] : g.coordinates) as LL[][]; }); }
   else if (r.coast) { const p = resolvePlace(r.coast); what = `a sea coast of ${p.name}`; parts = p.a2 ? (coastOf(p.a2) as LL[][]) : []; }
   const line = joinLines(parts, r.coast ? 30 : 260); if (line.length < 2) throw new Error(`The map has no ${what.replace(/^a /, '')}.`);
   const out = resample(line); return r.reverse ? out.reverse() : out;
