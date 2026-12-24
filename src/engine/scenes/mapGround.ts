@@ -133,7 +133,7 @@ class Ground {
     gl.uniform4f(loc('uHiBox'), ...(hi?.box ?? [0, 0, 1, 1])); f('kHi', hi ? 1 : 0);
     col('cLand', st.land); col('cShade', st.landShade); col('cSea', st.sea); col('cShallow', st.seaShallow); col('cCoast', st.coast); col('cSky', st.sky); col('cSky2', st.sky2); col('cAir', st.air);
     f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
-    f('kDim', o.dim); f('kStars', o.stars); f('kHaze', v.kind === 'flat' ? Math.max(0, Math.min(1, (v.sinP - 0.25) / 0.5)) : 0);
+    f('kDim', o.dim); f('kStars', o.stars); f('kHaze', 0); /* haze, sky and mountains: mapTerrain.ts */
     gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
   }
 }

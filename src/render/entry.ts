@@ -14,7 +14,7 @@ import '@fontsource/montserrat/900.css';
 import '@fontsource/noto-sans-devanagari/400.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import { seqFrameReady } from '../engine/mapSprites';
-import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, type GeoSpec } from '../engine/geoRenderer';
+import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareTiled, tileHeights, tiledViews, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
@@ -45,14 +45,15 @@ const once = (el: EventTarget, ev: string) =>
 function tileKeys(a: MediaAsset, width: number, height: number): string[] {
   const spec = a.spec as GeoSpec | undefined, bm = spec?.basemap;
   if (a.kind !== 'procedural-geo' || !spec || !bm?.source) return [];
-  return planTiles({ source: bm.source, minZoom: bm.minZoom, maxZoom: bm.maxZoom }, geoTileViews(spec, a.duration, width, height));
+  const views = geoTileViews(spec, a.duration, width, height);
+  return planTiles({ source: bm.source, minZoom: bm.minZoom, maxZoom: bm.maxZoom }, tiledViews(spec, views));
 }
 /** tile keys ("source/z/x/y") the job needs -- the CLI downloads the missing ones before setup(). */
 function plan(job: RenderJob, scale = 1): string[] {
   const p = hydrateProject(job.project);
   const { width, height } = getCanvasDimensions(p.exportSettings.resolution, p.exportSettings.aspectRatio, scale);
   const set = new Set<string>();
-  for (const a of Object.values(job.assets ?? {})) tileKeys(a, width, height).forEach((k) => set.add(k));
+  for (const a of Object.values(job.assets ?? {})) { tileKeys(a, width, height).forEach((k) => set.add(k)); const g = a.spec as GeoSpec | undefined; if (a.kind === 'procedural-geo' && g?.basemap?.source) tileHeights(g, geoTileViews(g, a.duration, width, height)).forEach((k) => set.add(k)); }
   return [...set];
 }
 
@@ -73,6 +74,7 @@ async function setup(job: RenderJob, scale = 1) {
   for (const a of Object.values(assets)) {
     if (a.kind === 'procedural-geo' && a.spec) {
       await prepareGeoSpec(a.spec as never);
+      await prepareTiled(a.spec as GeoSpec, a.duration, width, height);
       const keys = tileKeys(a, width, height);
       if (keys.length) { const miss = await preloadTiles(keys); if (miss) console.warn(`${miss}/${keys.length} map tiles missing (blank areas will show sea colour)`); }
     }

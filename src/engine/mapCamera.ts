@@ -13,6 +13,8 @@ export interface CamKey {
   drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number }; // per second, while holding
 }
 export const TILE = 256;
+/** steepest camera; from about 72 degrees on the sky shows */
+export const MAX_PITCH = 80;
 const D2R = Math.PI / 180;
 export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
@@ -25,6 +27,8 @@ export function worldToLonLat(x: number, y: number, z: number): LonLat {
   const s = worldSize(z);
   return [(x / s) * 360 - 180, (2 * Math.atan(Math.exp(Math.PI * (1 - (2 * y) / s))) - Math.PI / 2) / D2R];
 }
+/** the same meridian, written as the number nearest to `to` (so nothing jumps at the date line) */
+export const nearLon = (lon: number, to: number) => lon - Math.round((lon - to) / 360) * 360;
 /** metres per screen pixel at the camera centre (top-down). */
 export const metresPerPixel = (zoom: number, lat: number) => (40075016.686 * Math.cos(lat * D2R)) / worldSize(zoom);
 
@@ -38,7 +42,7 @@ export const zoomForRes = (zoom: number, W: number, H: number) => zoom + Math.lo
 export function makeView(cam0: Cam, W: number, H: number): View {
   const cam = { ...cam0, zoom: zoomForRes(cam0.zoom, W, H) };
   const [cx, cy] = lonLatToWorld(cam.lon, cam.lat, cam.zoom);
-  const p = clamp(cam.pitch, 0, 70) * D2R, b = cam.bearing * D2R;
+  const p = clamp(cam.pitch, 0, MAX_PITCH) * D2R, b = cam.bearing * D2R;
   return { cam, zoom0: cam0.zoom, W, H, f: focal(H), cx, cy, sinP: Math.sin(p), cosP: Math.cos(p), tanP: Math.tan(p), sinB: Math.sin(b), cosB: Math.cos(b) };
 }
 /** world px (at cam.zoom) -> [screenX, screenY, depth]. */
@@ -49,7 +53,7 @@ export function projectWorld(v: View, wx: number, wy: number): [number, number, 
   return [v.W / 2 + (v.f * u) / depth, v.H / 2 + (v.f * w * v.cosP) / depth, depth];
 }
 export function projectLonLat(v: View, lon: number, lat: number): [number, number, number] {
-  const [x, y] = lonLatToWorld(lon, lat, v.cam.zoom);
+  const [x, y] = lonLatToWorld(nearLon(lon, v.cam.lon), lat, v.cam.zoom);
   return projectWorld(v, x, y);
 }
 /** screen -> world px at cam.zoom (null if the ray misses the ground). */
@@ -76,7 +80,7 @@ export function layersFor(v: View, minZ: number, maxZ: number): number[] {
   while (out.length > 5) out.shift();
   return out;
 }
-export interface TileKey { z: number; x: number; y: number }
+export interface TileKey { z: number; x: number; y: number; /** column before wrapping round the world: < 0 or >= 2^z beyond the date line */ wx?: number }
 /** tiles of level z covering the screen. */
 export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -89,7 +93,7 @@ export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
   const N = Math.pow(2, z), out: TileKey[] = [];
   const tx0 = Math.floor(x0 / TILE), tx1 = Math.floor(x1 / TILE), ty0 = Math.max(0, Math.floor(y0 / TILE)), ty1 = Math.min(N - 1, Math.floor(y1 / TILE));
   if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > cap) return [];
-  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { if (tx < 0 || tx >= N) continue; out.push({ z, x: tx, y: ty }); }
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) out.push({ z, x: ((tx % N) + N) % N, y: ty, wx: tx });
   return out;
 }
 
@@ -131,7 +135,7 @@ export function cameraAtKeys(keys: CamKey[], t: number): Cam {
     const kind = B.ease ?? 'inOut';
     const start = kind === 'kick' ? Math.max(A.t, B.t - (B.dur ?? 0.9)) : A.t;
     if (t <= start) return held(A, t - A.t);
-    const a = held(A, start - A.t), b = held(B, 0);
+    const a = held(A, start - A.t), b = held(B, 0); b.lon = nearLon(b.lon, a.lon);
     return blendCams(a, b, applyEase(kind, (t - start) / Math.max(1e-6, B.t - start)));
   }
   const L = keys[keys.length - 1];

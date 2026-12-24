@@ -9,6 +9,8 @@ import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
+import { bbox, landPicture, visible } from './baseMap';
+import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
 import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
 import { camAt, fitCam, globeZoom, mapView, seenBox, type LL, type MapView, type ViewKind } from './mapView';
 import { GRID_H, GRID_W, seaGrid, seaRoute, spread } from './seaRoute';
@@ -24,7 +26,7 @@ export interface MapValues { data: Record<string, number>; ramp?: string; title?
 export interface MapSpec {
   scene: 'map'; look?: string; style?: string; view?: ViewKind; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
-  /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean;
+  /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
 }
 interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
@@ -40,7 +42,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   for (const n of areaNames) { const p = tryPlace(n, 'area', homes); if (p?.kind === 'state') need.add(stateOf(n, homes)!.a2); }
   const pointNames = [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((r) => r.points), ...(spec.camera ?? []).map((k) => k.at)].filter((x): x is string => typeof x === 'string');
   for (const n of pointNames) { const p = tryPlace(n, 'point', homes); if (p?.kind === 'state') need.add(p.a2!); }
-  await Promise.all([loadHd(), loadWater(), prepareGround(style), ...[...need].map(loadStates)]);
+  await Promise.all([loadHd(), loadWater(), prepareGround(style), prepareHeights(), ...[...need].map(loadStates)]);
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
@@ -115,16 +117,14 @@ function liftOf(spec: MapSpec, r: Ready, p: LL, t: number, h: number): number {
 
 export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number): boolean {
   const r = ready.get(spec)?.get(`${W}x${H}`); if (!r) return false;
-  const { style: st, look, kind } = r, u = Math.min(W, H) / 1080, v = mapView(kind, camAt(r.keys, t), W, H, r.box);
+  const { style: st, look, kind } = r, u = Math.min(W, H) / 1080; let v = mapView(kind, camAt(r.keys, t), W, H, r.box);
   const detail = v.ppd > 30 ? 'hd' : v.ppd > 7 ? 'mid' : 'low', all = countriesAt(detail), byId = new Map(all.map((f) => [f.properties.a2 ?? f.properties.name, f] as const));
   const seen = kind === 'world' ? all : visible(all, seenBox(v));
   const shape = (p: Place): AreaFeature | undefined => (p.kind === 'country' ? byId.get(p.a2 ?? p.name) ?? p.feature : p.feature);
   const his = (spec.highlights ?? []).map((h) => { const p = r.places.get(areaKey(h.place, 'area'))!, a = smooth((t - (h.t ?? 0)) / 0.6) * (h.until !== undefined ? 1 - smooth((t - h.until) / 0.5) : 1); return { h, p, a, f: shape(p), color: h.color ?? st.hi, look: h.look ?? 'glow' }; }).filter((x) => x.f && x.a > 0);
 
   // land mask (red) and what stays bright when the rest is darkened (green)
-  const m = poolC('sm-mask', W, H); m.fillStyle = '#000'; m.fillRect(0, 0, W, H); const mp = v.path(m);
-  m.beginPath(); for (const f of seen) mp(f as never); m.fillStyle = '#f00'; m.fill(); m.strokeStyle = '#f00'; m.lineWidth = 0.6 * u; m.stroke();
-  const w = waterFeatures(); if (w && v.ppd > 9) { m.beginPath(); for (const f of kind === 'world' ? w.lakes : visible(w.lakes, seenBox(v))) mp(f as never); m.fillStyle = '#000'; m.fill(); }
+  const m = landPicture('sm-mask', v, seen, u), mp = v.path(m), w = waterFeatures();
   const dim = (spec.focus ?? 0) * Math.max(0, ...his.map((x) => x.a));
   if (dim > 0) { m.globalCompositeOperation = 'lighter'; m.beginPath(); for (const x of his) mp(x.f as never); m.fillStyle = '#0f0'; m.fill(); m.globalCompositeOperation = 'source-over'; }
 
@@ -137,7 +137,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   for (const x of his) if (x.look !== 'outline' && x.look !== 'flag') fills.push([x.f!, alpha(x.color, x.a * (x.look === 'fill' ? 0.92 : st.photo ? 0.42 : 0.72))]);
   if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c] of fills) { p.beginPath(); pp(f as never); p.fillStyle = c; p.fill(); } paint = p.canvas; }
 
-  const ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
+  let ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
+  // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them
+  const tilted = kind === 'flat' && v.sinP > 0.02, screen = ctx; if (tilted) ctx = poolC('sm-flat', W, H);
   ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
   const path = v.path(ctx), zoomK = Math.max(0.7, Math.min(1.7, v.ppd / 14));
   // rivers, borders
@@ -146,6 +148,12 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   for (const a2 of r.homes) { ctx.beginPath(); for (const f of statesOf(a2)) path(f as never); ctx.strokeStyle = st.stateBorder; ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
   if (vals) { ctx.beginPath(); for (const x of r.valueAreas) path(x.f as never); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4 * u; ctx.stroke(); }
 
+  if (tilted) {
+    ctx.restore(); const gc = groundCam(v, v.cam.zoom), relief = spec.relief ?? 1, k = heightScale(gc, relief), h0 = restHeight(gc);
+    ground = finishGround(ctx.canvas, gc, { relief, sky: st.photo || !st.dark ? DAY_SKY : { top: st.sky, horizon: mix(st.sky2, st.air, 0.55), haze: mix(st.sky2, st.air, 0.4) } });
+    ctx = screen; ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
+    if (k > 0) v = mapView(kind, v.cam, W, H, r.box, (lo, la) => (heightAt(lo, la, gc) - h0) * k);
+  }
   const liftH = 26 * u;
   for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
 
@@ -168,9 +176,6 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   ctx.restore(); return true;
 }
 
-const boundsOf = new WeakMap<object, [number, number, number, number]>();
-function bbox(f: { geometry: any }): [number, number, number, number] { let b = boundsOf.get(f); if (b) return b; b = [180, 90, -180, -90]; const walk = (c: any) => { if (typeof c[0] === 'number') { b![0] = Math.min(b![0], c[0]); b![1] = Math.min(b![1], c[1]); b![2] = Math.max(b![2], c[0]); b![3] = Math.max(b![3], c[1]); } else c.forEach(walk); }; walk(f.geometry.coordinates); boundsOf.set(f, b); return b; }
-function visible<T extends { geometry: any }>(fs: T[], s: [number, number, number, number]): T[] { return fs.filter((f) => { const b = bbox(f); if (b[3] < s[1] || b[1] > s[3]) return false; return [-360, 0, 360].some((o) => b[2] + o >= s[0] && b[0] + o <= s[2]); }); }
 const hashOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 function valueScale(v: MapValues) {

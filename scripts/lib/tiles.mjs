@@ -7,6 +7,11 @@ export const tilesDir = path.join(root, 'library/tiles');
 export const SOURCES = {
   eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13 },
   ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
+  // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
+  s2: { url: null, python: 's2_tiles.py', minZoom: 9, maxZoom: 14, metres: 10 },
+  // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
+  gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
+  usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
   terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15 },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
@@ -15,6 +20,16 @@ export const SOURCES = {
   eoxsim: { url: null, from: 'dem', maxZoom: 15 },
 };
 export const tilePath = (key) => path.join(tilesDir, `${key}.${SOURCES[key.split('/')[0]]?.ext ?? 'jpg'}`);
+
+/** python with rasterio for the Sentinel-2 pictures; made once in ~/.venoxal/geoenv */
+export function geoPython() {
+  const env = path.join(os.homedir(), '.venoxal/geoenv'), py = path.join(env, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const ok = (p) => spawnSync(p, ['-c', 'import rasterio, PIL, numpy'], { stdio: 'ignore' }).status === 0;
+  if (process.env.VENOXAL_GEO_PYTHON) return process.env.VENOXAL_GEO_PYTHON; if (fs.existsSync(py) && ok(py)) return py; if (ok('python3')) return 'python3';
+  console.log('installing the satellite picture reader (once)...'); const sys = process.platform === 'win32' ? 'python' : 'python3';
+  spawnSync(sys, ['-m', 'venv', env], { stdio: 'ignore' }); const r = spawnSync(py, ['-m', 'pip', 'install', '-q', 'rasterio>=1.4', 'pillow', 'numpy'], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`Source "s2" needs Python with rasterio: ${(r.stderr || r.error?.message || '').trim().split('\n').pop()}`); return py;
+}
 
 function fetchOnce(keys, failed) {
   const lines = [];
@@ -49,7 +64,16 @@ export function ensureTiles(keys) {
     const zxy = derived.map((k) => k.split('/').slice(1).join('/'));
     for (let i = 0; i < zxy.length; i += 200) spawnSync('python3', [path.join(root, 'scripts/lib/dem_tiles.py'), tilesDir, ...zxy.slice(i, i + 200)], { stdio: 'inherit' });
   }
+  const read = keys.filter((k) => SOURCES[k.split('/')[0]]?.python && !fs.existsSync(tilePath(k)));
+  if (read.length) { // neighbouring tiles together, two readers at a time
+    console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); (by[`${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${z}/${x}/${y}`); }
+    const jobs = Object.entries(by).sort().map(([g, l]) => ({ py: SOURCES[g.split(' ')[0]].python, l })), py = geoPython(), list = path.join(os.tmpdir(), `sat-${process.pid}.txt`);
+    fs.writeFileSync(list, jobs.map((j) => [path.join(root, 'scripts/lib', j.py), tilesDir, ...j.l].join('\0')).join('\n'));
+    spawnSync(process.execPath, ['-e', `const {spawn}=require('child_process');const q=require('fs').readFileSync(${JSON.stringify(list)},'utf8').split('\\n').filter(Boolean);let bad=0;const next=()=>{const l=q.shift();if(!l)return;const c=spawn(${JSON.stringify(py)},l.split('\\0'),{stdio:['ignore','ignore','pipe']});let e='';c.stderr.on('data',d=>e+=d);c.on('close',s=>{if(s&&!bad++)console.error('satellite tiles:',e.trim().split('\\n').pop());next()})};next();next();next()`], { stdio: 'inherit' });
+    fs.rmSync(list, { force: true });
+  }
   let todo = keys.filter((k) => !fs.existsSync(tilePath(k)));
+  const gone = todo.filter((k) => SOURCES[k.split('/')[0]]?.python); if (gone.length) { const r = ensureTiles(todo.filter((k) => !gone.includes(k))); return { fetched: r.fetched + read.length - gone.length, failed: [...r.failed, ...gone] }; }
   const failed = [], total = todo.length;
   if (!total) return { fetched: 0, failed };
   console.log(`downloading ${total} map tiles...`);

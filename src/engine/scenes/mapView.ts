@@ -4,7 +4,7 @@
  * every resolution. Pure functions of the camera.
  */
 import { geoEqualEarth, geoMercator, geoOrthographic, geoPath, type GeoPath, type GeoProjection } from 'd3-geo';
-import { applyEase, blendCams, worldSize, zoomForRes, type Cam, type CamKey } from '../mapCamera';
+import { MAX_PITCH, applyEase, blendCams, worldSize, zoomForRes, type Cam, type CamKey } from '../mapCamera';
 import type { Box } from './kit';
 
 export type LL = [number, number];
@@ -18,9 +18,9 @@ export interface MapView {
 const D = Math.PI / 180, MAXLAT = 85.05;
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + Math.max(-MAXLAT, Math.min(MAXLAT, lat)) * D / 2));
 
-export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: Box): MapView {
+export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: Box, /** px a place stands above the flat ground (tilted flat maps) */ lift?: (lon: number, lat: number) => number): MapView {
   const z = zoomForRes(cam.zoom, W, H), R = worldSize(z) / (2 * Math.PI), f = 1.5 * H;
-  const pitch = kind === 'flat' ? Math.max(0, Math.min(60, cam.pitch)) * D : 0, b = kind === 'flat' ? cam.bearing * D : 0;
+  const pitch = kind === 'flat' ? Math.max(0, Math.min(MAX_PITCH, cam.pitch)) * D : 0, b = kind === 'flat' ? cam.bearing * D : 0;
   const ox = focus ? focus.x + focus.w / 2 : W / 2, oy = focus ? focus.y + focus.h / 2 : H / 2;
   const v = { kind, cam, W, H, ox, oy, R, f, sinP: Math.sin(pitch), cosP: Math.cos(pitch), tanP: Math.tan(pitch), sinB: Math.sin(b), cosB: Math.cos(b) };
   if (kind === 'globe') {
@@ -34,9 +34,9 @@ export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: 
     return { ...v, ppd: R * D * 0.9, path: (c) => geoPath(pr, c), at: (p) => pr(p) as [number, number] };
   }
   // flat: Mercator around the camera (so the date line is never in view), then the perspective of a tilted camera
-  const persp = (dx: number, dy: number): [number, number] => {
-    const u = dx * v.cosB + dy * v.sinB, w = -dx * v.sinB + dy * v.cosB, depth = Math.max(0.05 * f, f - w * v.sinP);
-    return [ox + (f * u) / depth, oy + (f * w * v.cosP) / depth];
+  const m0 = mercY(cam.lat), persp = (dx: number, dy: number): [number, number] => {
+    const h = lift ? lift(cam.lon + dx / R / D, (2 * Math.atan(Math.exp(m0 - dy / R)) - Math.PI / 2) / D) : 0, u = dx * v.cosB + dy * v.sinB, w = -dx * v.sinB + dy * v.cosB, depth = Math.max(0.05 * f, f - w * v.sinP - h * v.cosP);
+    return [ox + (f * u) / depth, oy + (f * (w * v.cosP - h * v.sinP)) / depth];
   };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const sx of [0, W]) for (const sy of [0, H]) { const [dx, dy] = unproject(v, sx, sy); x0 = Math.min(x0, dx); x1 = Math.max(x1, dx); y0 = Math.min(y0, dy); y1 = Math.max(y1, dy); }
