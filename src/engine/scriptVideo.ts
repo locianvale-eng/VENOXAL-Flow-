@@ -31,6 +31,9 @@ import {
   type VoiceLine,
 } from './voiceover';
 
+import { expandScene, type Order } from './scenes/presets';
+import { overlaySpec, sceneClip } from './scenes/sceneClips';
+
 export const SCRIPT_VIDEO_PREFIX = 'clip_sv_';
 
 const r3 = (n: number) => Number(n.toFixed(3));
@@ -40,6 +43,8 @@ export interface ScriptSceneInput {
   voice: { asset: MediaAsset; text: string; duration: number }[];
   /** Pictures for the scene (video or image assets). Shown one after another, sharing the scene's time. */
   media: MediaAsset[];
+  /** A ready-made scene (map, chart, timeline...) instead of pictures. */
+  scene?: Order;
   /** Short text on screen for this scene (a headline, not the whole narration). */
   onScreenText?: string;
   /** Seconds to hold the picture after the last spoken line. */
@@ -68,6 +73,8 @@ export interface BuildScriptVideoOptions {
   music?: MediaAsset;
   /** Music volume under the voice, 0-1. Default 0.18. */
   musicVolume?: number;
+  /** Look of the ready-made scenes. */
+  look?: string;
   captions?: boolean;
   captionMaxLines?: number;
   captionStyle?: AutoCaptionStyle;
@@ -256,6 +263,7 @@ export function buildScriptVideo(
   const kept = project.tracks.filter((t) => t.locked || t.type === 'camera').map((t) => (t.type === 'camera' ? { ...t, clips: [] } : t));
   let n = kept.length;
   const videoTrack = namedTrack('video', 'Video', 'Scenes', ++n, stamp);
+  const overlayTrack = namedTrack('overlay', 'Overlays', 'Name strips, numbers', ++n, stamp);
   const voiceTrack = namedTrack('audio', VOICEOVER_TRACK_LABEL, 'Narration', ++n, stamp);
   const musicTrack = namedTrack('audio', 'Music', opts.music?.name ?? 'Music', ++n, stamp);
   const textTrack = namedTrack('text', 'Titles', 'Title and headlines', ++n, stamp);
@@ -280,7 +288,12 @@ export function buildScriptVideo(
 
     // Pictures share the scene time evenly.
     const media = scene.media.filter((m) => m.kind === 'video' || m.kind === 'image');
-    if (media.length === 0) notes.push(`Scene ${si + 1} has no picture.`);
+    if (scene.scene) {
+      const id = `${SCRIPT_VIDEO_PREFIX}scene_${stamp}_${si}`, base = { look: opts.look, captions: opts.captions };
+      videoTrack.clips.push(sceneClip(videoTrack.id, id, scene.scene.use, sceneStart, dur, expandScene(scene.scene, r3(dur), base), 'video', si === 0 || scene.scene.transition === 'none' ? 'none' : transition, transitionDuration));
+      const ov = overlaySpec(scene.scene, opts.look);
+      if (ov) overlayTrack.clips.push(sceneClip(overlayTrack.id, `${id}_ov`, 'overlay', sceneStart, dur, ov, 'overlay'));
+    } else if (media.length === 0) notes.push(`Scene ${si + 1} has no picture.`);
     const offsets = new Map<string, number>();
     media.forEach((asset, mi) => {
       const shotStart = sceneStart + (dur * mi) / media.length;
@@ -305,7 +318,7 @@ export function buildScriptVideo(
         textClip(textTrack.id, `${SCRIPT_VIDEO_PREFIX}head_${stamp}_${si}`, headline.slice(0, 80), hStart, Math.max(0.8, sceneEnd - hStart - 0.2), textStyleFor(aspect, 'headline'))
       );
     }
-    scenes.push({ index: si, start: r3(sceneStart), duration: r3(dur), lines, shots: media.length });
+    scenes.push({ index: si, start: r3(sceneStart), duration: r3(dur), lines, shots: scene.scene ? 1 : media.length });
     allLines.push(...lines);
     sceneStart = sceneEnd;
   });
@@ -341,7 +354,7 @@ export function buildScriptVideo(
     captionCount = cues.length;
   }
 
-  const tracks = [...kept, videoTrack, textTrack, capTrack, voiceTrack, musicTrack].filter(
+  const tracks = [...kept, videoTrack, overlayTrack, textTrack, capTrack, voiceTrack, musicTrack].filter(
     (tr) => tr.clips.length > 0 || tr.type === 'camera' || tr.locked || tr.id === videoTrack.id
   );
   // A fresh video starts from neutral colours unless a grade is asked for.

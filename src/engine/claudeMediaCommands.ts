@@ -13,6 +13,7 @@ import { applyTemplate, type ApplyTemplateOptions } from './videoTemplates';
 import { placeVoiceover, type PlaceVoiceoverOptions } from './voiceover';
 import { buildScriptVideo, SCENE_BACKGROUNDS, type BuildScriptVideoOptions, type ScriptSceneInput } from './scriptVideo';
 import { getCanvasDimensions } from './exportEstimator';
+import { prepareProjectScenes } from './scenes/sceneClips';
 
 export interface MediaCommandDeps {
   project: StudioProject;
@@ -308,7 +309,7 @@ export async function runMediaCommand(command: string, args: Record<string, unkn
     case 'build_script_video': {
       if (!d.addAsset) throw new Error('This version of the editor cannot add media from Claude.');
       const rawScenes = Array.isArray(args.scenes)
-        ? (args.scenes as { voice: IncomingVoiceLine[]; media: IncomingFile[]; onScreenText?: string; holdAfter?: number }[])
+        ? (args.scenes as { voice: IncomingVoiceLine[]; media: IncomingFile[]; scene?: ScriptSceneInput['scene']; onScreenText?: string; holdAfter?: number }[])
         : [];
       if (rawScenes.length === 0) throw new Error('No scenes to build.');
       const opts = (args.options ?? {}) as BuildScriptVideoOptions;
@@ -332,12 +333,12 @@ export async function runMediaCommand(command: string, args: Record<string, unkn
           added.push(asset);
           media.push(asset);
         }
-        if (media.length === 0) {
+        if (media.length === 0 && !raw.scene) {
           const bg = await backgroundAsset(aspect, si, seed);
           added.push(bg);
           media.push(bg);
         }
-        scenes.push({ voice, media, onScreenText: raw.onScreenText, holdAfter: raw.holdAfter });
+        scenes.push({ voice, media, scene: raw.scene, onScreenText: raw.onScreenText, holdAfter: raw.holdAfter });
       }
       const musicFile = args.music as IncomingFile | undefined;
       if (musicFile) {
@@ -347,6 +348,8 @@ export async function runMediaCommand(command: string, args: Record<string, unkn
         opts.music = asset;
       }
       const result = buildScriptVideo(d.project, scenes, opts, seed);
+      const size = getCanvasDimensions('720p', result.project.exportSettings.aspectRatio);
+      await prepareProjectScenes(result.project, Math.round(size.width), Math.round(size.height)); // unknown places fail before anything changes
       added.forEach((a) => d.addAsset!(a));
       d.commitProject((prev) => buildScriptVideo(prev, scenes, opts, seed).project);
       d.notify(`Claude built "${result.project.title}" from the script`);

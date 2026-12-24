@@ -25,6 +25,7 @@ for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-geo'
   for (const c of a.spec?.countries ?? []) c.name && places.add(c.name);
   for (const p of a.spec?.pins ?? []) typeof p.label === 'string' && places.add(p.label);
 }
+for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-scene' && a.spec?.scene === 'map') for (const p of [...(a.spec.highlights ?? []).map((h) => h.place), ...(a.spec.pins ?? []).map((x) => x.at)]) typeof p === 'string' && places.add(p);
 const placeList = [...places].slice(0, 4).join(', ');
 const fill = (t) => t.replaceAll('{title}', title0).replaceAll('{places}', placeList || title0).replace(/\s+\|\s*$/, '').replace(/\s{2,}/g, ' ').trim();
 let title = fill(up.title ?? '{title} #shorts');

@@ -223,7 +223,7 @@ export interface TextStyle {
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic' | 'procedural-3d' | 'procedural-fx' | 'image-seq';
+  kind: 'video' | 'image' | 'audio' | 'procedural-shrine' | 'procedural-petals' | 'procedural-audio' | 'procedural-geo' | 'procedural-infographic' | 'procedural-3d' | 'procedural-fx' | 'procedural-scene' | 'image-seq';
   objectUrl?: string;
   duration: number;
   width?: number;
@@ -239,6 +239,8 @@ export interface TimelineClip {
   id: string;
   trackId: string;
   assetId?: string;
+  /** ready-made scene drawn by this clip (src/engine/scenes); saved with the project, needs no media file */
+  scene?: { dur: number; spec: unknown };
   name: string;
   kind: 'video' | 'overlay' | 'text' | 'audio';
   startTime: number; // seconds on timeline

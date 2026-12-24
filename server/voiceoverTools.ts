@@ -8,6 +8,7 @@ import path from 'path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { DIRECTOR_GRADE_IDS, DIRECTOR_TRANSITIONS } from '../src/engine/aiDirector';
+import { checkScenes, type Order } from '../src/engine/scenes/presets';
 import { layoutVoiceLines, splitScript } from '../src/engine/voiceover';
 import { callBrowser } from './browserBridge';
 import { resolveMediaPath, serveMediaFile } from './mediaFiles';
@@ -74,6 +75,13 @@ function stampFolder(prefix: string): string {
 function servedMedia(p: string) {
   const media = resolveMediaPath(p);
   return { url: serveMediaFile(media), name: media.name, mimeType: media.mimeType, kind: media.kind };
+}
+
+/** photos inside a ready-made scene: file paths become links the editor can load */
+export function servedImages(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(servedImages);
+  if (!x || typeof x !== 'object') return x;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'image' && typeof v === 'string' && !/^(https?|data|blob):/.test(v) ? servedMedia(v).url : servedImages(v)]));
 }
 
 export function registerVoiceoverTools(server: McpServer): void {
@@ -197,6 +205,7 @@ export const scriptToVideoShape = {
     .array(
       z.object({
         narration: z.string().min(1).max(1500).describe('What the voice says in this scene (1-3 short sentences works best).'),
+        scene: z.record(z.string(), z.any()).optional().describe('Ready-made scene instead of media: a short order such as {"use":"map.route","from":"India","to":"Dubai"}. list_scenes shows all of them.'),
         media: z.array(z.string()).max(8).optional().describe('Video or photo files for this scene (absolute paths, "~" allowed), shown one after another.'),
         onScreenText: z.string().max(80).optional().describe('Short headline on screen during the scene.'),
         holdAfter: z.number().min(0).max(5).optional().describe('Extra seconds of picture after the last word.'),
@@ -204,6 +213,7 @@ export const scriptToVideoShape = {
     )
     .min(1)
     .max(30),
+  look: z.string().optional().describe('Look of the ready-made scenes: midnight, earth, daylight, vintage, neon or news.'),
   music: z.string().optional().describe('Music file (path). It loops if shorter than the video and plays quietly under the voice.'),
   musicVolume: z.number().min(0).max(1).default(0.18),
   aspectRatio: z.enum(['9:16', '16:9', '1:1', '2.39:1']).default('9:16').describe('9:16 for Reels / Shorts / TikTok, 16:9 for YouTube, 1:1 for a square post.'),
@@ -233,6 +243,8 @@ export async function runScriptToVideo(args: ScriptToVideoArgs): Promise<Record<
       return m;
     })
   );
+  const orders = args.scenes.map((s) => (s.scene ? (servedImages({ ...s.scene }) as Order) : undefined));
+  checkScenes(orders.filter((o): o is Order => !!o));
   const music = args.music ? servedMedia(args.music) : undefined;
   if (music && music.kind !== 'audio') throw new Error(`"${music.name}" is not a music file.`);
 
@@ -244,6 +256,7 @@ export async function runScriptToVideo(args: ScriptToVideoArgs): Promise<Record<
     scenes.push({
       voice: spoken.map((l) => ({ ...servedWav(l.file), text: l.text, duration: l.durationSec })),
       media: sceneMedia[si],
+      scene: orders[si],
       onScreenText: s.onScreenText,
       holdAfter: s.holdAfter,
     });
@@ -255,6 +268,7 @@ export async function runScriptToVideo(args: ScriptToVideoArgs): Promise<Record<
       music,
       options: {
         title: args.title,
+        look: args.look,
         endText: args.endText,
         aspectRatio: args.aspectRatio,
         resolution: args.resolution,

@@ -1,0 +1,330 @@
+/**
+ * Ready-made map scene: a photo-real or styled Earth with highlighted places, moving routes, pins, value maps and labels.
+ * Give it names ("India", "Kerala", "Mumbai"); framing, mountains, borders, labels and sizes are worked out here.
+ * Pure function of (spec, time) after prepareMap(), so the app, the hidden browser and job files draw the same picture.
+ */
+import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
+import type { CamKey } from '../mapCamera';
+import { poolC } from '../maskOps';
+import { flagImage, flagReady } from '../flags';
+import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
+import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
+import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
+import { camAt, fitCam, globeZoom, mapView, seenBox, type LL, type MapView, type ViewKind } from './mapView';
+import { GRID_H, GRID_W, seaGrid, seaRoute, spread } from './seaRoute';
+import { centroidOf } from '../geoData';
+import { biggestCities as bigCities, shortName, countriesAt, framePoints, loadHd, loadStates, loadWater, resolvePlace, stateOf, statesOf, waterFeatures, placeKey, type AreaFeature, type Place } from './places';
+
+export type PlaceRef = string | LL;
+export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
+export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string }
+export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: 'plane' | 'ship' | 'car' | 'train' | 'truck' | 'walk' | 'dot' | 'none'; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
+export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
+export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
+export interface MapSpec {
+  scene: 'map'; look?: string; style?: string; view?: ViewKind; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
+  /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
+  /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean;
+}
+interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
+const ready = new WeakMap<MapSpec, Map<string, Ready>>();
+
+const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
+export const homesOf = (s: MapSpec) => { const out = new Set<string>(); for (const c of s.states ?? []) { const p = resolvePlace(c); if (p.a2) out.add(p.a2); } return [...out]; };
+
+export async function prepareMap(spec: MapSpec, W: number, H: number, duration = 8): Promise<void> {
+  const look = lookOf(spec.look), style = MAP_STYLES[spec.style ?? look.map];
+  if (!style) throw new Error(`Unknown map style "${spec.style}". Use one of: ${Object.keys(MAP_STYLES).join(', ')}.`);
+  const homes = homesOf(spec), areaNames = [...(spec.highlights ?? []).map((h) => h.place), ...Object.keys(spec.values?.data ?? {}), ...(spec.camera ?? []).flatMap((k) => (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? (k.fit as PlaceRef[]) : [k.fit as PlaceRef]).filter((x): x is string => typeof x === 'string' && x !== 'world'))];
+  const need = new Set(homes);
+  for (const n of areaNames) { const p = tryPlace(n, 'area', homes); if (p?.kind === 'state') need.add(stateOf(n, homes)!.a2); }
+  const pointNames = [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((r) => r.points), ...(spec.camera ?? []).map((k) => k.at)].filter((x): x is string => typeof x === 'string');
+  for (const n of pointNames) { const p = tryPlace(n, 'point', homes); if (p?.kind === 'state') need.add(p.a2!); }
+  await Promise.all([loadHd(), loadWater(), prepareGround(style), ...[...need].map(loadStates)]);
+  const places = new Map<string, Place>();
+  for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
+  for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
+  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...(spec.pins ?? []).map((p) => p.image && loadImage(p.image, 'pin picture'))]);
+  const r = layout(spec, look, style, places, homes, W, H, duration);
+  // mountains in high detail where the camera comes close
+  let box = null as [number, number, number, number] | null;
+  for (let t = 0; t <= duration + 1e-6; t += Math.max(0.1, duration / 60)) {
+    const v = mapView(r.kind, camAt(r.keys, t), W, H, r.box); if (v.ppd < 13) continue;
+    const b = seenBox(v); if (!box) { box = b; continue; } const sh: number = Math.round((box[0] - b[0]) / 360) * 360; box = [Math.min(box[0], b[0] + sh), Math.min(box[1], b[1]), Math.max(box[2], b[2] + sh), Math.max(box[3], b[3])];
+  }
+  if (box) r.hi = await loadHiRelief(box);
+  let m = ready.get(spec); if (!m) ready.set(spec, (m = new Map())); m.set(`${W}x${H}`, r);
+}
+function tryPlace(n: PlaceRef, want: 'area' | 'point', homes: string[]) { return resolvePlace(n, want, homes); }
+
+function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, Place>, homes: string[], W: number, H: number, duration: number): Ready {
+  const sea = (spec.routes ?? []).map((x) => (x.vehicle === 'ship' && !x.line ? x.points.slice(1).map((p, i) => { const ll = (q: PlaceRef) => (Array.isArray(q) ? q : places.get(areaKey(q, 'point'))!.lonLat); const l = seaRoute(seaMask(x.canals !== false), ll(x.points[i]), ll(p)); return l && spread(l, 72); }) : []));
+  const kind = spec.view ?? 'flat', fr = frameOf(W, H, spec.captions !== false), box = { ...fr.box };
+  if (spec.title) { const h = fr.u * (spec.subtitle ? 190 : 140); box.y += h; box.h -= h; }
+  const legendY = box.y + box.h; if (spec.values) box.h -= 150 * fr.u;
+  const cams = spec.camera?.length ? spec.camera : [{ t: 0, fit: spec.highlights?.map((h) => h.place) ?? homes }];
+  const keys: CamKey[] = [...cams].sort((a, b) => a.t - b.t).map((k, i, all) => {
+    const drift = k.drift ?? (i === all.length - 1 ? (kind === 'globe' && k.fit === 'world' ? { lon: 4 } : { zoom: 0.018 }) : undefined);
+    const rest = { t: k.t, ease: k.ease, dur: k.dur, drift, pitch: k.pitch ?? 0, bearing: k.bearing ?? 0 };
+    if (k.at) { const c = Array.isArray(k.at) ? k.at : places.get(areaKey(k.at, 'point'))!.lonLat; return { ...rest, center: c, zoom: (k.zoom ?? 4) + (k.closer ?? 0) }; }
+    if (!k.fit || k.fit === 'world') { const z = kind === 'globe' ? globeZoom(W, H, box) : Math.log2((kind === 'world' ? box.w / 5.4 : Math.max(W, H * 0.9) / (2 * Math.PI)) * 2 * Math.PI / 256) - Math.log2(Math.min(W, H) / 1080); return { ...rest, center: [kind === 'globe' ? 60 : 12, kind === 'globe' ? 18 : kind === 'world' ? 6 : 22] as LL, zoom: k.zoom ?? z + (k.closer ?? 0) }; }
+    const refs = (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? k.fit : [k.fit]) as PlaceRef[];
+    const pts = refs.flatMap((p) => (Array.isArray(p) ? [p] : (() => { const q = places.get(areaKey(p, 'area'))!; const f = framePoints(q); return f.length ? f : [q.lonLat]; })()));
+    // the whole sea route has to fit in, not only its ends
+    (spec.routes ?? []).forEach((x, n) => { if (Array.isArray(k.fit) && x.points.every((p) => refs.some((q) => String(q) === String(p)))) for (const l of sea[n]) if (l) pts.push(...l.filter((_, j) => j % 6 === 0)); });
+    const single = pts.length === 1, c = fitCam(kind, pts, W, H, box, { pitch: k.pitch, bearing: k.bearing, maxZoom: single ? 6.2 : 8, pad: refs.length > 1 ? 0.1 : 0.05 });
+    return { ...rest, center: [c.lon, c.lat] as LL, zoom: k.zoom ?? c.zoom + (k.closer ?? 0) };
+  });
+  const end = Math.max(duration, keys[keys.length - 1].t), v = mapView(kind, camAt(keys, Math.min(end, keys[keys.length - 1].t + 0.01)), W, H, box);
+  const valueAreas = Object.entries(spec.values?.data ?? {}).sort((a, b) => sizeOf(places.get(areaKey(b[0], 'area'))!) - sizeOf(places.get(areaKey(a[0], 'area'))!)).map(([n, val]) => { const p = places.get(areaKey(n, 'area'))!; if (!p.feature) throw new Error(`Map values need countries or states, but "${n}" is a ${p.kind}.`); return { f: p.feature, v: val, at: p.lonLat }; });
+  return { style, look, places, keys, kind, hi: null, W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)) };
+}
+
+const sizeOf = (p: Place) => { if (!p.feature) return 0; const b = bbox(p.feature); return (b[2] - b[0]) * (b[3] - b[1]); };
+let meas: CanvasRenderingContext2D | null = null;
+/** names that fit into the final picture without touching each other, biggest places first */
+function chooseLabels(spec: MapSpec, v: MapView, u: number, homes: string[], look: Look) {
+  const what = spec.labels ?? 'none'; if (what === 'none') return [];
+  meas ??= document.createElement('canvas').getContext('2d')!;
+  const own = new Set((spec.highlights ?? []).filter((h) => h.label !== false).map((h) => placeKey(h.place)).concat((spec.pins ?? []).map((p) => (typeof p.at === 'string' ? placeKey(p.at) : ''))));
+  const cand: { text: string; at: LL; w: number }[] = [], path = v.path(null);
+  if (what === 'cities') { for (const h of homes.length ? homes : (spec.highlights ?? []).map((x) => resolvePlace(x.place).a2!)) cand.push(...bigCities(h, 14).map((c) => ({ text: c.name, at: c.lonLat, w: 1e9 }))); }
+  else for (const f of what === 'states' ? homes.flatMap(statesOf) : countriesAt('mid')) {
+    const p = resolvePlaceOf(f, what === 'states' ? 'state' : 'country'), b = path.bounds(mainPart(f) as any), w = b[1][0] - b[0][0], h = b[1][1] - b[0][1]; if (!isFinite(w) || w < 40 * u) continue;
+    cand.push({ text: p.name, at: p.lonLat, w: Math.min(w, h * 2.2) });
+  }
+  cand.sort((a, b) => b.w - a.w); const out: typeof cand = [], placed: Box[] = [], size = 25 * u;
+  for (const c of cand) {
+    if (own.has(placeKey(c.text))) continue; const q = v.at(c.at); if (!q) continue; meas.font = font(size, 700, look.body);
+    const w = meas.measureText(c.text).width, b = { x: q[0] - w / 2 - 8 * u, y: q[1] - size * 0.8, w: w + 16 * u, h: size * 1.6 };
+    if (b.x < 0 || b.x + b.w > v.W || b.y < 0 || b.y + b.h > v.H || (what !== 'cities' && w > c.w * 1.05) || placed.some((r) => hit(r, b))) continue;
+    placed.push(b); out.push(c); if (out.length >= 40) break;
+  }
+  return out;
+}
+const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function resolvePlaceOf(f: AreaFeature, kind: 'state' | 'country'): Place { return kind === 'state' ? { kind, name: f.properties.name, lonLat: centre(f), a2: f.properties.a2, feature: f } : { kind, name: shortOf(f), lonLat: centre(f), a2: f.properties.a2, feature: f }; }
+const shortOf = (f: AreaFeature) => shortName(f.properties.a2, f.properties.name);
+const centre = (f: AreaFeature) => centroidOf(f as never) as LL;
+
+const inside = new Map<string, boolean>();
+function liftOf(spec: MapSpec, r: Ready, p: LL, t: number, h: number): number {
+  let y = 0; for (const x of spec.highlights ?? []) { if (x.look !== 'lift') continue; const pl = r.places.get(areaKey(x.place, 'area')); if (!pl?.feature) continue; const k = `${x.place}|${p}`; let on = inside.get(k); if (on === undefined) { on = geoContains(pl.feature as never, p); inside.set(k, on); } if (on) y = Math.max(y, h * outBack((t - (x.t ?? 0)) / 0.7)); }
+  return y;
+}
+
+export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number): boolean {
+  const r = ready.get(spec)?.get(`${W}x${H}`); if (!r) return false;
+  const { style: st, look, kind } = r, u = Math.min(W, H) / 1080, v = mapView(kind, camAt(r.keys, t), W, H, r.box);
+  const detail = v.ppd > 30 ? 'hd' : v.ppd > 7 ? 'mid' : 'low', all = countriesAt(detail), byId = new Map(all.map((f) => [f.properties.a2 ?? f.properties.name, f] as const));
+  const seen = kind === 'world' ? all : visible(all, seenBox(v));
+  const shape = (p: Place): AreaFeature | undefined => (p.kind === 'country' ? byId.get(p.a2 ?? p.name) ?? p.feature : p.feature);
+  const his = (spec.highlights ?? []).map((h) => { const p = r.places.get(areaKey(h.place, 'area'))!, a = smooth((t - (h.t ?? 0)) / 0.6) * (h.until !== undefined ? 1 - smooth((t - h.until) / 0.5) : 1); return { h, p, a, f: shape(p), color: h.color ?? st.hi, look: h.look ?? 'glow' }; }).filter((x) => x.f && x.a > 0);
+
+  // land mask (red) and what stays bright when the rest is darkened (green)
+  const m = poolC('sm-mask', W, H); m.fillStyle = '#000'; m.fillRect(0, 0, W, H); const mp = v.path(m);
+  m.beginPath(); for (const f of seen) mp(f as never); m.fillStyle = '#f00'; m.fill(); m.strokeStyle = '#f00'; m.lineWidth = 0.6 * u; m.stroke();
+  const w = waterFeatures(); if (w && v.ppd > 9) { m.beginPath(); for (const f of kind === 'world' ? w.lakes : visible(w.lakes, seenBox(v))) mp(f as never); m.fillStyle = '#000'; m.fill(); }
+  const dim = (spec.focus ?? 0) * Math.max(0, ...his.map((x) => x.a));
+  if (dim > 0) { m.globalCompositeOperation = 'lighter'; m.beginPath(); for (const x of his) mp(x.f as never); m.fillStyle = '#0f0'; m.fill(); m.globalCompositeOperation = 'source-over'; }
+
+  // colours laid under the mountain shading: political fills, value map, highlight tint
+  let paint: HTMLCanvasElement | null = null;
+  const vals = spec.values, fills: [AreaFeature, string][] = [];
+  if (st.id === 'political') seen.forEach((f) => fills.push([f, POLITICAL[hashOf(f.properties.a2 ?? f.properties.name) % POLITICAL.length]]));
+  const scale = vals ? valueScale(vals) : null;
+  if (vals && scale) { const n = r.valueAreas.length, order = [...r.valueAreas].sort((a, b) => a.v - b.v); order.forEach((x, i) => { const p = smooth((t - (vals.t ?? 0.3) - (i / Math.max(1, n)) * (vals.dur ?? 1.6)) / 0.5); if (p > 0) fills.push([x.f.properties.a2 && !x.f.properties.code ? byId.get(x.f.properties.a2) ?? x.f : x.f, alpha(scale.color(x.v), p)]); }); }
+  for (const x of his) if (x.look !== 'outline' && x.look !== 'flag') fills.push([x.f!, alpha(x.color, x.a * (x.look === 'fill' ? 0.92 : st.photo ? 0.42 : 0.72))]);
+  if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c] of fills) { p.beginPath(); pp(f as never); p.fillStyle = c; p.fill(); } paint = p.canvas; }
+
+  const ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
+  ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
+  const path = v.path(ctx), zoomK = Math.max(0.7, Math.min(1.7, v.ppd / 14));
+  // rivers, borders
+  if ((spec.rivers ?? v.ppd > 30) && w && st.id !== 'neon') { ctx.beginPath(); for (const f of w.rivers) if (f.properties.rank <= (v.ppd > 60 ? 6 : 4)) path(f as never); ctx.strokeStyle = alpha(st.seaShallow, 0.55 * c01((v.ppd - 9) / 12)); ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
+  if (kind === 'globe' ? v.ppd > 4 : true) { ctx.beginPath(); for (const f of seen) path(f as never); ctx.strokeStyle = st.border; ctx.lineWidth = 1.15 * u * zoomK; ctx.stroke(); }
+  for (const a2 of r.homes) { ctx.beginPath(); for (const f of statesOf(a2)) path(f as never); ctx.strokeStyle = st.stateBorder; ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
+  if (vals) { ctx.beginPath(); for (const x of r.valueAreas) path(x.f as never); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4 * u; ctx.stroke(); }
+
+  const liftH = 26 * u;
+  for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
+
+  const placed: Box[] = [];
+  const moving: Box[] = [];
+  for (const rt of spec.routes ?? []) route(ctx, v, r, spec, rt, t, u, st, look, moving);
+  for (const x of his) if (x.h.label !== false) nameTag(ctx, v, x, t, u, look, st, r, placed, liftH);
+  for (const p of spec.pins ?? []) pin(ctx, v, r, spec, p, t, u, st, look, placed, liftH);
+  const tags = placed;
+  // names on the map
+  const labA = smooth((t - 0.5) / 0.6), last = r.keys[r.keys.length - 1].zoom ?? 3, near = c01(1 - Math.abs(v.cam.zoom - last) / 1.2) * labA;
+  if (near > 0) for (const l of r.labelSet) { const q = v.at(l.at); if (q) { const y = q[1] - liftOf(spec, r, l.at, t, liftH), bx = { x: q[0] - l.text.length * 7 * u, y: y - 18 * u, w: l.text.length * 14 * u, h: 36 * u }; if (tags.some((b) => hit(b, bx))) continue; if (spec.labels === 'cities') { ctx.globalAlpha = near; ctx.beginPath(); ctx.arc(q[0], y, 5 * u, 0, 7); ctx.fillStyle = st.label; ctx.fill(); halo(ctx, l.text, q[0], y - 22 * u, 25 * u, look.body, st, near, 700); } else halo(ctx, vals?.showValues ? l.text : l.text, q[0], y, 25 * u, look.body, st, near * 0.92, 700); } }
+  if (vals && scale && vals.showValues) { const taken: Box[] = []; for (const x of r.valueAreas) { const q = v.at(x.at); if (!q) continue; const bx = { x: q[0] - 42 * u, y: q[1] - 17 * u, w: 84 * u, h: 34 * u }; if (taken.some((b) => hit(b, bx))) continue; taken.push(bx); halo(ctx, num(x.v, { unit: vals.unit, prefix: vals.prefix, short: true, decimals: scale.dec }), q[0], q[1] + (spec.labels && spec.labels !== 'none' ? 28 * u : 0), 26 * u, look.body, st, near, 800); } }
+
+  if (vals && scale) legend(ctx, r, vals, scale, u, look, st, smooth((t - 0.2) / 0.6));
+  if (spec.title) { const fr = frameOf(W, H, spec.captions !== false), f = fitText(ctx, spec.title, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(t / 0.6);
+    ctx.globalAlpha = a; const g = ctx.createLinearGradient(0, 0, 0, fr.box.y + 240 * u); g.addColorStop(0, alpha(st.dark ? '#000000' : st.sky2, 0.72)); g.addColorStop(1, alpha(st.dark ? '#000000' : st.sky2, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, fr.box.y + 240 * u);
+    const cx = fr.box.x + fr.box.w / 2, ink = st.dark ? '#ffffff' : st.label; drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6 });
+    if (spec.subtitle) { ctx.font = font(32 * u, 600, look.body); ctx.textAlign = 'center'; ctx.fillStyle = alpha(ink, 0.8); ctx.fillText(spec.subtitle, cx, fr.box.y + f.h + 40 * u); } }
+  ctx.restore(); return true;
+}
+
+const boundsOf = new WeakMap<object, [number, number, number, number]>();
+function bbox(f: { geometry: any }): [number, number, number, number] { let b = boundsOf.get(f); if (b) return b; b = [180, 90, -180, -90]; const walk = (c: any) => { if (typeof c[0] === 'number') { b![0] = Math.min(b![0], c[0]); b![1] = Math.min(b![1], c[1]); b![2] = Math.max(b![2], c[0]); b![3] = Math.max(b![3], c[1]); } else c.forEach(walk); }; walk(f.geometry.coordinates); boundsOf.set(f, b); return b; }
+function visible<T extends { geometry: any }>(fs: T[], s: [number, number, number, number]): T[] { return fs.filter((f) => { const b = bbox(f); if (b[3] < s[1] || b[1] > s[3]) return false; return [-360, 0, 360].some((o) => b[2] + o >= s[0] && b[0] + o <= s[2]); }); }
+const hashOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+function valueScale(v: MapValues) {
+  const xs = Object.values(v.data), lo = v.min ?? Math.min(...xs), hi = v.max ?? Math.max(...xs), ramp = RAMPS[v.ramp ?? 'orange'] ?? RAMPS.orange;
+  const dec = Math.max(0, ...xs.map((x) => (Math.abs(x) >= 1000 ? 0 : (String(x).split('.')[1] ?? '').slice(0, 1).length)));
+  return { lo, hi, ramp, dec, color: (x: number) => { const q = c01(hi === lo ? 1 : (x - lo) / (hi - lo)) * (ramp.length - 1), i = Math.min(ramp.length - 2, Math.floor(q)); return mix(ramp[i], ramp[i + 1], q - i); } };
+}
+function legend(ctx: CanvasRenderingContext2D, r: Ready, v: MapValues, s: ReturnType<typeof valueScale>, u: number, look: Look, st: MapStyle, a: number) {
+  const w = Math.min(r.box.w * 0.8, 560 * u), h = 20 * u, x = r.box.x + (r.box.w - w) / 2, y = r.legendY - 70 * u, f = (n: number) => num(n, { unit: v.unit, prefix: v.prefix, short: true, decimals: s.dec });
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = st.dark ? 'rgba(5,10,18,0.66)' : 'rgba(255,255,255,0.86)'; rr(ctx, x - 28 * u, y - 62 * u, w + 56 * u, 130 * u, 20 * u); ctx.fill();
+  const ink = st.dark ? '#fff' : '#1a2633'; ctx.fillStyle = ink; ctx.textAlign = 'center'; if (v.title) { ctx.font = font(26 * u, 700, look.body); ctx.fillText(v.title, x + w / 2, y - 22 * u); }
+  const g = ctx.createLinearGradient(x, 0, x + w, 0); s.ramp.forEach((c, i) => g.addColorStop(i / (s.ramp.length - 1), c)); ctx.fillStyle = g; rr(ctx, x, y, w, h, h / 2); ctx.fill();
+  ctx.font = font(24 * u, 700, look.body); ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.fillText(f(s.lo), x, y + 48 * u); ctx.textAlign = 'right'; ctx.fillText(f(s.hi), x + w, y + 48 * u); ctx.restore();
+}
+
+function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, family: string, st: Pick<MapStyle, 'label' | 'halo'>, a: number, weight = 700) {
+  ctx.save(); ctx.globalAlpha *= a; ctx.font = font(size, weight, family); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = size * 0.26; ctx.strokeStyle = st.halo; ctx.strokeText(text, x, y); ctx.fillStyle = st.label; ctx.fillText(text, x, y); ctx.restore();
+}
+
+const partCache = new WeakMap<object, Map<number, AreaFeature>>();
+/** the parts of a country that are at least `deg` degrees big */
+function bigParts(f: AreaFeature, deg: number): AreaFeature {
+  const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; const k = Math.round(Math.log2(deg) * 2); let m = partCache.get(f); if (!m) partCache.set(f, (m = new Map())); let o = m.get(k);
+  if (!o) { const d = 2 ** (k / 2), c = g.coordinates.filter((p: any) => { const b = bbox({ geometry: { coordinates: p } }); return Math.max(b[2] - b[0], b[3] - b[1]) > d; }); o = c.length ? { ...f, geometry: { type: 'MultiPolygon', coordinates: c } as any } : f; m.set(k, o!); }
+  return o!;
+}
+/** the biggest piece of land of a place */
+function mainPart(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; let best = g.coordinates[0], a = -1; for (const p of g.coordinates) { const b = bbox({ geometry: { coordinates: p } }), s = (b[2] - b[0]) * (b[3] - b[1]); if (s > a) { a = s; best = p; } } return { ...f, geometry: { type: 'Polygon', coordinates: best } as any }; }
+/** land (1) and water (0) on the half-degree grid of the ship routes */
+const masks = new Map<boolean, Uint8Array>();
+function seaMask(canals: boolean): Uint8Array {
+  let g = masks.get(canals); if (g) return g; const c = document.createElement('canvas'); c.width = GRID_W; c.height = GRID_H; const x = c.getContext('2d')!, p = geoPath(geoEquirectangular().scale(GRID_W / (2 * Math.PI)).translate([GRID_W / 2, GRID_H / 2]).precision(0.1), x);
+  x.beginPath(); for (const f of countriesAt('mid')) p(f as never); x.fill(); const d = x.getImageData(0, 0, GRID_W, GRID_H).data, land = new Uint8Array(GRID_W * GRID_H); for (let i = 0; i < land.length; i++) land[i] = d[i * 4 + 3] > 110 ? 1 : 0; masks.set(canals, (g = seaGrid(land, canals))); return g;
+}
+type Hi = { h: MapHighlight; p: Place; a: number; f?: AreaFeature; color: string; look: string };
+function highlight(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, ground: HTMLCanvasElement, u: number, liftH: number, t: number) {
+  const path = v.path(ctx), f = (x.look === 'lift' ? bigParts(x.f!, (26 * u) / v.ppd) : x.f) as never, t0 = t - (x.h.t ?? 0);
+  const outline = (w: number, c: string) => { ctx.beginPath(); path(f); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke(); };
+  ctx.save(); ctx.globalAlpha = x.a;
+  if (x.look === 'flag') { const im = flagImage(x.p.a2); const b = path.bounds(f), bx = { x: b[0][0], y: b[0][1], w: b[1][0] - b[0][0], h: b[1][1] - b[0][1] };
+    ctx.save(); ctx.beginPath(); path(f); ctx.clip(); if (im) { ctx.globalAlpha = x.a * 0.86; const s = Math.max(bx.w / im.naturalWidth, bx.h / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s; ctx.drawImage(im, bx.x + (bx.w - w) / 2, bx.y + (bx.h - h) / 2, w, h); ctx.globalAlpha = x.a * 0.45; ctx.globalCompositeOperation = 'soft-light'; ctx.drawImage(ground, 0, 0); } ctx.restore();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 24 * u; outline(3.5 * u, '#ffffff'); ctx.restore(); return; }
+  if (x.look === 'lift') {
+    const h = liftH * outBack(t0 / 0.7), n = Math.max(1, Math.ceil(h / (1.5 * u))), side = mix(x.color, '#000000', 0.62);
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 44 * u; ctx.shadowOffsetY = 26 * u; ctx.beginPath(); path(f); ctx.fillStyle = side; ctx.fill(); ctx.restore();
+    for (let i = 0; i <= n; i++) { ctx.save(); ctx.translate(0, (-h * i) / n); ctx.beginPath(); path(f); ctx.fillStyle = mix(side, x.color, (i / n) * 0.35); ctx.fill(); ctx.restore(); }
+    ctx.translate(0, -h); ctx.save(); ctx.beginPath(); path(f); ctx.clip(); ctx.drawImage(ground, 0, 0); ctx.restore(); outline(3 * u, mix(x.color, '#ffffff', 0.65)); ctx.restore(); return;
+  }
+  // glow: light runs round the border once, then breathes
+  const breathe = 0.82 + 0.18 * Math.sin(t0 * 2.6);
+  if (x.look !== 'fill') { ctx.shadowColor = x.color; ctx.shadowBlur = 38 * u * breathe; outline(6 * u, alpha(x.color, 0.85)); ctx.shadowBlur = 16 * u; outline(4 * u, x.color); ctx.shadowBlur = 0; }
+  outline(x.look === 'fill' ? 2.6 * u : 2.2 * u, mix(x.color, '#ffffff', 0.72)); ctx.restore();
+}
+
+function tagBox(ctx: CanvasRenderingContext2D, text: string, sub: string | undefined, flag: HTMLImageElement | null, look: Look, u: number, k = 1) {
+  const s = 34 * u * k, s2 = 25 * u * k; ctx.font = font(s, 800, look.display); let w = ctx.measureText(text).width; if (sub) { ctx.font = font(s2, 600, look.body); w = Math.max(w, ctx.measureText(sub).width); }
+  const fw = flag ? 50 * u * k : 0; return { s, s2, fw, w: w + 44 * u * k + (flag ? fw + 16 * u * k : 0), h: (sub ? 92 : 60) * u * k };
+}
+function drawTag(ctx: CanvasRenderingContext2D, b: Box, text: string, sub: string | undefined, flag: HTMLImageElement | null, look: Look, st: MapStyle, u: number, color: string, k: number, m: { s: number; s2: number; fw: number }) {
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, 14 * u * k); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.88)' : 'rgba(255,255,255,0.95)'; ctx.fill(); ctx.restore();
+  rr(ctx, b.x, b.y + b.h * 0.2, 6 * u * k, b.h * 0.6, 3 * u); ctx.fillStyle = color; ctx.fill();
+  let x = b.x + 24 * u * k; if (flag) { const fh = m.fw * 0.75; ctx.save(); rr(ctx, x, b.y + (b.h - fh) / 2, m.fw, fh, 5 * u); ctx.clip(); ctx.drawImage(flag, x, b.y + (b.h - fh) / 2, m.fw, fh); ctx.restore(); x += m.fw + 16 * u * k; }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(m.s, 800, look.display); ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.fillText(text, x, b.y + (sub ? b.h * 0.36 : b.h * 0.53));
+  if (sub) { ctx.font = font(m.s2, 600, look.body); ctx.fillStyle = st.dark ? 'rgba(255,255,255,0.78)' : 'rgba(23,33,44,0.75)'; ctx.fillText(sub, x, b.y + b.h * 0.72); }
+}
+/** first free spot near (x, y) that stays in the picture */
+function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: number, h: number, gap: number): Box {
+  const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: r.box.y + r.box.h + 40 }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
+  const tries: [number, number][] = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2]];
+  for (const [i, j] of tries) { const b = mk(x + i * (w / 2 + gap), y + j * (h / 2 + gap)); if (!placed.some((p) => hit(p, b))) return b; }
+  return mk(x, y - h / 2 - gap);
+}
+function nameTag(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, t: number, u: number, look: Look, st: MapStyle, r: Ready, placed: Box[], liftH: number) {
+  const q = v.at(x.p.lonLat); if (!q || q[0] < -50 || q[0] > v.W + 50 || q[1] < 0 || q[1] > v.H) return;
+  const p = c01((t - (x.h.t ?? 0) - 0.35) / 0.45), a = Math.min(p, x.a); if (a <= 0) return;
+  const text = typeof x.h.label === 'string' ? x.h.label : x.p.name, b0 = v.path(null).bounds(x.f as never), aw = b0[1][0] - b0[0][0], y = q[1] - (x.look === 'lift' ? liftH : 0);
+  // big areas carry their name inside, small ones get a tag beside them
+  const pins = r.pinAt.map((l) => v.at(l)).filter((q2): q2 is [number, number] => !!q2).map((q2) => ({ x: q2[0] - 40 * u, y: q2[1] - 95 * u, w: 80 * u, h: 110 * u }));
+  const f = fitText(ctx, text.toUpperCase(), { w: Math.min(aw * 0.62, v.W * 0.7), h: 160 * u, max: 62 * u, min: 10 * u, family: look.display, maxLines: 2 });
+  if (f.size > 33 * u && x.look !== 'flag') {
+    const nh = f.h + (x.h.value ? f.size : 0), at = [[0, 0], [0, 1.1], [0, -1.1], [-0.6, 0], [0.6, 0], [0, 2], [0, -2], [-0.7, 1.2], [0.7, 1.2]].map(([i, j]) => [q[0] + i * f.w, y + j * nh]).find(([X, Y]) => X - f.w / 2 > 0 && X + f.w / 2 < v.W && !pins.some((b) => hit(b, { x: X - f.w / 2, y: Y - f.h / 2, w: f.w, h: nh }))) ?? [q[0], y];
+    const k = lerp(0.85, 1, outBack(p)); ctx.save(); ctx.globalAlpha = a; ctx.translate(at[0], at[1]); ctx.scale(k, k); ctx.font = font(f.size, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 16 * u;
+    f.lines.forEach((l, i) => { const yy = (i - (f.lines.length - 1) / 2) * f.lh; ctx.lineWidth = f.size * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.82)'; ctx.strokeText(l, 0, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(l, 0, yy); });
+    let hh = f.h; if (x.h.value) { ctx.font = font(f.size * 0.72, 800, look.display); const yy = f.h / 2 + f.size * 0.42; ctx.lineWidth = f.size * 0.16; ctx.strokeText(x.h.value, 0, yy); ctx.fillStyle = mix(x.color, '#ffffff', 0.25); ctx.fillText(x.h.value, 0, yy); hh += f.size; }
+    ctx.restore(); placed.push({ x: at[0] - f.w / 2, y: at[1] - f.h / 2, w: f.w, h: hh }); return;
+  }
+  const flag = x.p.kind === 'country' ? flagImage(x.p.a2) : null, m = tagBox(ctx, text, x.h.value, flag, look, u), gap = Math.min(230 * u, (b0[1][1] - b0[0][1]) / 2 + 14 * u), b = spot(v, r, placed, q[0], y, m.w, m.h, gap); placed.push(b);
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(p)) * 20 * u); drawTag(ctx, b, text, x.h.value, flag, look, st, u, x.color, 1, m); ctx.restore();
+}
+
+function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, p: MapPin, t: number, u: number, st: MapStyle, look: Look, placed: Box[], liftH: number) {
+  const t0 = t - (p.t ?? 0.4); if (t0 <= 0) return; const pl = typeof p.at === 'string' ? r.places.get(areaKey(p.at, 'point'))! : null, ll = pl?.lonLat ?? (p.at as LL), q = v.at(ll); if (!q) return;
+  const out = p.until !== undefined ? 1 - smooth((t - p.until) / 0.4) : 1; if (out <= 0) return;
+  const x = q[0], y = q[1] - liftOf(spec, r, ll, t, liftH), c = p.color ?? st.hi, style = p.style ?? 'pin', drop = outBack(t0 / 0.55, 1.2); let top = 0;
+  ctx.save(); ctx.globalAlpha = out;
+  const ph = (t0 % 1.8) / 1.8; ctx.save(); ctx.translate(x, y); ctx.scale(1, style === 'pin' || style === 'flag' ? 0.5 : 1); ctx.beginPath(); ctx.arc(0, 0, (12 + 52 * outCubic(ph)) * u, 0, 7); ctx.strokeStyle = alpha(c, (1 - ph) * 0.85); ctx.lineWidth = 4 * u; ctx.stroke(); ctx.restore();
+  if (style === 'dot' || style === 'pulse') { ctx.shadowColor = c; ctx.shadowBlur = 18 * u; ctx.beginPath(); ctx.arc(x, y, 12 * u * Math.max(0, drop), 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); top = 24 * u; }
+  else {
+    const R = 30 * u, hh = 78 * u, dy = (1 - c01(t0 / 0.32)) ** 2 * -240 * u, sq = t0 > 0.32 ? 1 + 0.16 * Math.exp(-(t0 - 0.32) * 9) * Math.cos((t0 - 0.32) * 26) : 1;
+    ctx.beginPath(); ctx.ellipse(x, y, 16 * u, 6 * u, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
+    ctx.translate(x, y + dy); ctx.scale(2 - sq, sq); ctx.globalAlpha = out * c01(t0 / 0.12); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 12 * u;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-8 * u, -22 * u, -R, -30 * u, -R, -hh + R); ctx.arc(0, -hh + R, R, Math.PI, 0); ctx.bezierCurveTo(R, -30 * u, 8 * u, -22 * u, 0, 0);
+    const g = ctx.createLinearGradient(-R, 0, R, 0); g.addColorStop(0, mix(c, '#ffffff', 0.22)); g.addColorStop(1, mix(c, '#000000', 0.2)); ctx.fillStyle = g; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 2.5 * u; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+    const im = p.image ? imageOf(p.image) : style === 'flag' ? flagImage(pl?.a2) : null; ctx.beginPath(); ctx.arc(0, -hh + R, R * (im ? 0.74 : 0.42), 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+    if (im) { ctx.save(); ctx.clip(); const s = Math.max((R * 1.5) / im.naturalWidth, (R * 1.5) / im.naturalHeight); ctx.drawImage(im, (-im.naturalWidth * s) / 2, -hh + R - (im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s); ctx.restore(); }
+    top = hh;
+  }
+  ctx.restore();
+  const label = p.label === false ? '' : typeof p.label === 'string' ? p.label : pl?.name ?? ''; if (!label) return;
+  const a = c01((t0 - 0.35) / 0.35) * out; if (a <= 0) return; const m = tagBox(ctx, label, p.sub, null, look, u, 0.94);
+  placed.push({ x: x - 20 * u, y: y - top, w: 40 * u, h: top }); const b = spot(v, r, placed, x, y - top / 2, m.w, m.h, top / 2 + 10 * u); placed.push(b);
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(a)) * 14 * u); drawTag(ctx, b, label, p.sub, null, look, st, u, c, 0.94, m); ctx.restore();
+}
+
+function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, rt: MapRoute, t: number, u: number, st: MapStyle, look: Look, placed: Box[]) {
+  const t0 = rt.t ?? 0.6, dur = rt.dur ?? 2.6, k = smooth((t - t0) / dur); if (t < t0 - 0.3) return;
+  const pts = rt.points.map((p) => (Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))!.lonLat)), c = rt.color ?? st.hi, vehicle = rt.vehicle ?? 'plane', N = 72;
+  const arc = (rt.line ?? (vehicle === 'plane' ? 'arc' : 'straight')) === 'arc';
+  type S = { g: [number, number] | null; p: [number, number] | null }; const S: S[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const leg = r.sea[(spec.routes ?? []).indexOf(rt)]?.[i], it = leg ? (e: number) => leg[Math.round(e * N)] : geoInterpolate(pts[i], pts[i + 1]), A = v.at(pts[i]), B = v.at(pts[i + 1]), span = A && B ? Math.hypot(A[0] - B[0], A[1] - B[1]) : v.R * 0.6, hgt = arc ? Math.min(span * 0.24, v.H * 0.2) : 0;
+    for (let j = i ? 1 : 0; j <= N; j++) { const e = j / N, g = v.at(it(e) as LL), up = Math.sin(Math.PI * e) * hgt; S.push({ g, p: g ? (v.kind === 'globe' ? [g[0] + ((g[0] - v.ox) / v.R) * up * 1.2, g[1] + ((g[1] - v.oy) / v.R) * up * 1.2 - up * 0.35] : [g[0], g[1] - up]) : null }); }
+  }
+  const line = (key: 'g' | 'p', to: number) => { ctx.beginPath(); let on = false; const n = to * (S.length - 1); for (let i = 0; i <= Math.ceil(n); i++) { const a = S[Math.min(i, S.length - 1)][key]; let q = a; if (i > n && a && S[i - 1][key]) { const b = S[i - 1][key]!, f = n - (i - 1); q = [lerp(b[0], a[0], f), lerp(b[1], a[1], f)]; } if (!q) { on = false; continue; } if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } };
+  ctx.save(); ctx.globalAlpha = c01((t - t0 + 0.3) / 0.3);
+  line('p', 1); ctx.setLineDash([4 * u, 14 * u]); ctx.lineWidth = 4 * u; ctx.strokeStyle = st.dark ? 'rgba(255,255,255,0.42)' : 'rgba(20,30,45,0.4)'; ctx.stroke(); ctx.setLineDash([]);
+  if (k > 0) {
+    if (arc) { line('g', k); ctx.lineWidth = 6 * u; ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.stroke(); }
+    if (rt.line === 'dashed') ctx.setLineDash([26 * u, 18 * u]);
+    line('p', k); ctx.shadowColor = c; ctx.shadowBlur = 24 * u; ctx.lineWidth = 9 * u; ctx.strokeStyle = c; ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 3 * u; ctx.strokeStyle = mix(c, '#ffffff', 0.7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (rt.stops !== false) pts.forEach((p, i) => { const q = v.at(p), on = k >= i / (pts.length - 1) - 1e-3; if (!q) return; ctx.beginPath(); ctx.arc(q[0], q[1], (on ? 13 : 9) * u, 0, 7); ctx.fillStyle = on ? c : '#fff'; ctx.fill(); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); });
+  const n = k * (S.length - 1), i = Math.min(S.length - 2, Math.floor(n)), a = S[i].p, b = S[i + 1].p;
+  if (a && b && vehicle !== 'none') { const x = lerp(a[0], b[0], n - i), y = lerp(a[1], b[1], n - i), i0 = S[Math.max(0, i - 2)].p ?? a, i1 = S[Math.min(S.length - 1, i + 3)].p ?? b; vehicleIcon(ctx, vehicle, x, y, Math.atan2(i1[1] - i0[1], i1[0] - i0[0]), u, c); placed.push({ x: x - 44 * u, y: y - 44 * u, w: 88 * u, h: 88 * u }); }
+  ctx.restore();
+  if (rt.label) { const m = S[Math.floor(S.length / 2)].p, la = smooth((k - 0.5) / 0.25); if (m && la > 0) { const tb = tagBox(ctx, rt.label, undefined, null, look, u, 0.9), bx = spot(v, r, placed, m[0], m[1], tb.w, tb.h, 34 * u); placed.push(bx); ctx.save(); ctx.globalAlpha = la; drawTag(ctx, bx, rt.label, undefined, null, look, st, u, c, 0.9, tb); ctx.restore(); } }
+}
+
+export function vehicleIcon(ctx: CanvasRenderingContext2D, kind: NonNullable<MapRoute['vehicle']>, x: number, y: number, ang: number, u: number, c: string) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(u, u); ctx.lineJoin = ctx.lineCap = 'round';
+  if (kind === 'dot') { ctx.shadowColor = c; ctx.shadowBlur = 26 * u; ctx.beginPath(); ctx.arc(0, 0, 15, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); return; }
+  if (kind === 'plane') { // seen from above, nose to the right
+    ctx.rotate(ang); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 14 * u; ctx.shadowOffsetY = 10 * u; ctx.beginPath(); ctx.moveTo(48, 0); ctx.bezierCurveTo(46, -7, 36, -8, 26, -8); ctx.lineTo(12, -8); ctx.lineTo(-12, -46); ctx.lineTo(-22, -46); ctx.lineTo(-10, -8); ctx.lineTo(-32, -7); ctx.lineTo(-44, -20); ctx.lineTo(-51, -20); ctx.lineTo(-44, 0);
+    ctx.lineTo(-51, 20); ctx.lineTo(-44, 20); ctx.lineTo(-32, 7); ctx.lineTo(-10, 8); ctx.lineTo(-22, 46); ctx.lineTo(-12, 46); ctx.lineTo(12, 8); ctx.lineTo(26, 8); ctx.bezierCurveTo(36, 8, 46, 7, 48, 0); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(20,30,45,0.55)'; ctx.stroke(); ctx.beginPath(); ctx.moveTo(-36, 0); ctx.lineTo(30, 0); ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.stroke(); ctx.restore(); return;
+  }
+  // round badge with a side view, facing the way it goes
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 16 * u; ctx.shadowOffsetY = 6 * u; ctx.beginPath(); ctx.arc(0, 0, 38, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 6; ctx.strokeStyle = c; ctx.stroke();
+  if (Math.cos(ang) < 0) ctx.scale(-1, 1); const d = '#1b2735'; ctx.fillStyle = d; ctx.strokeStyle = d;
+  const wheel = (wx: number, wy: number, r = 5.5) => { ctx.beginPath(); ctx.arc(wx, wy, r, 0, 7); ctx.fillStyle = d; ctx.fill(); ctx.beginPath(); ctx.arc(wx, wy, r * 0.42, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.fillStyle = d; };
+  if (kind === 'ship') { ctx.beginPath(); ctx.moveTo(-25, 6); ctx.lineTo(27, 6); ctx.lineTo(18, 19); ctx.lineTo(-18, 19); ctx.closePath(); ctx.fill(); ctx.fillStyle = c; ctx.fillRect(-17, -5, 12, 9); ctx.fillRect(-3, -5, 12, 9); ctx.fillStyle = d; ctx.fillRect(-17, -16, 9, 9); ctx.beginPath(); ctx.moveTo(-26, 25); ctx.quadraticCurveTo(-13, 20, 0, 25); ctx.quadraticCurveTo(13, 30, 26, 25); ctx.lineWidth = 3; ctx.stroke(); }
+  else if (kind === 'car') { ctx.beginPath(); ctx.moveTo(-26, 9); ctx.lineTo(-26, 0); ctx.lineTo(-17, -3); ctx.lineTo(-10, -13); ctx.lineTo(8, -13); ctx.lineTo(17, -3); ctx.lineTo(26, 0); ctx.lineTo(26, 9); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(-8, -9, 7, 7); ctx.fillRect(2, -9, 7, 7); wheel(-14, 10, 7); wheel(14, 10, 7); }
+  else if (kind === 'truck') { ctx.fillStyle = c; ctx.fillRect(-27, -15, 33, 23); ctx.fillStyle = d; ctx.beginPath(); ctx.moveTo(8, -8); ctx.lineTo(18, -8); ctx.lineTo(26, 1); ctx.lineTo(26, 8); ctx.lineTo(8, 8); ctx.closePath(); ctx.fill(); wheel(-17, 11, 6.5); wheel(16, 11, 6.5); }
+  else if (kind === 'train') { ctx.fillStyle = c; rr(ctx, -27, -14, 48, 23, 5); ctx.fill(); ctx.beginPath(); ctx.moveTo(12, -14); ctx.quadraticCurveTo(28, -10, 28, 9); ctx.lineTo(12, 9); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; for (const q of [-22, -11, 0, 11]) ctx.fillRect(q, -8, 7, 8); ctx.fillStyle = d; ctx.fillRect(-28, 16, 56, 3); for (const q of [-19, -7, 7, 19]) wheel(q, 12, 4); }
+  else { ctx.beginPath(); ctx.arc(2, -18, 6, 0, 7); ctx.fill(); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(1, -9); ctx.lineTo(-1, 6); ctx.lineTo(9, 21); ctx.moveTo(-1, 6); ctx.lineTo(-10, 20); ctx.moveTo(1, -7); ctx.lineTo(12, 3); ctx.moveTo(1, -7); ctx.lineTo(-9, 2); ctx.stroke(); }
+  ctx.restore();
+}

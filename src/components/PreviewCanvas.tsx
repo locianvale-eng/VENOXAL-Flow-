@@ -175,6 +175,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     return list;
   }, [project.tracks, currentTime]);
 
+  // a ready-made scene has loaded its map data or pictures: draw again
+  const [sceneTick, setSceneTick] = useState(0);
+  useEffect(() => {
+    const f = () => setSceneTick((n) => n + 1);
+    window.addEventListener('venoxal:scene-ready', f);
+    return () => window.removeEventListener('venoxal:scene-ready', f);
+  }, []);
+
   // Render composite frame whenever project, time, or settings change
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -186,7 +194,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     renderCompositeFrame(ctx, project, assets, mediaCache, currentTime, undefined, false);
-  }, [project, assets, mediaCache, currentTime, canvasDims.width, canvasDims.height]);
+  }, [project, assets, mediaCache, currentTime, canvasDims.width, canvasDims.height, sceneTick]);
 
   const progressPct =
     project.duration > 0 ? Math.min(100, Math.max(0, (currentTime / project.duration) * 100)) : 0;
