@@ -441,7 +441,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
   if (tiled && spec.models?.length) { const mc = renderModels(view!, spec.models, t, resolvePoint, spec.sun); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
-  if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT);
+  if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT, placed);
 
   // free labels
   for (const l of spec.labels ?? []) {
