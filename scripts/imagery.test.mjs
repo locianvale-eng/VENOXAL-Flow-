@@ -21,7 +21,7 @@ test('B10: Sentinel-2 squares, sharp zoom, best source, credit year, no blurry c
   const { s2Square, sharpZoom, sourcesAt, tooClose } = await import('./lib/imagery.mjs');
   expect([s2Square(77.2, 28.6), s2Square(44.8, 41.7), s2Square(2.35, 48.86), s2Square(178.4, -18.1), s2Square(-179.0, -17.0)]).toEqual(['43RGM', '38TMM', '31UDQ', '60KXE', '1KBB']);
   expect(sharpZoom('s2', 0)).toBe(14.9); expect(sharpZoom('s2', 60)).toBe(13.9); expect(sharpZoom('usgs', 40)).toBe(17);
-  expect(sourcesAt(-74, 40.7)[0]).toBe('usgs'); expect(sourcesAt(77.2, 28.6)[0]).toBe('s2'); expect(sourcesAt(-79.4, 43.7, { inUS: false })[0]).toBe('s2'); expect(sourcesAt(20, 85)).toEqual(['gibs']);
+  expect(sourcesAt(-74, 40.7)[0]).toBe('usgs'); expect(sourcesAt(77.2, 28.6)[0]).toBe('s2'); expect(sourcesAt(-79.4, 43.7, { inUS: false })[0]).toBe('s2'); expect(sourcesAt(20, 85)).toEqual(['landsat', 'gibs']);
   const spec = (zoom, more) => ({ basemap: { source: 's2' }, camera: [{ t: 0, center: [77.2, 28.6], zoom }], ...more });
   expect(tooClose(spec(14))).toEqual([]); expect(tooClose(spec(17))[0]).toMatch(/10 m per dot.*3D scene/); expect(tooClose(spec(17, { inserts: [{}] }))).toEqual([]);
   expect(imageryCredits({ assets: { m: { spec: spec(12) } } })[0]).toMatch(/Copernicus Sentinel data 20\d\d/);
