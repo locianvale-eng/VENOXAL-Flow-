@@ -6,6 +6,21 @@ const need = (env, k) => { if (!env[k]) throw new Error(`${k} not set. Add it to
 const json = async (f, url, init) => { const r = await f(url, init); if (!r.ok) throw new Error(`${new URL(url).host} -> HTTP ${r.status}`); return r.json(); };
 
 export const sources = {
+  // C3: Sketchfab. Search needs no key; the download needs SKETCHFAB_API_KEY (env or ~/.venoxal/keys/sketchfab).
+  // Only CC0 / CC BY (default) downloadable models. library.mjs strips meshopt (pip bpy cannot read it) and makes 1024 WebP textures.
+  async sketchfab({ query, limit = 10, license = 'cc0,by' }, { f = fetch, env = process.env } = {}) {
+    const lic = String(license).split(',').map((x) => x.trim()).filter((x) => ['cc0', 'by', 'by-sa'].includes(x));
+    const q = new URLSearchParams({ type: 'models', q: query, downloadable: 'true', count: String(Math.min(24, Math.max(limit, 3))) }); for (const l of lic) q.append('license', l);
+    const d = await json(f, `https://api.sketchfab.com/v3/search?${q}`);
+    return (d.results ?? []).slice(0, limit).map((m) => {
+      const ls = m.license?.slug ?? m.license?.label ?? '', slug = /cc0|public/i.test(ls) ? 'cc0' : /by-sa|sharealike/i.test(ls) ? 'CC-BY-SA-4.0' : /by-nc|noncommercial/i.test(ls) ? 'CC-BY-NC' : /by-nd|noderiv/i.test(ls) ? 'CC-BY-ND' : /^by$|attribution/i.test(ls) ? 'CC-BY-4.0' : ls || 'unknown';
+      const lab = slug === 'cc0' ? 'CC0 Public Domain' : 'CC Attribution';
+      return { source: 'sketchfab', type: 'model3d', id: `sketchfab-${m.uid.slice(0, 10)}`, title: m.name, creator: m.user?.username ?? '', source_url: m.viewerUrl ?? `https://sketchfab.com/3d-models/${m.uid}`,
+        license: slug, tags: (m.tags ?? []).map((t) => t.name ?? t).slice(0, 12), faces: m.faceCount, animated: !!m.animationCount,
+        attribution: `"${m.name}" by ${m.user?.username ?? ''} (${m.viewerUrl ?? 'https://sketchfab.com/3d-models/' + m.uid}) licensed under ${lab}`,
+        resolveDownload: async () => { const key = need(env, 'SKETCHFAB_API_KEY'); const r = await json(f, `https://api.sketchfab.com/v3/models/${m.uid}/download`, { headers: { Authorization: `Token ${key}` } }); const u = r.glb?.url; if (!u) throw new Error('sketchfab: this model has no GLB download'); return u; } };
+    });
+  },
   async pixabay({ query, type = 'image', limit = 10 }, { f = fetch, env = process.env } = {}) {
     const key = need(env, 'PIXABAY_API_KEY');
     const q = new URLSearchParams({ key, q: query, per_page: String(Math.max(3, limit)) });

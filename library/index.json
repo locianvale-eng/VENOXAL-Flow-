@@ -224,6 +224,37 @@
       "commercial_ok": true,
       "attribution_required": false,
       "added": "2026-12-21"
+    },
+    {
+      "tags": [],
+      "id": "sh-60b-seahawk-helicopter-558373",
+      "type": "model3d",
+      "title": "SH-60B Seahawk Helicopter",
+      "file": "media/model3d/sh-60b-seahawk-helicopter-558373.glb",
+      "license": "CC-BY-4.0",
+      "source": "import-zip:props3d_sketchfab_CCBY.part05of07.zip",
+      "source_url": "https://sketchfab.com/3d-models/none-558373489bc145e292342efbe4b982ed",
+      "creator": "MirzaArrafiERV_45",
+      "attribution": "\"SH-60B Seahawk Helicopter\" by MirzaArrafiERV_45 (https://sketchfab.com/3d-models/none-558373489bc145e292342efbe4b982ed) licensed under CC Attribution",
+      "risk": "attribution",
+      "commercial_ok": true,
+      "attribution_required": true,
+      "sha256": "8d58ef8c9c8e712543c470890ab1706e0ab921ba86cbc23d5be9647a58c355f7",
+      "added": "2026-12-24"
+    },
+    {
+      "tags": [],
+      "id": "helicopter",
+      "type": "model3d",
+      "title": "Utility helicopter (procedural)",
+      "file": "media/model3d/helicopter.glb",
+      "license": "cc0",
+      "source": "self-made (make-heli-glb.py)",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "sha256": "7da66aeebc791411729bc395e7232cdf50e5bae50d4ff1b665fc42c2e2552ed1",
+      "added": "2026-12-24"
     }
   ]
 }
