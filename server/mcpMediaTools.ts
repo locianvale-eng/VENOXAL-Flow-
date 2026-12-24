@@ -164,11 +164,11 @@ export function registerMediaTools(server: McpServer): void {
               }),
             ])
           )
-          .max(40)
+          .max(1000)
           .optional()
           .describe('Captions in order. Plain strings are spread evenly; objects can set their own time.'),
         endText: z.string().max(60).optional().describe('End card text. "" for no end card. Default depends on the template.'),
-        durationSec: z.number().min(3).max(600).optional().describe('Length of the video. Default: the template length, or the music if shorter.'),
+        durationSec: z.number().min(3).max(7200).optional().describe('Length of the video; youtube-video can be up to 2 hours (shots and music repeat when they run out). Default: the template length, or the music if shorter.'),
         beatSync: z.boolean().default(true).describe('Cut on the music\'s beats when there is music.'),
         musicClipId: z.string().optional(),
       },

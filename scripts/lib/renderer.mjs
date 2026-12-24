@@ -49,11 +49,15 @@ function cardVideoFrames(file, fps) {
   return fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f));
 }
 
-/** opts.scale: 1 = full export size, 0.25 = quick preview. */
-/** the hidden browser with the render page; `files` are served as /__files/<index>.<ext> */
-export async function openPage(files = []) {
-  ensureBuilt();
-  const server = http.createServer((req, res) => {
+/** serves the built app and `files` (as /__files/<index>.<ext>); `sinks` take the frames that a page posts */
+function serve(files, sinks = new Map()) {
+  return http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url.startsWith('/__frame/')) {
+      const sink = sinks.get(req.url.slice(9)); if (!sink) { res.writeHead(410); return res.end(); }
+      const parts = []; req.on('data', (d) => parts.push(d));
+      req.on('end', () => Promise.resolve(sink(parts)).then(() => { res.writeHead(200); res.end(); }, () => { res.writeHead(500); res.end(); }));
+      return;
+    }
     const u = decodeURIComponent(req.url.split('?')[0]);
     const m = u.match(/^\/__files\/(\d+)/) || (u.startsWith('/__tiles/') && !u.includes('..') ? [u, 'tile'] : null);
     const f = m ? (m[1] === 'tile' ? path.join(root, 'library/tiles', u.slice(9)) : files[Number(m[1])]) : path.join(root, 'dist', u === '/' ? 'index.html' : u);
@@ -68,16 +72,30 @@ export async function openPage(files = []) {
     res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
     fs.createReadStream(f).pipe(res);
   }).listen(0);
-
-  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage();
-  const pageErrors = [];
-  page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`);
-  await page.waitForFunction('window.venoxal');
-  return { server, browser, page, pageErrors, close: async () => { await browser.close(); server.close(); } };
+}
+const software = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+async function launch(server, gpu, onError) {
+  const browser = await chromium.launch({ executablePath: findChromium(), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist', ...(gpu ? [] : software)] });
+  const page = await browser.newPage(); page.on('pageerror', (e) => { onError?.(e); console.error('page error:', e.message); });
+  await page.goto(`http://127.0.0.1:${server.address().port}/render.html`); await page.waitForFunction('window.venoxal'); return { page, browser };
+}
+/** the hidden browser with the render page, for tools that need no job */
+export async function openPage(files = []) {
+  ensureBuilt(); const server = serve(files), { page, browser } = await launch(server, false);
+  return { page, close: async () => { await browser.close(); server.close(); } };
 }
 
+/** Whether to draw with the graphics card. Servers have none, so Linux needs a render device; VENOXAL_GPU=0/1 overrides. */
+export function useGpu(env = process.env, platform = process.platform) {
+  if (env.VENOXAL_GPU === '0' || env.VENOXAL_GPU === '1') return env.VENOXAL_GPU === '1';
+  if (platform !== 'linux') return true;
+  try { return fs.readdirSync('/dev/dri').some((f) => f.startsWith('renderD')); } catch { return false; }
+}
+
+/**
+ * opts.scale: 1 = full export size. frame(t) gives one PNG (previews, thumbnails). For whole videos: worker() opens one more
+ * browser on the same job, and its range(from, to, opts, onFrame) streams raw RGBA frames.
+ */
 export async function openJob(jobIn, { scale = 1 } = {}) {
   const job = JSON.parse(JSON.stringify(jobIn));
   resolveJobAssets(job, new Library(path.join(root, 'library')));
@@ -165,18 +183,32 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   // a flight goes on from the scene before: use that scene's spec with its files already served
   const bare = (x) => { if (!x) return ''; const { after, ...r } = x; return JSON.stringify(r); }, made = new Map(Object.entries(job.assets ?? {}).filter(([, a]) => a.spec).map(([id, a]) => [bare(a.spec), assets[id].spec]));
   for (const a of Object.values(assets)) { const before = a.spec?.after?.spec, hit = before && made.get(bare(before)); if (hit) { const { after, ...r } = hit; a.spec.after = { ...a.spec.after, spec: { ...r, after: before.after } }; } }
-  const { server, browser, page, pageErrors } = await openPage(files);
+  const sinks = new Map(); let sinkId = 0;   // frame streams of running range() calls
+  const server = serve(files, sinks);
+
+  const browsers = new Set(), pageErrors = [];
   const jobArg = { job: { project: job.project, assets }, scale };
+  async function open(gpu) { const w = await launch(server, gpu, (e) => pageErrors.push(e.message)); browsers.add(w.browser); return w; }
+  let gpu = useGpu(), first;
+  try { first = await open(gpu); } catch (e) { if (!gpu) throw e; gpu = false; first = await open(false); }
+  const { page } = first;
   const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
   if (need.length) { const r = ensureTiles(need); if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
     const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
     const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }
-  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
+  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), jobArg);
+  const asWorker = ({ page: p, browser }) => ({
+    /** frames from..to-1; onFrame(chunks) gets the raw RGBA of each one (an empty list = same picture as before) and may return a promise */
+    async range(from, to, o, onFrame) {
+      const id = String(++sinkId); sinks.set(id, onFrame);
+      try { return await p.evaluate((a) => window.venoxal.renderRange(...a), [from, to, { ...o, post: `/__frame/${id}` }]); } finally { sinks.delete(id); }
+    },
+    close: () => { browsers.delete(browser); return browser.close().catch(() => {}); },
+  });
   return {
-    job, info, pageErrors, page,
-    frameBlur: async (t, fps, maxSamples, shutter) => { const o = await page.evaluate((a) => window.venoxal.frameBlur(...a), [t, fps, maxSamples, shutter]); return { png: Buffer.from(o.url.split(',')[1], 'base64'), n: o.n }; },
-    frameMix: async (a, b, w) => Buffer.from((await page.evaluate((x) => window.venoxal.frameMix(...x), [a, b, w])).split(',')[1], 'base64'),
+    job, info, pageErrors, page, gpu,
     frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),
-    close: async () => { await browser.close(); server.close(); },
+    worker: async (fresh = true) => { const w = fresh ? await open(gpu) : first; if (fresh) await w.page.evaluate((a) => window.venoxal.setup(a.job, a.scale), jobArg); return asWorker(w); },
+    close: async () => { await Promise.all([...browsers].map((b) => b.close().catch(() => {}))); server.close(); },
   };
 }

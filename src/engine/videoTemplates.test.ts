@@ -83,3 +83,17 @@ test('unknown templates and empty video tracks are refused with a clear message'
   empty.tracks = empty.tracks.map((t) => (t.type === 'video' ? { ...t, clips: [] } : t));
   assert.throws(() => applyTemplate(empty, assets, 'reel'), /Import video/);
 });
+
+test('a long YouTube video: shots and music repeat to the asked length', () => {
+  const p = footage();
+  const audio = p.tracks.find((t) => t.type === 'audio')!;
+  const song = { ...p.tracks.find((t) => t.type === 'video')!.clips[0], id: 'song', kind: 'audio' as const, trackId: audio.id, startTime: 0, duration: 150, muted: false };
+  p.tracks = p.tracks.map((t) => (t.type === 'audio' ? { ...t, muted: false, clips: t === audio ? [song] : [] } : t));
+  const res = applyTemplate(p, assets, 'youtube-video', { durationSec: 720 });
+  assert.equal(res.durationSec, 720);
+  const music = res.project.tracks.find((t) => t.id === audio.id)!.clips;
+  assert.deepEqual(music.map((c) => [c.startTime, c.duration]), [[0, 150], [150, 150], [300, 150], [450, 150], [600, 120]]);
+  assert.equal(new Set(music.map((c) => c.id)).size, 5);
+  const shots = findMainVideoTrack(res.project)!.clips;
+  assert.ok(Math.abs(Math.max(...shots.map((c) => c.startTime + c.duration)) - 720) < 0.05);
+});
