@@ -9,7 +9,7 @@ import { generateSpeech, splitForSpeech } from './lib/gemini.mjs';
 import { mergeSfx, mixdown } from './lib/mixdown.mjs';
 import { planParts, workerCount } from './lib/segcache.mjs';
 
-test('a long narration is read in pieces, in order, and waits when the free limit is hit', async () => {
+test('a long narration is read in pieces, in order, and waits when the free limit is hit', { timeout: 60_000 }, async () => {
   const text = Array.from({ length: 200 }, (_, i) => `Sentence number ${i} is about rivers.`).join(' '), parts = splitForSpeech(text);
   assert.ok(parts.length > 2 && parts.every((p) => p.length <= 2500)); assert.equal(parts.join(' '), text);
   const asked = [], waits = []; let refused = false;
@@ -29,7 +29,7 @@ test('render parts cover every frame once, also for an hour', () => {
   assert.equal(workerCount(1, 16e9, 1080 * 1920), 1); assert.ok(workerCount(16, 64e9, 1080 * 1920) >= workerCount(4, 16e9, 1080 * 1920)); assert.equal(workerCount(16, 1e9, 1080 * 1920), 1);
 });
 
-test('hundreds of sound effects become one track, each at its own time', () => {
+test('hundreds of sound effects become one track, each at its own time', { timeout: 60_000 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf-sfx-')), beep = path.join(dir, 'b.wav'), out = path.join(dir, 'o.wav');
   try {
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=0.1', '-ac', '2', beep]);

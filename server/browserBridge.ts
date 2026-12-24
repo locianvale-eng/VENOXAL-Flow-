@@ -59,6 +59,9 @@ interface Pending {
   timer: NodeJS.Timeout;
   /** start the time limit again: the tab said it is still working */
   extend: () => void;
+  /** the tab doing the work, and when it last said something */
+  client: Client;
+  heard: number;
 }
 
 interface Client {
@@ -66,6 +69,7 @@ interface Client {
   headless: boolean;
 }
 
+const TAB_GONE_MS = Number(process.env.VENOXAL_TAB_GONE_MS) || 20_000;
 const clients: Client[] = [];
 const pending = new Map<string, Pending>();
 let connectWaiters: (() => void)[] = [];
@@ -137,10 +141,13 @@ export async function callBrowser<T = unknown>(command: BridgeCommand, args: unk
       reject(new Error(`The app did not answer "${command}" within ${Math.round(timeoutMs / 1000)}s.`));
     };
     const entry: Pending = {
+      client,
+      heard: Date.now(),
       resolve: resolve as (d: unknown) => void,
       reject,
       timer: setTimeout(expire, timeoutMs),
       extend: () => {
+        entry.heard = Date.now();
         clearTimeout(entry.timer);
         entry.timer = setTimeout(expire, timeoutMs);
         if (client.headless) touchHeadless(); // the hidden tab must not close in the middle of a long export
@@ -170,6 +177,18 @@ export function registerBridgeRoutes(app: Express): void {
       clearInterval(ping);
       const i = clients.indexOf(client);
       if (i >= 0) clients.splice(i, 1);
+      // A closed or crashed tab never answers: say so soon instead of at the time limit. A tab that only lost the
+      // connection for a moment goes on working and is heard again.
+      const gone = Date.now();
+      setTimeout(() => {
+        for (const [id, entry] of pending) {
+          if (entry.client !== client || entry.heard > gone) continue;
+          clearTimeout(entry.timer);
+          pending.delete(id);
+          fs.rm(uploadPath(id), { force: true }, () => {});
+          entry.reject(new Error('The editor tab was closed or crashed before the work was done.'));
+        }
+      }, TAB_GONE_MS).unref();
     });
   });
 

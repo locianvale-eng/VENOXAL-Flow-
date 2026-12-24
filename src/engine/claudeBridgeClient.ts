@@ -75,11 +75,11 @@ export function connectClaudeBridge(
       payload = { requestId: msg.requestId, ok: false, error: err instanceof Error ? err.message : String(err) };
     }
     try {
-      await fetch('/api/bridge/result', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const send = (body: unknown) =>
+        fetch('/api/bridge/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await send(payload);
+      // say so at once: a refused answer would leave Claude waiting until the time limit
+      if (res.status === 413) await send({ requestId: msg.requestId, ok: false, error: `The answer to "${msg.command}" is too big to send.` });
     } catch {
       // server gone; it will time the request out
     }

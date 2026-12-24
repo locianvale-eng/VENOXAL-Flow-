@@ -255,6 +255,7 @@ function createSinkReader(
     width: Math.max(2, Math.round(track.displayWidth * scale)),
     height: Math.max(2, Math.round(track.displayHeight * scale)),
     fit: 'fill',
+    poolSize: 2, // use the same canvases again: a new one per frame piles up gigabytes in a long video
   });
   const iterator = sink.canvasesAtTimestamps(times.map((t) => t + firstTimestamp));
   let last: ExternalVideoFrame | null = null;

@@ -6,9 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
-import { callBrowser, registerBridgeRoutes, takeUpload } from './browserBridge';
+
+process.env.VENOXAL_TAB_GONE_MS = '300';
 
 test('a long export keeps the bridge waiting and sends its file in pieces', async () => {
+  const { callBrowser, registerBridgeRoutes, takeUpload } = await import('./browserBridge');
   const app = express();
   app.use('/api/bridge', express.json({ limit: '1mb' }));
   registerBridgeRoutes(app);
@@ -52,4 +54,23 @@ test('a long export keeps the bridge waiting and sends its file in pieces', asyn
     server.closeAllConnections();
     server.close();
   }
+});
+
+test('a tab that closes in the middle of the work is reported soon', async () => {
+  const { callBrowser, registerBridgeRoutes } = await import('./browserBridge');
+  const app = express();
+  registerBridgeRoutes(app);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const events = http.get(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bridge/events`, (res) => {
+    res.on('data', (d: Buffer) => { if (d.toString().includes('data: ')) events.destroy(); });
+    res.on('error', () => {});
+  });
+  events.on('error', () => {});
+  await new Promise((r) => setTimeout(r, 100));
+  const t0 = Date.now();
+  await assert.rejects(callBrowser('export_video', {}, 60_000), /closed or crashed/);
+  assert.ok(Date.now() - t0 < 5_000);
+  server.closeAllConnections();
+  server.close();
 });

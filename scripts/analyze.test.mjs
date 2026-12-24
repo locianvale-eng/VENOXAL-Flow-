@@ -12,7 +12,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = (name, args) => { const f = path.join(dir, name); execFileSync('ffmpeg', ['-v', 'error', '-y', ...args, '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', f]); return f; };
 
-test('finds a hard cut, a dissolve, a still picture and silence', async () => {
+test('finds a hard cut, a dissolve, a still picture and silence', { timeout: 60_000 }, async () => {
   // 0-2 s moving pattern, cut, 2-5 s colour bars standing still, 0.5 s dissolve at 4.5, moving fractal until 7.5 s; tone only in the first 3 s
   const f = make('a.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=270x480:r=30:d=2', '-f', 'lavfi', '-i', 'smptebars=s=270x480:r=30:d=3', '-f', 'lavfi', '-i', 'mandelbrot=s=270x480:r=30:end_scale=0.1', '-f', 'lavfi', '-i', 'sine=440:d=3',
     '-filter_complex', '[2:v]trim=duration=3,setpts=PTS-STARTPTS,settb=1/30,format=yuv420p[m];[1:v]settb=1/30,format=yuv420p[b];[b][m]xfade=duration=0.5:offset=2.5[bm];[0:v]format=yuv420p,settb=1/30[t];[t][bm]concat=n=2:v=1[v];[3:a]apad=whole_dur=7.5[s]', '-map', '[v]', '-map', '[s]']);
@@ -25,7 +25,7 @@ test('finds a hard cut, a dissolve, a still picture and silence', async () => {
   sheet(f, a, path.join(dir, 's.jpg')); assert.ok(fs.statSync(path.join(dir, 's.jpg')).size > 5000);
 });
 
-test('one steady camera move is not a cut, and a video without sound works', async () => {
+test('one steady camera move is not a cut, and a video without sound works', { timeout: 60_000 }, async () => {
   const a = await analyze(make('b.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=960x480:r=30:d=4', '-vf', "crop=270:480:x='150*t':y=0"]));
   assert.deepEqual(a.cuts, []); assert.equal(a.sound, null); assert.ok(a.remarks.some((x) => /no sound/.test(x.text)));
 });
