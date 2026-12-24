@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 // Quality report for a FINISHED video so Claude can check it: facts + contact sheets to look at.
-//   node scripts/inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4] [--expect 1080x1920] [--strict]
+//   node scripts/inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4] [--expect 1080x1920] [--strict] [--job job.json]
 // C5: also checks the delivery format (H.264 High, yuv420p, 30 fps, AAC 192k 48 kHz, +faststart, -14 LUFS +-1, true peak < -1 dBFS);
 // problems are listed as ERRORS at the end; --strict exits 1 when there are any.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { collectAudio, musicUnderSpeech } from './lib/audio.mjs';
+import { detectSpeech } from './lib/sync.mjs';
 
-const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(['--every', '--cols', '--expect'].includes(all[i - 1] ?? '')));
-const ERR = [];
+const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(['--every', '--cols', '--expect', '--job'].includes(all[i - 1] ?? '')));
+const ERR = [], NOTE = [];
+const jobFile = process.argv.includes('--job') ? process.argv[process.argv.indexOf('--job') + 1] : null;
+const job = jobFile ? JSON.parse(fs.readFileSync(jobFile, 'utf8')) : null;
 const opt = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? Number(process.argv[i + 1]) : d; };
 const [video, dir = 'inspect'] = pos;
 if (!video) { console.error('usage: inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4]'); process.exit(2); }
@@ -21,8 +25,20 @@ const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], 
 if (a) {
   const vol = ff(['-i', video, '-af', 'volumedetect', '-vn', '-f', 'null', '-']);
   const mean = /mean_volume: (-?[\d.]+) dB/.exec(vol)?.[1], max = /max_volume: (-?[\d.]+) dB/.exec(vol)?.[1];
-  const sil = [...ff(['-i', video, '-af', 'silencedetect=n=-45dB:d=1.5', '-vn', '-f', 'null', '-']).matchAll(/silence_start: ([\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map((m) => `${(+m[1]).toFixed(1)}-${(+m[2]).toFixed(1)}s`);
-  rep.push(`audio: ${a.codec_name}  mean ${mean} dB  peak ${max} dB${+max >= -0.1 ? '  ⚠ CLIPPING' : ''}${+mean < -28 ? '  ⚠ very quiet' : ''}`, `silence >1.5s: ${sil.length ? sil.join(', ') : 'none'}`);
+  // silence: an error when music or voice should be playing there, a note when the video simply has no sound at that point
+  const silLog = ff(['-i', video, '-af', 'silencedetect=n=-55dB:d=1', '-vn', '-f', 'null', '-']);
+  const starts = [...silLog.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => Math.max(0, +m[1])), ends = [...silLog.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  const spans = starts.map((x, i) => [x, ends[i] ?? dur]), entries = job ? collectAudio(job) : [];
+  const planned = [...(job?.project?.plannedSilence ?? [])], covered = ([x, y]) => entries.some((e) => e.role === 'music' && (e.start ?? 0) <= x + 0.2 && (e.loop || e.duration == null || (e.start ?? 0) + e.duration >= y - 0.2));
+  const sil = spans.map(([x, y]) => `${x.toFixed(1)}-${y.toFixed(1)}s`);
+  rep.push(`audio: ${a.codec_name}  mean ${mean} dB  peak ${max} dB${+max >= -0.1 ? '  ⚠ CLIPPING' : ''}${+mean < -28 ? '  ⚠ very quiet' : ''}`, `silence >1s: ${sil.length ? sil.join(', ') : 'none'}`);
+  for (const [k, sp] of spans.entries()) { if (planned.some(([x, y]) => x <= sp[0] + 0.3 && y >= sp[1] - 0.3)) continue; (covered(sp) ? ERR : NOTE).push(`silence at ${sil[k]}${covered(sp) ? ' although music should be playing' : ''}`); }
+  const voiceFile = entries.find((e) => e.role === 'voice');
+  if (voiceFile && fs.existsSync(voiceFile.file)) {
+    const off = voiceFile.start ?? 0, speech = detectSpeech(voiceFile.file).segs.map((g) => ({ start: g.start + off, end: g.end + off }));
+    const m = musicUnderSpeech(entries, dur, speech, ff);
+    if (m) { rep.push(`music under speech: ${m.under} dB below the voice (want 20-26)${m.pauseLift != null ? `, rises ${m.pauseLift} dB in pauses` : ''}`); if (m.under > 30) ERR.push(`music is ${m.under} dB below the voice: inaudible (want 20-26)`); else if (m.under < 14) ERR.push(`music is only ${m.under} dB below the voice: it covers the words (want 20-26)`); else if (m.under < 19 || m.under > 27) NOTE.push(`music ${m.under} dB below the voice (want 20-26)`); }
+  }
   const eb = ff(['-i', video, '-af', 'ebur128=peak=true', '-vn', '-f', 'null', '-']);
   const sum = eb.slice(eb.lastIndexOf('Summary:'));
   const lufs = /I:\s+(-?[\d.]+) LUFS/.exec(sum)?.[1], tp = /Peak:\s+(-?[\d.]+) dBFS/.exec(sum)?.[1];
@@ -36,7 +52,6 @@ if (a) {
   let off = 0, order = []; while (off + 8 <= nb) { let sz = buf.readUInt32BE(off); const ty = buf.toString('latin1', off + 4, off + 8); order.push(ty); if (sz === 1) sz = Number(buf.readBigUInt64BE(off + 8)); if (sz < 8) break; off += sz; }
   const fast = order.indexOf('moov') >= 0 && (order.indexOf('mdat') < 0 || order.indexOf('moov') < order.indexOf('mdat'));
   const exp = (process.argv.includes('--expect') ? process.argv[process.argv.indexOf('--expect') + 1] : v.height > v.width ? '1080x1920' : '').split('x').map(Number);
-  const quiet = rep.some((x) => /^silence >1\.5s: \d/.test(x)); // AAC spends almost no bits on silence, so a video without a voice falls below 192k
   const chk = [
     [v.codec_name === 'h264' && /high/i.test(v.profile ?? ''), `video codec ${v.codec_name} ${v.profile ?? ''} (want H.264 High)`],
     [v.pix_fmt === 'yuv420p', `pixel format ${v.pix_fmt} (want yuv420p)`],
@@ -44,10 +59,10 @@ if (a) {
     [!exp[0] || (v.width === exp[0] && v.height === exp[1]), `size ${v.width}x${v.height} (want ${exp.join('x')})`],
     [!a || a.codec_name === 'aac', `audio codec ${a?.codec_name} (want AAC)`],
     [!a || Number(a.sample_rate) === 48000, `audio ${a?.sample_rate} Hz (want 48000)`],
-    [!a || ((br >= 170 || quiet) && br <= 210), `audio ${br.toFixed(0)} kb/s (want ~192k)`],
     [fast, 'moov atom after mdat (want +faststart)'],
   ];
   for (const [ok, msg] of chk) if (!ok) ERR.push(msg);
+  if (a && (br < 170 || br > 210)) NOTE.push(`audio bitrate ${br.toFixed(0)} kb/s (target 192k; the encoder spends less on simple or quiet sound)`);
   rep.push(`format: ${v.codec_name} ${v.profile ?? ''} ${v.pix_fmt} ${v.width}x${v.height} ${fpsV.toFixed(2)}fps, ${a ? `${a.codec_name} ${br.toFixed(0)}k ${a.sample_rate} Hz` : 'no audio'}, faststart ${fast ? 'yes' : 'NO'}`);
 }
 const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.3)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
@@ -92,6 +107,7 @@ for (let s = 0, start = 0; start < total; s++, start += perSheet) {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(start * every), '-i', video, '-vf', `fps=1/${every},scale=480:-1,tile=${cols}x3:padding=6:color=black`, '-frames:v', '1', out]);
   rep.push(`sheet${s + 1}.png: ${stamp(start)} → ${stamp(start + n - 1)}  (1 frame / ${every}s, ${cols} per row)`);
 }
+if (NOTE.length) rep.push(`NOTES (${NOTE.length}, no action needed for upload):\n  - ${NOTE.join('\n  - ')}`);
 rep.push(ERR.length ? `ERRORS (${ERR.length}):\n  - ${ERR.join('\n  - ')}` : 'ERRORS: 0 (format, loudness, peak, black frames all OK)');
 const text = rep.join('\n');
 fs.writeFileSync(path.join(dir, 'report.txt'), text + '\n');

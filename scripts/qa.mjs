@@ -53,7 +53,7 @@ vc.forEach((c, i) => { const prev = vc[i - 1];
   if (prev && trans && ov > 0 && ov <= trans + 0.05) { if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); return; }
   if (prev && Math.abs(ov) > 0.05) bad(`gap/overlap between video clips ${i} and ${i + 1} at ${c.startTime.toFixed(2)}s`); if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); });
 if (vc.length && Math.abs(vc.at(-1).startTime + vc.at(-1).duration - job.project.duration) > 0.3) warn('last video clip does not reach project end');
-if (vertical && job.project.duration > 60) warn(`Short is ${job.project.duration.toFixed(0)}s (>60s: YouTube may not treat it as a Short)`);
+if (vertical && job.project.duration > 180) warn(`Short is ${job.project.duration.toFixed(0)}s (YouTube Shorts are at most 3 minutes)`);
 const cps = vc.length ? (vc.length - 1) / job.project.duration : 0;
 info.push(`duration ${job.project.duration.toFixed(1)}s, ${vc.length} scene(s), ${textClips.length} text clips, ${(job.audio ?? []).length} audio entries, ${cps.toFixed(2)} cuts/s`);
 if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses few cuts and continuous camera moves`);
