@@ -83,10 +83,10 @@ void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
 const FS1 = `#version 300 es
 precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base; uniform float u_far;
 uniform float u_sat; uniform float u_con; uniform vec3 u_gain;
-void main(){ vec4 c = texture(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
+void main(){ vec4 c = texture(u_tex, v_uv); float seen = mix(1.0, smoothstep(0.004, 0.014, max(c.r, max(c.g, c.b))), u_far); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
   float r = u_dz + log2(u_f / v_depth);
   float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
-  a *= c.a; a *= 1.0 - u_far * smoothstep(5.0, 8.0, v_depth / u_f);
+  a *= c.a * seen; a *= 1.0 - u_far * smoothstep(5.0, 8.0, v_depth / u_f);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
   vec3 g = mix(vec3(l), c.rgb, u_sat); g = (g - 0.5) * u_con + 0.5;
   o = vec4(clamp(g,0.0,1.0), a); }`;
@@ -141,11 +141,15 @@ void main(){
   vec3 g = mix(c, sea, k * 0.88);
   // the wide-area colour of the land comes from the ready-made map, all detail from the picture: no colour jump when flying in
   if (u_match > 0.0) { vec4 lo = textureLod(u_t, v_p, LO(7.0)); vec3 gl = textureLod(u_gnd, vec2(v_p.x, 1.0 - v_p.y), LO(7.0)).rgb; g *= mix(vec3(1.0), clamp((gl + 0.02) / (lo.rgb / max(lo.a, 0.05) + 0.02), 0.5, 1.7), u_match * (1.0 - s6.a) * (1.0 - k)); }
+  // deep narrow water (canals, rivers) stays blue, not black; bright sand gets a soft shoulder, not burnt-out white (ready-made scenes only)
+  if (u_under > 0.0) { g += vec3(0.012, 0.06, 0.085) * (1.0 - smoothstep(0.0, 0.14, max(g.r, max(g.g, g.b)))); float top = max(g.r, max(g.g, g.b)); if (top > 0.6) g *= (0.6 + 0.24 * (1.0 - exp((0.6 - top) / 0.24))) / top; }
   g *= (1.0 - u_dim);
   // open sea belongs to the ready-made map below: one even sea, no dark squares, no loose clouds or edges of pictures
   float open = u_under * big * (1.0 - smoothstep(0.02, 0.4, landNear)), grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
-  float gone = max(u_under * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
+  float gone = max(u_under * big * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
+  // where the coarse map below has land by mistake (a fjord, a harbour) the picture is right: keep its water
+  if (u_far >= 0.0) gone *= 1.0 - texture(u_land, vec2(v_p.x, 1.0 - v_p.y)).r;
   // more than about 10 km from any land: sun glint, cloud banks and picture edges go, green islands and reefs stay
   float lost = u_far < 0.0 ? 0.0 : (1.0 - smoothstep(0.004, 0.05, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), max(0.0, u_far + lodK)).r)) * (1.0 - smoothstep(0.14, 0.24, grey));
   o = vec4(g, texture(u_t, v_p).a * (1.0 - max(gone, lost)));

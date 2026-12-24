@@ -176,3 +176,8 @@ test('a LICENSES.md with one line per folder covers files by prefix, and the res
   expect(added.map((a) => [a.creator, a.license]).sort()).toEqual([['Poly Haven', 'CC0 1.0'], ['Quaternius', 'CC0 1.0']]);
   expect(skipped.join()).toContain('badones__x.png');
 });
+
+test('a ship nobody named is never a caravel; asked for by name it is', () => {
+  const lib = Object.assign(Object.create(Library.prototype), { items: [{ id: 'caravel-ship', type: 'model3d', risk: 'none', tags: [] }], get(id) { return this.items.find((i) => i.id === id); }, filePath: () => '/' });
+  expect(lib.model('ship', { auto: true })).toBeUndefined(); expect(lib.model('ship').id).toBe('caravel-ship'); expect(lib.model('caravel-ship', { auto: true }).id).toBe('caravel-ship');
+});

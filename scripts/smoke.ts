@@ -180,6 +180,14 @@ async function main() {
     const afterKeyUndo = await call2(server.url, 'get_timeline');
     check(countClips(afterKeyUndo) === clipsBefore, 'Ctrl+Z undoes the split');
 
+    // a phone closes a page without warning: a change made just before is kept
+    const stored = () => page.evaluate(() => (JSON.parse(localStorage.getItem('venoxal_studio_projects_v2') || '[]')[0]?.tracks ?? []).reduce((n: number, t: { clips: unknown[] }) => n + t.clips.length, 0) as number);
+    await page.waitForTimeout(1200);
+    const storedBefore = await stored();
+    await page.evaluate(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true })); return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => { r(); }))); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    check(storedBefore > 0 && (await stored()) === storedBefore + 1, 'a change made just before a reload is saved');
+
     check(pageErrors.length === 0, `no page errors${pageErrors.length ? `: ${pageErrors.join(' | ')}` : ''}`);
   } finally {
     await browser.close().catch(() => {});

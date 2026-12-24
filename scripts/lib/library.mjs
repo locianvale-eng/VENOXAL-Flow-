@@ -52,6 +52,8 @@ export function pickModel(lib, word) {
   return fit(word) ?? (ALSO[String(word).toLowerCase()] ? fit(ALSO[String(word).toLowerCase()]) : null);
 }
 export const blenderForward = (pose) => ({ '+z': '-Y', '-z': '+Y', '+x': '+X', '-x': '-X' })[pose?.front] ?? '-Y';
+const OLD_TIMES = /caravel|galleon|pirate|viking|longship|frigate|schooner|sailing|medieval|ancient|steam|biplane|triplane|zeppelin|ww1|ww2|spitfire|carriage|wreck|ruin/i;
+
 export class Library {
   constructor(root) {
     this.root = root;
@@ -87,9 +89,10 @@ export class Library {
   }
 
   /** the 3D model for a word: an id, else a model of that kind ("helicopter"), else a tag or a word of the title. Only free licences without conditions that stop a video */
-  model(word) {
+  /** auto = nobody named this model, only the kind of vehicle: then no caravel or biplane in a story about today */
+  model(word, { auto = false } = {}) {
     const own = this.get(word); if (own?.type === 'model3d') return own;
-    const w = String(word).toLowerCase().trim(), ok = this.items.filter((i) => i.type === 'model3d' && i.risk !== 'blocked' && i.risk !== 'share-alike' && fs.existsSync(this.filePath(i))), kind = { walk: 'person', walker: 'person', soldier: 'soldier' }[w] ?? w;
+    const w = String(word).toLowerCase().trim(), ok = this.items.filter((i) => i.type === 'model3d' && i.risk !== 'blocked' && i.risk !== 'share-alike' && !(auto && OLD_TIMES.test(`${i.id} ${i.title ?? ''} ${(i.tags ?? []).join(' ')}`)) && fs.existsSync(this.filePath(i))), kind = { walk: 'person', walker: 'person', soldier: 'soldier' }[w] ?? w;
     const score = (i) => { const tags = (i.tags ?? []).map((t) => String(t).toLowerCase()), title = String(i.title ?? i.id).toLowerCase(); return (tags.includes(w) || tags.includes(kind) ? 4 : 0) + (i.pose?.kind === kind ? 3 : 0) + (new RegExp(`\\b${w.replace(/[^\w ]/g, '')}\\b`).test(title.replace(/[-_]/g, ' ')) ? 2 : 0); };
     const best = ok.map((i) => [score(i) + (score(i) && i.pose?.sure > 0.5 ? 0.5 : 0) + (score(i) && tagsOf(i).includes('default') ? 9 : 0), i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || String(a[1].id).localeCompare(b[1].id)); return best[0]?.[1];
   }

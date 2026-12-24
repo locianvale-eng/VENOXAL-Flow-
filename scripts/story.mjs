@@ -57,6 +57,7 @@ const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: sto
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
+for (const s of scenes) s.duration ??= s.dur ?? (!story.voice && !s.narration && !s.visual?.spec?.duration ? 4 : undefined);   // "dur" is accepted too; a silent scene lasts 4 s
 // brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
 let brand = null;
 if (story.brand) {
@@ -188,7 +189,7 @@ scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
 // vehicles: a model from the library when there is one that fits, else the built-in one
 const lib3d = new Library(path.join(root, 'library'));
-scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? s.visual.spec.routes ?? [] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; const file = r.model && fs.existsSync(r.model) && r.model, it = file ? null : lib3d.model(r.model ?? r.vehicle ?? 'plane'); if (r.model && !file && !it) throw new Error(`No 3D model "${r.model}" in the library. Models: ${lib3d.items.filter((i) => i.type === 'model3d').map((i) => i.id).slice(0, 20).join(', ') || 'none yet'}. Without "model" the built-in ${r.vehicle ?? 'plane'} is used.`); if (file) r.model = { file: path.resolve(file) }; else if (it) r.model = { library: it.id }; } });
+scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? s.visual.spec.routes ?? [] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; const file = r.model && fs.existsSync(r.model) && r.model, it = file ? null : lib3d.model(r.model ?? r.vehicle ?? 'plane', { auto: !r.model && story.theme !== 'knowledgia' && story.look !== 'vintage' }); if (r.model && !file && !it) throw new Error(`No 3D model "${r.model}" in the library. Models: ${lib3d.items.filter((i) => i.type === 'model3d').map((i) => i.id).slice(0, 20).join(', ') || 'none yet'}. Without "model" the built-in ${r.vehicle ?? 'plane'} is used.`); if (file) r.model = { file: path.resolve(file) }; else if (it) r.model = { library: it.id }; } });
 const joined = chainMaps(scenes.map((s, i) => ({ spec: ['scene', 'geo'].includes(s.visual?.type) ? s.visual.spec : undefined, dur: +(ends[i] - starts[i]).toFixed(3), order: s.visual?.order, transition: s.transition })));
 const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
 const transOf = (i, s) => { const t = i && !joined[i] ? (s.transition ?? story.transition) : undefined; if (!t || t === 'none') return null; const o = typeof t === 'string' ? { type: t } : t; return NEW_TRANS.includes(o.type) ? o : null; };
