@@ -13,6 +13,7 @@ export function usedLibraryIds(job, lib) {
   for (const a of Object.values(job.assets ?? {})) {
     for (const x of [...(a.spec?.sprites ?? []), ...(a.spec?.models ?? []), ...(a.spec?.objects ?? [])]) if (x.library) ids.push(x.library);
     if (a.src && byFile.has(path.resolve(a.src))) ids.push(byFile.get(path.resolve(a.src)));
+    if (a.kind === 'procedural-scene') for (const m of JSON.stringify(a.spec ?? {}).matchAll(/"image":"([^"]+)"/g)) { if (lib.get(m[1])) ids.push(m[1]); else if (byFile.has(path.resolve(m[1]))) ids.push(byFile.get(path.resolve(m[1]))); }
     for (const id of a.credits?.library ?? []) ids.push(id);   // e.g. GLBs inside a Blender scene
   }
   return [...new Set(ids)];

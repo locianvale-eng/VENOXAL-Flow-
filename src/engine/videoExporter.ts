@@ -1,4 +1,5 @@
 import { ensureProjectFonts } from './fontLoader';
+import { prepareProjectScenes } from './scenes/sceneClips';
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -99,6 +100,7 @@ export async function exportTimelineVideo(
   onProgress(1, 'Loading media...');
   await preloadImages(project, assets, cache);
   await ensureProjectFonts(project);
+  await prepareProjectScenes(project, plan.width, plan.height);
   checkAborted(options.signal);
 
   const frames = await openVideoFrameSources(project, assets, cache, plan);

@@ -2,6 +2,7 @@ import { renderScene3D, type Scene3DSpec } from './scene3dRenderer';
 import type { MediaAsset, StudioProject, TimelineClip } from '../types/studio';
 import { applyChromaKeyToImageData, buildCanvasFilterString } from './colorGrading';
 import { getCanvasDimensions } from './exportEstimator';
+import { renderScene, type SceneSpec } from './scenes';
 import { renderInfographic, type InfoSpec } from './infographicRenderer';
 import { renderGeoScene, type GeoSpec } from './geoRenderer';
 import { imageFor, seqFrame, type SeqSpec } from './mapSprites';
@@ -230,7 +231,7 @@ function renderVisualClip(
   const finalAlpha = Math.max(0, Math.min(1, transform.opacity * transAlpha));
   if (finalAlpha <= 0.005) return;
 
-  const asset = clip.assetId ? assets[clip.assetId] : undefined;
+  const asset: MediaAsset | undefined = clip.assetId ? assets[clip.assetId] : clip.scene ? { id: clip.id, name: clip.name, kind: 'procedural-scene', duration: clip.scene.dur, spec: clip.scene.spec } : undefined;
 
   // Color grading: draw the clip onto a scratch layer unfiltered, then composite that layer once
   // with the filter. Filtering every draw call of a procedural scene is orders of magnitude slower.
@@ -285,6 +286,8 @@ function renderVisualClip(
     renderGeoScene(ctx, width, height, asset.spec as GeoSpec, sourceTime);
   } else if (asset.kind === 'procedural-3d' && asset.spec) {
     renderScene3D(ctx, width, height, asset.spec as Scene3DSpec, sourceTime);
+  } else if (asset.kind === 'procedural-scene' && asset.spec) {
+    renderScene(ctx, width, height, asset.spec as SceneSpec, sourceTime, Math.min(asset.duration, clip.duration));
   } else if (asset.kind === 'procedural-fx' && asset.spec) {
     renderFx(ctx, width, height, asset.spec as FxSpec, sourceTime, asset.duration);
   } else if (asset.kind === 'procedural-infographic' && asset.spec) {

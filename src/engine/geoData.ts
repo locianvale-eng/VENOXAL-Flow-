@@ -1,14 +1,15 @@
 /**
- * World geometry + country-name resolution (offline; Natural Earth via the `world-atlas` package — public domain).
+ * World geometry + country-name resolution (offline; Natural Earth, public domain, built by scripts/maps/build.sh).
+ * Borders are Natural Earth's India point of view, so India is drawn as on its official maps.
  * Accepts English names, common aliases (USA, UK, UAE...), ISO alpha-2/alpha-3 codes and Hindi names.
  */
-import countries50 from 'world-atlas/countries-50m.json';
-import countries110 from 'world-atlas/countries-110m.json';
+import countries50 from './maps/world-mid.json';
+import countries110 from './maps/world-low.json';
 import { feature } from 'topojson-client';
 import isoCountries from 'i18n-iso-countries';
 import en from 'i18n-iso-countries/langs/en.json';
 import hi from 'i18n-iso-countries/langs/hi.json';
-import { geoBounds, geoCentroid, geoDistance } from 'd3-geo';
+import { geoArea, geoBounds, geoCentroid, geoDistance } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
 isoCountries.registerLocale(en as never);
@@ -17,7 +18,13 @@ isoCountries.registerLocale(hi as never);
 export type CountryFeature = Feature<Geometry, { name: string }> & { id?: string };
 export type LonLat = [number, number];
 
-const load = (topo: any): CountryFeature[] => (feature(topo, topo.objects.countries) as unknown as FeatureCollection<Geometry, { name: string }>).features as CountryFeature[];
+/** simplifying can squash a tiny enclave to a line, which map projections then read as "the whole planet": drop those */
+const sane = (f: CountryFeature): CountryFeature => {
+  const g = f.geometry as any, polys: any[] = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  const ok = polys.filter((c) => c[0].length > 8 || geoArea({ type: 'Polygon', coordinates: c } as any) < 2 * Math.PI);
+  return ok.length === polys.length ? f : { ...f, geometry: { type: 'MultiPolygon', coordinates: ok } as any };
+};
+const load = (topo: any): CountryFeature[] => ((feature(topo, topo.objects.countries) as unknown as FeatureCollection<Geometry, { name: string }>).features as CountryFeature[]).map(sane);
 let cached: { hi: CountryFeature[]; lo: CountryFeature[] } | null = null;
 export function worldFeatures(detail: 'high' | 'low' = 'high'): CountryFeature[] {
   cached ??= { hi: load(countries50), lo: load(countries110) };

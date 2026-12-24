@@ -12,7 +12,7 @@ export function validateJob(job) {
   const assets = job.assets ?? {};
   const types = ['video', 'overlay', 'text', 'audio', 'camera'];
   const kinds = ['video', 'overlay', 'text', 'audio'];
-  const NO_FILE = ['procedural-shrine', 'procedural-petals', 'procedural-geo', 'procedural-infographic', 'procedural-3d', 'procedural-fx', 'procedural-audio'];
+  const NO_FILE = ['procedural-shrine', 'procedural-petals', 'procedural-geo', 'procedural-infographic', 'procedural-3d', 'procedural-fx', 'procedural-scene', 'procedural-audio'];
   for (const [i, t] of (p.tracks ?? []).entries()) {
     if (!types.includes(t.type)) errs.push(`tracks[${i}].type "${t.type}" invalid (${types.join('|')})`);
     for (const [j, c] of (t.clips ?? []).entries()) {
@@ -25,7 +25,7 @@ export function validateJob(job) {
     }
   }
   for (const [id, a] of Object.entries(assets)) {
-    if ((a.kind === 'procedural-geo' || a.kind === 'procedural-infographic' || a.kind === 'procedural-3d' || a.kind === 'procedural-fx') && (!a.spec || typeof a.spec !== 'object')) errs.push(`assets.${id} (scene) needs a "spec" object`);
+    if ((a.kind === 'procedural-geo' || a.kind === 'procedural-infographic' || a.kind === 'procedural-3d' || a.kind === 'procedural-fx' || a.kind === 'procedural-scene') && (!a.spec || typeof a.spec !== 'object')) errs.push(`assets.${id} (scene) needs a "spec" object`);
     if ((a.kind === 'video' || a.kind === 'image' || a.kind === 'image-seq') && !a.src && !a.objectUrl && !a.spec?.urls) errs.push(`assets.${id} needs "src" (file path or URL)`);
     if (a.src && /%0?\d*d/.test(a.src)) { if (!fs.existsSync(a.src.replace(/%0?(\d*)d/, (m, n) => String(a.startFrame ?? 0).padStart(Number(n || 0), '0')))) errs.push(`assets.${id}.src: first frame of the sequence not found: ${a.src}`); }
     else if (a.src && !/^https?:|^data:/.test(a.src) && !fs.existsSync(a.src)) errs.push(`assets.${id}.src file not found: ${a.src}`);

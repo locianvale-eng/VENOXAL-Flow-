@@ -6,6 +6,7 @@
  * Called from useClaudeBridge for every command it does not handle itself.
  */
 import type { MediaAsset, StudioProject } from '../types/studio';
+import { prepareProjectScenes } from './scenes/sceneClips';
 import { renderCompositeFrame, type MediaElementCache } from './canvasCompositor';
 import { getCanvasDimensions } from './exportEstimator';
 import { mixTimelineAudio } from './videoExporter';
@@ -82,6 +83,7 @@ export async function renderFrame(d: ReviewDeps, time: number, width: number) {
   const dims = getCanvasDimensions(d.project.exportSettings.resolution, d.project.exportSettings.aspectRatio);
   const scale = Math.min(1, width / dims.width);
   const { canvas, ctx } = makeCanvas(dims.width * scale, dims.height * scale);
+  await prepareProjectScenes(d.project, canvas.width, canvas.height, time);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
   await waitForVideoSeeks(d.mediaCache);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);

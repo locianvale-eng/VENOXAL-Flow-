@@ -34,6 +34,7 @@ export type BridgeCommand =
   | 'style_text'
   | 'place_voiceover'
   | 'build_script_video'
+  | 'add_scene'
   | 'auto_reframe'
   | 'thumbnail_candidates'
   | 'make_thumbnail'

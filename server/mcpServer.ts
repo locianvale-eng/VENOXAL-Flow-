@@ -20,6 +20,7 @@ import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
 import { registerVoiceoverTools } from './voiceoverTools';
+import { registerSceneTools } from './sceneTools';
 import { registerVisionTools } from './visionTools';
 import { exportVideoToFile } from './exportFile';
 import { registerShortsTools } from './shortsTools';
@@ -75,6 +76,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'search_music + add_music get copyright-safe music by mood; get_credits gives the credit text for the description. ' +
         'For styled, animated titles use list_title_styles, add_title and style_text (free bundled fonts; Hindi works too). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
+        'Maps, charts, timelines, comparisons, lists, name strips, subscribe buttons and whole videos (Top 5, history, country facts...) are READY-MADE: call list_scenes once, then add_scene, script_to_video with "scene", or make_recipe_video. Never build them from text clips. ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
         'For thumbnails: thumbnail_candidates shows the best frames, then make_thumbnail with a short bold title saves YouTube and vertical PNGs. ' +
@@ -197,6 +199,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerMediaTools(server);
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
+  registerSceneTools(server);
   registerVisionTools(server, exportDir);
   registerBrandTools(server);
   registerTranslationTools(server, exportDir);

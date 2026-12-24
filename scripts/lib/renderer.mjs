@@ -115,6 +115,15 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         return { ...r2, url: serve(f) };
       }) };
     }
+    if (a.kind === 'procedural-scene') {   // photos inside a ready-made scene (file path or library id) -> served URLs
+      const lib = new Library(path.join(root, 'library'));
+      const walk = (x) => Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => {
+        if (k !== 'image' || typeof v !== 'string' || /^https?:|^data:|^blob:|^\/__/.test(v)) return [k, walk(v)];
+        const it = lib.get(v), f = it ? lib.filePath(it) : path.resolve(v); if (!fs.existsSync(f)) throw new Error(`scene picture missing: ${v}`);
+        files.push(f); return [k, `/__files/${files.length - 1}${path.extname(f)}`];
+      })) : x;
+      rest.spec = walk(a.spec);
+    }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
       if (/^https?:|^data:/.test(src)) assets[id].objectUrl = src;
@@ -150,7 +159,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }
   const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), { job: { project: job.project, assets }, scale });
   return {
-    job, info, pageErrors,
+    job, info, pageErrors, page,
     frameBlur: async (t, fps, maxSamples, shutter) => { const o = await page.evaluate((a) => window.venoxal.frameBlur(...a), [t, fps, maxSamples, shutter]); return { png: Buffer.from(o.url.split(',')[1], 'base64'), n: o.n }; },
     frameMix: async (a, b, w) => Buffer.from((await page.evaluate((x) => window.venoxal.frameMix(...x), [a, b, w])).split(',')[1], 'base64'),
     frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),

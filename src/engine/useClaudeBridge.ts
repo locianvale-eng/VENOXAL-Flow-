@@ -22,6 +22,8 @@ import { isTitleCommand, runTitleCommand } from './claudeTitleCommands';
 import { isVisionCommand, runVisionCommand } from './claudeVisionCommands';
 import { isBrandCommand, runBrandCommand } from './claudeBrandCommands';
 import { ensureProjectFonts } from './fontLoader';
+import { isSceneCommand, runSceneCommand } from './claudeSceneCommands';
+import { prepareProjectScenes } from './scenes/sceneClips';
 
 export interface ClaudeBridgeDeps {
   project: StudioProject;
@@ -130,6 +132,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
           const ctx = canvas.getContext('2d');
           if (!ctx) throw new Error('Could not create a canvas to render the frame.');
           await ensureProjectFonts(d.project);
+          await prepareProjectScenes(d.project, canvas.width, canvas.height, time);
           // First pass starts any video seeks, second pass draws the settled frame.
           renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
           await waitForVideoSeeks(d.mediaCache);
@@ -189,6 +192,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
 
         default:
           if (isMediaCommand(command)) return runMediaCommand(command, args, d);
+          if (isSceneCommand(command)) return runSceneCommand(command, args, d);
           if (isTitleCommand(command)) return runTitleCommand(command, args, d);
           if (isVisionCommand(command)) return runVisionCommand(command, args, d);
           if (isBrandCommand(command)) return runBrandCommand(command, args, d);

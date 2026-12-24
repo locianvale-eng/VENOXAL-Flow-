@@ -36,7 +36,7 @@ export function segmentHash(job, a, b, extra = {}) {
     for (const c of hit) if (c.assetId) used.add(c.assetId);
   }
   const assets = [...used].sort().map((id) => {
-    const as = job.assets?.[id] ?? {}; const files = [as.src, ...(as.spec?.sprites ?? []).map((s) => s.src ?? s.file), ...(as.spec?.inserts ?? []).map((s) => s.src), ...(as.spec?.models ?? []).map((s) => s.file)].filter((f) => f && !/^https?:/.test(f)).map(fileSig);
+    const as = job.assets?.[id] ?? {}; const files = [as.src, ...(as.spec?.sprites ?? []).map((s) => s.src ?? s.file), ...(as.spec?.inserts ?? []).map((s) => s.src), ...(as.spec?.models ?? []).map((s) => s.file), ...(as.kind === 'procedural-scene' ? [...JSON.stringify(as.spec ?? {}).matchAll(/"image":"([^"]+)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(f)) : [])].filter((f) => f && !/^https?:/.test(f)).map(fileSig);
     return [id, as, files];
   });
   return sha(stable({ globals, clipsSig, assets, build: builtSig(), extra }));

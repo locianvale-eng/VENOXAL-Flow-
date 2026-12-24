@@ -12,6 +12,8 @@ import {
   type GeoProjection,
 } from 'd3-geo';
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
+import { flagImage, flagReady } from './flags';
+export { flagImage };
 import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
 import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
 import { centroidOf, countryName, findCountry, suggestCountries, worldFeatures, type LonLat } from './geoData';
@@ -81,16 +83,6 @@ const hex2rgba = (c: string, a: number) => {
   const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
-// ---- flags (preloaded images, 4:3 SVG from flag-icons) ----
-const flagFiles = import.meta.glob('/node_modules/flag-icons/flags/4x3/*.svg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const flagUrlFor = (a2: string) => flagFiles[`/node_modules/flag-icons/flags/4x3/${a2.toLowerCase()}.svg`];
-const flagImgs = new Map<string, HTMLImageElement>();
-export function flagImage(a2?: string): HTMLImageElement | null {
-  if (!a2) return null;
-  let im = flagImgs.get(a2);
-  if (!im) { const url = flagUrlFor(a2); if (!url) return null; im = new Image(); im.src = url; flagImgs.set(a2, im); }
-  return im.complete && im.naturalWidth ? im : null;
-}
 /** Resolves all names in a spec; throws a helpful error for unknown countries. Also returns flag images to preload. */
 export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   const names = new Set<string>();
@@ -101,9 +93,7 @@ export function prepareGeoSpec(spec: GeoSpec): Promise<void> {
   for (const n of names) {
     const c = findCountry(n);
     if (!c) throw new Error(`geo: unknown place "${n}". Did you mean: ${suggestCountries(n).join(', ') || '(no close match)'}?`);
-    const im = flagImage(c.alpha2); void im;
-    const el = c.alpha2 ? flagImgs.get(c.alpha2) : undefined;
-    if (el && !el.complete) jobs.push(el.decode().catch(() => {}));
+    jobs.push(flagReady(c.alpha2));
   }
   const bu = spec.basemap?.url;
   if (bu) { const im = new Image(); im.src = bu; baseImgs.set(bu, im); jobs.push(im.decode().catch(() => { throw new Error('geo: basemap image failed to load: ' + bu); })); }
