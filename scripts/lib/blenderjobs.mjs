@@ -19,7 +19,7 @@ export function runningPid(mp4) {
 export function startBackground(specFile, mp4, o) {
   if (fs.existsSync(mp4) || runningPid(mp4)) return;
   const args = [path.join(root, 'scripts/blender.mjs'), specFile, mp4, '--atomic', '--resume', '--seconds', String(o.seconds), '--fps', String(o.fps ?? 30),
-    '--res', o.res, '--samples', String(o.samples ?? 8)];
+    '--res', o.res, '--samples', String(o.samples ?? 3)];
   const log = fs.openSync(mp4 + '.log', 'a');
   const ch = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] });
   fs.writeFileSync(lockOf(mp4), String(ch.pid)); ch.unref();

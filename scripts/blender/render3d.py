@@ -56,12 +56,16 @@ else:
     cy.use_denoising = True
     try: cy.denoiser = 'OPENIMAGEDENOISE'
     except Exception: pass
-    try: cy.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
-    except Exception: pass
+    for k_, v_ in (('denoising_input_passes', 'RGB_ALBEDO_NORMAL'), ('denoising_prefilter', 'FAST'), ('denoising_quality', spec.get('denoise', 'FAST'))):
+        try: setattr(cy, k_, v_)
+        except Exception: pass
     cy.seed = 7; cy.use_animated_seed = False
     cy.max_bounces = 3; cy.diffuse_bounces = 1; cy.glossy_bounces = 1; cy.transmission_bounces = 1; cy.transparent_max_bounces = 3; cy.volume_bounces = 0
     cy.caustics_reflective = False; cy.caustics_refractive = False; cy.blur_glossy = 1.0
     cy.texture_limit_render = '4096'
+    for k_, v_ in (('use_light_tree', False), ('use_auto_tile', False), ('debug_use_spatial_splits', True)):   # measured: about a third faster with trees and grass
+        try: setattr(cy, k_, v_)
+        except Exception: pass
     sc.render.use_persistent_data = True
     sc.render.use_simplify = True; sc.render.simplify_subdivision_render = 1
 try: sc.render.threads_mode = 'FIXED' if a.threads else 'AUTO'; sc.render.threads = a.threads or 1
@@ -211,7 +215,7 @@ def np_image(name, arr, colorspace='sRGB', save=None):
 # ------------------------------------------------------------------ world: HDRI or physical sky + sun
 sun_spec = spec.get('sun') or {}
 SUN_AZ, SUN_EL = math.radians(sun_spec.get('azimuth', 135)), math.radians(sun_spec.get('elevation', 42))
-w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; nt = w.node_tree; nt.nodes.clear()
+w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.cycles.sampling_method = 'NONE'; nt = w.node_tree; nt.nodes.clear()
 bg = nt.nodes.new('ShaderNodeBackground'); wout = nt.nodes.new('ShaderNodeOutputWorld'); nt.links.new(bg.outputs[0], wout.inputs[0])
 hdri = spec.get('hdri')
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
@@ -832,8 +836,8 @@ def foliage_proto(name, kind, seed, cfg=None, far=False):
                         q_ = pts[i - 1] + (pts[i] - pts[i - 1]) * f_; w_ = 0.75 * math.sin(math.pi * (0.12 + 0.85 * i / 9)); tip = q_ + side * sg * w_ + np.array([0, 0, -0.35 * w_]) + (pts[i] - pts[i - 1]) * 0.9; h_ = (pts[i] - pts[i - 1]) * (0.5 if far else 0.2); V.append(np.array([q_, q_ + h_, tip])); F.append((nv, nv + 1, nv + 2)); M.append(1); nv += 3
     elif kind == 'bush':
         C = r.normal(size=(1500, 3)); C /= np.linalg.norm(C, axis=1, keepdims=True); C *= r.uniform(0.35, 1, (1500, 1)) ** 0.5 * np.array([0.8, 0.8, 0.55]); C[:, 2] = np.abs(C[:, 2]) + 0.03; leaves(C, 0.13, up=0.8)
-    else:   # grass: one tuft, about a metre wide
-        n = 150; B = np.concatenate([r.normal(0, 0.3, (n, 2)), np.zeros((n, 1))], 1); h_ = r.uniform(0.07, 0.24, n); az = r.uniform(0, 6.283, n); ln = r.uniform(0.02, 0.13, n); w_ = 0.006; s_ = np.stack([-np.sin(az), np.cos(az), 0 * az], 1) * w_; tip = B + np.stack([np.cos(az) * ln, np.sin(az) * ln, h_], 1)
+    else:   # grass: nine tufts on about three by three metres
+        n = 150 * 9; B = np.concatenate([r.normal(0, 0.26, (n, 2)) + np.repeat(r.uniform(-1.5, 1.5, (9, 2)), 150, 0), np.zeros((n, 1))], 1); h_ = r.uniform(0.07, 0.24, n); az = r.uniform(0, 6.283, n); ln = r.uniform(0.02, 0.13, n); w_ = 0.006; s_ = np.stack([-np.sin(az), np.cos(az), 0 * az], 1) * w_; tip = B + np.stack([np.cos(az) * ln, np.sin(az) * ln, h_], 1)
         V.append(np.stack([B - s_, B + s_, tip], 1).reshape(-1, 3)); F.extend([(3 * i, 3 * i + 1, 3 * i + 2) for i in range(n)]); M.extend([1] * n)
     me = bpy.data.meshes.new(name); me.from_pydata(np.concatenate(V).tolist(), [], F); me.polygons.foreach_set('material_index', np.array(M, np.int32)); me.update()
     col = {'broad': ('#4a7029', '#83a045'), 'conifer': ('#2c5230', '#4d7540'), 'palm': ('#3c5a26', '#6b8238'), 'bush': ('#4a6f2b', '#83a04a'), 'grass': ('#4a6527', '#84994a')}[kind]
@@ -848,7 +852,7 @@ def plant_kinds(cfg):
 def tree_protos(cfg, far=False): return [foliage_proto(f'p_{k}{i}' + ('_far' if far else ''), k, 11 + i, cfg, far) for i, k in enumerate(plant_kinds(cfg))]
 def build_woods():
     """trees where the satellite picture shows woods and parks, around the action"""
-    c, cfg = NEAR['ctx'], NEAR['cfg']; most = int(cfg.get('woods', 5000))
+    c, cfg = NEAR['ctx'], NEAR['cfg']; most = int(cfg.get('woods', 3500))
     if not most or cfg.get('props', True) is False: return
     rnd = np.random.default_rng(cfg.get('seed', 7) + 1); R = float(cfg.get('woodsM', 1500)); cx, cy = (NEAR['x0'] + NEAR['x1']) / 2, (NEAR['y0'] + NEAR['y1']) / 2; g = NEAR['grid']
     n = most * 7; rr = R * np.sqrt(rnd.uniform(0, 1, n)); an = rnd.uniform(0, 6.283, n); x, y = cx + rr * np.cos(an), cy + rr * np.sin(an)
@@ -963,7 +967,7 @@ def build_near():
     for i_, (x_, y_, a_) in enumerate(trees): _linked(trees_p[i_ % len(trees_p)], 'tree', (x_, y_, zat(x_, y_) - 0.1), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.75, 1.25)))
     for x_, y_, a_ in bushes: _linked(bush_p, 'bush', (x_, y_, zat(x_, y_) - 0.05), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.6, 1.4)))
     # grass blades around the middle of the action (further away the ground colour is enough)
-    gn = int(cfg.get('grass', 12000)); cx_, cy_ = (NEAR['x0'] + NEAR['x1']) / 2, (NEAR['y0'] + NEAR['y1']) / 2; gm = np.argwhere(grassy & land & ~onpath & ((X - cx_) ** 2 + (Y - cy_) ** 2 < cfg.get('grassM', 55.0) ** 2))
+    gn = int(cfg.get('grass', 1500)); cx_, cy_ = (NEAR['x0'] + NEAR['x1']) / 2, (NEAR['y0'] + NEAR['y1']) / 2; gm = np.argwhere(grassy & land & ~onpath & ((X - cx_) ** 2 + (Y - cy_) ** 2 < cfg.get('grassM', 55.0) ** 2))
     if gn and len(gm):
         gp = [foliage_proto(f'p_grass{i_}', 'grass', 40 + i_, cfg) for i_ in range(3)]
         w_ = 1 / (4 + np.hypot(X[gm[:, 0], gm[:, 1]] - cx_, Y[gm[:, 0], gm[:, 1]] - cy_)); w_ /= w_.sum()

@@ -289,11 +289,16 @@ function warp(ctx: CanvasRenderingContext2D, src: HTMLCanvasElement, bbox: Inser
     tri(p00, p10, p11, [u0, v0], [u1, v0], [u1, v1]); tri(p00, p11, p01, [u0, v0], [u1, v1], [u0, v1]);
   }
 }
+/** An insert without its own `fadeZoom` starts to show when it is 5% of the picture wide and is solid at 15% (1080 px short side). */
+export function insertFade(ins: Pick<Insert, 'bbox' | 'fadeZoom'>): [number, number] {
+  const z = (px: number) => Math.log2((px * 360) / (256 * Math.max(1e-6, ins.bbox[2] - ins.bbox[0])));
+  return ins.fadeZoom ?? [z(54), z(162)];
+}
 let insC: HTMLCanvasElement | null = null, insM: HTMLCanvasElement | null = null, insW: HTMLCanvasElement | null = null;
 export function drawInserts(ctx: CanvasRenderingContext2D, proj: Proj, inserts: Insert[], t: number, zoom: number, W: number, H: number) {
   for (const ins of inserts) {
     const t0 = ins.t ?? 0; if (t < t0 || (ins.dur != null && t > t0 + ins.dur)) continue;
-    const [z0, z1] = ins.fadeZoom ?? [14, 16]; let a = smooth((zoom - z0) / Math.max(0.05, z1 - z0));
+    const [z0, z1] = insertFade(ins); let a = smooth((zoom - z0) / Math.max(0.05, z1 - z0));
     if (ins.fadeOut) a *= 1 - smooth((zoom - ins.fadeOut[0]) / Math.max(0.05, ins.fadeOut[1] - ins.fadeOut[0]));
     a *= ins.alpha ?? 1; if (a <= 0.003) continue;
     const urls = insertUrls(ins), url = urls[urls.length > 1 ? seqIndex(ins, t, urls.length) : 0], pr = url ? prepared(url, ins) : null; if (!pr) continue;

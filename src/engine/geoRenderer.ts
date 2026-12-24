@@ -272,7 +272,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     }
   }
   let path = geoPath(proj, ctx);
-  const px = Math.max(1, width / 1920); // resolution-independent line widths
+  const px = Math.min(width, height) / 1080; // resolution-independent line widths
   const feats = worldFeatures(cam.zoom > 2.2 ? 'high' : 'low');
 
   // water

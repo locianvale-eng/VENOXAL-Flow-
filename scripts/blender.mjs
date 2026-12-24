@@ -2,7 +2,7 @@
 // Real Blender (bpy) render of a 3D scene spec -> mp4 (or PNG sequence with --alpha). Same spec as the in-app 3D scene ("type":"3d").
 //   node scripts/blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--alpha]
 // Needs bpy:  python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy   (or set BLENDER_PYTHON=/path/to/python)
-// Slow on CPU (about 11-24 s/frame at 540x960, 4-8 samples + OIDN, 2 cores): use the in-app "3d" type for drafts, Blender for the final hero shot.
+// Every second frame is rendered and the rest interpolated (--step 1 = all). See docs/job-files.md for measured times.
 import fs from 'node:fs';
 import os from 'node:os';
 import { blenderSpecProblems } from './lib/speccheck.mjs';
@@ -34,17 +34,21 @@ export function renderBlender(specFile, outFile, o = {}) {
   const dir = o.framesDir ?? path.resolve(outFile) + '.frames';
   if (!o.resume) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
+  // B13: every second frame is rendered, the ones between are made from the movement of the picture ("interpolate": false in the spec turns it off)
+  const total = Math.max(2, Math.round((o.seconds ?? 6) * fps)), step = o.frames || o.alpha || spec.interpolate === false || fps < 24 ? 1 : (o.step ?? 2);
+  const picked = step > 1 ? Array.from({ length: Math.ceil((total - 1) / step) + 1 }, (_, i) => Math.min(total, 1 + i * step)) : null;
   const args = [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
-    '--samples', String(o.samples ?? 8), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
+    '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
-    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames ? ['--frames', o.frames] : []), ...(o.alpha ? ['--alpha'] : [])];
+    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(o.alpha ? ['--alpha'] : [])];
   const r = spawnSync(py, ['-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'pipe'] });
   if (r.stdout) for (const l of r.stdout.split('\n')) if (/^(FRAME|place|WARN|INFO|TIME|\[render3d\])/.test(l)) console.log('  ' + l);
   fs.rmSync(resolved, { force: true });
   if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500));
   if (o.frames) return dir;   // partial range: caller joins later
   fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
-  const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(dir, 'f%04d.png'), '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], { encoding: 'utf8' });
+  const src = picked ? ['-framerate', String(fps / step), '-pattern_type', 'glob', '-i', path.join(dir.replace(/([*?[\]\\])/g, '\\$1'), 'f*.png'), '-vf', `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:me=epzs:vsbmc=1:scd=none,tpad=stop_mode=clone:stop=${step * 3}`, '-frames:v', String(total)] : ['-framerate', String(fps), '-i', path.join(dir, 'f%04d.png')];
+  const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...src, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], { encoding: 'utf8' });
   if (f.status !== 0) throw new Error('ffmpeg failed: ' + f.stderr);
   if (!o.keepFrames) fs.rmSync(dir, { recursive: true, force: true });
   return outFile;
@@ -54,7 +58,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1] ?? '').startsWith('--') || false);
   const [spec, out] = pos;
   if (!spec || !out) { console.error('usage: blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--engine cycles|eevee] [--threads N] [--frames a-b] [--resume] [--keep-frames] [--alpha] [--keys N (out = contact sheet .png)] [--background]'); process.exit(2); }
-  const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 8)), alpha: argv.includes('--alpha'),
+  const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 3)), step: opt('step') ? Number(opt('step')) : undefined, alpha: argv.includes('--alpha'),
     engine: opt('engine'), threads: opt('threads') ? Number(opt('threads')) : 0, frames: opt('frames'), resume: argv.includes('--resume'), keepFrames: argv.includes('--keep-frames') };
   if (opt('keys')) {   // C1: quick look: N evenly spaced frames, low res, one contact sheet PNG
     const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * i / Math.max(1, k - 1))));
