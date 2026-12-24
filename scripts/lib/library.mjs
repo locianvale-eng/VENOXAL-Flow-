@@ -30,7 +30,7 @@ export function classifyLicense(text) {
   return { risk: 'blocked', commercial_ok: false, attribution_required: true };
 }
 
-const tagsOf = (i) => (i.tags ?? []).map((t) => String(t).toLowerCase());
+export const tagsOf = (i) => (i.tags ?? []).map((t) => String(t).toLowerCase());
 /** Blender's name for the axis a glTF model looks along (glTF +Z is Blender -Y) */
 /** words for the actors of a 3D shot -> model files: from the library when one fits and its front is known, else the built-in ones (public/assets/vehicles) */
 const BUILT_IN = [[/fighter|jet|hornet/, 'fighter'], [/helicopter/, 'helicopter'], [/submarine/, 'submarine'], [/boat|canoe/, 'boat'], [/ship|tanker|carrier/, 'ship'], [/train|locomotive/, 'train'], [/truck|bus|tank/, 'truck'], [/car|taxi|jeep/, 'car'], [/camel/, 'camel'], [/rocket/, 'rocket'], [/plane|airliner/, 'plane'], [/soldier/, 'soldier'], [/man|woman|person|walk|worker|leader|people/, 'walk']];
@@ -39,15 +39,16 @@ const SPECIAL = /fighter|hornet|miljet|\bjet\b|caravel|galleon|nautilus|trawler|
 const TINT = ['', '#1f6fb5', '#e0a21b', '#2f8f5b', '#7a4fa3'];
 export function resolveCast(spec, lib, root) {
   for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {
-    if (c.file) continue; const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pick(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
+    if (c.file) continue; const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
     if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; continue; }
     if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
     c.file = path.join(root, 'public/assets/vehicles', `${stock}.glb`); c.front = '+z'; c.up = '+y'; if (stock === 'walk') { if (TINT[n % TINT.length]) c.tint = TINT[n % TINT.length]; if (/woman|women|girl|lady/i.test(c.word)) c.hair = true; }
   }
   return spec;
 }
-function pick(lib, word) {   // the plainest clothes first
-  const fit = (w) => { const all = SPECIAL.test(w) ? lib : Object.assign(Object.create(lib), { items: lib.items.filter((i) => !SPECIAL.test(`${i.title ?? ''} ${i.id}`.replace(/[_-]/g, ' ')) || tagsOf(i).includes('default')) }); return all.model(w); };
+/** the library model for a word (also for a plain list of { items }) */
+export function pickModel(lib, word) {
+  const fit = (w) => { const base = lib.model ? lib : Object.assign(Object.create(Library.prototype), { items: lib.items, get: () => null, filePath: () => '/' }), all = SPECIAL.test(w) ? base : Object.assign(Object.create(base), { items: lib.items.filter((i) => !SPECIAL.test(`${i.title ?? ''} ${i.id}`.replace(/[_-]/g, ' ')) || tagsOf(i).includes('default')) }); return all.model(w); };
   return fit(word) ?? (ALSO[String(word).toLowerCase()] ? fit(ALSO[String(word).toLowerCase()]) : null);
 }
 export const blenderForward = (pose) => ({ '+z': '-Y', '-z': '+Y', '+x': '+X', '-x': '-X' })[pose?.front] ?? '-Y';

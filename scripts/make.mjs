@@ -1,41 +1,53 @@
 #!/usr/bin/env node
 // C4: one command from a story to an upload-ready folder.
-//   node scripts/make.mjs story.json out/ [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--verbose] [--json]
+//   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--verbose] [--json]
 // Steps: story (Blender scenes as drafts + background render) -> preview sheet -> render (scene cache) -> inspect --strict
 //        -> qa -> credits -> pack -> thumbnail. Only a failed story, preview or render stops it (nothing to go on with);
 // every later step always runs, and one summary at the end lists what needs fixing. Prints a short line per step; the full
 // output of each step is in out/logs/. --verbose prints everything, --json prints the summary as JSON.
 // Safe to run again after an interruption: finished scenes, Blender frames and voices are cached.
+// --background returns at once; `node scripts/status.mjs` shows percent and time left, out/logs/make.log the summary.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { noteRun, readRun } from './lib/runs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 const argv = process.argv.slice(2), VAL = new Set(['--thumb-at', '--thumb-title']);
 const pos = argv.filter((a, i) => !a.startsWith('--') && !VAL.has(argv[i - 1]));
 const flag = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : undefined; };
 const [storyFile, outDir] = pos;
-if (!storyFile || !outDir) { console.error('usage: make.mjs story.json out/ [--best] [--no-cache] [--thumb-at S] [--thumb-title "TEXT"] [--sheet-only]'); process.exit(2); }
-fs.mkdirSync(outDir, { recursive: true });
+if (!storyFile || !outDir) { console.error('usage: make.mjs story.json out/ [--best] [--no-cache] [--thumb-at S] [--thumb-title "TEXT"] [--sheet-only] [--background]'); process.exit(2); }
+fs.mkdirSync(path.join(outDir, 'logs'), { recursive: true });
+{ const r = readRun(outDir); if (r?.running && r.pid !== process.pid) { console.error(`This video is already being made (${r.step ?? 'starting'}${r.percent != null ? `, ${r.percent}%` : ''}). See: node scripts/status.mjs`); process.exit(3); } }
 const story = JSON.parse(fs.readFileSync(storyFile, 'utf8'));
 const P = (f) => path.resolve(outDir, f);
+if (argv.includes('--background')) {
+  const log = P('logs/make.log'), fd = fs.openSync(log, 'w'), c = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv.filter((a) => a !== '--background')], { detached: true, stdio: ['ignore', fd, fd] });
+  noteRun(outDir, { pid: c.pid, title: story.title, start: Date.now(), step: 'starting' }); c.unref();
+  console.log(`started in the background. Look with: node scripts/status.mjs   (summary at the end: ${log})`); process.exit(0);
+}
 const out = { job: P('job.json'), sheet: P('sheet.png'), video: P('video.mp4'), inspect: P('inspect'), credits: P('credits.txt'), upload: P('upload.txt'), thumb: P('thumbnail.png') };
 const times = [];
 const t00 = Date.now();
 
 const verbose = argv.includes('--verbose'), asJson = argv.includes('--json'), say = (t) => { if (!asJson) console.log(t); };
 const LOGS = P('logs'); fs.mkdirSync(LOGS, { recursive: true });
-const problems = [], notes = [], failed = [];
+const problems = [], notes = [], failed = [], run = { pid: process.pid, title: typeof story.title === 'string' ? story.title : undefined, start: Date.now() }, note = (x) => { Object.assign(run, x); noteRun(outDir, run); };
+process.on('exit', (code) => { if (code !== 130) note({ end: Date.now(), code }); });
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { child?.kill(); process.exit(130); });
+let child = null;
 
 /** Runs a script, keeps its full output in out/logs/<step>.log and shows its live progress lines ("progress: ..."). */
 function step(name, script, args, { fatal = false, show } = {}) {
   const t0 = Date.now(), log = path.join(LOGS, `${name.replace(/\W+/g, '-')}.log`);
   return new Promise((done) => {
-    const fd = fs.createWriteStream(log), c = spawn(process.execPath, [path.join(here, script), ...args], { cwd: root });
-    let txt = '', line = '', shown = 0;
+    const fd = fs.createWriteStream(log), c = spawn(process.execPath, [path.join(here, script), ...args], { cwd: root }); child = c; note({ step: name, percent: null, stepStart: t0, detail: undefined });
+    let txt = '', line = '', shown = 0, noted = 0;
     const on = (b) => { const t = b.toString(); fd.write(t); txt += t; if (verbose && !asJson) { process.stdout.write(t); return; }
-      line = (line + t).slice(-400); const pc = [...line.matchAll(/(\d+(?:\.\d+)?)\s?%/g)].at(-1)?.[1]; if (pc && !asJson && Date.now() - shown > 15000) { shown = Date.now(); console.log(`   ${name}: ${pc}%  (${((Date.now() - t0) / 1000).toFixed(0)} s)`); } };
+      line = (line + t).slice(-400); const pc = [...line.matchAll(/(\d+(?:\.\d+)?)\s?%/g)].at(-1)?.[1]; if (pc && Date.now() - noted > 3000) { noted = Date.now(); note({ percent: +pc, detail: t.trim().split('\n').at(-1).slice(0, 160) }); }
+      if (pc && !asJson && Date.now() - shown > 15000) { shown = Date.now(); console.log(`   ${name}: ${pc}%  (${((Date.now() - t0) / 1000).toFixed(0)} s)`); } };
     c.stdout.on('data', on); c.stderr.on('data', on);
     c.on('close', (code) => {
       fd.end(); const s = (Date.now() - t0) / 1000; times.push([name, s]);

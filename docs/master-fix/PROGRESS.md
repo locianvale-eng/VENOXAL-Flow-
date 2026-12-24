@@ -44,10 +44,10 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] C9 idle, walk, run, march, talk, point, wave, shocked, sit, salute for every skeleton, lips from the voice (`scripts/blender/poses.py`)
 
 ## Phase D: easy for Claude and the phone
-- [ ] D1 quiet output (`make.mjs` done), CLAUDE.md under 4 KB
-- [ ] D2 `status.mjs`
-- [ ] D3 `packs.mjs`
-- [ ] D4 resume everywhere
+- [x] D1 quiet output (`make.mjs` done), CLAUDE.md under 4 KB Done: every script prints a short summary; make.mjs keeps full logs in out/logs, `--json`; CLAUDE.md under 4 KB.
+- [x] D2 `status.mjs` Done: `scripts/status.mjs` (`--runs`, `--json`), tested in runs.test.mjs.
+- [x] D3 `packs.mjs` Done: `scripts/packs.mjs` need / import / export / update, list in library/packs.json, tested in packs.test.mjs.
+- [x] D4 resume everywhere Done: make.mjs `--background`, percent, refuses a second run in the same folder, stop + run again reuses finished parts (tried: 1 of 2 parts reused).
 - [ ] D5 look QA
 - [ ] D6 phone screens, one import button, MCP tools, no fake items
 - [ ] D7 upload pack

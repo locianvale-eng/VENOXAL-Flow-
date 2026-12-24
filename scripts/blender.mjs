@@ -53,12 +53,13 @@ export function renderBlender(specFile, outFile, o = {}) {
   // B13: every second frame is rendered, the ones between are made from the movement of the picture ("interpolate": false in the spec turns it off)
   const total = Math.max(2, Math.round((o.seconds ?? 6) * fps)), step = o.frames || o.alpha || spec.interpolate === false || fps < 24 ? 1 : (o.step ?? 2);
   const picked = step > 1 ? Array.from({ length: Math.ceil((total - 1) / step) + 1 }, (_, i) => Math.min(total, 1 + i * step)) : null;
+  fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ total: picked?.length ?? total }));   // for the percent in status.mjs
   const args = [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
     '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
     ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(picked ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
   const r = spawnSync(py, ['-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'pipe'] });
-  if (r.stdout) for (const l of r.stdout.split('\n')) if (/^(FRAME|place|WARN|INFO|TIME|\[render3d\])/.test(l)) console.log('  ' + l);
+  if (r.stdout) { const l = r.stdout.split('\n'), frames = l.filter((x) => /^FRAME/.test(x)); for (const x of l) if (/^(WARN|INFO)/.test(x) || (process.env.VENOXAL_VERBOSE && /^(FRAME|place|TIME|\[render3d\])/.test(x))) console.log('  ' + x); if (frames.length > 1 && !o.quiet) console.log(`  ${frames.length} frames rendered`); }
   fs.rmSync(resolved, { force: true });
   if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500));
   if (o.frames) return dir;   // partial range: caller joins later

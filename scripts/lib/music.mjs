@@ -45,6 +45,11 @@ export function marksOf(pcm, R) {
  * parts: [{mood | library | file, at?, drop?, volume?, start? ...}] -> audio entries. `at`: where the track begins (its scene), `drop`: the
  * moment the track's drop should fall on. timeOf turns a scene number, {word} or {t} into seconds. Neighbours are cross-faded.
  */
+const noMood = (lib, mood) => `music: no library track for mood "${mood}". Moods in the library: ${moodsOf(lib).join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}. Plain words that work too: ${Object.keys(MOODS).join(', ')}`;
+/** story.music -> list of parts. "auto" = something that fits most stories, or silence when the library has no music */
+export const musicParts = (music) => [].concat(music).map((m) => (m === 'auto' || m === true ? { auto: true, mood: 'cinematic' } : typeof m === 'string' ? { mood: m } : m));
+/** a wrong mood or item is reported before the long work starts ('' = fine) */
+export const checkMusic = (lib, music) => musicParts(music).map((m) => (m.library ? (lib.get(m.library) ? '' : `music: library item "${m.library}" not found`) : m.file || m.auto || moodPool(lib, m.mood).length ? '' : noMood(lib, m.mood))).filter(Boolean).join('\n');
 export function planMusic({ lib, parts, total, timeOf, seed = 0, log = () => {}, fail = (m) => { throw new Error(m); } }) {
   const X = 1.2, out = [], taken = new Set(), begin = parts.map((m, i) => (m.at !== undefined ? timeOf(m.at) : i ? null : m.start ?? 0));
   parts.forEach((m, i) => { if (begin[i] === null) fail(`music ${i + 1}: say where it begins, for example "at": 4 (scene number) or {"word": "1917"}`); if (i && begin[i] <= begin[i - 1] + 2) fail(`music ${i + 1}: it must begin at least 2 s after the one before (it begins at ${begin[i].toFixed(1)} s)`); });
@@ -53,7 +58,7 @@ export function planMusic({ lib, parts, total, timeOf, seed = 0, log = () => {},
     let item = library ? lib.get(library) : null, note = ''; if (library && !item) fail(`music: library item "${library}" not found`);
     if (!item && !m.file) {
       const pool = moodPool(lib, mood).filter((t) => !taken.has(t.id));
-      if (!pool.length) { if (auto) return; fail(`music: no library track for mood "${mood}". Moods in the library: ${moodsOf(lib).join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}. Plain words that work too: ${Object.keys(MOODS).join(', ')}`); }
+      if (!pool.length) { if (auto) return; fail(noMood(lib, mood)); }
       if (target !== null) {   // the track whose drop fits best: loud step up, enough music before it and after it
         const lead = target - a, fit = pool.map((t) => ({ t, k: musicMarks(lib, t) })).filter((x) => x.k.drop !== null && x.k.drop >= Math.min(lead, 0.5) && x.k.dur - x.k.drop >= Math.min(need - lead, 20)).sort((p, q) => Math.min(9, q.k.lift) - Math.min(9, p.k.lift));
         if (fit.length) item = fit[seed % Math.min(3, fit.length)].t;

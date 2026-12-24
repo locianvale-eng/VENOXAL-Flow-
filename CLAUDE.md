@@ -24,6 +24,8 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Numbers and dates in a video must come from a source you checked, not from memory.
 - Long videos (10 min and more) work the same way; check with `render.mjs job.json out.mp4 --draft` first. Stopped halfway: run it again, it goes on.
 - `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`.
+- Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
+- Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.
 
 ## In the open editor (MCP)

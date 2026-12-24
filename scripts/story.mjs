@@ -23,7 +23,7 @@ import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
-import { planMusic } from './lib/music.mjs';
+import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents, KIND } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
@@ -64,6 +64,7 @@ if (story.brand) {
 }
 
 // hand-written geo / blender scenes: every typo in one message, before a voice, tile or render is made
+if (story.music) { const bad = checkMusic(new Library(path.join(root, 'library')), story.music); if (bad) { console.error(bad); process.exit(1); } }   // before anything is rendered
 { const bad = scenes.flatMap((s, i) => { const v = s.visual, w = `scene ${i + 1}`; return v?.type === 'geo' ? geoSpecProblems(v.spec, w) : v?.type === 'blender' ? [...blenderSpecProblems(v.spec, w), ...imageryProblems({ assets: { [w]: v } })] : []; });
   if (bad.length) { console.error(`INVALID story, ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); process.exit(1); } }
 
@@ -312,7 +313,7 @@ if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', 
 const storySeed = typeof story.seed === 'number' ? story.seed : [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 if (story.music) {
   // "tense" | {mood | library | file, drop?} | a list of two or three with "at" (see lib/music.mjs); ducks under the voice (mixer)
-  const parts = [].concat(story.music).map((m) => (typeof m === 'string' ? { mood: m } : m)), lib = new Library(path.join(root, 'library'));
+  const parts = musicParts(story.music), lib = new Library(path.join(root, 'library'));
   const timeOf = (v) => { if (v && typeof v === 'object') return v.t !== undefined ? Number(v.t) : cueTime(v); if (!(v >= 1 && v <= scenes.length)) { console.error(`music: there is no scene ${v} (1 to ${scenes.length})`); process.exit(1); } return starts[v - 1]; };
   try { j.audio.push(...planMusic({ lib, parts, total, timeOf, seed: storySeed, log: (m) => console.log(m) })); } catch (e) { console.error(e.message); process.exit(1); }
   if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Import a music pack: node scripts/library.mjs import-zip pack.zip');

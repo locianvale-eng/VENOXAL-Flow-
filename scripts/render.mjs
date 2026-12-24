@@ -24,6 +24,7 @@ const opt = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? Number(ar
 if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--draft] [--best] [--cache] [--workers N] [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--no-resume]'); process.exit(2); }
 const blurIdx = argv.indexOf('--blur');
 const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
+for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, () => process.exit(130));   // the browser library would only close its browser and leave this running
 const started = Date.now(), secs = (ms) => { const s = Math.round(ms / 1000); return s < 90 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`; };
 
 const JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8')), scale = opt('scale') ?? (has('draft') ? 0.5 : 1);

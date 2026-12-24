@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
 import { Library } from './lib/library.mjs';
-import { marksOf, moodPool, planMusic } from './lib/music.mjs';
+import { checkMusic, marksOf, moodPool, planMusic } from './lib/music.mjs';
 
 const lib = () => {
   const l = new Library(fs.mkdtempSync(path.join(os.tmpdir(), 'mus-')));
@@ -15,6 +15,7 @@ test('marks: the drop is where the track gets loud and stays loud', () => {
   const m = marksOf(b, R); expect(Math.abs(m.drop - 15)).toBeLessThan(0.6); expect(m.lift).toBeGreaterThan(10); expect(m.build).toBeLessThan(m.drop);
 });
 test('plain mood words find the folders of a music pack', () => { const l = lib(); expect(moodPool(l, 'tense').map((i) => i.id)).toEqual(['slow']); expect(moodPool(l, 'epic').map((i) => i.id).sort()).toEqual(['flat', 'rise']); expect(moodPool(l, 'dramatic_orchestral').length).toBe(2); });
+test('"auto" is a mood that always works, a wrong mood is named before anything is rendered', () => { const l = lib(); expect(checkMusic(l, 'auto')).toBe(''); expect(checkMusic(l, 'polka')).toMatch(/Moods in the library: .*tension-dark/); expect(checkMusic(l, { library: 'gone' })).toMatch(/not found/); });
 test('two tracks: cross-faded, and the drop of the second falls on the reveal', () => {
   const l = lib(), [a, b] = plan(l, [{ mood: 'tense' }, { mood: 'epic', at: 4, drop: 5 }]);
   expect(a).toMatchObject({ id: 'slow', start: 0 }); expect(b.id).toBe('rise'); expect(a.start + a.duration).toBeGreaterThan(b.start);
