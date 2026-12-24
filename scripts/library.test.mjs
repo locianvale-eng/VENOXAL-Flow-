@@ -139,6 +139,12 @@ test('A6: a folder of parts with a separate licence list, other extensions, LICE
   expect(lib.get('sfx-listed')).toMatchObject({ creator: 'Dee', source_url: 'https://example.org/l', attribution: '"Listed" by Dee (CC BY 4.0) https://example.org/l' });
   if (lib.get('cube')) { expect(lib.get('cube').file).toBe('media/model3d/cube.glb'); expect(fs.readFileSync(lib.filePath(lib.get('cube'))).subarray(0, 4).toString()).toBe('glTF'); }
   else expect(r.skipped.join()).toMatch(/need Blender/);
+  // one part alone: its list lies beside it, or inside another part
+  zip('snd.part01of02.zip', ['sounds/listed.ogg']);
+  fs.writeFileSync(path.join(src, 'licenses.json'), JSON.stringify({ 'listed.ogg': { license: 'CC0', author: 'A' } })); zip('snd.part02of02.zip', ['sfx/whoosh_0.ogg', 'licenses.json']);
+  expect((await importZip(tmp(), path.join(pack, 'snd.part01of02.zip'))).added.length).toBe(1);
+  fs.copyFileSync(path.join(pack, 'part1.zip'), path.join(d, 'pack.part1.zip')); fs.copyFileSync(path.join(pack, 'pack_licenses.json'), path.join(d, 'pack_licenses.json'));
+  expect((await importZip(tmp(), path.join(d, 'pack.part1.zip'))).added.length).toBe(2);
   expect(parseLicensesMd('- `hit.wav`: "Hit" by Eve (CC-BY-NC 4.0) https://x.y/z')['hit.wav']).toMatchObject({ license: 'CC-BY-NC 4.0', author: 'Eve' });
 }, 120000);
 

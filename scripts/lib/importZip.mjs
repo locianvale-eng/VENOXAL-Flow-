@@ -81,6 +81,18 @@ function licenseEntries(d) {
   return list ? Object.fromEntries(list.filter((x) => x.file ?? x.filename ?? x.path).map((x) => [x.file ?? x.filename ?? x.path, x])) : d;
 }
 
+/** pack.part02of05.zip without a licence list: the list lies beside it (pack_licenses.json) or in one of the other parts */
+function siblingLists(zip, tmp) {
+  const base = path.basename(zip).replace(/([._-]?part\d+(of\d+)?)?\.zip$/i, ''), dir = path.dirname(zip), out = [], mine = fs.readdirSync(dir).filter((f) => f.startsWith(base) && f !== path.basename(zip));
+  for (const f of mine.filter((x) => LIC_JSON.test(x))) out.push({ f: path.join(dir, f), rel: f });
+  if (!out.length && /part\d+/i.test(path.basename(zip))) for (const [i, f] of mine.filter((x) => /part\d+(of\d+)?\.zip$/i.test(x)).sort().entries()) {
+    const d = path.join(tmp, `sibling${i}`); fs.mkdirSync(d); unzip(path.join(dir, f), d);
+    out.push(...walk(d).filter((x) => LIC_JSON.test(x)).map((x) => ({ f: x, rel: path.basename(x) }))); if (out.length) break;
+    fs.rmSync(d, { recursive: true });
+  }
+  return out;
+}
+
 /** input: a zip, or a folder (its files, its part zips, its licence lists). licenses: optional extra object. */
 export async function importZip(lib, input, licenses, { prefix, allowSa = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vz-'));
@@ -93,7 +105,8 @@ export async function importZip(lib, input, licenses, { prefix, allowSa = false 
     } else { const d = path.join(tmp, '0'); fs.mkdirSync(d); unzip(path.resolve(input), d); roots.push(d); }
     const files = roots.flatMap((r) => walk(r).map((f) => ({ f, rel: path.relative(r, f).replace(/\\/g, '/') }))).filter((x) => !/\.zip$/i.test(x.f));
     const lists = files.filter((x) => LIC_JSON.test(x.f)), mds = files.filter((x) => LIC_MD.test(x.f));
-    if (!licenses && !lists.length && !mds.length) throw new Error('no --licenses file given, and no *licenses.json, credits.json or LICENSES.md in it');
+    if (!licenses && !lists.length && !mds.length && !fs.statSync(input).isDirectory()) lists.push(...siblingLists(path.resolve(input), tmp));
+    if (!licenses && !lists.length && !mds.length) throw new Error('no --licenses file given, and no *licenses.json, credits.json or LICENSES.md in it, beside it or in its other parts');
     // later ones win: LICENSES.md < JSON in the pack < the file given by hand
     const all = Object.assign({}, ...mds.map((x) => parseLicensesMd(fs.readFileSync(x.f, 'utf8'))), ...lists.map((x) => licenseEntries(JSON.parse(fs.readFileSync(x.f, 'utf8')))), licenseEntries(licenses ?? {}));
     const byName = new Map(), byStem = new Map(), folders = [];

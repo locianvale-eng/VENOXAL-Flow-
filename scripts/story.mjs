@@ -22,7 +22,8 @@ import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
-import { ensureSynthPack, sfxEntries, sceneEvents } from './lib/sfx.mjs';
+import { planMusic } from './lib/music.mjs';
+import { ensureSynthPack, sfxEntries, sceneEvents, KIND } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,7 +36,7 @@ const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
 const { buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, sceneSounds } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 try {
-  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
+  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
   checkScenes((story.scenes ?? []).filter((s) => s.use));
 } catch (e) { console.error(e.message); process.exit(1); }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, ...order } = s; s.visual = { type: 'scene', order }; }
@@ -279,35 +280,20 @@ scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
     : kind === 'count' ? { ...common, backgroundColor: o.bg ?? 'transparent', animation: 'count', countFrom: o.from ?? 0, countDur: o.countDur ?? 1.6, fontSize: o.fontSize ?? 84, color: o.color ?? '#FFD60A' }
     : { ...common, backgroundColor: o.bg ?? 'transparent', animation: o.animation ?? 'slide-up' };
   ttrack.clips.push({ ...tmpl, id: `ov_${i}_${k}`, trackId: ttrack.id, name: `${kind} ${o.text}`, kind: 'text', assetId: undefined, startTime: +abs.toFixed(3), duration: +dur.toFixed(3), mediaOffset: 0, sourceDuration: dur, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true, textStyle: style });
-  if (kind === 'year') overlayEvents.push({ t: abs, kind: 'thud', gain: 0.8 });
+  if (kind === 'year') overlayEvents.push({ t: abs, kind: 'stamp', gain: 0.8 });
   else if (kind === 'typed') { const n = o.text.length, cps = o.cps ?? 14; for (let c = 0; c < Math.min(n, Math.floor(dur * cps)); c++) overlayEvents.push({ t: abs + c / cps, kind: 'type' }); }
   else if (kind === 'count') { const cd = o.countDur ?? 1.6; for (let c = 0; c < 8; c++) overlayEvents.push({ t: abs + (cd * (1 - (1 - c / 8) ** 2)), kind: 'tick' }); overlayEvents.push({ t: abs + cd, kind: 'ding' }); }
   else overlayEvents.push({ t: abs, kind: 'pop' });
 }));
 
 if (story.voice) j.audio.push({ file: path.resolve(story.voice), role: 'voice', start: 0, volume: story.voiceVolume ?? 1 });
+const storySeed = typeof story.seed === 'number' ? story.seed : [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 if (story.music) {
-  // C2: {library:"<id>"} | {file} | {mood:"mysterious"} (picked from library audio tagged music + mood, or in a <mood>/ folder);
-  // trimmed to the video, 0.5 s fade in, fade out at the end, looped only if the track is shorter; ducks under the voice (mixer)
-  const m = typeof story.music === 'string' ? { mood: story.music } : story.music, L = new Library(path.join(root, 'library'));
-  let item = m.library ? L.get(m.library) : null;
-  if (m.library && !item) { console.error(`music: library item "${m.library}" not found`); process.exit(1); }
-  if (!item && !m.file && m.mood) {
-    const mood = String(m.mood).toLowerCase(), need = total - (m.start ?? 0);
-    const pool = L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && i.risk !== 'share-alike' && ((i.tags ?? []).includes(mood) || i.file.toLowerCase().includes(`/${mood}/`)) && fs.existsSync(L.filePath(i)));
-    if (!pool.length) {
-      const moods = [...new Set(L.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music')).flatMap((i) => i.tags).filter((t) => t !== 'music'))];
-      console.error(`music: no library track for mood "${m.mood}". Moods in the library: ${moods.join(', ') || 'none (import a music pack: node scripts/library.mjs import-zip pack.zip)'}`); process.exit(1);
-    }
-    // long enough tracks first (no loop seam), then the shortest of those; ties broken by the story title so reruns pick the same track
-    const seed = [...String(story.title ?? inFile)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-    const long = pool.filter((i) => (i.duration ?? 0) >= need), cand = (long.length ? long : pool).sort((a, b) => long.length ? (a.duration ?? 0) - (b.duration ?? 0) : (b.duration ?? 0) - (a.duration ?? 0));
-    item = cand.filter((i) => i.duration === cand[0].duration)[seed % cand.filter((i) => i.duration === cand[0].duration).length];
-    console.log(`music: mood "${m.mood}" -> ${item.id} (${item.duration ?? '?'} s${(item.duration ?? 0) < need ? ', looped' : ', trimmed'})`);
-  }
-  const { library, mood, ...rest } = m;
-  const loop = m.loop ?? (item ? (item.duration ?? 0) < total - (m.start ?? 0) : true);
-  j.audio.push({ role: 'music', start: 0, volume: 0.25, fadeIn: 0.5, fadeOut: 1.5, ...rest, loop, ...(item ? { id: item.id, file: path.join(root, 'library', item.file) } : { file: path.resolve(m.file) }) });
+  // "tense" | {mood | library | file, drop?} | a list of two or three with "at" (see lib/music.mjs); ducks under the voice (mixer)
+  const parts = [].concat(story.music).map((m) => (typeof m === 'string' ? { mood: m } : m)), lib = new Library(path.join(root, 'library'));
+  const timeOf = (v) => { if (v && typeof v === 'object') return v.t !== undefined ? Number(v.t) : cueTime(v); if (!(v >= 1 && v <= scenes.length)) { console.error(`music: there is no scene ${v} (1 to ${scenes.length})`); process.exit(1); } return starts[v - 1]; };
+  try { j.audio.push(...planMusic({ lib, parts, total, timeOf, seed: storySeed, log: (m) => console.log(m) })); } catch (e) { console.error(e.message); process.exit(1); }
+  if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Import a music pack: node scripts/library.mjs import-zip pack.zip');
 }
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
@@ -317,9 +303,9 @@ if (story.sfx !== false) {
   ensureSynthPack(lib);
   const events = [];
   const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dissolve: 'move:s' };
-  scenes.forEach((s, i) => { const tr = transOf(i, s); if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); events.push(...(s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => ({ ...e, t: starts[i] + e.t })) : sceneEvents(s.visual, starts[i]))); });
+  scenes.forEach((s, i) => { const tr = transOf(i, s); if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); if (s.sfx === false) return; for (const x of [].concat(s.sfx ?? [])) { const e = typeof x === 'string' ? { t: 0.1, kind: x } : x; if (!KIND[e.kind] && !String(e.kind).startsWith('vehicle:')) { console.error(`scene ${i + 1}: sfx "${e.kind}" is not known. Use one of: ${Object.keys(KIND).join(', ')}`); process.exit(1); } events.push({ ...e, t: Math.max(0, starts[i] + (e.t ?? 0.1)) }); } events.push(...(s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => ({ ...e, t: starts[i] + e.t })) : sceneEvents({ ...s.visual, dur: ends[i] - starts[i] }, starts[i]))); });
   events.push(...overlayEvents, ...fxEvents);
-  const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1 });
+  const entries = sfxEntries(lib, events, { volume: typeof story.sfx === 'object' ? story.sfx.volume ?? 1 : 1, seed: storySeed % 97, end: total });
   j.audio.push(...entries); sfxCount = entries.length;
 }
 

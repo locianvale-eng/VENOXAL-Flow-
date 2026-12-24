@@ -20,6 +20,7 @@ export function beatScene(b: any, d: { place?: string; war?: boolean } = {}): Re
   if (x.items) return typeof x.items[0]?.value === 'number' ? { ...x, use: 'chart.bars', title: q ?? x.title } : { ...x, use: 'text.list', title: q ?? x.title };
   if (typeof x.value === 'number' && !x.place) return { ...x, use: 'chart.counter', title: q ?? x.title };
   if (year !== undefined && x.text) return { ...x, use: 'text.chapter', number: undefined, subtitle: String(year) };
+  if (x.at && !x.place) { const { at, ...r } = x; return { ...r, use: 'map.place', place: at, ...top }; }   // a town or a spot
   const place = x.place ?? d.place; if (!place) throw new Error(`This beat has no picture: ${JSON.stringify(b).slice(0, 120)}. Give it one of: ${VISUAL}.`);
   if (x.close || x.sub || x.zoom) return { ...x, use: 'map.place', place, ...top };
   return { ...x, use: 'map.country', place, from: x.from ?? 'world', ...(typeof x.value === 'number' ? { value: x.value.toLocaleString('en-US') } : {}), ...top };
@@ -27,7 +28,7 @@ export function beatScene(b: any, d: { place?: string; war?: boolean } = {}): Re
 const part = (x: any, name: string) => { if (!x || typeof x !== 'object' || !x.say) throw new Error(`"${name}" needs at least {"say": "the spoken words"}.`); return x; };
 /** hook + beats + reveal + ending */
 function story(d: any, hook: any, end: any, o: { place?: string; war?: boolean } = {}, extra: RecipeScene[] = []): RecipeScene[] {
-  const h = part(d.hook, 'hook'), e = d.end && part(d.end, 'end'), beats = (d.beats ?? []).map((b: any, i: number) => beatScene(part(b, `beats[${i}]`), o)), reveal = d.reveal ? [beatScene(part((({ answer, ...r }) => r)(d.reveal), 'reveal'), o)] : [];
+  const h = part(d.hook, 'hook'), e = d.end && part(d.end, 'end'), beats = (d.beats ?? []).map((b: any, i: number) => beatScene(part(b, `beats[${i}]`), o)), reveal = d.reveal ? [{ sfx: [{ t: -1.9, kind: 'riser', dur: 1.95 }, { t: 0, kind: 'hit' }], ...beatScene(part((({ answer, ...r }) => r)(d.reveal), 'reveal'), o) }] : [];
   const said = [h, ...(d.beats ?? [])].findIndex((x: any) => d.reveal?.answer && String(x.say).toLowerCase().includes(String(d.reveal.answer).toLowerCase())); if (said >= 0) throw new Error(`The answer "${d.reveal.answer}" is already said in ${said ? `beats[${said - 1}]` : 'the hook'}. Keep it for the reveal at the end.`);
   return [h.use ? h : { ...hook, ...h }, ...extra, ...beats, ...reveal, ...(e ? [e.use ? e : { ...(e.text && e.text.includes('?') ? { use: 'end.question', place: o.place } : end), ...e }] : [])];
 }

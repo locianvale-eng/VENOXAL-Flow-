@@ -77,7 +77,7 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
 function musicGain(e, i, levels) {
   const m = levels?.music?.[i];
   if (e.role !== 'music' || m == null || levels.voice == null) return null;
-  return (10 ** ((levels.voice - musicLevelFor(e) + MUSIC_LIFT_DB - m + (levels.trim ?? 0)) / 20)).toFixed(5);
+  return (10 ** ((levels.voice - musicLevelFor(e) + MUSIC_LIFT_DB - m + (levels.trim?.[i] ?? 0)) / 20)).toFixed(5);
 }
 
 /** integrated loudness (LUFS) of one stem as it is used in the mix, null when silent */
@@ -93,10 +93,14 @@ export function measureLevels(entries, duration, run) {
   const lv = voices.map((e) => { const l = stemLoudness(e, duration, run); return l == null ? null : l + 20 * Math.log10(Math.max(0.001, e.volume ?? 1)); }).filter((x) => x != null);
   if (!lv.length) return null;
   entries.forEach((e, i) => { if (e.role === 'music') { const l = stemLoudness(e, duration, run, `${LEVEL},`); if (l != null) music[i] = l; } });
-  const levels = { voice: Math.max(...lv), music, trim: 0 };
+  const levels = { voice: Math.max(...lv), music, trim: {} };
   // loudness of the whole track says little about the part under the words: listen to the real mix and correct it
-  const speech = spokenSpans(entries, duration, run), first = entries.find((e, i) => e.role === 'music' && music[i] != null);
-  if (speech.length && first) for (let k = 0; k < 4; k++) { const m = musicUnderSpeech(entries, duration, speech, run, levels); if (!m) break; const d = m.music <= -90 ? 12 : m.under - musicLevelFor(first); if (Math.abs(d) < 0.6) break; levels.trim = clampN(levels.trim + d, -15, 24); }
+  const speech = spokenSpans(entries, duration, run);
+  entries.forEach((e, i) => {   // every track for itself, where it plays alone
+    if (e.role !== 'music' || music[i] == null) return;
+    const a = (e.start ?? 0) + (e.start ? 1.3 : 0), z = Math.min(duration, (e.start ?? 0) + (e.duration ?? Infinity)) - (e.duration ? 1.3 : 0), own = speech.map((s) => ({ start: Math.max(a, s.start), end: Math.min(z, s.end) })).filter((s) => s.end - s.start > 0.3); if (!own.length) return;
+    for (let k = 0; k < 4; k++) { const m = musicUnderSpeech(entries, duration, own, run, levels); if (!m) break; const d = m.music <= -90 ? 12 : m.under - musicLevelFor(e); if (Math.abs(d) < 0.6) break; levels.trim[i] = clampN((levels.trim[i] ?? 0) + d, -15, 24); }
+  });
   return levels;
 }
 /** when somebody speaks, from the voice as it is in the mix */

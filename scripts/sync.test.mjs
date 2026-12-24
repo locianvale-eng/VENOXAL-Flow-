@@ -82,3 +82,19 @@ describe('textZoneProblems (shared by qa.mjs and pack.mjs)', () => {
   test('caption low on screen hits the bottom zone', () => { expect(textZoneProblems(st({ y: 86 }), 1080, 1920)).toContain('bottom title/description'); });
   test('box is capped at maxWidth like the compositor', () => { const b = textBoxPx(st({ content: 'x'.repeat(80) }), 1080, 1920); expect(b.x1 - b.x0).toBeLessThanOrEqual(1080 * 0.76 + 1); });
 });
+
+test('C8: sounds by meaning: recordings first, never one file twice in a row, quiet starts cut, backgrounds last as long as the scene', () => {
+  const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-'))); ensureSynthPack(lib);
+  const pops = sfxEntries(lib, [0, 1, 2, 3, 4, 5].map((t) => ({ t, kind: 'pop' })));
+  for (let i = 1; i < pops.length; i++) expect(pops[i].id).not.toBe(pops[i - 1].id);
+  expect(sfxEntries(lib, [{ t: 0, kind: 'bed:sea', dur: 5 }])).toEqual([]);            // no recording, no stand-in: quiet
+  const add = (id, tags, af, d) => { const file = `media/sfx/${id}.wav`; spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=440:duration=${d}`, '-af', af, pth.join(lib.root, file)]); lib.add({ id, type: 'audio', title: id, file, license: 'cc0', source: 't', creator: 't', tags: ['sfx', ...tags], duration: d }); };
+  add('jet0', ['jet_flyby'], 'volume=0.05,adelay=700', 8); add('sea', ['waves'], 'volume=0.5', 3); add('horn', ['ship_horn'], 'volume=1', 2);
+  const e = sfxEntries(lib, [{ t: 1, kind: 'vehicle:airliner' }, { t: 3, kind: 'vehicle:cargo_ship' }, { t: 3, kind: 'bed:sea', dur: 7 }], { end: 9 });
+  expect(e.map((x) => x.id).sort()).toEqual(['horn', 'jet0', 'sea']);
+  const jet = e.find((x) => x.id === 'jet0'), sea = e.find((x) => x.id === 'sea');
+  expect(jet.offset).toBeGreaterThan(0.6); expect(jet.duration).toBeLessThanOrEqual(6); expect(jet.volume).toBeGreaterThan(1);
+  expect(sea).toMatchObject({ duration: 6, loop: true });
+  const cut = sceneEvents({ type: 'blender', dur: 5, spec: { objects: [{ kind: 'cut', model: 'trench', parts: { floor: { label: 'Floor', t: 2 } } }] } }, 10);
+  expect(cut).toContainEqual({ t: 10, kind: 'bed:under', dur: 5 }); expect(cut).toContainEqual({ t: 12, kind: 'key' });
+});
