@@ -36,6 +36,7 @@ if (a) {
   let off = 0, order = []; while (off + 8 <= nb) { let sz = buf.readUInt32BE(off); const ty = buf.toString('latin1', off + 4, off + 8); order.push(ty); if (sz === 1) sz = Number(buf.readBigUInt64BE(off + 8)); if (sz < 8) break; off += sz; }
   const fast = order.indexOf('moov') >= 0 && (order.indexOf('mdat') < 0 || order.indexOf('moov') < order.indexOf('mdat'));
   const exp = (process.argv.includes('--expect') ? process.argv[process.argv.indexOf('--expect') + 1] : v.height > v.width ? '1080x1920' : '').split('x').map(Number);
+  const quiet = rep.some((x) => /^silence >1\.5s: \d/.test(x)); // AAC spends almost no bits on silence, so a video without a voice falls below 192k
   const chk = [
     [v.codec_name === 'h264' && /high/i.test(v.profile ?? ''), `video codec ${v.codec_name} ${v.profile ?? ''} (want H.264 High)`],
     [v.pix_fmt === 'yuv420p', `pixel format ${v.pix_fmt} (want yuv420p)`],
@@ -43,7 +44,7 @@ if (a) {
     [!exp[0] || (v.width === exp[0] && v.height === exp[1]), `size ${v.width}x${v.height} (want ${exp.join('x')})`],
     [!a || a.codec_name === 'aac', `audio codec ${a?.codec_name} (want AAC)`],
     [!a || Number(a.sample_rate) === 48000, `audio ${a?.sample_rate} Hz (want 48000)`],
-    [!a || (br >= 170 && br <= 210), `audio ${br.toFixed(0)} kb/s (want ~192k)`],
+    [!a || ((br >= 170 || quiet) && br <= 210), `audio ${br.toFixed(0)} kb/s (want ~192k)`],
     [fast, 'moov atom after mdat (want +faststart)'],
   ];
   for (const [ok, msg] of chk) if (!ok) ERR.push(msg);
