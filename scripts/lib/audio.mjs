@@ -1,6 +1,15 @@
 // Builds the ffmpeg audio graph: voice + music (auto-ducked under voice) + sfx, loudness-normalised.
 // Entry: { file, start=0, volume=1, role: 'voice'|'music'|'sfx', offset=0, duration?, fadeIn?, fadeOut?, loop? }
 // Project audio-track clips whose asset has a file are included automatically (role music, or sfx if short).
+import { spawnSync } from 'node:child_process';
+
+/** how loud a recording is in each `step` seconds of a window, 0..1 (for lips that follow the voice) */
+export function loudness(file, start, dur, step = 0.08) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(start), '-t', String(dur), '-i', file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 1 << 28 }); if (r.status !== 0) return null;
+  const n = Math.round(step * 16000), len = r.stdout.length >> 1, out = [];
+  for (let i = 0; i < len; i += n) { let e = 0; const m = Math.min(n, len - i); for (let j = 0; j < m; j++) e += r.stdout.readInt16LE((i + j) * 2) ** 2; out.push(Math.sqrt(e / m)); }
+  const top = [...out].sort((a, b) => a - b)[Math.floor(out.length * 0.95)] || 1; return out.map((v) => Math.min(1, v / top));
+}
 export function collectAudio(job) {
   const list = [...(job.audio ?? [])].map((a) => ({ role: 'music', ...a }));
   for (const t of job.project.tracks ?? []) {

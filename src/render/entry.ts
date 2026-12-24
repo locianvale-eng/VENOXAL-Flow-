@@ -18,6 +18,7 @@ import { seqFrameReady } from '../engine/mapSprites';
 import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, tileRange, usesBase, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
 import { modelCheck } from './modelCheck';
+import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
@@ -244,4 +245,6 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
   return { blurred, repeated };
 }
 
-(window as any).venoxal = { setup, frame, plan, renderRange, modelCheck };
+/** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
+const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
+(window as any).venoxal = { setup, frame, plan, renderRange, modelCheck, vehicleGlb };

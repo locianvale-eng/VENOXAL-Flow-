@@ -1,7 +1,7 @@
 /** Four pictures of a model with an arrow that shows where the app thinks its front is (scripts/model-check.mjs). */
 import * as THREE from 'three';
 import { loadModel } from '../engine/modelLoader';
-import { detectPose, kindOf, type Axis, type ModelKind, type ModelPose } from '../engine/modelPose';
+import { detectPose, frontFromBones, kindOf, type Axis, type ModelKind, type ModelPose } from '../engine/modelPose';
 import { builtInVehicle, fileVehicle, vehiclePicture, type Vehicle, type Vehicle3D } from '../engine/vehicles3d';
 
 export interface ModelCheck { url?: string; name: string; vehicle?: Vehicle; kind?: ModelKind; front?: Axis; up?: Axis; lengthM?: number; ground?: number }
@@ -12,7 +12,8 @@ export async function modelCheck(o: ModelCheck): Promise<{ pose: ModelPose | nul
     const m = await loadModel({ url: o.url!, name: o.name }), pts: number[] = [], p = new THREE.Vector3(); m.object.updateMatrixWorld(true); clips = m.animations.map((a) => a.name);
     m.object.traverse((c) => { const me = c as THREE.SkinnedMesh; if (!me.isMesh) return; const a = me.geometry.getAttribute('position'), step = Math.max(1, Math.floor(a.count / 6000)); for (let i = 0; i < a.count; i += step) { me.getVertexPosition(i, p).applyMatrix4(me.matrixWorld); pts.push(p.x, p.y, p.z); } });
     const unit = Number(m.object.userData.fileScale) || 1; if (unit !== 1) for (let i = 0; i < pts.length; i++) pts[i] *= unit;
-    pose = detectPose(pts, o.kind ?? kindOf(o.name), { front: o.front, up: o.up, lengthM: o.lengthM }); if (o.ground !== undefined) pose.ground = o.ground;
+    const bones: { name: string; at: number[] }[] = []; m.object.traverse((c) => { if ((c as THREE.Bone).isBone) bones.push({ name: c.name, at: c.getWorldPosition(p).toArray() }); });
+    pose = detectPose(pts, o.kind ?? kindOf(o.name), { front: o.front ?? frontFromBones(bones, o.up) ?? undefined, up: o.up, lengthM: o.lengthM }); if (o.ground !== undefined) pose.ground = o.ground;
     v = await fileVehicle(o.url!, pose);
   }
   const S = 420, c = document.createElement('canvas'); c.width = S * 2; c.height = S * 2 + 70; const x = c.getContext('2d')!; x.fillStyle = '#dfe6ec'; x.fillRect(0, 0, c.width, c.height);

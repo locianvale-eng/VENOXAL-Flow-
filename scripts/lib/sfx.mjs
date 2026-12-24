@@ -123,6 +123,8 @@ export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end
 
 /** cut-aways: [background, opening sound] */
 const CUT_SOUND = { mountain: ['bed:wind', 'rumble'], lake: ['bed:under', 'splash'], trench: ['bed:under', 'splash'], volcano: ['bed:lava', 'rumble'], iceberg: ['bed:ice', 'splash'], tunnel: ['bed:cave', 'train'], layers: ['bed:lava', 'rumble'], dam: ['bed:water', 'splash'], fence: ['bed:wind', 'thud'], island: ['bed:sea', 'splash'] };
+/** 3D shots: [background, sound of the model (again every `every` seconds), every] */
+const SHOT_SOUND = { plane: ['bed:wind', 'plane', 5], helicopter: ['bed:sea', 'helicopter', 5], ship: ['bed:sea', 'horn', 9], train: ['bed:wind', 'train', 5], trucks: ['bed:wind', 'truck', 4], submarine: ['bed:under', 'submarine', 3.5], caravan: ['bed:desert', 'camel', 4], soldiers: ['bed:wind', 'march', 5], walk: ['bed:wind', 'steps', 3.5], talk: ['bed:wind', null, 9], person: ['bed:wind', null, 9], explosion: ['bed:wind', null, 9], storm: ['bed:sea', 'thunder', 3.5] };
 const num = (v) => (typeof v === 'number' ? v : null);
 /** Sound events for one scene's visual (times are scene-local; add sceneStart). */
 export function sceneEvents(visual, sceneStart = 0) {
@@ -167,6 +169,11 @@ export function sceneEvents(visual, sceneStart = 0) {
       if (o.kind === 'cut') {   // a cut-away: its own background, one opening sound, a key click for every word
         const [bed, hit] = CUT_SOUND[o.model] ?? []; if (bed) ev.push({ t: sceneStart, kind: bed, dur: until }); if (hit) at(0.15, hit, 0.7);
         for (const p of [...Object.values(o.parts ?? {}), ...(o.marks ?? [])]) at(num(p?.t) ?? NaN, 'key'); continue;
+      }
+      if (o.kind === 'shot') {
+        const [bed, own, every] = SHOT_SOUND[o.model] ?? []; if (bed) ev.push({ t: sceneStart, kind: bed, dur: until }); if (o.model === 'storm') ev.push({ t: sceneStart, kind: 'bed:rain', dur: until });
+        if (own) for (let t = 0.1; t < until - 1; t += every) at(t, own, 0.8); if (o.model === 'explosion') { const t = num(o.at) ?? Math.min(1, until * 0.2); at(t, 'boom', 1); at(t + 1.2, 'rumble', 0.6); }
+        continue;
       }
       if (o.onWater) at(Math.max(0.05, o.t ?? 0), 'splash', 0.5);
       else if ((o.t ?? 0) > 0.05 && o.kind !== 'place') at(o.t, 'pop', 0.8);

@@ -10,10 +10,10 @@ export interface ModelPose { front: Axis; up: Axis; /** real size of the longest
 
 const WORDS: [ModelKind, RegExp][] = [
   ['helicopter', /helicopter|chopper|apache|chinook|\bheli/i], ['submarine', /submarine|u-?boat|\bsub\b/i],
-  ['plane', /plane|aircraft|airliner|\bjet\b|boeing|airbus|antonov|an-?225|\ba3[2-8]0|\b7[0-8]7\b|cessna|fighter|\bf-?\d\d\b|bomber|glider|su-?\d\d|mig-?\d\d/i],
-  ['ship', /ship|boat|vessel|ferry|tanker|cargo ?ship|yacht|cruise|carrier|frigate|destroyer|titanic|sail/i],
-  ['train', /train|locomotive|railway|tram|metro|wagon/i], ['truck', /truck|lorry|\bbus\b|tractor|trailer|\bvan\b/i], ['car', /\bcar\b|sedan|jeep|taxi|suv|tank\b|vehicle|racer/i],
-  ['animal', /camel|horse|fox|dog|cat|elephant|cow|lion|bear|animal|bird|fish|whale/i], ['person', /person|man\b|woman|soldier|human|character|walker|people|worker|king|pirate|knight/i],
+  ['plane', /plane|aircraft|airliner|\bjet\b|boeing|airbus|antonov|an-?225|\ba3[2-8]0|\b7[0-8]7\b|cessna|fighter|\bf-?\d\d\b|bomber|glider|globemaster|hercules|hornet|\wjet\b|\bc-?(?:17|130|5)\b|su-?\d\d|mig-?\d\d/i],
+  ['ship', /ship|boat|vessel|ferry|tanker|cargo ?ship|yacht|cruise|carrier|frigate|destroyer|titanic|sail|trawler|caravel|galleon/i],
+  ['train', /train|locomotive|railway|tram|metro|wagon/i], ['truck', /truck|lorry|\bbus\b|tractor|trailer|\bvan\b/i], ['car', /\bcar\b|sedan|jeep|taxi|suv|tank\b|vehicle|racer|\btaxi|\w*car\d*\b(?<!\b(?:o|s)car)/i],
+  ['animal', /camel|horse|fox|dog|cat|elephant|cow|lion|bear|animal|bird|fish|whale|eagle|alpaca|\belk\b|donkey|goat|sheep|wolf|saurus/i], ['person', /person|man\b|woman|soldier|human|character|walker|people|worker|king|pirate|knight|farmer|viking|\bmale\b|female|pharaoh/i],
 ];
 export const kindOf = (text: string): ModelKind => WORDS.find(([, r]) => r.test(text.replace(/[_.]/g, ' ')))?.[0] ?? 'other';
 /** usual length (height for people) in metres */
@@ -27,6 +27,15 @@ const flip = (a: Axis): Axis => ((a[0] === '+' ? '-' : '+') + a[1]) as Axis;
 const dot = (p: ArrayLike<number>, i: number, a: V) => p[i] * a[0] + p[i + 1] * a[1] + p[i + 2] * a[2];
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+/** the front of anything with a skeleton: straight ahead of its left and right bones ("Hand.L", "LeftHand", "mixamorig:RightFoot") */
+export function frontFromBones(bones: { name: string; at: ArrayLike<number> }[], up: Axis = '+y'): Axis | null {
+  const side = (n: string): [string, number] | null => { const m = /^(.*?)(?:[._ -]?)(left|right|(?<=[._ -])[lr](?=$|[._ -])|(?<=[a-z0-9])[LR](?=$|_))(.*)$/i.exec(n); return m ? [`${m[1]}|${m[3]}`.toLowerCase(), /^l/i.test(m[2]) ? 1 : -1] : null; };
+  const seen = new Map<string, Record<number, ArrayLike<number>>>(); for (const b of bones) { const s = side(b.name); if (s) seen.set(s[0], { ...seen.get(s[0]), [s[1]]: b.at }); }
+  const sum: V = [0, 0, 0]; let pairs = 0; for (const p of seen.values()) if (p[1] && p[-1]) { pairs++; for (let i = 0; i < 3; i++) sum[i] += p[1][i] - p[-1][i]; }
+  if (pairs < 2) return null; const f = cross(sum, AX[up]), l = Math.hypot(...f); if (!l) return null;
+  return (Object.keys(AX) as Axis[]).filter((a) => a[1] !== up[1]).sort((a, b) => dot(f, 0, AX[b]) - dot(f, 0, AX[a]))[0];
+}
+
 interface Slice { lo: number; hi: number; w: number; n: number; top: number }
 export function detectPose(points: ArrayLike<number>, kind: ModelKind = 'other', o: { up?: Axis; front?: Axis; lengthM?: number } = {}): ModelPose {
   const n = points.length / 3; if (n < 3) throw new Error('This model has no points.');
@@ -34,7 +43,7 @@ export function detectPose(points: ArrayLike<number>, kind: ModelKind = 'other',
   const sx = size(AX['+x']), sy = size(AX['+y']), sz = size(AX['+z']);
   // a Z-up file (CAD, 3D print): vehicles are flat, so a very tall "vehicle" lies on its nose
   let up: Axis = o.up ?? '+y';
-  if (!o.up && ['plane', 'ship', 'submarine', 'car', 'truck', 'train'].includes(kind) && sy.s > 1.25 * Math.min(sx.s, sz.s) && sz.s < 0.7 * sy.s) up = '+z';
+  if (!o.up && ['plane', 'ship', 'submarine', 'car', 'truck', 'train'].includes(kind) && sy.s > 1.25 * Math.min(sx.s, sz.s) && sz.s < 0.7 * sy.s && sy.s > 0.9 * Math.max(sx.s, sz.s)) up = '+z';
   if (!o.up && kind === 'person' && sz.s > 1.4 * sy.s) up = '+z';
   const U = AX[up], flat = (['+x', '+y', '+z'] as Axis[]).filter((a) => a[1] !== up[1]), dims = flat.map((a) => size(AX[a])), H = size(U);
   // length runs along the longer side; aeroplanes are symmetric left to right and wings may be wider than the body is long

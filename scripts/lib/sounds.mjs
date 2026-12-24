@@ -28,6 +28,7 @@ export const KIND = {
   drum: { tags: ['war-drum', 'wardrum', 'drum', 'timpani-hit'], synth: 'thud', vol: 0.6, gap: 0.5, max: 2.5 },
   rumble: { tags: ['rumble', 'earthquake', 'volcano'], synth: 'boom', vol: 0.55, gap: 2, max: 4 },
   crack: { tags: ['map-crack', 'ice-crack', 'crack'], synth: 'thud', vol: 0.55, gap: 0.5, max: 1.5 },
+  thunder: { tags: ['thunder', 'lightning', 'thunderstorm'], synth: 'boom', vol: 0.6, gap: 2, max: 4 },
   splash: { tags: ['splash', 'water-splash', 'splash-big', 'water-throw'], synth: 'splash', vol: 0.5, gap: 0.5, max: 2 },
   drop: { tags: ['melt', 'bubbles', 'water-drop'], synth: null, vol: 0.4, gap: 1, max: 1.5 },
   sonar: { tags: ['submarine-sonar', 'ping'], synth: 'ding', vol: 0.4, gap: 1.5, max: 3 },
@@ -48,6 +49,7 @@ export const KIND = {
   march: { tags: ['march', 'marching-soldiers'], synth: 'thud', vol: 0.45, gap: 2, max: 6 },
   // backgrounds
   'bed:sea': { tags: ['waves', 'ocean-waves', 'wave-crash', 'windsea'], synth: null, vol: 0.28, gap: 0, bed: true },
+  'bed:rain': { tags: ['rain', 'heavy-rain', 'storm', 'thunderstorm'], synth: null, vol: 0.3, gap: 0, bed: true },
   'bed:under': { tags: ['underwater', 'underwater-ambience', 'bubbles'], synth: null, vol: 0.3, gap: 0, bed: true },
   'bed:wind': { tags: ['wind', 'wind2', 'wind-howling', 'mountain-wind'], synth: null, vol: 0.22, gap: 0, bed: true },
   'bed:ice': { tags: ['arctic-wind', 'wind', 'wind2', 'snowstorm'], synth: null, vol: 0.25, gap: 0, bed: true },

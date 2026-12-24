@@ -227,7 +227,7 @@ def lib_file(item_id):
             if it['id'] == item_id: return os.path.join(os.path.dirname(idx), it['file'])
     except Exception: pass
     return None
-PLACE_SKY = any(o.get('kind') == 'place' for o in spec.get('objects', [])) and spec.get('sky') is None and spec.get('skyModel') is None and not hdri
+PLACE_SKY = any(o.get('kind') in ('place', 'shot') for o in spec.get('objects', [])) and spec.get('sky') is None and spec.get('skyModel') is None and not hdri
 SKY_EXR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/hdri/sky.exr')
 hdri_file = (hdri if isinstance(hdri, str) and os.path.exists(hdri) else lib_file(hdri) if isinstance(hdri, str) else (hdri or {}).get('file')) if hdri else None
 if hdri_file and os.path.exists(hdri_file):
@@ -1284,6 +1284,10 @@ for o in objs:   # C5: sliced-open models
         im_ = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp')); im_.scale(2048, 1024); px_ = np.empty(2048 * 1024 * 4, np.float32); im_.pixels.foreach_get(px_); px_ = px_.reshape(1024, 2048, 4)[::-1, :, :3]
         R_['earth'] = np.where(px_ <= 0.04045, px_ / 12.92, ((px_ + 0.055) / 1.055) ** 2.4) * 2.6; R_['earth'][px_.max(-1) < .02] = lin('#0f3f6e')[:3]
     cutaway.build(o, R_)
+for o in objs:   # C4: ready shots
+    if o.get('kind') != 'shot': continue
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shots
+    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW})
 for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()
@@ -1308,7 +1312,7 @@ legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
 built = []
 for o in objs:
     k = o.get('kind')
-    if k in ('place', 'terrain', 'water', 'cut'): continue
+    if k in ('place', 'terrain', 'water', 'cut', 'shot'): continue
     ob = build_glb(o) if k == 'glb' else add_simple(o)
     if ob is None: continue
     built.append((o, ob))

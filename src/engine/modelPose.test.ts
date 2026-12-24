@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPose, kindOf, poseBasis, type Axis } from './modelPose';
+import { detectPose, frontFromBones, kindOf, poseBasis, type Axis } from './modelPose';
 
 /** points of simple shapes looking along +Z, then turned so that they look along another axis */
 const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, n = 6) => { const o: number[][] = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) for (let k = 0; k <= n; k++) o.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * j) / n, z0 + ((z1 - z0) * k) / n]); return o; };
@@ -19,3 +19,11 @@ test('B8: Z-up files, real size, correction by hand', () => {
   assert.deepEqual(poseBasis({ front: '+z', up: '+y' }), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]); assert.throws(() => poseBasis({ front: '+y', up: '-y' }));
   assert.equal(kindOf('antonov_an-225_mriya.glb'), 'plane'); assert.equal(kindOf('Cargo ship low poly'), 'ship'); assert.equal(kindOf('walking man'), 'person');
 });
+test('C4: a skeleton tells the front, whatever its bones are called', () => {
+  const at = (l: string, r: string, x: number, z = 0) => [{ name: l, at: [x, 1, z] }, { name: r, at: [-x, 1, -z] }];
+  assert.equal(frontFromBones([...at('Fist.L', 'Fist.R', 0.4), ...at('Foot.L', 'Foot.R', 0.1), { name: 'Hips', at: [0, 1, 0] }]), '+z');
+  assert.equal(frontFromBones([...at('mixamorigLeftHand', 'mixamorigRightHand', -0.4), ...at('mixamorigLeftFoot', 'mixamorigRightFoot', -0.1)]), '-z');
+  assert.equal(frontFromBones([...at('hand_l', 'hand_r', 0, 0.4), ...at('foot_l', 'foot_r', 0, 0.1)]), '-x');
+  assert.equal(frontFromBones([{ name: 'Skull', at: [0, 1, 0] }, { name: 'Roll', at: [0, 0, 0] }]), null);
+});
+test('C4: more names are understood', () => { for (const [n, k] of [['C17 Globemaster III', 'plane'], ['Miljet', 'plane'], ['Trawler', 'ship'], ['quaternius__characters__Suit_Male', 'person'], ['NormalCar1', 'car'], ['Farmer', 'person'], ['White Eagle', 'animal']]) assert.equal(kindOf(n), k, n); });

@@ -78,10 +78,13 @@ const train: Build = (c) => {
 };
 function person(shirt: string, legs: string, soldier: boolean): ReturnType<Build> {
   const g = new THREE.Group(), skin = mat('#c98e63', { roughness: 0.8 }), top = mat(shirt, { roughness: 0.9 }), trousers = mat(legs, { roughness: 0.9 }), dark = mat(soldier ? '#2c3324' : '#33271d', { roughness: 0.9 }), cap = (r: number, l: number) => new THREE.CapsuleGeometry(r, l, 6, 14);
-  const torso = add(g, cap(0.105, 0.2), top, 0, 0.62, 0); torso.scale.z = 0.7; add(g, cyl(0.035, 0.04, 0.06, 12), skin, 0, 0.8, 0); add(g, new THREE.SphereGeometry(0.075, 22, 16), skin, 0, 0.885, 0.005); if (soldier) { const h = add(g, new THREE.SphereGeometry(0.092, 22, 12, 0, 7, 0, 1.7), dark, 0, 0.895, 0); h.scale.z = 1.08; } else add(g, new THREE.SphereGeometry(0.08, 22, 12, 0, 7, 0, 1.45), dark, 0, 0.895, -0.012);
+  const torso = add(g, cap(0.105, 0.2), top, 0, 0.62, 0); torso.scale.set(1.12, 1, 0.7); const head = new THREE.Group(); head.name = 'Head'; head.position.y = 0.8; g.add(head); add(head, cyl(0.035, 0.04, 0.06, 12), skin, 0, 0, 0); add(head, new THREE.SphereGeometry(0.075, 22, 16), skin, 0, 0.085, 0.005); add(head, new THREE.SphereGeometry(0.013, 10, 8), skin, 0, 0.078, 0.082);
+  for (const s of [-1, 1]) add(head, new THREE.SphereGeometry(0.0085, 10, 8), glass(), s * 0.028, 0.098, 0.073); const mouth = add(head, new THREE.SphereGeometry(0.016, 14, 8), mat('#5a1f1c', { roughness: 0.6 }), 0, 0.05, 0.069); mouth.name = 'Mouth'; mouth.scale.set(1, 0.18, 0.4);
+  if (soldier) { const h = add(head, new THREE.SphereGeometry(0.092, 22, 12, 0, 7, 0, 1.55), dark, 0, 0.097, 0); h.scale.z = 1.08; } else add(head, new THREE.SphereGeometry(0.08, 22, 12, 0, 7, 0, 1.45), dark, 0, 0.095, -0.012).rotation.x = -0.35;
   if (soldier) add(g, box(0.16, 0.2, 0.08), dark, 0, 0.64, -0.11);
   const limb = (x: number, y: number, l: number, r: number, a: THREE.Material, b: THREE.Material, foot: boolean) => { const u = new THREE.Group(), k = new THREE.Group(); u.position.set(x, y, 0); add(u, cap(r, l * 0.36), a, 0, -l * 0.25, 0); k.position.y = -l * 0.5; add(k, cap(r * 0.82, l * 0.34), b, 0, -l * 0.23, 0); if (foot) add(k, box(0.065, 0.045, 0.14), dark, 0, -l * 0.485, 0.03); else add(k, new THREE.SphereGeometry(r * 0.95, 10, 8), skin, 0, -l * 0.49, 0); u.add(k); g.add(u); return { u, k }; };
-  const L = [-1, 1].map((s) => limb(s * 0.055, 0.49, 0.47, 0.048, trousers, trousers, true)), A = [-1, 1].map((s) => limb(s * 0.145, 0.76, 0.36, 0.034, top, soldier ? top : skin, false)); if (soldier) add(A[1].k, box(0.02, 0.03, 0.34), dark, 0, -0.17, 0.08);
+  const L = [-1, 1].map((s) => limb(s * 0.055, 0.49, 0.47, 0.048, trousers, trousers, true)), A = [-1, 1].map((s) => limb(s * 0.13, 0.752, 0.36, 0.034, top, soldier ? top : skin, false)); [L, A].forEach((pair, arm) => pair.forEach(({ u, k }, i) => { const sd = i ? 'L' : 'R', part = arm ? 'Arm' : 'Leg'; u.name = `Upper${part}.${sd}`; k.name = `Lower${part}.${sd}`; })); torso.name = 'Torso';
+  if (soldier) add(A[1].k, box(0.02, 0.03, 0.34), dark, 0, -0.17, 0.08);
   const play = (t: number) => { const w = t * 6.2; [0, 1].forEach((i) => { const p = w + i * Math.PI; L[i].u.rotation.x = -0.55 * Math.sin(p); L[i].k.rotation.x = 0.15 + 0.75 * Math.max(0, Math.cos(p)); A[i].u.rotation.x = soldier && i ? -0.9 : 0.5 * Math.sin(p); A[i].k.rotation.x = soldier && i ? -0.7 : -0.35; A[i].u.rotation.z = (i ? 1 : -1) * 0.08; }); g.position.y = 0.012 * Math.abs(Math.cos(w)); }; play(0.2); return { g, m: 1.75, play };
 }
 const camel: Build = (c) => {
@@ -98,6 +101,17 @@ export const isVehicle = (s: unknown): s is Vehicle => VEHICLES.includes(s as Ve
 export function builtInVehicle(kind: Vehicle, color = '#e8443a'): Vehicle3D {
   const b = BUILD[kind](color), root = new THREE.Group(); root.add(b.g); return { root, play: b.play ?? (() => {}), lengthM: b.m, mid: middle(root) };
 }
+/** the built-in vehicle as a GLB file for Blender, with its movement (legs, rotors, wheels) as one looping clip */
+export async function vehicleGlb(kind: Vehicle, color?: string): Promise<ArrayBuffer> {
+  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js'), v = builtInVehicle(kind, color), fps = 24, len = LOOP[kind] ?? 0, n = Math.round(len * fps), nodes: THREE.Object3D[] = [], track = new Map<THREE.Object3D, { q: number[]; p: number[] }>();
+  v.root.traverse((o) => { nodes.push(o); track.set(o, { q: [], p: [] }); }); nodes.forEach((o, i) => { if (!o.name) o.name = `part${i}`; });
+  for (let i = 0; i <= n; i++) { v.play((i * len) / n); for (const o of nodes) { const t = track.get(o)!; t.q.push(...o.quaternion.toArray()); t.p.push(...o.position.toArray()); } }
+  const times = Array.from({ length: n + 1 }, (_, i) => (i * len) / Math.max(1, n)), moves = (a: number[], k: number) => a.some((x, i) => Math.abs(x - a[i % k]) > 1e-5), tracks: THREE.KeyframeTrack[] = [];
+  if (n) for (const [o, t] of track) { if (moves(t.q, 4)) tracks.push(new THREE.QuaternionKeyframeTrack(`${o.uuid}.quaternion`, times, t.q)); if (moves(t.p, 3)) tracks.push(new THREE.VectorKeyframeTrack(`${o.uuid}.position`, times, t.p)); }
+  return new GLTFExporter().parseAsync(v.root, { binary: true, onlyVisible: false, animations: tracks.length ? [new THREE.AnimationClip('Move', len, tracks)] : [] }) as Promise<ArrayBuffer>;
+}
+/** seconds after which the movement starts again */
+const LOOP: Partial<Record<Vehicle, number>> = { helicopter: (Math.PI * 2) / 23, submarine: (Math.PI * 2) / 6, car: (Math.PI * 2) / 9, truck: (Math.PI * 2) / 9, walk: (Math.PI * 2) / 6.2, soldier: (Math.PI * 2) / 6.2, camel: Math.PI / 2 };
 /** a model file: turned to look along +Z, standing on the ground (or as deep in the water as its pose says), 1 unit big */
 export async function fileVehicle(url: string, pose: ModelPose, o: { clip?: string | number; speed?: number } = {}): Promise<Vehicle3D> {
   const { object, play } = instantiateModel(await loadModel({ url, name: url.split('?')[0] })), root = new THREE.Group(), turned = new THREE.Group(), [r, u, f] = poseBasis(pose);

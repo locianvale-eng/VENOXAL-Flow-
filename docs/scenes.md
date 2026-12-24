@@ -40,7 +40,7 @@ A subscribe button is never added by itself: ask for it with `outro` or `handle`
 Your own recorded voice: `"voice": "/path/file.m4a"` beside `recipe`. Write the whole script in the `say` texts, the scenes follow the spoken words.
 
 ## Scenes
-Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.*`). `cut.*` scenes are rendered by Blender (minutes, once; then kept).
+Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.*`). `cut.*` and `shot.*` scenes are rendered by Blender (minutes, once; then kept). In `shot.*` the actor is a word: `"model": "caravel"` takes the fitting model of the library, else a built-in one; `models` gives several (the two people of `shot.talk`, different trucks); `time` is day, sunset or grey.
 <!-- scenes -->
 | Name | What it shows | Example |
 | --- | --- | --- |
@@ -97,6 +97,19 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
+| `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
+| `shot.helicopter` | A helicopter flies to a small green island. Blender | `{"use":"shot.helicopter"}` |
+| `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
+| `shot.train` | A train on its track through the country. Blender | `{"use":"shot.train"}` |
+| `shot.trucks` | A row of trucks on a road (count 1 to 8). Blender | `{"use":"shot.trucks","ground":"desert"}` |
+| `shot.submarine` | A submarine under water, light from above. Blender | `{"use":"shot.submarine"}` |
+| `shot.caravan` | Camels walk through the dunes behind their leader (count 1 to 9). Blender | `{"use":"shot.caravan"}` |
+| `shot.soldiers` | Soldiers march in step (count 1 to 16). Blender | `{"use":"shot.soldiers"}` |
+| `shot.walk` | One person walks (action: "run" = runs) along a road. Blender | `{"use":"shot.walk"}` |
+| `shot.talk` | Two people face to face, the lips follow the voice (actions for both: idle, talk, point, wave, shocked, sit, salute). Blender | `{"use":"shot.talk"}` |
+| `shot.person` | One person faces the camera (action: idle, talk, point, wave, shocked, sit, salute); with "talk" the lips follow the voice. Blender | `{"use":"shot.person","action":"wave"}` |
+| `shot.explosion` | A building blows up: flash, fire, smoke, flying pieces (at = second of the blast). Blender | `{"use":"shot.explosion","ground":"desert"}` |
+| `shot.storm` | A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore). Blender | `{"use":"shot.storm"}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -144,7 +157,7 @@ Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn an
 from your sound packs come first (folder names are the tags), our own pack is the stand-in, and one file never plays twice in a row.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
 <!-- /sounds -->
 
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track

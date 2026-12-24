@@ -36,12 +36,12 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] C1 themes `ggt` / `knowledgia`, `seed`, `scenes.mjs sheet`
 - [x] C2 border, island, skydive, river, orbit, truesize, zoomout, loop
 - [x] C3 on-map elements (`elementList.ts`, 19 types)
-- [ ] C4 `shot.*`
+- [x] C4 `shot.*` 13 scenes (`shots.ts`, `scripts/blender/shots.py`), models by word: library, else built in (`public/assets/vehicles`)
 - [x] C5 `cut.*` ten scenes (`cuts.ts`, `scripts/blender/cutaway.py`)
 - [x] C6 8 hooks, 5 endings (`hooks.ts`); no automatic subscribe scene
 - [x] C7 7 recipes (`storyRecipes.ts`), own voice file
 - [x] C8 sounds by meaning (`scripts/lib/sounds.mjs`), music by mood with drop, several tracks (`scripts/lib/music.mjs`)
-- [ ] C9 shared animation set, lip movement
+- [x] C9 idle, walk, run, march, talk, point, wave, shocked, sit, salute for every skeleton, lips from the voice (`scripts/blender/poses.py`)
 
 ## Phase D: easy for Claude and the phone
 - [ ] D1 quiet output (`make.mjs` done), CLAUDE.md under 4 KB

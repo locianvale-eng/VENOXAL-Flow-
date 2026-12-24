@@ -5,8 +5,10 @@
  * Pure data in, data out (no browser): used by scripts/story.mjs, the MCP server and the editor.
  */
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
+import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
 export { expandCut, isCut } from './cuts';
+export { expandShot, isShot } from './shots';
 export { ELEMENTS } from './elementList';
 import { HOOKS, isHook } from './hooks';
 import { questionGaps, STORY_RECIPES } from './storyRecipes';
@@ -62,6 +64,7 @@ export const SCENES: Record<string, Entry> = {
   'text.picture': { what: 'Full-screen photo with slow zoom and a caption', needs: ['image'], may: [...HEAD, 'caption', 'mark'], example: { image: '/path/photo.jpg', caption: 'Cairo, 1920' } },
   'text.outro': { what: 'Ending with a subscribe button that gets clicked', needs: ['text'], may: [...HEAD, 'handle', 'button'], example: { text: 'Follow for *more*', handle: '@yourchannel' } },
   ...Object.fromEntries(Object.entries(CUTS).map(([k, c]) => [k, { what: `${c.what}. Blender; words on: ${c.parts.join(', ')}`, needs: [], may: [...CUT_FIELDS, ...(c.may ?? [])], example: c.example }])),
+  ...Object.fromEntries(Object.entries(SHOTS).map(([k, c]) => [k, { what: `${c.what}. Blender`, needs: [], may: [...SHOT_FIELDS, ...(c.may ?? [])], example: c.example }])),
   ...Object.fromEntries(Object.entries(HOOKS).map(([k, h]) => [k, { what: h.what, needs: h.needs, may: [...MAP, ...(h.may ?? [])], example: h.example }])),
   background: { what: 'Only a moving background', needs: [], may: [], example: { background: 'waves' } },
 };
@@ -82,7 +85,7 @@ export function checkOrder(o: Order): string {
   if (o.look && !LOOK_LIST[o.look]) return `Unknown look "${o.look}". Use one of: ${Object.keys(LOOK_LIST).join(', ')}.`; if (o.style && !MAP_STYLE_LIST.includes(o.style)) return `Unknown map style "${o.style}". Use one of: ${MAP_STYLE_LIST.join(', ')}.`;
   const bg = typeof o.background === 'string' ? o.background : (o.background as any)?.kind; if (bg && !BACKGROUND_LIST.includes(bg)) return `Unknown background "${bg}". Use one of: ${BACKGROUND_LIST.join(', ')}.`;
   for (const k of ['items', 'series'] as const) { const bad = o.use.startsWith('chart.') && Array.isArray(o[k]) && (o[k] as any[]).find((i) => (k === 'items' ? typeof i?.value !== 'number' : !Array.isArray(i?.values) || i.values.length !== (o.labels ?? o.frames)?.length)); if (bad) return k === 'items' ? `${o.use}: every item needs a label and a number as value, got ${JSON.stringify(bad)}.` : `${o.use}: "${bad.name}" must have one value for each of the ${(o.labels ?? o.frames)?.length} ${o.labels ? 'labels' : 'frames'}.`; }
-  if (isCut(o.use)) return checkCut(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
+  if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
   if (Number(o.zoom) > SHARP && o.source !== 'usgs') return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
   for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`;
@@ -96,7 +99,7 @@ const SHARP = 14.6;
 export { THEMES, checkTheme } from './themes';
 export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
-  if (isCut(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
+  if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { preparePlaces } from './lib/place.mjs';
-import { blenderForward, Library } from './lib/library.mjs';
+import { blenderForward, Library, resolveCast } from './lib/library.mjs';
 import { tilesDir } from './lib/tiles.mjs';
 
 /** pixels per frame (at 540 wide) above which a made-up frame would smear, so it is rendered */
@@ -42,7 +42,7 @@ export function renderBlender(specFile, outFile, o = {}) {
   { const bad = blenderSpecProblems(spec); if (bad.length) throw new Error(`the Blender scene has ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); }
   const py = blenderPython();
   const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);
-  { const lib = new Library(path.join(root, 'library')); for (const x of spec.objects ?? []) { const it = x.library && lib.get(x.library); if (it?.pose) x.forward ??= blenderForward(it.pose); } }   // movers look where they go
+  { const lib = new Library(path.join(root, 'library')); for (const x of spec.objects ?? []) { const it = x.library && lib.get(x.library); if (it?.pose) x.forward ??= blenderForward(it.pose); } resolveCast(spec, lib, root); }   // movers look where they go
   preparePlaces(spec, console.log, { W: rw, H: rh });
   const resolved = path.join(os.tmpdir(), `bl-spec-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(resolved, JSON.stringify(spec));
