@@ -66,6 +66,9 @@ export function parseLicensesMd(md) {
       continue;
     }
     head = null;
+    // "- quaternius/* : Quaternius (quaternius.com), CC0 1.0": one line for a whole folder or name prefix
+    const g = /^\s*(?:[-*+]\s+)?`?([\w .()-]+?)(?:\/|__|_|-)?\*`?\s*[:|=—–-]+\s*(.+)$/.exec(line), gl = g && (/creativecommons\.org\/(?:licenses|publicdomain)\/[\w./-]+/i.exec(g[2])?.[0] ?? /\bCC[ -]?(?:0|BY(?:-(?:NC|ND|SA))*)(?:[ -]\d\.\d)?/i.exec(g[2])?.[0] ?? /\bpublic domain\b/i.exec(g[2])?.[0]);
+    if (g && gl) { const by = g[2].split(/[,(;|]/)[0].trim(), site = /\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|gov|xyz))\b/i.exec(g[2])?.[1]; out[`${g[1].trim()}/*`] = { author: /^cc|licen|public/i.test(by) ? g[1].trim() : by, license: gl, url: site && !/creativecommons/i.test(site) ? `https://${site}` : undefined, credit: /cc[ -]?0|public ?domain/i.test(gl) ? undefined : g[2].trim() }; continue; }
     const f = /([\w./()-]+\.(?:glb|gltf|fbx|obj|ogg|opus|mp3|wav|m4a|aac|flac|webp|png|jpe?g|mp4|webm|hdr|exr))\b/i.exec(line);
     const lic = /creativecommons\.org\/(?:licenses|publicdomain)\/[\w./-]+/i.exec(line)?.[0] ?? /\bCC[ -]?(?:0|BY(?:-(?:NC|ND|SA))*)(?:[ -]\d\.\d)?\b/i.exec(line)?.[0] ?? /\bpublic domain\b/i.exec(line)?.[0];
     if (f && lic) { const by = /\bby\s+([^(\[,;|—–]+)/i.exec(line.replace(/CC[ -]BY/gi, ''))?.[1]?.trim(); out[f[1]] = { name: /"([^"]+)"/.exec(line)?.[1], author: by, license: lic, url: /https?:(?!\/\/creativecommons)[^\s)>]+/.exec(line)?.[0], credit: by ? text(line.replace(/^[\s*-]+/, '').replace(f[1], '').replace(/^[\s:`—–-]+/, '')) : undefined }; }
@@ -93,19 +96,24 @@ export async function importZip(lib, input, licenses, { prefix, allowSa = false 
     if (!licenses && !lists.length && !mds.length) throw new Error('no --licenses file given, and no *licenses.json, credits.json or LICENSES.md in it');
     // later ones win: LICENSES.md < JSON in the pack < the file given by hand
     const all = Object.assign({}, ...mds.map((x) => parseLicensesMd(fs.readFileSync(x.f, 'utf8'))), ...lists.map((x) => licenseEntries(JSON.parse(fs.readFileSync(x.f, 'utf8')))), licenseEntries(licenses ?? {}));
-    const byName = new Map(), byStem = new Map();
+    const byName = new Map(), byStem = new Map(), folders = [];
     for (const [k0, v] of Object.entries(all)) {
       if (!v || typeof v !== 'object') continue;
       const k = k0.replace(/\\/g, '/').toLowerCase().replace(/^\.\//, ''), meta = { ...v, name: v.name ?? v.title, author: v.author ?? v.artist ?? v.creator, url: v.url ?? v.source_url ?? v.source, license: v.license ?? v.licence, credit: v.credit ?? v.attribution };
+      if (k.endsWith('/*')) { folders.push({ name: k.slice(0, -2), meta, used: false }); continue; }
       byName.set(k, meta);
       byStem.set(stem(k), byStem.has(stem(k)) && byStem.get(stem(k))?.license !== meta.license ? null : meta);   // null: two different licences, so do not guess
     }
     const find = (m, rel, base) => m.get(rel) ?? m.get(base) ?? [...m].find(([k, v]) => v && rel.endsWith('/' + k))?.[1] ?? [...m].find(([k, v]) => v && k.endsWith('/' + base))?.[1];
+    // folder lines: by folder name or name prefix ("polyhaven__axe.glb"); files without either belong to the one line that fits no other file
+    const inFolder = (rel) => folders.find((g) => rel.split('/').slice(0, -1).includes(g.name) || new RegExp(`^${g.name.replace(/[^\w]+/g, '[^a-z0-9]*')}(__|[_-])`).test(path.basename(rel)));
+    for (const x of files) { const g = inFolder(x.rel.toLowerCase()); if (g) g.used = true; }
+    const free = folders.filter((g) => !g.used), rest = free.length === 1 ? free[0].meta : null;
     for (const { f, rel } of files) {
       const base = path.basename(f), ext = path.extname(f).toLowerCase();
       if (base.startsWith('.') || rel.startsWith('__MACOSX/') || LIC_JSON.test(base) || LIC_MD.test(base) || ['.mtl', '.bin', '.md', '.txt'].includes(ext)) continue;
       const type = TYPE_BY_EXT[ext]; if (!type || !TYPES.includes(type)) { skipped.push(`${rel}: unsupported type`); continue; }
-      const relKey = rel.toLowerCase(), meta = find(byName, relKey, base.toLowerCase()) ?? find(byStem, stem(relKey), stem(base.toLowerCase()));
+      const relKey = rel.toLowerCase(), meta = find(byName, relKey, base.toLowerCase()) ?? find(byStem, stem(relKey), stem(base.toLowerCase())) ?? inFolder(relKey)?.meta ?? rest;
       if (!meta?.license) { skipped.push(`${rel}: no licence entry found for it`); continue; }
       const lic = classifyLicense(meta.license);
       if (lic.risk === 'blocked') { skipped.push(`${rel}: licence "${meta.license}" is NC/ND/unknown`); continue; }

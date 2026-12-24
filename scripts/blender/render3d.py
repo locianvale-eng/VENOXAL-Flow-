@@ -29,6 +29,7 @@ ap.add_argument('--resume', action='store_true')  # skip frames whose PNG alread
 ap.add_argument('--threads', type=int, default=0)
 ap.add_argument('--tiles', default=''); ap.add_argument('--cache', default='')
 ap.add_argument('--library', default='')
+ap.add_argument('--fast-between', type=float, default=0)   # with a --frames list: also render the frames between where the picture moves more than this many pixels per frame
 a = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
 spec = json.load(open(a.spec)); W, H = [int(x) for x in a.res.split('x')]
 os.makedirs(a.out, exist_ok=True)
@@ -1493,7 +1494,7 @@ for k_s in keys:
         sys.exit(f"camera follows \"{tg_s['follow']}\", but no object with that name has a position")
 FOLLOW_KEYS = [isinstance((k.get('orbit') or {}).get('target'), dict) and 'follow' in k['orbit']['target'] for k in keys]
 poses = [None if fk else key_pose(k) for k, fk in zip(keys, FOLLOW_KEYS)]
-CAM_STATE = {}
+CAM_STATE = {}; CAM_M = {}
 for f in range(1, nframes + 1):
     t = (f - 1) / a.fps
     i = max([n for n, k in enumerate(keys) if k['t'] <= t] or [0]); j = min(i + 1, len(keys) - 1)
@@ -1512,6 +1513,7 @@ for f in range(1, nframes + 1):
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
+    CAM_M[f] = (cam.matrix_world.copy(), cam_d.angle, look.copy())
     CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
 for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
     for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
@@ -1525,6 +1527,23 @@ if a.frames and ',' in a.frames:      # explicit list, e.g. a 12-frame check she
 elif a.frames:
     fa, fb = [int(x) for x in (a.frames.split('-') + [a.frames])[:2]]; fb = min(fb, nframes)
 log(f'scene built in {time.time() - T0:.1f}s; rendering frames {fa}-{fb} of {nframes} at {W}x{H}, {sc.render.engine} {a.samples} spp')
+# B13: half the frames are made from the movement of the picture. That smears when the camera is fast, so those are rendered after all.
+def shift_px(f, g):
+    """largest movement in the picture between two frames, in pixels, of the ground the camera looks at"""
+    (m0, a0, l0), (m1, a1, l1) = CAM_M[f], CAM_M[g]; inv = m1.inverted(); o = m0.translation; worst = 0.0
+    k0, k1 = math.tan(a0 / 2) / max(W, H), math.tan(a1 / 2) / max(W, H)
+    for nx, ny in ((0, 0), (-.7, -.7), (.7, -.7), (-.7, .2), (.7, .2), (0, -.8)):
+        d = m0.to_3x3() @ Vector((nx * W * k0, ny * H * k0, -1.0))
+        s_ = (l0.z - o.z) / d.z if abs(d.z) > 1e-6 else -1
+        if s_ <= 0 or s_ * d.length > (l0 - o).length * 6: s_ = (l0 - o).length / d.length   # looks past the ground
+        q = inv @ (o + d * s_)
+        if q.z > -1e-3: return 1e9
+        worst = max(worst, math.hypot(q.x / -q.z / k1 - nx * W, q.y / -q.z / k1 - ny * H) / 2)
+    return worst
+EXTRA = set()
+if FLIST and a.fast_between > 0:
+    fl = sorted(set(FLIST)); EXTRA = {g for f0_, f1_ in zip(fl, fl[1:]) for g in range(f0_ + 1, f1_) if shift_px(f0_, f1_) / (f1_ - f0_) > a.fast_between}
+    FLIST = sorted(set(fl) | EXTRA); log(f'{len(EXTRA)} of the frames between are rendered too: the camera is fast there')
 times = []
 for f in (FLIST or range(fa, fb + 1)):
     fn = os.path.join(a.out, f'f{f:04d}.png')

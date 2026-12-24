@@ -13,11 +13,27 @@ import { preparePlaces } from './lib/place.mjs';
 import { blenderForward, Library } from './lib/library.mjs';
 import { tilesDir } from './lib/tiles.mjs';
 
+/** pixels per frame (at 540 wide) above which a made-up frame would smear, so it is rendered */
+const FAST_PX = 7;
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 export function blenderPython() {
   const c = [process.env.BLENDER_PYTHON, path.join(os.homedir(), '.venoxal/bpyenv/bin/python'), 'python3'].filter(Boolean);
   for (const p of c) if (spawnSync(p, ['-c', 'import bpy'], { stdio: 'ignore' }).status === 0) return p;
   throw new Error('bpy not found. Install: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or set BLENDER_PYTHON)');
+}
+const ff = (args) => { const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { encoding: 'utf8' }); if (f.status !== 0) throw new Error('ffmpeg failed: ' + f.stderr); };
+/** PNG frames -> mp4. With `picked` only those (and some more) exist: the rest is made from the movement between them, a rendered frame always wins. */
+export function joinFrames(dir, outFile, { fps, total, picked, step = 1 }) {
+  const enc = ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], name = (n) => `f${String(n).padStart(4, '0')}.png`;
+  if (!picked) return ff(['-framerate', String(fps), '-i', path.join(dir, 'f%04d.png'), ...enc]);
+  const missing = []; for (let n = 1; n <= total; n++) if (!fs.existsSync(path.join(dir, name(n)))) missing.push(n);
+  const all = path.join(dir, 'all'), made = path.join(dir, 'made'); for (const d of [all, made]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
+  if (missing.length) {
+    picked.forEach((n, i) => fs.symlinkSync(path.resolve(dir, name(n)), path.join(made, `k${String(i + 1).padStart(4, '0')}.png`)));
+    ff(['-framerate', String(fps / step), '-i', path.join(made, 'k%04d.png'), '-vf', `tpad=stop_mode=clone:stop=${step * 3},minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:me=epzs:vsbmc=1:scd=none`, '-frames:v', String(total), path.join(made, 'f%04d.png')]);
+  }
+  for (let n = 1; n <= total; n++) { const own = path.join(dir, name(n)), m = path.join(made, name(n)); fs.symlinkSync(path.resolve(fs.existsSync(own) ? own : m), path.join(all, name(n))); }
+  ff(['-framerate', String(fps), '-i', path.join(all, 'f%04d.png'), ...enc]);
 }
 export function renderBlender(specFile, outFile, o = {}) {
   const fps = o.fps ?? 30;
@@ -40,16 +56,14 @@ export function renderBlender(specFile, outFile, o = {}) {
   const args = [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
     '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
-    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(o.alpha ? ['--alpha'] : [])];
+    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(picked ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
   const r = spawnSync(py, ['-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'pipe'] });
   if (r.stdout) for (const l of r.stdout.split('\n')) if (/^(FRAME|place|WARN|INFO|TIME|\[render3d\])/.test(l)) console.log('  ' + l);
   fs.rmSync(resolved, { force: true });
   if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500));
   if (o.frames) return dir;   // partial range: caller joins later
   fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
-  const src = picked ? ['-framerate', String(fps / step), '-pattern_type', 'glob', '-i', path.join(dir.replace(/([*?[\]\\])/g, '\\$1'), 'f*.png'), '-vf', `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:me=epzs:vsbmc=1:scd=none,tpad=stop_mode=clone:stop=${step * 3}`, '-frames:v', String(total)] : ['-framerate', String(fps), '-i', path.join(dir, 'f%04d.png')];
-  const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...src, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], { encoding: 'utf8' });
-  if (f.status !== 0) throw new Error('ffmpeg failed: ' + f.stderr);
+  joinFrames(dir, outFile, { fps, total, picked, step });
   if (!o.keepFrames) fs.rmSync(dir, { recursive: true, force: true });
   return outFile;
 }

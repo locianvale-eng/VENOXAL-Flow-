@@ -2,30 +2,43 @@
  * "Where is it?" for ready-made maps: countries, states/provinces of 211 countries, and ~4,600 cities by plain name.
  * Everything is offline. State shapes and the sharp country shapes load on demand from /maps (public/maps).
  */
-import { feature } from 'topojson-client';
-import { geoBounds, geoCentroid, geoDistance } from 'd3-geo';
+import { feature, mesh } from 'topojson-client';
+import { geoArea, geoBounds, geoCentroid, geoDistance } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, MultiLineString, MultiPolygon } from 'geojson';
 import cityRows from '../maps/cities.json';
+import moreCities from '../maps/cities-more.json';
+import englishNames from '../maps/cities-en.json';
+import { REGIONS, type Region } from './regions';
 import stateNames from '../maps/state-names.json';
 import { centroidOf, countryName, findCountry, worldFeatures, type LonLat } from '../geoData';
 
 export type AreaFeature = Feature<Geometry, { name: string; a2?: string; code?: string; local?: string }>;
-export interface Place { kind: 'country' | 'state' | 'city' | 'point'; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number }
+export interface Place { /** region = desert, mountains, sea ...: `span` degrees round lonLat when it has no outline */ kind: 'country' | 'state' | 'city' | 'point' | 'region'; span?: number; water?: boolean; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number }
 
 const STATES = stateNames as Record<string, string[]>;
 type CityRow = [string, number, number, string, number, number, string];
-const CITIES = cityRows as unknown as CityRow[];
+const EN = englishNames as Record<string, string>, english = (c: CityRow) => EN[`${c[0]}|${c[3]}`];
+const CITIES = cityRows as unknown as CityRow[], MORE = (moreCities as unknown as [string, number, number, string, number, number][]).map((c): CityRow => [...c, '']);
 export const placeKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.'’]/g, '').replace(/&/g, 'and').replace(/[\s-]+/g, ' ').trim();
 
 const CITY_ALIASES: Record<string, string> = { bombay: 'mumbai', bangalore: 'bengaluru', calcutta: 'kolkata', madras: 'chennai', nyc: 'new york', 'new york city': 'new york', la: 'los angeles', sf: 'san francisco', saigon: 'ho chi minh city', peking: 'beijing', howrah: 'haora', benares: 'varanasi', banaras: 'varanasi', gurgaon: 'gurugram', trivandrum: 'thiruvananthapuram', cochin: 'kochi', 'washington dc': 'washington, dc', washington: 'washington, dc', petersburg: 'st petersburg', 'saint petersburg': 'st petersburg' };
-const STATE_ALIASES: Record<string, string> = { orissa: 'odisha', uttaranchal: 'uttarakhand', kashmir: 'jammu and kashmir', 'j and k': 'jammu and kashmir', pondicherry: 'puducherry', andaman: 'andaman and nicobar islands', 'andaman and nicobar': 'andaman and nicobar islands', 'new delhi': 'delhi', 'nct of delhi': 'delhi' };
+const STATE_ALIASES: Record<string, string> = { tibet: 'xizang', orissa: 'odisha', uttaranchal: 'uttarakhand', kashmir: 'jammu and kashmir', 'j and k': 'jammu and kashmir', pondicherry: 'puducherry', andaman: 'andaman and nicobar islands', 'andaman and nicobar': 'andaman and nicobar islands', 'new delhi': 'delhi', 'nct of delhi': 'delhi' };
 
 let cityIdx: Map<string, CityRow> | null = null;
 function cityIndex() {
   if (cityIdx) return cityIdx;
   cityIdx = new Map();
-  for (const c of CITIES) for (const n of [c[0], ...c[6].split('|')]) { const k = placeKey(n); if (k && !cityIdx.has(k)) cityIdx.set(k, c); if (k) { const kk = `${k}, ${c[3].toLowerCase()}`; if (!cityIdx.has(kk)) cityIdx.set(kk, c); } } // biggest first
+  for (const c of [...CITIES, ...MORE]) for (const n of [c[0], ...c[6].split('|'), english(c) ?? '']) { const k = placeKey(n); if (k && !cityIdx.has(k)) cityIdx.set(k, c); if (k) { const kk = `${k}, ${c[3].toLowerCase()}`; if (!cityIdx.has(kk)) cityIdx.set(kk, c); } } // biggest first
   return cityIdx;
+}
+const regionIdx = new Map(REGIONS.flatMap((g) => [g.name, ...(g.also ?? [])].map((n) => [placeKey(n), g] as const)));
+/** a rough ring, rounded off */
+function roundRing(ring: LonLat[]): LonLat[] { let q = ring; for (let k = 0; k < 3; k++) q = q.flatMap((a, i) => { const b = q[(i + 1) % q.length]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]] as LonLat[]; }); return [...q, q[0]]; }
+const regionFeature = new Map<string, AreaFeature>();
+function regionPlace(g: Region): Place {
+  let f = regionFeature.get(g.name);
+  if (g.ring && !f) { let ring = g.name === 'Bermuda Triangle' ? [...g.ring, g.ring[0]] : roundRing(g.ring); if (geoArea({ type: 'Polygon', coordinates: [ring] } as never) > 2 * Math.PI) ring = [...ring].reverse(); f = { type: 'Feature', properties: { name: g.name }, geometry: { type: 'Polygon', coordinates: [ring] } }; regionFeature.set(g.name, f); }
+  return { kind: g.ring || g.span ? 'region' : 'point', name: g.name, lonLat: g.at, span: g.span, water: g.water, feature: f };
 }
 let stateIdx: Map<string, { a2: string; name: string }[]> | null = null;
 function stateIndex() {
@@ -74,7 +87,17 @@ export async function loadStates(a2: string): Promise<void> {
   if (!STATES[a2]) throw new Error(`No states/provinces are available for ${countryName(a2, 'en', a2)}.`);
   states.set(a2, (toFeatures(await getJson(`states/${a2}.json`), 'states') as AreaFeature[]).map((f) => ({ ...f, properties: { ...f.properties, a2 } })));
 }
-export async function loadHd(): Promise<void> { hd ??= toFeatures(await getJson('world-hd.json'), 'countries') as AreaFeature[]; }
+let hdTopo: any = null;
+export async function loadHd(): Promise<void> { if (hd) return; const t = await getJson<any>('world-hd.json'); hdTopo = t; hd = toFeatures(t, 'countries') as AreaFeature[]; }
+/** the line between two countries, in pieces (after loadHd) */
+export function sharedBorder(a2: string, b2: string): LonLat[][] {
+  if (!hdTopo) return []; const id = (g: any) => g.properties.a2;
+  return mesh(hdTopo, hdTopo.objects.countries, ((x: any, y: any) => x !== y && ((id(x) === a2 && id(y) === b2) || (id(x) === b2 && id(y) === a2))) as never).coordinates as LonLat[][];
+}
+/** the sea coast of a country, longest piece first (after loadHd) */
+export function coastOf(a2: string): LonLat[][] {
+  if (!hdTopo) return []; return (mesh(hdTopo, hdTopo.objects.countries, ((x: any, y: any) => x === y && x.properties.a2 === a2) as never).coordinates as LonLat[][]);
+}
 export async function loadWater(): Promise<void> { if (!water) { const t = await getJson<any>('water.json'); water = { lakes: toFeatures(t, 'lakes') as AreaFeature[], rivers: toFeatures(t, 'rivers') as never }; } }
 export const statesOf = (a2: string) => states.get(a2) ?? [];
 export const waterFeatures = () => water;
@@ -82,6 +105,7 @@ export function countriesAt(detail: 'low' | 'mid' | 'hd'): AreaFeature[] { retur
 
 export function hasStates(a2: string) { return !!STATES[a2]; }
 
+const asAsked = (s: string) => (s === s.toLowerCase() ? s.replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : s.length < 4 ? s.toUpperCase() : s);
 /** Country / state / city by name, or [lon, lat]. `want` decides ties: "Delhi" is a state when highlighted, a city when pinned. */
 export function resolvePlace(p: string | LonLat, want: 'area' | 'point' = 'area', homes: string[] = []): Place {
   if (Array.isArray(p)) return { kind: 'point', name: '', lonLat: p };
@@ -96,15 +120,17 @@ export function resolvePlace(p: string | LonLat, want: 'area' | 'point' = 'area'
   const state = () => {
     const s = stateOf(p, homes); if (!s) return null;
     const f = statesOf(s.a2).find((x) => x.properties.name === s.name);
-    return { kind: 'state' as const, name: s.name, lonLat: f ? centroidOf(f as never) : ([0, 0] as LonLat), a2: s.a2, feature: f };
+    return { kind: 'state' as const, name: STATE_ALIASES[k] && !['j and k'].includes(k) ? asAsked(head) : s.name, lonLat: f ? centroidOf(f as never) : ([0, 0] as LonLat), a2: s.a2, feature: f };
   };
   const city = () => {
     const kk = CITY_ALIASES[k] ?? k, c = tail ? cityIndex().get(`${kk}, ${tail.toLowerCase()}`) : (cityIndex().get(kk) ?? cityIndex().get(CITY_ALIASES[placeKey(p)] ?? placeKey(p)));
-    return c ? { kind: 'city' as const, name: c[0].replace(/,.*$/, ''), lonLat: [c[1], c[2]] as LonLat, a2: c[3], pop: c[4] * 1000 } : null;
+    // shown the way it was asked for: "Mecca" stays "Mecca" on the map
+    const own = c && placeKey(c[0]) !== kk && english(c) && placeKey(english(c)) === kk ? english(c) : kk !== k ? asAsked(head) : c?.[0];
+    return c ? { kind: 'city' as const, name: own!.replace(/,.*$/, ''), lonLat: [c[1], c[2]] as LonLat, a2: c[3], pop: c[4] * 1000 } : null;
   };
   // an exact country name always wins except for city-states pinned as points; then states or cities depending on the use
-  const exactCountry = country();
-  const hit = want === 'point' ? (homes.length ? city() ?? state() ?? exactCountry : exactCountry ?? city() ?? state()) : exactCountry ?? state() ?? city();
+  const exactCountry = country(), rg = regionIdx.get(k), region = () => (rg && !tail ? regionPlace(rg) : null);
+  const hit = want === 'point' ? (homes.length ? city() ?? state() ?? exactCountry ?? region() : exactCountry ?? region() ?? city() ?? state()) : exactCountry ?? region() ?? state() ?? city();
   if (!hit) throw new Error(`Map place "${p}" is not known. Did you mean: ${suggestPlaces(p).join(', ') || 'a country, state or bigger city'}? You can also give [longitude, latitude].`);
   return hit;
 }
@@ -121,13 +147,15 @@ export function suggestPlaces(q: string, n = 5): string[] {
   const add = (name: string, bonus: number) => { const m = placeKey(name), s = (m.startsWith(k) || k.startsWith(m) ? 0.5 : distance(k, m)) + bonus; if (s <= Math.max(2, k.length * 0.4) && !(seen.get(name)! <= s)) seen.set(name, s); };
   worldFeatures('high').forEach((f) => add(f.properties.name, 0));
   Object.values(STATES).flat().forEach((s) => add(s, 0.3));
-  CITIES.slice(0, 2500).forEach((c) => add(c[0], 0.4));
+  REGIONS.forEach((g) => [g.name, ...(g.also ?? [])].forEach((n) => add(n, 0.2)));
+  CITIES.slice(0, 2500).forEach((c) => add(english(c) ?? c[0], 0.4));
   return [...seen].sort((a, b) => a[1] - b[1]).slice(0, n).map((x) => x[0]);
 }
 
 // ---- outline points used to frame a place: far-flung islands and overseas parts are left out ----
 const frameCache = new Map<string, LonLat[]>();
 export function framePoints(p: Place): LonLat[] {
+  if (p.span) { const s = p.span, y = (v: number) => Math.max(-88, Math.min(88, v)); return [[p.lonLat[0] - s, y(p.lonLat[1])], [p.lonLat[0] + s, y(p.lonLat[1])], [p.lonLat[0], y(p.lonLat[1] - s * 0.7)], [p.lonLat[0], y(p.lonLat[1] + s * 0.7)]]; }
   if (!p.feature) return p.kind === 'city' || p.kind === 'point' ? [p.lonLat] : [];
   const key = `${p.kind}:${p.a2}:${p.name}`, hit = frameCache.get(key); if (hit) return hit;
   const g = p.feature.geometry, polys = g.type === 'MultiPolygon' ? (g as MultiPolygon).coordinates : [(g as any).coordinates];
@@ -145,5 +173,5 @@ export function framePoints(p: Place): LonLat[] {
 
 /** biggest cities of a country, capital first */
 export function biggestCities(a2: string, n = 5): Place[] {
-  return CITIES.filter((c) => c[3] === a2).sort((a, b) => b[5] - a[5] || b[4] - a[4]).slice(0, n).map((c) => ({ kind: 'city', name: c[0].replace(/,.*$/, ''), lonLat: [c[1], c[2]], a2, pop: c[4] * 1000 }));
+  return CITIES.filter((c) => c[3] === a2).sort((a, b) => b[5] - a[5] || b[4] - a[4]).slice(0, n).map((c) => ({ kind: 'city', name: (english(c) ?? c[0]).replace(/,.*$/, ''), lonLat: [c[1], c[2]], a2, pop: c[4] * 1000 }));
 }

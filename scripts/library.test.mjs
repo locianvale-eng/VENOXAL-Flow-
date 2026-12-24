@@ -160,3 +160,13 @@ test('B7/B8: a 3D model is found by word, and Blender gets its front', async () 
   expect(lib.model('plane').id).toBe('an225'); expect(lib.model('an225').id).toBe('an225'); expect(lib.model('helicopter')).toBeUndefined(); expect(lib.model('train')).toBeUndefined();
   expect(blenderForward(lib.model('plane').pose)).toBe('+Y'); expect(blenderForward({ front: '+z' })).toBe('-Y');
 });
+
+test('a LICENSES.md with one line per folder covers files by prefix, and the rest by the line that is left', async () => {
+  const { importZip } = await import('./lib/importZip.mjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-')), lib = new Library(path.join(d, 'lib')), src = path.join(d, 'pack'); fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'LICENSES.md'), '# 3D asset licences\n- quaternius/* : Quaternius (quaternius.com), CC0 1.0 public domain. Credit optional.\n- polyhaven/*  : Poly Haven (polyhaven.com), CC0 1.0 public domain.\n- badones/* : Someone, CC BY-NC 4.0\n');
+  for (const f of ['TreeStump.png', 'polyhaven__axe__axe.png', 'badones__x.png']) fs.writeFileSync(path.join(src, f), 'x');
+  const { added, skipped } = await importZip(lib, src);
+  expect(added.map((a) => [a.creator, a.license]).sort()).toEqual([['Poly Haven', 'CC0 1.0'], ['Quaternius', 'CC0 1.0']]);
+  expect(skipped.join()).toContain('badones__x.png');
+});

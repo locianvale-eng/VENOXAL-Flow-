@@ -79,7 +79,7 @@ Map styles: `satellite`, `terrain`, `dark`, `night`, `vintage`, `light`, `neon`,
 - India's borders follow Natural Earth's India point of view: all of Jammu and Kashmir, Ladakh with Aksai Chin, and Arunachal Pradesh are inside India.
 - Maps are part of the repository (`public/maps`, 16 MB) and need no internet. They are sharp for the world, countries and states. For streets and harbours use the satellite tiles in [job-files.md](job-files.md).
 - Ships look for a way over water. `"canals": false` keeps them out of Suez and Panama; the history recipe does that for years before 1869.
-- Sources: borders, rivers, cities and relief from Natural Earth (public domain); Earth pictures from NASA. `scripts/credits.mjs` prints both lines.
+- Sources: borders, rivers, cities and relief from Natural Earth (public domain); small towns and English town names from GeoNames (CC BY 4.0); Earth pictures from NASA. `scripts/credits.mjs` prints both lines.
 - To rebuild the map data: `sh scripts/maps/build.sh`.
 
 ## Where the code is

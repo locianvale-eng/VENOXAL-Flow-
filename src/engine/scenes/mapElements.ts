@@ -1,0 +1,151 @@
+/**
+ * Things that can be put on any ready-made map: names, years, counters, rulers, flags, arrows, hatched areas, changing borders,
+ * spreading colours, population dots, circles, pointers. `ground` elements lie on the land (mountains and haze go over them),
+ * the others stand on it or are fixed to the picture. Pure functions of time.
+ */
+import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
+import { flagImage } from '../flags';
+import { alpha, c01, cover, font, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
+import type { LineRef } from './mapLines';
+import { pointOn } from './mapLines';
+import type { MapStyle } from './mapStyles';
+import type { LL, MapView } from './mapView';
+import type { AreaFeature, Place } from './places';
+
+export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
+export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement }
+type C = CanvasRenderingContext2D;
+const D = Math.PI / 180;
+
+/** names an element needs: areas (countries, states) and points */
+export function elementNames(e: MapElement): { areas: string[]; points: string[] } {
+  const areas: unknown[] = [], points: unknown[] = [], many = (x: unknown) => (Array.isArray(x) && typeof x[0] !== 'number' ? x : [x]);
+  switch (e.type) {
+    case 'ruler': case 'arrow': points.push(e.from, e.to); break;
+    case 'flags': if (e.over) areas.push(e.over, ...many(e.country)); else areas.push(...many(e.places)); break;
+    case 'flag': case 'badge': areas.push(e.country ?? (typeof e.at === 'string' ? e.at : undefined)); points.push(e.at ?? e.country); break;
+    case 'hatch': case 'people': case 'spread': areas.push(...many(e.places ?? e.place)); if (e.from) points.push(e.from); break;
+    case 'years': for (const f of e.frames ?? []) areas.push(...many(f.places)); break;
+    case 'shape': areas.push(e.place); points.push(e.over); break;
+    case 'tiny': areas.push(e.place); break;
+    default: points.push(e.at);
+  }
+  const str = (x: unknown): x is string => typeof x === 'string' && !!x; return { areas: areas.filter(str), points: points.filter(str) };
+}
+const show = (e: MapElement, t: number, inn = 0.5) => c01((t - (e.t ?? 0.4)) / inn) * (e.until !== undefined ? 1 - smooth((t - e.until) / 0.4) : 1);
+
+// ---------------------------------------------------------------- on the ground
+const inside = new WeakMap<object, LL[]>();
+/** evenly spread points inside an area, the same ones every time */
+export function pointsIn(f: AreaFeature, n: number): LL[] {
+  const got = inside.get(f); if (got && got.length >= n) return got.slice(0, n);
+  const g = f.geometry as any, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates) as LL[][][], big = polys.map((p) => ({ p, a: geoArea({ type: 'Polygon', coordinates: p } as never) })).sort((a, b) => b.a - a.a), main = big.filter((x) => x.a > big[0].a * 0.04);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const m of main) for (const [x, y] of m.p[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const out: LL[] = [], shape = { type: 'MultiPolygon', coordinates: main.map((m) => m.p) } as never;
+  for (let i = 1; out.length < n && i < n * 60; i++) { const s = Math.sin(y0 * D) + ((i * 0.7548776662) % 1) * (Math.sin(y1 * D) - Math.sin(y0 * D)), p: LL = [x0 + ((i * 0.5698402909) % 1) * (x1 - x0), Math.asin(s) / D]; if (geoContains(shape, p)) out.push(p); }
+  inside.set(f, out); return out;
+}
+/** an area moved over another place with its true size kept */
+export function movedTo(f: AreaFeature, from: LL, to: LL): AreaFeature {
+  const a = geoRotation([-from[0], -from[1]]), b = geoRotation([-to[0], -to[1]]), mv = (p: LL) => b.invert!(a(p) as LL) as LL, g = f.geometry as any, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates) as LL[][][];
+  return { ...f, geometry: { type: 'MultiPolygon', coordinates: polys.map((p) => p.map((r) => r.map(mv))) } as never };
+}
+const featuresOf = (env: ElementEnv, x: unknown): AreaFeature[] => (Array.isArray(x) ? x : [x]).map((n) => env.area(n).feature).filter((f): f is AreaFeature => !!f);
+export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
+  const { v, u, t, st, look } = env, t0 = t - (e.t ?? 0.4), a = show(e, t), path = v.path(ctx), c = e.color ?? st.hi; if (a <= 0) return; ctx.save();
+  const trace = (fs: AreaFeature[]) => { ctx.beginPath(); for (const f of fs) path(f as never); };
+  if (e.type === 'hatch') {
+    const fs = featuresOf(env, e.places ?? e.place); ctx.globalAlpha = a; ctx.save(); trace(fs); ctx.clip(); ctx.fillStyle = alpha(c, 0.2); ctx.fill(); ctx.strokeStyle = alpha(c, 0.9); ctx.lineWidth = 7 * u; const gap = 24 * u, off = (t0 * 10 * u) % gap; ctx.beginPath(); for (let x = -v.H - gap + off; x < v.W + gap; x += gap) { ctx.moveTo(x, v.H); ctx.lineTo(x + v.H, 0); } ctx.stroke(); ctx.restore();
+    trace(fs); ctx.setLineDash([18 * u, 12 * u]); ctx.lineDashOffset = -t0 * 14 * u; ctx.lineWidth = 5 * u; ctx.strokeStyle = mix(c, '#ffffff', 0.5); ctx.stroke();
+  } else if (e.type === 'spread') {
+    const fs = featuresOf(env, e.places ?? e.place), from = e.from ? env.point(e.from) : env.area((e.places ?? [e.place])[0]).lonLat, q = v.at(from), k = c01(t0 / (e.dur ?? 2.4)); trace(fs); ctx.save(); ctx.clip();
+    if (q) { let R = 0; for (const f of fs) { const b = v.path(null).bounds(f as never); for (const x of [b[0][0], b[1][0]]) for (const y of [b[0][1], b[1][1]]) R = Math.max(R, Math.hypot(x - q[0], y - q[1])); } R = Math.min(R, v.W * 3) * 1.12 * smooth(k);
+      ctx.beginPath(); for (let i = 0; i <= 90; i++) { const w = (i / 90) * Math.PI * 2, r = R * (1 + 0.07 * Math.sin(w * 5 + 1) + 0.05 * Math.sin(w * 11 + 4) + 0.03 * Math.sin(w * 23)); ctx.lineTo(q[0] + Math.cos(w) * r, q[1] + Math.sin(w) * r); } ctx.fillStyle = alpha(c, 0.62 * a); ctx.fill(); if (k < 1) { ctx.shadowColor = c; ctx.shadowBlur = 24 * u; ctx.lineWidth = 7 * u; ctx.strokeStyle = mix(c, '#ffffff', 0.55); ctx.stroke(); } }
+    ctx.restore(); trace(fs); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(mix(c, '#ffffff', 0.4), 0.8 * smooth(k * 1.4 - 0.3)); ctx.stroke();
+  } else if (e.type === 'years') {
+    const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length;
+    fr.forEach((f, i) => { const inn = smooth((t0 - i * each) / 0.6), out = i < fr.length - 1 ? 1 - smooth((t0 - (i + 1) * each) / 0.6) : 1, k = inn * out * (e.until !== undefined ? a : 1); if (k <= 0) return; const fc = f.color ?? c, fs = featuresOf(env, f.places); trace(fs); ctx.fillStyle = alpha(fc, 0.6 * k); ctx.fill(); ctx.shadowColor = fc; ctx.shadowBlur = 22 * u; ctx.lineWidth = 4.5 * u; ctx.strokeStyle = alpha(mix(fc, '#ffffff', 0.45), k); ctx.stroke(); ctx.shadowBlur = 0; });
+  } else if (e.type === 'line') {
+    const l = env.line(e), k = smooth(t0 / (e.dur ?? 2.4)), n = l.length; ctx.lineCap = ctx.lineJoin = 'round'; const draw = (to: number) => { ctx.beginPath(); let on = false; for (let i = 0; i <= Math.ceil(to * (n - 1)); i++) { const q = v.at(i / (n - 1) > to ? pointOn(l, to) : l[i]); if (!q) { on = false; continue; } if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } };
+    ctx.globalAlpha = a; const w = (e.size ?? 1) * u; draw(1); ctx.lineWidth = 3 * w; ctx.strokeStyle = alpha(c, 0.35); ctx.stroke(); draw(k); ctx.lineWidth = 17 * w; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke(); ctx.shadowColor = c; ctx.shadowBlur = 30 * u; ctx.lineWidth = 10 * w; ctx.strokeStyle = c; ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 3.4 * w; ctx.strokeStyle = mix(c, '#ffffff', 0.75); ctx.stroke();
+    if (k < 1) { const q = v.at(pointOn(l, k)); if (q) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 30 * u; ctx.beginPath(); ctx.arc(q[0], q[1], 11 * w, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); } }
+  } else if (e.type === 'people') {
+    const fs = featuresOf(env, e.places ?? e.place), n = Math.max(1, Math.min(600, Math.round(e.n ?? (e.value && e.per ? e.value / e.per : 80)))), P = pointsIn(fs[0], n), d = e.dur ?? 2; ctx.globalAlpha = a; ctx.shadowColor = c; ctx.shadowBlur = n > 200 ? 0 : 12 * u;
+    P.forEach((p, i) => { const k = outBack((t0 - (i / P.length) * d) / 0.35); if (k <= 0) return; const q = v.at(p); if (!q) return; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.1, (e.size ?? 1) * k * u * Math.max(4, 9 - n / 90)), 0, 7); ctx.fillStyle = i % 4 ? c : mix(c, '#ffffff', 0.55); ctx.fill(); });
+  } else if (e.type === 'shape') {
+    const p = env.area(e.place), to = env.point(e.over), go = smooth((t0 - 0.5) / (e.dur ?? 1.8)), at = geoInterpolate(p.lonLat, to)(go) as LL, f = movedTo(p.feature!, p.lonLat, at); ctx.globalAlpha = a;
+    trace([p.feature!]); ctx.setLineDash([12 * u, 10 * u]); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(c, 0.8); ctx.stroke(); ctx.setLineDash([]); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 34 * u; ctx.shadowOffsetY = 14 * u; trace([f]); ctx.fillStyle = alpha(c, 0.72); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
+  } else if (e.type === 'name') {
+    const q = v.at(env.point(e.at)); if (q) { const s = (e.size ?? 1) * 64 * u, txt = String(e.text ?? e.at).toUpperCase(), serif = look.display; ctx.font = `italic ${font(s, 800, serif)}`; const gap = s * 0.22, W = [...txt].reduce((x, ch) => x + ctx.measureText(ch).width + gap, -gap), k = Math.min(1, (v.W * 0.9) / W); let x = q[0] - (W * k) / 2; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.font = `italic ${font(s * k, 800, serif)}`;
+      [...txt].forEach((ch, i) => { const p = outCubic((t0 - i * 0.04) / 0.4) * (e.until !== undefined ? a : 1); ctx.globalAlpha = p; ctx.lineWidth = s * k * 0.16; ctx.strokeStyle = st.halo; ctx.strokeText(ch, x, q[1] + (1 - p) * 18 * u); ctx.fillStyle = e.color ?? st.label; ctx.fillText(ch, x, q[1] + (1 - p) * 18 * u); x += (ctx.measureText(ch).width) + gap * k; }); }
+  }
+  ctx.restore();
+}
+export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
+
+// ---------------------------------------------------------------- standing on the map or fixed to the picture
+/** a flag moving in the wind; (x, y) = its top left corner */
+export function wavingFlag(ctx: C, im: HTMLImageElement, x: number, y: number, w: number, h: number, t: number) {
+  const n = 28, sw = im.naturalWidth / n; for (let i = 0; i < n; i++) { const k = i / n, ph = t * 5.2 - k * 6.4, dy = Math.sin(ph) * h * 0.075 * (0.25 + k), sh = Math.cos(ph) * (0.25 + 0.75 * k); ctx.drawImage(im, i * sw, 0, sw, im.naturalHeight, x + k * w, y + dy, w / n + 0.8, h); ctx.fillStyle = sh > 0 ? `rgba(255,255,255,${0.2 * sh})` : `rgba(0,0,0,${-0.3 * sh})`; ctx.fillRect(x + k * w, y + dy, w / n + 0.4, h); }
+}
+function plantFlag(ctx: C, im: HTMLImageElement | null, x: number, y: number, s: number, k: number, t: number) {
+  if (k <= 0) return; const H = s * 1.9 * k, w = s * 1.25, h = s * 0.84; ctx.save(); ctx.translate(x, y); ctx.beginPath(); ctx.ellipse(s * 0.1, 0, s * 0.26, s * 0.08, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fill();
+  const g = ctx.createLinearGradient(-s * 0.05, 0, s * 0.05, 0); g.addColorStop(0, '#fafafa'); g.addColorStop(1, '#8d949c'); ctx.fillStyle = g; ctx.fillRect(-s * 0.035, -H, s * 0.07, H); ctx.beginPath(); ctx.arc(0, -H, s * 0.065, 0, 7); ctx.fillStyle = '#ffcf4a'; ctx.fill();
+  if (im) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = s * 0.12; ctx.fillStyle = 'rgba(0,0,0,0.01)'; ctx.shadowBlur = 0; ctx.beginPath(); wavingFlag(ctx, im, s * 0.035, -H + s * 0.06, w * c01(k), h, t); } ctx.restore();
+}
+/** text on a rounded plate, centred at (x, y); returns its box */
+function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: number, c: string, sub?: string): Box {
+  const { look, u, st } = env; ctx.save(); ctx.font = font(s, 800, look.display); let w = ctx.measureText(text).width; if (sub) { ctx.font = font(s * 0.55, 600, look.body); w = Math.max(w, ctx.measureText(sub).width); } const b = { x: x - w / 2 - s * 0.5, y: y - s * (sub ? 1.05 : 0.72), w: w + s, h: s * (sub ? 2.1 : 1.44) };
+  b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.font = font(s, 800, look.display); ctx.fillText(text, b.x + b.w / 2, b.y + (sub ? s * 0.78 : b.h * 0.53)); if (sub) { ctx.font = font(s * 0.55, 600, look.body); ctx.globalAlpha *= 0.8; ctx.fillText(sub, b.x + b.w / 2, b.y + s * 1.55); } ctx.restore(); return b;
+}
+function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
+
+export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
+  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = show(e, t, 0.3), c = e.color ?? st.hi, size = e.size ?? 1; if (a <= 0) return;
+  const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
+  const put = (text: string, x: number, y: number, s: number, sub?: string) => { env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
+  ctx.save(); ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
+  if (e.type === 'year' || e.type === 'years') {
+    let y: string; if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
+    else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);
+    const s = 118 * u * size, x = box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);
+    const w = ctx.measureText(y).width; ctx.fillStyle = c; rr(ctx, x - (w / 2) * outCubic(t0 / 0.6), yy + s * 0.56, w * outCubic(t0 / 0.6), 9 * u, 5 * u); ctx.fill(); env.placed.push({ x: x - w / 2, y: yy - s * 0.6, w, h: s * 1.3 });
+  } else if (e.type === 'count') {
+    const val = lerp(e.from ?? 0, e.to, outCubic(t0 / (e.dur ?? 1.6))), txt = num(val, { unit: e.unit, prefix: e.prefix, decimals: e.decimals ?? (Number.isInteger(e.to) ? 0 : 1) }), q = e.at ? at(e.at) : null; if (e.at && !seen(q)) { ctx.restore(); return; }
+    put(txt, q ? q[0] : box.x + box.w / 2, q ? q[1] - 90 * u : box.y + box.h - 60 * u, 62 * u * size, e.label);
+  } else if (e.type === 'ruler') {
+    const A = env.point(e.from), B = env.point(e.to), it = geoInterpolate(A, B), k = smooth(t0 / (e.dur ?? 1.5)), N = 60, P = Array.from({ length: N + 1 }, (_, i) => v.at(it((i / N) * k) as LL)), miles = e.unit === 'mi', d = geoDistance(A, B) * (miles ? 3958.8 : 6371.0088), step = d > 100 ? 10 : 1;
+    const line = () => { ctx.beginPath(); let on = false; for (const q of P) { if (!q) { on = false; continue; } if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } }; line(); ctx.lineWidth = 12 * u; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke(); line(); ctx.lineWidth = 5 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.strokeStyle = c; for (const [i, w] of [...Array(11).keys()].map((i): [number, number] => [i / 10, i % 5 ? 13 : 24])) { if (i > k + 1e-6) break; const q = v.at(it(i) as LL), r = v.at(it(Math.min(1, i + 0.01)) as LL), r0 = v.at(it(Math.max(0, i - 0.01)) as LL); if (!q || !r || !r0) continue; const l = Math.hypot(r[0] - r0[0], r[1] - r0[1]) || 1, nx = -(r[1] - r0[1]) / l, ny = (r[0] - r0[0]) / l; ctx.beginPath(); ctx.moveTo(q[0] - nx * w * u, q[1] - ny * w * u); ctx.lineTo(q[0] + nx * w * u, q[1] + ny * w * u); ctx.lineWidth = 6 * u; ctx.stroke(); }
+    const m = v.at(it(k / 2) as LL); if (seen(m)) put(`${(Math.round((d * k) / step) * step).toLocaleString('en-US')} ${miles ? 'mi' : 'km'}`, m[0], m[1] - 66 * u, 42 * u * size, e.label);
+  } else if (e.type === 'flag') {
+    const q = at(e.at ?? e.country); if (seen(q)) { const s = 92 * u * size; plantFlag(ctx, flagImage(env.area(e.country ?? e.at).a2), q[0], q[1], s, outBack(t0 / 0.6), t); env.placed.push({ x: q[0] - s * 0.2, y: q[1] - s * 1.95, w: s * 1.6, h: s * 2 }); }
+  } else if (e.type === 'flags') {
+    const over = e.over ? env.area(e.over) : null, names: string[] = over ? [] : e.places, own: string[] = Array.isArray(e.country) ? e.country : [e.country ?? e.over], n = over ? Math.min(60, e.n ?? 14) : names.length, pts = over ? pointsIn(over.feature!, n) : names.map((x) => env.area(x).lonLat), im = (i: number) => flagImage(env.area(over ? own[i % own.length] : names[i]).a2), d = e.dur ?? 1.8, s = 58 * u * size;
+    pts.map((p, i) => ({ q: v.at(p), i })).filter((x) => seen(x.q)).sort((x, y) => x.q![1] - y.q![1]).forEach(({ q, i }) => plantFlag(ctx, im(i), q![0], q![1], s, outBack((t0 - (i / n) * d) / 0.45), t + i * 0.7));
+  } else if (e.type === 'badge') {
+    const q = at(e.at ?? e.country); if (seen(q)) { const R = 62 * u * size * outBack(t0 / 0.5), im = flagImage(env.area(e.country ?? e.at).a2), y = q[1] - R * 0.2; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 22 * u; ctx.shadowOffsetY = 8 * u; ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R * 1.1), 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.save(); ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R), 0, 7); ctx.clip(); if (im) cover(ctx, im, { x: q[0] - R, y: y - R, w: R * 2, h: R * 2 }); const g = ctx.createRadialGradient(q[0] - R * 0.3, y - R * 0.4, 0, q[0], y, R); g.addColorStop(0, 'rgba(255,255,255,0.28)'); g.addColorStop(0.6, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.28)'); ctx.fillStyle = g; ctx.fillRect(q[0] - R, y - R, R * 2, R * 2); ctx.restore(); env.placed.push({ x: q[0] - R * 1.1, y: y - R * 1.1, w: R * 2.2, h: R * 2.2 }); if (e.label) put(e.label, q[0], y + R * 1.1 + 40 * u, 36 * u); }
+  } else if (e.type === 'arrow') {
+    const A = at(e.from), B = at(e.to); if (A && B) {
+      const k = smooth(t0 / (e.dur ?? 1.3)), L = Math.hypot(B[0] - A[0], B[1] - A[1]), bend = (e.bend ?? 0.28) * L, nx = (B[1] - A[1]) / (L || 1), ny = -(B[0] - A[0]) / (L || 1), M: [number, number] = [(A[0] + B[0]) / 2 + nx * bend * (nx * 0 + 1), (A[1] + B[1]) / 2 + ny * bend], P = (s: number): [number, number] => [(1 - s) ** 2 * A[0] + 2 * s * (1 - s) * M[0] + s * s * B[0], (1 - s) ** 2 * A[1] + 2 * s * (1 - s) * M[1] + s * s * B[1]];
+      const w1 = Math.max(16 * u, Math.min(46 * u, L * 0.1)) * size, head = w1 * 2.1, body = Math.max(0.02, k * (1 - Math.min(0.5, (head * 0.8) / Math.max(1, L)))), N = 40, l: [number, number][] = [], r: [number, number][] = [];
+      for (let i = 0; i <= N; i++) { const s = (i / N) * body, p = P(s), q = P(s + 0.01), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, w = w1 * (0.22 + 0.5 * (i / N)); l.push([p[0] - ((q[1] - p[1]) / d) * w, p[1] + ((q[0] - p[0]) / d) * w]); r.push([p[0] + ((q[1] - p[1]) / d) * w, p[1] - ((q[0] - p[0]) / d) * w]); }
+      const e0 = P(body), e1 = P(body + 0.01), ang = Math.atan2(e1[1] - e0[1], e1[0] - e0[0]), ca = Math.cos(ang), sa = Math.sin(ang), hd: [number, number][] = [[e0[0] - sa * -head * 0.72, e0[1] + ca * -head * 0.72], [e0[0] + ca * head, e0[1] + sa * head], [e0[0] - sa * head * 0.72, e0[1] + ca * head * 0.72]];
+      ctx.beginPath(); [...r, ...hd, ...l.reverse()].forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 12 * u; const g = ctx.createLinearGradient(A[0], A[1], B[0], B[1]); g.addColorStop(0, alpha(c, 0.25)); g.addColorStop(0.35, c); g.addColorStop(1, mix(c, '#ffffff', 0.12)); ctx.fillStyle = g; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 4 * u; ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.stroke();
+      if (e.label && k > 0.5) { ctx.globalAlpha = a * smooth(k * 2 - 1); const m = P(0.5), side = bend >= 0 ? 1 : -1; put(e.label, m[0] + nx * side * w1 * 2.4, m[1] + ny * side * w1 * 2.4, 36 * u); }
+    }
+  } else if (e.type === 'circle') {
+    const q = at(e.at); if (seen(q)) { const R = 105 * u * size, k = smooth(t0 / 0.7); for (const j of [0, 1]) { ctx.beginPath(); const n = 70, to = c01(k * 1.25 - j * 0.25); for (let i = 0; i <= n * to; i++) { const w = -1.9 + (i / n) * 6.9, r = R * (1 + 0.035 * Math.sin(w * 2 + j * 2) + (j ? 0.05 : 0)); ctx.lineTo(q[0] + Math.cos(w) * r * 1.08, q[1] + Math.sin(w) * r * 0.94); } ctx.lineWidth = (j ? 5 : 10) * u; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); } env.placed.push({ x: q[0] - R, y: q[1] - R, w: R * 2, h: R * 2 }); if (e.text) { ctx.globalAlpha = a * k; put(e.text, q[0], q[1] - R - 48 * u, 40 * u); } }
+  } else if (e.type === 'point') {
+    const q = at(e.at); if (seen(q)) { const side = e.side ?? (q[1] < box.y + 300 * u ? 'below' : 'above'), s = side === 'below' ? 1 : -1, bob = Math.sin(t0 * 5) * 12 * u, y0 = q[1] + s * (30 * u + bob), len = 170 * u * size * outBack(t0 / 0.45), y1 = y0 + s * len; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 14 * u; ctx.beginPath(); ctx.moveTo(q[0], y1); ctx.lineTo(q[0], y0 + s * 40 * u); ctx.lineWidth = 26 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 16 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); ctx.fillStyle = '#fff'; arrowHead(ctx, q[0], y0 - s * 8 * u, (-s * Math.PI) / 2, 88 * u); ctx.shadowColor = 'transparent'; ctx.fillStyle = e.color ?? '#ff3b30'; arrowHead(ctx, q[0], y0, (-s * Math.PI) / 2, 72 * u); if (e.text) put(e.text, q[0], y1 + s * 44 * u, 42 * u); env.placed.push({ x: q[0] - 50 * u, y: Math.min(y0, y1), w: 100 * u, h: Math.abs(len) }); }
+  } else if (e.type === 'tiny') {
+    // the place is too small to see: its shape, enlarged, in a glass beside it
+    const p = env.area(e.place), q = at(p.lonLat); if (seen(q)) { const R = 165 * u * size * outBack(t0 / 0.5), right = q[0] < v.W / 2, X = Math.max(R + 20 * u, Math.min(v.W - R - 20 * u, q[0] + (right ? 1 : -1) * 300 * u)), Y = Math.max(box.y + R, Math.min(box.y + box.h - R, q[1] - 270 * u)); ctx.beginPath(); ctx.arc(q[0], q[1], 17 * u, 0, 7); ctx.lineWidth = 6 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
+      const an = Math.atan2(q[1] - Y, q[0] - X); ctx.beginPath(); ctx.moveTo(q[0] - Math.cos(an) * 18 * u, q[1] - Math.sin(an) * 18 * u); ctx.lineTo(X + Math.cos(an) * R, Y + Math.sin(an) * R); ctx.stroke(); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 30 * u; ctx.beginPath(); ctx.arc(X, Y, Math.max(0.1, R), 0, 7); ctx.fillStyle = st.sea; ctx.fill(); ctx.shadowColor = 'transparent';
+      ctx.save(); ctx.clip(); const main = biggest(p.feature!), pr = geoMercator().rotate([-p.lonLat[0], 0]).fitExtent([[X - R * 0.62, Y - R * 0.62], [X + R * 0.62, Y + R * 0.62]], main as never), pa = geoPath(pr, ctx), im = flagImage(p.a2); ctx.beginPath(); pa(main as never); ctx.fillStyle = c; ctx.fill(); if (im && e.flag !== false && p.kind === 'country') { ctx.save(); ctx.clip(); cover(ctx, im, { x: X - R * 0.7, y: Y - R * 0.7, w: R * 1.4, h: R * 1.4 }); ctx.restore(); } ctx.beginPath(); pa(main as never); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.arc(X, Y, Math.max(0.1, R), 0, 7); ctx.lineWidth = 9 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); env.placed.push({ x: X - R, y: Y - R, w: R * 2, h: R * 2 }); put(e.label ?? p.name, X, Y + R + 12 * u, 42 * u, e.sub); }
+  }
+  ctx.restore();
+}
+function biggest(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; const a = g.coordinates.map((p: any) => ({ p, a: geoArea({ type: 'Polygon', coordinates: p } as never) })).sort((x: any, y: any) => y.a - x.a); return { ...f, geometry: { type: 'MultiPolygon', coordinates: a.filter((x: any) => x.a > a[0].a * 0.12).map((x: any) => x.p) } as never }; }
