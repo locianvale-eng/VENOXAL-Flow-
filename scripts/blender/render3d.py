@@ -125,7 +125,19 @@ def tile_range(bbox, z):
         mx, my = merc(lon, lat); return ((mx / CIRC) + 0.5) * n, (0.5 - my / CIRC) * n
     x0, y0 = txy(bbox[0], bbox[3]); x1, y1 = txy(bbox[2], bbox[1])
     return int(math.floor(x0)), int(math.floor(y0)), int(math.floor(x1)), int(math.floor(y1))
+_BASE = None
+def base_mosaic(bbox, z):
+    """the ready-made satellite world map (public/maps, equirectangular) cut into the same Web Mercator pixels as a tile mosaic"""
+    global _BASE
+    if _BASE is None: _BASE = tile_rgba(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp'))
+    tx0, ty0, tx1, ty1 = tile_range(bbox, z); w_, h_ = (tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256; n = 256 * 2 ** z
+    lon = ((np.arange(w_) + 0.5 + tx0 * 256) / n) * 360 - 180; lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (np.arange(h_) + 0.5 + ty0 * 256) / n))))
+    BH, BW = _BASE.shape[:2]; gx, gy = np.meshgrid((lon + 180) / 360 * BW - 0.5, (90 - lat) / 180 * BH - 0.5)
+    out = np.ones((h_, w_, 4), np.float32)
+    for i in range(3): out[..., i] = bilinear(_BASE[..., i], gx, gy)
+    return out, tx0, ty0
 def mosaic(source, bbox, z, ext):
+    if source == 'base': return base_mosaic(bbox, z)
     if source == 's2': ext = 'webp'
     tx0, ty0, tx1, ty1 = tile_range(bbox, z)
     out = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 4), np.float32); miss = 0
@@ -210,6 +222,8 @@ def lib_file(item_id):
             if it['id'] == item_id: return os.path.join(os.path.dirname(idx), it['file'])
     except Exception: pass
     return None
+PLACE_SKY = any(o.get('kind') == 'place' for o in spec.get('objects', [])) and spec.get('sky') is None and spec.get('skyModel') is None and not hdri
+SKY_EXR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/hdri/sky.exr')
 hdri_file = (hdri if isinstance(hdri, str) and os.path.exists(hdri) else lib_file(hdri) if isinstance(hdri, str) else (hdri or {}).get('file')) if hdri else None
 if hdri_file and os.path.exists(hdri_file):
     tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping'); env = nt.nodes.new('ShaderNodeTexEnvironment')
@@ -227,6 +241,34 @@ elif spec.get('skyModel', 'physical') == 'physical' and not spec.get('sky'):
         sky.altitude = 200; sky.air_density = 1.0; sky.dust_density = spec.get('dust', 1.0)
     except Exception: pass
     nt.links.new(sky.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = spec.get('skyStrength', 0.35)
+    if PLACE_SKY and spec.get('clouds', 0.45) and not sc.render.film_transparent:
+        # seen sky: the physical sky (its horizon matches the sun) with clouds on a flat layer above; light: a cloudy-sky HDRI turned to the same sun
+        N_, L_ = nt.nodes, nt.links; tc_ = N_.new('ShaderNodeTexCoord'); sp_ = N_.new('ShaderNodeSeparateXYZ'); L_.new(tc_.outputs['Generated'], sp_.inputs[0])
+        def mth(op_, a_, b_=None, c_=None):
+            n_ = N_.new('ShaderNodeMath'); n_.operation = op_
+            for i_, v_ in enumerate((a_, b_, c_)):
+                if v_ is None: continue
+                if isinstance(v_, (int, float)): n_.inputs[i_].default_value = v_
+                else: L_.new(v_, n_.inputs[i_])
+            return n_.outputs[0]
+        zz = mth('MAXIMUM', sp_.outputs['Z'], 0.0); dv = mth('ADD', zz, 0.09); cb = N_.new('ShaderNodeCombineXYZ'); L_.new(mth('DIVIDE', sp_.outputs['X'], dv), cb.inputs[0]); L_.new(mth('DIVIDE', sp_.outputs['Y'], dv), cb.inputs[1])
+        cb.inputs[2].default_value = float(spec.get('cloudSeed', 3)) * 7.3
+        nz_ = N_.new('ShaderNodeTexNoise'); nz_.inputs['Scale'].default_value = 0.85; nz_.inputs['Detail'].default_value = 7; nz_.inputs['Roughness'].default_value = 0.56; nz_.inputs['Distortion'].default_value = 0.25; L_.new(cb.outputs[0], nz_.inputs['Vector'])
+        amount = float(spec.get('clouds', 0.45)); mr_ = N_.new('ShaderNodeMapRange'); mr_.interpolation_type = 'SMOOTHSTEP'; mr_.inputs[1].default_value = 0.62 - 0.3 * amount; mr_.inputs[2].default_value = 0.76 - 0.3 * amount; L_.new(nz_.outputs['Fac'], mr_.inputs[0])
+        cov = mth('MULTIPLY', mr_.outputs[0], mth('MULTIPLY', mth('MINIMUM', mth('MULTIPLY', zz, 9.0), 1.0), 0.88))
+        shade = N_.new('ShaderNodeMapRange'); shade.inputs[1].default_value = 0.55; shade.inputs[2].default_value = 0.85; shade.inputs[3].default_value = 1.0; shade.inputs[4].default_value = 0.72; L_.new(nz_.outputs['Fac'], shade.inputs[0])
+        # low sky fades into the haze colour of the land, so ground and sky meet without a line
+        hz_ = N_.new('ShaderNodeMapRange'); hz_.interpolation_type = 'SMOOTHSTEP'; hz_.inputs[1].default_value = -0.005; hz_.inputs[2].default_value = 0.16; hz_.inputs[3].default_value = 1.0; hz_.inputs[4].default_value = 0.0; L_.new(sp_.outputs['Z'], hz_.inputs[0])
+        def mixs(k_, a_, b_): m_ = N_.new('ShaderNodeMixShader'); L_.new(k_, m_.inputs[0]); L_.new(a_, m_.inputs[1]); L_.new(b_, m_.inputs[2]); return m_.outputs[0]
+        bg.inputs[1].default_value = spec.get('skyStrength', 0.35) * 0.5; ce = N_.new('ShaderNodeBackground'); ce.inputs[0].default_value = (1, 1, 1, 1); L_.new(shade.outputs[0], ce.inputs[1]); he = N_.new('ShaderNodeBackground'); he.inputs[0].default_value = lin((spec.get('haze') or {}).get('color', '#b9cde0'))
+        seen = mixs(cov, mixs(hz_.outputs[0], bg.outputs[0], he.outputs[0]), ce.outputs[0]); light = bg.outputs[0]
+        if os.path.exists(SKY_EXR):
+            env = N_.new('ShaderNodeTexEnvironment'); env.image = bpy.data.images.load(SKY_EXR); mp_ = N_.new('ShaderNodeMapping'); L_.new(tc_.outputs['Generated'], mp_.inputs[0]); L_.new(mp_.outputs[0], env.inputs[0])
+            u_ = 0.594   # where the sun is in the picture, 0 = left edge
+            mp_.inputs['Rotation'].default_value[2] = -(math.pi / 2 - SUN_AZ) + (math.pi - 2 * math.pi * u_)
+            cl = N_.new('ShaderNodeMix'); cl.data_type = 'RGBA'; cl.blend_type = 'DARKEN'; cl.inputs['Factor'].default_value = 1.0; L_.new(env.outputs[0], cl.inputs[6]); cl.inputs[7].default_value = (3, 3, 3, 1)   # the lamp is the sun; no second hard sun
+            hb = N_.new('ShaderNodeBackground'); L_.new(cl.outputs[2], hb.inputs[0]); hb.inputs[1].default_value = spec.get('skyLight', 1.7); light = hb.outputs[0]
+        lp = N_.new('ShaderNodeLightPath'); out_ = next(n for n in N_ if n.type == 'OUTPUT_WORLD'); L_.new(mixs(lp.outputs['Is Camera Ray'], light, seen), out_.inputs[0])
 else:
     skyc = spec.get('sky') or ['#5d9bd6', '#e6f1fa']
     tc, sep, ramp = nt.nodes.new('ShaderNodeTexCoord'), nt.nodes.new('ShaderNodeSeparateXYZ'), nt.nodes.new('ShaderNodeValToRGB')
@@ -253,19 +295,39 @@ def add_haze(m, out_socket):
     if HZ is None: return out_socket
     t = m.node_tree; cam = t.nodes.new('ShaderNodeCameraData'); mr = t.nodes.new('ShaderNodeMapRange')
     mr.inputs[1].default_value = 1e9; mr.inputs[2].default_value = 2e9
-    mr.inputs[3].default_value = 0; mr.inputs[4].default_value = 0.0; HAZE_NODES.append(mr)
+    mr.inputs[3].default_value = 0; mr.inputs[4].default_value = 1.0   # then 1 - exp(-3.4 x): like real air, most of it in the first kilometres
+    ex = t.nodes.new('ShaderNodeMath'); ex.operation = 'POWER'; ex.inputs[0].default_value = math.exp(-3.4); t.links.new(mr.outputs[0], ex.inputs[1])
+    amt = t.nodes.new('ShaderNodeMath'); amt.operation = 'MULTIPLY_ADD'; amt.inputs[1].default_value = -0.0; amt.inputs[2].default_value = 0.0; t.links.new(ex.outputs[0], amt.inputs[0]); HAZE_NODES.append((mr, amt))
     t.links.new(cam.outputs['View Distance'], mr.inputs[0])
     em = t.nodes.new('ShaderNodeEmission'); em.inputs[0].default_value = lin(HZ.get('color', '#b9cde0')); em.inputs[1].default_value = HZ.get('brightness', 1.0)
-    mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(mr.outputs[0], mx.inputs[0]); t.links.new(out_socket, mx.inputs[1]); t.links.new(em.outputs[0], mx.inputs[2])
+    mx = t.nodes.new('ShaderNodeMixShader'); t.links.new(amt.outputs[0], mx.inputs[0]); t.links.new(out_socket, mx.inputs[1]); t.links.new(em.outputs[0], mx.inputs[2])
     return mx.outputs[0]
 
 # ------------------------------------------------------------------ B1: real place terrain
 GROUND = []            # objects the characters/props snap to
 WATER_LEVEL = spec.get('waterLevel', 0.0)
-place_info = None; surround_info = None
+place_info = None; surround_info = None; horizon_info = None
 CACHE = a.cache or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/media/blender/place')
+def _osm_water(o, bbox):
+    """water areas of the map data (when the place has any) as functions of the Web Mercator position 0..1"""
+    path = _osm_file(o); out = []
+    if not path: return out
+    for ft in json.load(open(path)).get('features', []):
+        g = ft.get('geometry') or {}
+        if (ft.get('properties') or {}).get('kind') != 'water' or g.get('type') != 'Polygon' or len(g['coordinates'][0]) < 4: continue
+        rings = [[(merc(*p[:2])[0] / CIRC + 0.5, 0.5 - merc(*p[:2])[1] / CIRC) for p in r] for r in g['coordinates']]
+        def f_(gx, gy, rings=rings):
+            u0, u1 = min(p[0] for p in rings[0]), max(p[0] for p in rings[0]); v0, v1 = min(p[1] for p in rings[0]), max(p[1] for p in rings[0]); m_ = np.zeros(gx.shape, np.float32)
+            c_ = np.nonzero((gx[0] >= u0) & (gx[0] <= u1))[0]; r_ = np.nonzero((gy[:, 0] >= v0) & (gy[:, 0] <= v1))[0]
+            if len(c_) and len(r_):
+                sl = (slice(r_[0], r_[-1] + 1), slice(c_[0], c_[-1] + 1)); a_ = _in_poly(gx[sl], gy[sl], rings[0])
+                for h_ in rings[1:]: a_ &= ~_in_poly(gx[sl], gy[sl], h_)
+                m_[sl] = a_
+            return m_
+        out.append(f_)
+    return out
 def build_place(o, name='place', lower=0.0, segs=None):
-    global place_info, surround_info
+    global place_info, surround_info, horizon_info
     bbox, zd, zs, src = o['bbox'], o['demZoom'], o['drapeZoom'], o.get('drapeSource', 'eox')
     key = hashlib.sha1(json.dumps([bbox, zd, zs, src, o.get('landMin', 0.4), 'v5', o.get('bathymetry', False)]).encode()).hexdigest()[:12]
     cdir = os.path.join(CACHE, key); os.makedirs(cdir, exist_ok=True)
@@ -284,6 +346,10 @@ def build_place(o, name='place', lower=0.0, segs=None):
             acc[use] = (bc / np.maximum(bw, 1e-3)[..., None])[use]; done[use] = 1
         acc[done < 0.5] = (0.05, 0.13, 0.2); dr = dr.copy(); dr[..., :3] = np.where(ok[..., None] > 0.5, dr[..., :3], acc)
     rgb = dr[..., :3]
+    if src == 'base':   # wide map colours -> the tone of the pictures next to it
+        near_ = (surround_info or place_info or {}).get('mean'); sb_ = (surround_info or place_info)['bbox']; q0 = merc_to_px(*merc(sb_[0], sb_[3]), zs, stx, sty); q1 = merc_to_px(*merc(sb_[2], sb_[1]), zs, stx, sty)
+        cut = rgb[max(0, int(q0[1])):int(q1[1]) + 1, max(0, int(q0[0])):int(q1[0]) + 1].reshape(-1, 3)
+        if near_ is not None and len(cut): rgb = np.clip(rgb * np.clip(near_ / np.maximum(cut.mean(0), 0.02), 0.45, 2.2), 0, 1)
     # crop the drape to the bbox (keeps the texture small)
     mxw, myn = merc(bbox[0], bbox[3]); mxe, mys = merc(bbox[2], bbox[1])
     cx0, cy0 = merc_to_px(mxw, myn, zs, stx, sty); cx1, cy1 = merc_to_px(mxe, mys, zs, stx, sty)
@@ -299,11 +365,20 @@ def build_place(o, name='place', lower=0.0, segs=None):
     hx, hy = merc_to_px(gx_m, gy_m, zd, dtx, dty); hd = bilinear(hgt.astype(np.float32), hx, hy)
     water = np.maximum(wmask, (hd < -2).astype(np.float32) * (1 - np.clip(box_blur(1 - ww, 2) * 3, 0, 1)))  # deep DEM sea where the picture is ambiguous
     if src == 'dem': water = (hd <= 0.5).astype(np.float32)
+    if src == 'base': water = ((hd <= 0.5) & (rgb[..., 2] > rgb[..., 0] + 0.02)).astype(np.float32)
     # only water connected to the open sea gets the sea grade (same rule as the 2D map); inland ponds keep the photo
-    if src != 'dem':   # never grade grey/dark urban pixels as sea: the pixel itself must be clearly blue (same guard as the 2D map)
+    if src not in ('dem', 'base'):   # never grade grey/dark urban pixels as sea: the pixel itself must be clearly blue (same guard as the 2D map)
         water = water * np.clip((rgb[..., 2] - rgb[..., 0] - 0.05) / 0.05, 0, 1)
     water = water * sea_mask(water, o.get('sea', {}).get('edgeMinFrac', 0.003), o.get('sea', {}).get('bigFrac', 0.03))
     water = box_blur(water.astype(np.float32), 1)
+    # rivers and lakes at their own height: dark, not green, and really flat in the heights
+    inland = np.zeros(water.shape, np.float32)
+    if src not in ('dem', 'base'):
+        r2 = max(2, int(round(45 / (CIRC / (256 * 2 ** zs) * math.cos(math.radians((bbox[1] + bbox[3]) / 2)))))); h_ = hd.astype(np.float64); h_ -= h_.mean(); sd = np.sqrt(np.maximum(0, box_blur(h_ * h_, r2) - box_blur(h_, r2) ** 2)); lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+        raw = ((lum < 0.24) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.03) & (sd < 1.2) & (water < 0.3)).astype(np.float32)
+        core = box_blur(raw, max(2, r2)) > 0.72; raw = ((lum < 0.26) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.035) & (sd < 6) & (water < 0.3)).astype(np.float32); inland = box_blur(np.minimum(raw, (box_blur(core.astype(np.float32), max(2, r2 * 2)) > 0.02)).astype(np.float32), 1)
+        for f_ in _osm_water(o, bbox): inland = np.maximum(inland, f_((jj + cx0 + 0.5 + stx * 256) / (256 * 2 ** zs), (ii + cy0 + 0.5 + sty * 256) / (256 * 2 ** zs)))
+        if inland.max() > 0.5: log(f'{name}: rivers and lakes on {(inland > .5).mean() * 100:.1f}% of the picture')
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
     # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
     # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
@@ -343,7 +418,12 @@ def build_place(o, name='place', lower=0.0, segs=None):
             q = q[~((ci >= i0) & (ci < i1) & (cj >= j0) & (cj < j1))]
             NEAR['grid'] = {'xs': xs, 'ys': ys, 'Z': Z.copy(), 'i0': i0, 'i1': i1, 'j0': j0, 'j1': j1}
             NEAR['ctx'] = {'hgt': hgt, 'dtx': dtx, 'dty': dty, 'zd': zd, 'zs': zs, 'stx': stx, 'sty': sty, 'cx0': cx0, 'cy0': cy0, 'Dw': Dw, 'Dh': Dh,
-                           'rgb': rgb.astype(np.float32), 'water': water, 'exag': o.get('exaggerate', 1.0), 'lower': lower, 'drape_im': drape_im}
+                           'rgb': rgb.astype(np.float32), 'inland': inland, 'water': water, 'exag': o.get('exaggerate', 1.0), 'lower': lower, 'drape_im': drape_im}
+    if name == 'horizon':   # hole where the closer ground is; the outer edge runs on far beyond the haze, so there is never an open rim
+        sp = surround_info or place_info
+        ci = np.tile(np.arange(nx), ny); cj = np.repeat(np.arange(ny), nx); mx_, my_ = 0.02 * (sp['x1'] - sp['x0']), 0.02 * (sp['y1'] - sp['y0'])
+        q = q[~((xs[ci] > sp['x0'] + mx_) & (xs[ci + 1] < sp['x1'] - mx_) & (ys[cj] > sp['y0'] + my_) & (ys[cj + 1] < sp['y1'] - my_))]
+        gi_ = np.arange(len(verts)); r_, c_ = gi_ // (nx + 1), gi_ % (nx + 1); rim = (r_ == 0) | (r_ == ny) | (c_ == 0) | (c_ == nx); verts[rim, :2] *= 6
     me = bpy.data.meshes.new(name); me.vertices.add(len(verts)); me.vertices.foreach_set('co', verts.astype(np.float32).ravel())
     me.loops.add(len(q) * 4); me.polygons.add(len(q))
     me.loops.foreach_set('vertex_index', q.astype(np.int32).ravel())
@@ -356,7 +436,7 @@ def build_place(o, name='place', lower=0.0, segs=None):
     # material: satellite drape (+ a little emission so the colours stay close to the 2D map) + micro bump
     m = bpy.data.materials.new(name + '_m'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     tex = t.nodes.new('ShaderNodeTexImage'); tex.image = drape_im; tex.interpolation = o.get('interp', 'Linear'); tex.extension = 'EXTEND'
-    hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 0.8); hsv.inputs['Value'].default_value = o.get('value', 1.06)   # calibrated so the top-down frame matches the 2D map's colours
+    hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = o.get('sat', 0.8); hsv.inputs['Value'].default_value = o.get('value', 1.45 if src == 's2' else 1.06)   # calibrated so the top-down frame matches the 2D map's colours
     t.links.new(tex.outputs[0], hsv.inputs['Color'])
     # close-range detail: metre-scale colour variation so the low-res drape is not a flat colour when the camera is on the
     # ground (it averages out from above, so the top-down hand-off frame is unchanged)
@@ -373,8 +453,14 @@ def build_place(o, name='place', lower=0.0, segs=None):
         t.links.new(mxn.outputs[0], rmp.inputs[0])
         mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
         t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
+    rough_out = None
+    if inland.max() > 0.5:   # rivers and lakes shine and take a water colour
+        it = t.nodes.new('ShaderNodeTexImage'); it.image = np_image(name + '_inland', np.repeat(inland[..., None], 3, 2), 'Non-Color'); it.extension = 'EXTEND'
+        wm_ = t.nodes.new('ShaderNodeMix'); wm_.data_type = 'RGBA'; km = t.nodes.new('ShaderNodeMath'); km.operation = 'MULTIPLY'; km.inputs[1].default_value = 0.7; t.links.new(it.outputs[0], km.inputs[0])
+        t.links.new(km.outputs[0], wm_.inputs['Factor']); t.links.new(col_out, wm_.inputs[6]); wm_.inputs[7].default_value = lin('#23465a'); col_out = wm_.outputs[2]
+        rr_ = t.nodes.new('ShaderNodeMapRange'); rr_.inputs[3].default_value = 0.92; rr_.inputs[4].default_value = 0.14; t.links.new(it.outputs[0], rr_.inputs[0]); t.links.new(rr_.outputs[0], b.inputs['Roughness']); rough_out = rr_.outputs[0]
     t.links.new(col_out, b.inputs['Base Color'])
-    b.inputs['Roughness'].default_value = 0.92
+    if rough_out is None: b.inputs['Roughness'].default_value = 0.92
     nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = o.get('bumpScale', 900.0); nz.inputs['Detail'].default_value = 2
     bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('bump', 0.25); bump.inputs['Distance'].default_value = 0.5
     t.links.new(nz.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
@@ -385,9 +471,10 @@ def build_place(o, name='place', lower=0.0, segs=None):
     t.links.new(add_haze(m, mix.outputs[0]), t.nodes['Material Output'].inputs[0])
     ob.data.materials.append(m)
     GROUND.append(ob)
-    info = {'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob}
+    lnd = water < 0.5; info = {'mean': rgb[lnd].mean(0) if lnd.any() else None, 'bbox': bbox, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'wmap': wmap_im, 'obj': ob}
     if place_info is None: place_info = info
     elif name == 'surround': surround_info = info
+    elif name == 'horizon': horizon_info = info
     log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
     return ob
 
@@ -425,12 +512,15 @@ def build_water(o):
             def plus_out(sock):
                 m_ = t.nodes.new('ShaderNodeMath'); m_.operation = 'ADD'; m_.use_clamp = True; t.links.new(sock, m_.inputs[0]); t.links.new(iv.outputs[0], m_.inputs[1]); return m_.outputs[0]
             return plus_out(sp.outputs['Red']), plus_out(sp.outputs['Green']), sp.outputs['Blue'], wt.outputs['Alpha']
+        chain = [i_ for i_ in (place_info, surround_info, horizon_info) if i_]
         cR, cG, cB, ain = wsample(place_info)
-        if surround_info:   # outside the inner place use the surround's water map (same sea grade), not flat deep navy
-            sR, sG, sB, _ = wsample(surround_info)
-            def lerp(a_out, b_in):
-                m_ = t.nodes.new('ShaderNodeMix'); m_.data_type = 'FLOAT'; t.links.new(ain, m_.inputs['Factor']); t.links.new(a_out, m_.inputs['A']); t.links.new(b_in, m_.inputs['B']); return m_.outputs['Result']
-            cR, cG, cB = lerp(sR, cR), lerp(sG, cG), lerp(sB, cB)
+        def lerp(k_, a_out, b_in):
+            m_ = t.nodes.new('ShaderNodeMix'); m_.data_type = 'FLOAT'; t.links.new(k_, m_.inputs['Factor']); t.links.new(a_out, m_.inputs['A']); t.links.new(b_in, m_.inputs['B']); return m_.outputs['Result']
+        if len(chain) > 1:   # outside the inner place: the water map of the next ring (same sea grade), out to the horizon
+            R_, G_, B_, _k = wsample(chain[-1])
+            for i_ in reversed(chain[1:-1]):
+                r2, g2, b2, k2 = wsample(i_); R_, G_, B_ = lerp(k2, R_, r2), lerp(k2, G_, g2), lerp(k2, B_, b2)
+            cR, cG, cB = lerp(ain, R_, cR), lerp(ain, G_, cG), lerp(ain, B_, cB)
         t.links.new(cG, ramp.inputs[0])
         # foam: near shore, broken up by noise
         fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
@@ -652,7 +742,7 @@ def _near_material(drape_im):
     col = mixc(steep.outputs[0], col, wall)
     # far: the satellite drape (same colour calibration as the place) ; near: PBR ground
     tex = N.new('ShaderNodeTexImage'); tex.image = drape_im; tex.extension = 'EXTEND'; uvm = N.new('ShaderNodeUVMap'); uvm.uv_map = 'uv'; L.new(uvm.outputs[0], tex.inputs[0])
-    hsv = N.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = 0.8; hsv.inputs['Value'].default_value = 1.06; L.new(tex.outputs[0], hsv.inputs['Color'])
+    hsv = N.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = 0.8; hsv.inputs['Value'].default_value = 1.45 if places[0].get('drapeSource') == 's2' else 1.06; L.new(tex.outputs[0], hsv.inputs['Color'])
     fade = N.new('ShaderNodeValue'); fade.outputs[0].default_value = 1.0; NEAR_FADE.append(fade.outputs[0])
     fin = mixc(fade.outputs[0], hsv.outputs[0], col)
     L.new(fin, b.inputs['Base Color'])
@@ -680,6 +770,95 @@ def _cyl(r, h, z, col, rough=0.6, metal=0.0):
     bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=(0, 0, z), vertices=12); bpy.context.active_object.data.materials.append(mat(col, rough, metal))
 def _box(sx, sy, sz, x, y, z, col, rough=0.7):
     bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z)); ob = bpy.context.active_object; ob.scale = (sx, sy, sz); bpy.ops.object.transform_apply(scale=True); ob.data.materials.append(mat(col, rough))
+
+# ------------------------------------------------------------------ B12: trees, bushes and grass (made here, so they are free to use; every plant is an instance)
+_VEG = {}
+def _leaf_mat(name, c0, c1, faded=False):
+    m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; N = t.nodes; L = t.links; b = N['Principled BSDF']
+    g = N.new('ShaderNodeNewGeometry'); oi = N.new('ShaderNodeObjectInfo'); mx = N.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.inputs[6].default_value = lin(c0); mx.inputs[7].default_value = lin(c1); L.new(g.outputs['Random Per Island'], mx.inputs['Factor'])
+    hs = N.new('ShaderNodeHueSaturation'); mr = N.new('ShaderNodeMapRange'); mr.inputs[3].default_value = 0.475; mr.inputs[4].default_value = 0.515; L.new(oi.outputs['Random'], mr.inputs[0]); L.new(mr.outputs[0], hs.inputs['Hue'])
+    mv = N.new('ShaderNodeMapRange'); mv.inputs[3].default_value = 0.8; mv.inputs[4].default_value = 1.2; L.new(oi.outputs['Random'], mv.inputs[0]); L.new(mv.outputs[0], hs.inputs['Value']); L.new(mx.outputs[2], hs.inputs['Color'])
+    L.new(hs.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.62
+    tr = N.new('ShaderNodeBsdfTranslucent'); L.new(hs.outputs[0], tr.inputs[0]); ms = N.new('ShaderNodeMixShader'); ms.inputs[0].default_value = 0.35; L.new(b.outputs[0], ms.inputs[1]); L.new(tr.outputs[0], ms.inputs[2])
+    out = add_haze(m, ms.outputs[0])
+    if faded:   # the wide woods are not there in a straight-down view: that one has to look like the satellite map
+        tp = N.new('ShaderNodeBsdfTransparent'); mf = N.new('ShaderNodeMixShader'); PITCH_ONLY.append((mf.inputs[0], 0.0, 1.0)); L.new(tp.outputs[0], mf.inputs[1]); L.new(out, mf.inputs[2]); out = mf.outputs[0]
+    L.new(out, N['Material Output'].inputs[0]); return m
+def _tube(P0, P1, r0, r1, n=6):
+    d = P1 - P0; d = d / max(1e-6, np.linalg.norm(d)); u = np.cross(d, [0, 0, 1.0]) if abs(d[2]) < 0.95 else np.cross(d, [1.0, 0, 0]); u /= np.linalg.norm(u); v = np.cross(d, u)
+    an = np.arange(n) * 2 * np.pi / n; ring = np.cos(an)[:, None] * u + np.sin(an)[:, None] * v
+    return np.concatenate([P0 + ring * r0, P1 + ring * r1]), [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+def foliage_proto(name, kind, seed, cfg=None, far=False):
+    """one plant mesh: kind broad | conifer | palm | bush | grass; far = fewer, larger leaves for the distance"""
+    key = (kind, seed, far)
+    if key in _VEG: return _VEG[key]
+    r = np.random.default_rng(seed); V, F, M = [], [], []; nv = 0
+    def tube(a_, b_, r0, r1, n=6):
+        nonlocal nv
+        v_, f_ = _tube(np.array(a_, float), np.array(b_, float), r0, r1, n); V.append(v_); F.extend([tuple(i + nv for i in q_) for q_ in f_]); M.extend([0] * len(f_)); nv += len(v_)
+    def leaves(C, size, up=0.35):
+        """small bent leaf cards around the points C"""
+        nonlocal nv
+        n = len(C); d = r.normal(size=(n, 3)); d[:, 2] = np.abs(d[:, 2]) * up; d /= np.linalg.norm(d, axis=1, keepdims=True); s = r.normal(size=(n, 3)); s -= (s * d).sum(1, keepdims=True) * d; s /= np.linalg.norm(s, axis=1, keepdims=True)
+        L_ = size * r.uniform(0.7, 1.3, (n, 1)); a_, b_, c_, e_ = C, C + d * L_ * 0.5 + s * L_ * 0.32, C + d * L_, C + d * L_ * 0.5 - s * L_ * 0.32
+        V.append(np.stack([a_, b_, c_, e_], 1).reshape(-1, 3)); F.extend([(nv + 4 * i, nv + 4 * i + 1, nv + 4 * i + 2, nv + 4 * i + 3) for i in range(n)]); M.extend([1] * n); nv += 4 * n
+    if kind == 'broad':
+        H = r.uniform(7.5, 10.5); tips = []
+        def grow(p, d, l, rad, lev):
+            q_ = p; parts = 2 if lev else 3
+            for k in range(parts):
+                d2 = d + r.normal(0, 0.10, 3); d2 /= np.linalg.norm(d2); e = q_ + d2 * l / parts; r1 = rad * (1 - 0.35 * (k + 1) / parts); tube(q_, e, rad * (1 - 0.35 * k / parts), r1, 7 if lev == 0 else 4); q_ = e; d = d2
+                if lev and lev >= 2: tips.append((q_, l))
+            if lev >= (2 if far else 3): tips.append((q_, l)); return
+            for k in range(int(r.integers(3, 5)) + (lev == 0) * 2):
+                az = r.uniform(0, 6.283); el = r.uniform(0.35, 0.95); u_ = np.array([math.cos(az) * math.sin(el), math.sin(az) * math.sin(el), math.cos(el)]); d3 = 0.45 * d + u_; d3 /= np.linalg.norm(d3); grow(q_, d3, l * r.uniform(0.62, 0.8), rad * 0.52, lev + 1)
+        grow(np.zeros(3), np.array([0, 0, 1.0]), H * 0.3, 0.02 * H, 0)
+        T_ = np.array([t_[0] for t_ in tips]); want = 2200 if far else 15000; C = T_[r.integers(0, len(T_), want)] + r.normal(0, 0.42 if not far else 0.6, (want, 3)); leaves(C, 0.62 if far else 0.3)
+    elif kind == 'conifer':
+        H = r.uniform(9, 14); tube((0, 0, 0), (0, 0, H), 0.018 * H, 0.03, 7); C = []
+        for k in range(int(H * (2.2 if far else 3.6))):
+            z = H * (0.12 + 0.86 * (k / (H * (2.2 if far else 3.6)))); R = (H - z) * 0.26 + 0.15; m_ = 7
+            for i in range(m_):
+                az = r.uniform(0, 6.283); e = np.array([math.cos(az) * R, math.sin(az) * R, z - 0.28 * R]); s0 = np.array([0, 0, z]); (None if far else tube(s0, e, 0.025, 0.008, 3)); n_ = 7 if far else 26; u_ = r.uniform(0.15, 1, (n_, 1)); C.append(s0 + (e - s0) * u_ + r.normal(0, 0.09 + 0.04 * R, (n_, 3)))
+        leaves(np.concatenate(C), 0.5 if far else 0.26, up=0.2)
+    elif kind == 'palm':
+        H = r.uniform(7, 11); p = np.zeros(3); lean = r.normal(0, 0.05, 2)
+        for k in range(8): e = p + np.array([lean[0] * (1 + k * 0.4), lean[1] * (1 + k * 0.4), 1]) * H / 8; tube(p, e, 0.17 - 0.006 * k, 0.165 - 0.006 * k, 7); p = e
+        for k in range(18):   # fronds: a bent rib with narrow leaflets on both sides
+            az = k * 2.4 + r.uniform(-0.2, 0.2); up_ = r.uniform(0.1, 0.9); L_ = r.uniform(2.2, 3.2); pts = [p + np.array([math.cos(az) * L_ * u_, math.sin(az) * L_ * u_, L_ * (up_ * u_ - 1.05 * u_ * u_)]) for u_ in np.linspace(0, 1, 9)]; side = np.array([-math.sin(az), math.cos(az), 0])
+            for i in range(1, 9):
+                for sg in (-1, 1):
+                    for f_ in ((0.5,) if far else (0.2, 0.7)):
+                        q_ = pts[i - 1] + (pts[i] - pts[i - 1]) * f_; w_ = 0.75 * math.sin(math.pi * (0.12 + 0.85 * i / 9)); tip = q_ + side * sg * w_ + np.array([0, 0, -0.35 * w_]) + (pts[i] - pts[i - 1]) * 0.9; h_ = (pts[i] - pts[i - 1]) * (0.5 if far else 0.2); V.append(np.array([q_, q_ + h_, tip])); F.append((nv, nv + 1, nv + 2)); M.append(1); nv += 3
+    elif kind == 'bush':
+        C = r.normal(size=(1500, 3)); C /= np.linalg.norm(C, axis=1, keepdims=True); C *= r.uniform(0.35, 1, (1500, 1)) ** 0.5 * np.array([0.8, 0.8, 0.55]); C[:, 2] = np.abs(C[:, 2]) + 0.03; leaves(C, 0.13, up=0.8)
+    else:   # grass: one tuft, about a metre wide
+        n = 150; B = np.concatenate([r.normal(0, 0.3, (n, 2)), np.zeros((n, 1))], 1); h_ = r.uniform(0.07, 0.24, n); az = r.uniform(0, 6.283, n); ln = r.uniform(0.02, 0.13, n); w_ = 0.006; s_ = np.stack([-np.sin(az), np.cos(az), 0 * az], 1) * w_; tip = B + np.stack([np.cos(az) * ln, np.sin(az) * ln, h_], 1)
+        V.append(np.stack([B - s_, B + s_, tip], 1).reshape(-1, 3)); F.extend([(3 * i, 3 * i + 1, 3 * i + 2) for i in range(n)]); M.extend([1] * n)
+    me = bpy.data.meshes.new(name); me.from_pydata(np.concatenate(V).tolist(), [], F); me.polygons.foreach_set('material_index', np.array(M, np.int32)); me.update()
+    col = {'broad': ('#4a7029', '#83a045'), 'conifer': ('#2c5230', '#4d7540'), 'palm': ('#3c5a26', '#6b8238'), 'bush': ('#4a6f2b', '#83a04a'), 'grass': ('#4a6527', '#84994a')}[kind]
+    k2 = ('mat', kind, far)
+    if k2 not in _VEG: _VEG[k2] = _leaf_mat('leaf_' + kind + ('_far' if far else ''), *col, faded=far)
+    if ('bark', far) not in _VEG: _VEG[('bark', far)] = _leaf_mat('bark_far', '#4a3b2c', '#5a4938', faded=True) if far else mat('#54432f', 0.95)
+    me.materials.append(_VEG[('bark', far)]); me.materials.append(_VEG[k2]); ob = bpy.data.objects.new(name, me); _VEG[key] = ob; return ob
+def plant_kinds(cfg):
+    k = cfg.get('treeKind')
+    if k: return k if isinstance(k, list) else [k]
+    lat = abs(xy2ll(0, 0)[1]); return ['conifer', 'conifer', 'broad'] if lat > 57 else ['broad', 'palm', 'broad'] if lat < 24 else ['broad', 'broad', 'broad', 'conifer']
+def tree_protos(cfg, far=False): return [foliage_proto(f'p_{k}{i}' + ('_far' if far else ''), k, 11 + i, cfg, far) for i, k in enumerate(plant_kinds(cfg))]
+def build_woods():
+    """trees where the satellite picture shows woods and parks, around the action"""
+    c, cfg = NEAR['ctx'], NEAR['cfg']; most = int(cfg.get('woods', 5000))
+    if not most or cfg.get('props', True) is False: return
+    rnd = np.random.default_rng(cfg.get('seed', 7) + 1); R = float(cfg.get('woodsM', 1500)); cx, cy = (NEAR['x0'] + NEAR['x1']) / 2, (NEAR['y0'] + NEAR['y1']) / 2; g = NEAR['grid']
+    n = most * 7; rr = R * np.sqrt(rnd.uniform(0, 1, n)); an = rnd.uniform(0, 6.283, n); x, y = cx + rr * np.cos(an), cy + rr * np.sin(an)
+    ok = ~((x > NEAR['x0']) & (x < NEAR['x1']) & (y > NEAR['y0']) & (y < NEAR['y1'])) & (x > g['xs'][0]) & (x < g['xs'][-1]) & (y > g['ys'][0]) & (y < g['ys'][-1]); x, y = x[ok], y[ok]
+    ux, uy = merc_to_px(x / K0 + MX0, y / K0 + MY0, c['zs'], c['stx'], c['sty']); px = bilinear(c['rgb'], ux - c['cx0'], uy - c['cy0']); wv = bilinear(c['water'], ux - c['cx0'], uy - c['cy0'])
+    l_ = px @ np.array([0.299, 0.587, 0.114], np.float32); iw = bilinear(c['inland'], ux - c['cx0'], uy - c['cy0']); green = (px[:, 1] - np.maximum(px[:, 0], px[:, 2]) > 0.04) & (l_ < 0.36) & (wv < 0.2) & (iw < 0.2); keep = np.nonzero(green)[0][:most]
+    if not len(keep): return
+    protos = tree_protos(cfg, far=True); zs_ = bilinear(g['Z'].astype(np.float32), (x[keep] - g['xs'][0]) / (g['xs'][1] - g['xs'][0]), (y[keep] - g['ys'][0]) / (g['ys'][1] - g['ys'][0]))
+    for i, (x_, y_, z_) in enumerate(zip(x[keep], y[keep], zs_)): _linked(protos[i % len(protos)], 'wood', (float(x_), float(y_), float(z_) - 0.2), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.7, 1.3)))
+    log(f'woods: {len(keep)} trees where the picture is green')
 
 def build_near():
     N_ = NEAR; g = N_['grid']; c = N_['ctx']; cfg = N_['cfg']
@@ -770,28 +949,26 @@ def build_near():
     bench_p = _proto('p_bench', lambda: (_box(1.7, 0.42, 0.06, 0, 0, 0.46, '#7a5536', 0.8), _box(1.7, 0.06, 0.38, 0, 0.2, 0.72, '#7a5536', 0.8),
                                            _box(0.06, 0.4, 0.44, -0.75, 0, 0.22, '#2e3136', 0.4), _box(0.06, 0.4, 0.44, 0.75, 0, 0.22, '#2e3136', 0.4)))
     boll_p = _proto('p_bollard', lambda: _cyl(0.13, 0.6, 0.3, '#2b2b2e', 0.5, 0.6))
-    def tree_build():
-        _cyl(0.18, 3.2, 1.6, '#5a4130', 0.9)
-        for i, (r2, z2) in enumerate(((2.2, 3.8), (1.8, 5.0), (1.2, 6.0))):
-            bpy.ops.mesh.primitive_ico_sphere_add(radius=r2, subdivisions=2, location=(0.2 * i, -0.15 * i, z2)); s2 = bpy.context.active_object; s2.scale = (1, 1, 0.8)
-            bpy.ops.object.transform_apply(scale=True); s2.data.materials.append(mat(['#2f5a26', '#3b6a2c', '#4a7a34'][i], 0.85))
-    tree_p = _proto('p_tree', tree_build)
-    def bush_build():
-        bpy.ops.mesh.primitive_ico_sphere_add(radius=0.7, subdivisions=2, location=(0, 0, 0.35)); s2 = bpy.context.active_object; s2.scale = (1, 1, 0.6)
-        bpy.ops.object.transform_apply(scale=True); s2.data.materials.append(mat('#35562a', 0.9))
-    bush_p = _proto('p_bush', bush_build)
+    trees_p = tree_protos(cfg); bush_p = foliage_proto('p_bush', 'bush', 5, cfg)
     land = ~water
     lamps = pick(land & inner & (dwat > 3.0) & (dwat < 4.2) & ~onpath, cfg.get('lampSpacingM', 18), 40)
     benches = pick(land & inner & (dwat > 2.4) & (dwat < 3.2) & ~onpath, cfg.get('benchSpacingM', 28), 20, lamps)
     bolls = pick(land & inner & (dwat > 0.5) & (dwat < 0.9), cfg.get('bollardSpacingM', 7), 120)
     grassy = W4[..., 0] > 0.55
-    trees = pick(land & inner & grassy & (dwat > 14) & ~onpath, cfg.get('treeSpacingM', 13), cfg.get('trees', 40), lamps + benches)
+    trees = pick(land & inner & grassy & (dwat > 14) & ~onpath, cfg.get('treeSpacingM', 10), cfg.get('trees', 70), lamps + benches)
     bushes = pick(land & inner & grassy & (dwat > 8) & ~onpath, 4.5, cfg.get('bushes', 220), trees)
     for x_, y_, a_ in lamps: _linked(lamp_p, 'lamp', (x_, y_, zat(x_, y_)), a_ + math.pi)
     for x_, y_, a_ in benches: _linked(bench_p, 'bench', (x_, y_, zat(x_, y_)), a_ + math.pi / 2)
     for x_, y_, a_ in bolls: _linked(boll_p, 'bollard', (x_, y_, zat(x_, y_)))
-    for x_, y_, a_ in trees: _linked(tree_p, 'tree', (x_, y_, zat(x_, y_) - 0.1), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.8, 1.25)))
+    for i_, (x_, y_, a_) in enumerate(trees): _linked(trees_p[i_ % len(trees_p)], 'tree', (x_, y_, zat(x_, y_) - 0.1), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.75, 1.25)))
     for x_, y_, a_ in bushes: _linked(bush_p, 'bush', (x_, y_, zat(x_, y_) - 0.05), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.6, 1.4)))
+    # grass blades around the middle of the action (further away the ground colour is enough)
+    gn = int(cfg.get('grass', 12000)); cx_, cy_ = (NEAR['x0'] + NEAR['x1']) / 2, (NEAR['y0'] + NEAR['y1']) / 2; gm = np.argwhere(grassy & land & ~onpath & ((X - cx_) ** 2 + (Y - cy_) ** 2 < cfg.get('grassM', 55.0) ** 2))
+    if gn and len(gm):
+        gp = [foliage_proto(f'p_grass{i_}', 'grass', 40 + i_, cfg) for i_ in range(3)]
+        w_ = 1 / (4 + np.hypot(X[gm[:, 0], gm[:, 1]] - cx_, Y[gm[:, 0], gm[:, 1]] - cy_)); w_ /= w_.sum()
+        for i_, (yy, xx) in enumerate(gm[rnd.choice(len(gm), min(gn, 4 * len(gm)), p=w_)]):
+            x_, y_ = X[yy, xx] + rnd.uniform(-.4, .4), Y[yy, xx] + rnd.uniform(-.4, .4); _linked(gp[i_ % 3], 'grass', (x_, y_, zat(x_, y_) - 0.01), float(rnd.uniform(0, 6.28)), float(rnd.uniform(0.7, 1.4)))
     log(f'near props: {len(lamps)} lamps, {len(benches)} benches, {len(bolls)} bollards, {len(trees)} trees, {len(bushes)} bushes')
 
 # ------------------------------------------------------------------ ground height (raycast down on the terrain meshes)
@@ -1096,7 +1273,7 @@ for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()
         build_place(o)
-        if NEAR is not None and 'grid' in NEAR and 'X' not in NEAR: build_near()
+        if NEAR is not None and 'grid' in NEAR and 'X' not in NEAR: build_near(); build_woods()
         if o.get('surround', True):   # lower-res ring 3x the size so tilted views don't end at the bbox edge
             # bbox + zooms come from place.mjs (3x the place AND every map camera key's view, tiles downloaded)
             bb = o['bbox']; cw, ch = bb[2] - bb[0], bb[3] - bb[1]
@@ -1104,6 +1281,9 @@ for o in objs:
             o2 = dict(o, **ss_)
             try: GROUND.remove(build_place(o2, 'surround', lower=1.5, segs=160)); GROUND.append(bpy.data.objects['surround'])
             except Exception as e: log('surround skipped:', e)
+            if o.get('horizonSpec') and o is places[0]:
+                try: GROUND.remove(build_place(dict(o, **o['horizonSpec'], drapeSource='base', detail=0, bathymetry=False), 'horizon', lower=6.0, segs=220))
+                except Exception as e: log('horizon skipped:', e)
         build_osm(o, o)
     elif o.get('kind') == 'terrain': build_terrain(o)
 water_noise = None
@@ -1357,9 +1537,9 @@ for f in (FLIST or range(fa, fb + 1)):
         for s_ in NEAR_FADE: s_.default_value = 1.0 - smooth((hc - 150.0) / 150.0)
     if HAZE_NODES and f in CAM_STATE:
         d_, pd_ = CAM_STATE[f][:2]; k_ = min(1.0, max(0.0, (pd_ - 15) / 30)) if HZ.get('byPitch', True) else 1.0
-        for mr in HAZE_NODES:
-            mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 14000))
-            mr.inputs[4].default_value = HZ.get('strength', 0.55) * k_
+        for mr, amt in HAZE_NODES:
+            mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
+            st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
     sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)

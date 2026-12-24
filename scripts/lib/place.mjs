@@ -87,6 +87,13 @@ export function preparePlaces(spec, log = console.log, opts = {}) {
       // parents for missing-tile fallback (render3d fills a missing tile from the nearest cached ancestor)
       if (f1 || f2) { ensureTiles(tilesFor(sb, Math.max(1, sdz - 2)).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`)); if (src !== 'dem') ensureTiles(tilesFor(sb, Math.max(1, szz - 2)).map((t) => `${src}/${t.z}/${t.x}/${t.y}`)); }
       o.surroundSpec = { bbox: sb, demZoom: sdz, drapeZoom: szz };
+      // everything up to the horizon (about 90 km each way): real heights, colours of the ready-made world map; no extra pictures needed
+      if (o.horizon !== false) {
+        const cx = (sb[0] + sb[2]) / 2, cy = (sb[1] + sb[3]) / 2, dy = 0.8, dx = Math.min(8, dy / Math.max(0.1, Math.cos((cy * Math.PI) / 180)));
+        const hb = [Math.max(-179.9, Math.min(cx - dx, sb[0] - dx / 2)), Math.max(-84, Math.min(cy - dy, sb[1] - dy / 2)), Math.min(179.9, Math.max(cx + dx, sb[2] + dx / 2)), Math.min(84, Math.max(cy + dy, sb[3] + dy / 2))];
+        const lost = ensureTiles(tilesFor(hb, 8).map((t) => `terrarium/${t.z}/${t.x}/${t.y}`)).failed.length; if (lost) log(`place horizon: ${lost} height tile(s) missing, flat there`);
+        o.horizonSpec = { bbox: hb, demZoom: 8, drapeZoom: 8 };
+      }
     }
   }
   return spec;
