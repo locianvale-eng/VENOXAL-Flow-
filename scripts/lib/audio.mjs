@@ -137,8 +137,10 @@ export function musicUnderSpeech(entries, duration, speech, run, levels = undefi
   const quiet = []; let cur = 0; for (const s of [...speech, { start: duration, end: duration }]) { if (s.start - cur > 1.5) quiet.push([cur + 1.2, s.start]); cur = s.end; }
   const level = (stem, spans) => {
     if (!spans.length) return null;
-    const a = buildAudio(entries, duration, { loudnorm: false, levels, stem }), sel = spans.map(([x, y]) => `between(t,${x.toFixed(2)},${y.toFixed(2)})`).join('+');
-    const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};[aout]aselect='${sel}',asetpts=N/SR/TB,volumedetect[z]`, '-map', '[z]', '-f', 'null', '-']);
+    const a = buildAudio(entries, duration, { loudnorm: false, levels, stem }), n = spans.length;
+    // cut with atrim, not aselect: aselect keeps everything in the ffmpeg 8.0.1 of Ubuntu 26.04, and the music came out 10 dB too quiet
+    const cut = `[aout]asplit=${n}${spans.map((_, k) => `[c${k}]`).join('')};${spans.map(([x, y], k) => `[c${k}]atrim=${x.toFixed(2)}:${y.toFixed(2)},asetpts=PTS-STARTPTS[d${k}]`).join(';')};${spans.map((_, k) => `[d${k}]`).join('')}concat=n=${n}:v=0:a=1,volumedetect[z]`;
+    const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};${cut}`, '-map', '[z]', '-f', 'null', '-']);
     const v = Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(out)?.[1]); return Number.isFinite(v) ? v : -91;
   };
   const voice = level('voice', inSpeech), music = level('music', inSpeech), pause = level('music', quiet);
