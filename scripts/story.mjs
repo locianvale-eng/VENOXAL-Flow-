@@ -136,6 +136,15 @@ scenes.forEach((s, i) => {
   const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // A7: the in-app WebGL "3d" scene is a fast DRAFT (flat terrain/primitives). story "render3d":"blender" (or --blender3d) turns every "3d" scene into the same spec rendered by Blender.
+  // D2/D3: "section" = a Blender cut-away scene (scripts/blender/section.py). With no camera (or a first key {"map":"auto"}) it starts on the
+  // previous geo scene's LAST camera key, straight down, so the 2D map dissolves into the same view and the camera can dive under water.
+  if (v.type === 'section') {
+    const prev = scenes[i - 1]?.visual, pk = prev?.type === 'geo' ? [...(prev.spec?.camera ?? [])].sort((a, b) => a.t - b.t).at(-1) : null;
+    const spec = JSON.parse(JSON.stringify(v.spec ?? {}));
+    const auto = !spec.camera?.length || spec.camera[0].map === 'auto';
+    if (auto && pk && Array.isArray(pk.center)) { const k0 = { t: 0, map: { center: pk.center, zoom: pk.zoom ?? 16, pitch: pk.pitch ?? 0, bearing: pk.bearing ?? 0 } }; spec.camera = spec.camera?.length ? [k0, ...spec.camera.slice(1)] : [k0]; }
+    v = { ...v, type: 'blender', spec };
+  }
   if (v.type === '3d') {
     if (story.render3d === 'blender' || ARGS.includes('--blender3d')) v = { ...v, type: 'blender' };
     else console.warn(`WARN scene ${i + 1}: visual "3d" is the in-app draft renderer (no PBR, shadows or real water). For a final video use "type":"blender" (same spec), or set "render3d":"blender" in story.json / pass --blender3d.`);

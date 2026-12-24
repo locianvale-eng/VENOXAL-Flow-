@@ -1,0 +1,828 @@
+{
+ "title": "The island that was an iceberg",
+ "_about": "Part 5 demo: Qeqertaq Avannarleq (83°40'59\"N 30°41'52\"W). Needs: node scripts/imagery.mjs build qeq --bbox -31.1,83.6,-30.35,83.73 ; python scripts/dev/make-heli-glb.py (bpy) ; Blender python for the section scene. Facts: island coordinates and sizes are from the brief; the islet list is limited to the named ones.",
+ "aspect": "9:16",
+ "resolution": "1080p",
+ "fps": 30,
+ "brand": "venoxal-geo",
+ "loop": false,
+ "captions": {
+  "maxWords": 4
+ },
+ "scenes": [
+  {
+   "narration": "This is Greenland, the biggest island on Earth.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "water": false
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -42,
+        72
+       ],
+       "zoom": 3.3,
+       "pitch": 0
+      },
+      {
+       "t": 3.5,
+       "center": [
+        -36,
+        79
+       ],
+       "zoom": 4.6,
+       "pitch": 15,
+       "ease": "inOut"
+      }
+     ],
+     "countries": [
+      {
+       "name": "Greenland",
+       "t": 0.6,
+       "alpha": 0.18,
+       "label": true
+      }
+     ]
+    }
+   },
+   "duration": 4
+  },
+  {
+   "narration": "Past its northern tip, the satellite maps simply run out.",
+   "transition": "zoom",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "water": false
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -36,
+        79
+       ],
+       "zoom": 4.6,
+       "pitch": 15
+      },
+      {
+       "t": 2.4,
+       "center": [
+        -31,
+        83.4
+       ],
+       "zoom": 7.5,
+       "pitch": 25,
+       "ease": "inOut"
+      },
+      {
+       "t": 4.2,
+       "center": [
+        -30.69778,
+        83.68306
+       ],
+       "zoom": 12,
+       "pitch": 30,
+       "ease": "inOut",
+       "clouds": {
+        "density": 0.8,
+        "dur": 1.2
+       }
+      }
+     ],
+     "pins": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "t": 3.6,
+       "label": "Qeqertaq Avannarleq"
+      }
+     ]
+    }
+   },
+   "duration": 4.6
+  },
+  {
+   "narration": "In 2021 a helicopter landed on a tiny gravel speck out here.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "maxZoom": 17,
+      "water": false
+     },
+     "sun": {
+      "azimuth": 200,
+      "elevation": 22
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -30.69,
+        83.681
+       ],
+       "zoom": 14.5,
+       "pitch": 40,
+       "bearing": -20
+      },
+      {
+       "t": 5,
+       "center": [
+        -30.69778,
+        83.68306
+       ],
+       "zoom": 16.6,
+       "pitch": 48,
+       "bearing": 10,
+       "ease": "inOut"
+      }
+     ],
+     "islands": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "sizeM": [
+        30,
+        60
+       ],
+       "style": "debris",
+       "heightM": 1.6
+      }
+     ],
+     "models": [
+      {
+       "library": "helicopter",
+       "sizeM": 12,
+       "heightM": 60,
+       "spin": [
+        {
+         "node": "rotor",
+         "rpm": 320
+        },
+        {
+         "node": "tailrotor",
+         "rpm": 1400,
+         "axis": "x"
+        }
+       ],
+       "path": [
+        {
+         "t": 0,
+         "at": [
+          -30.668,
+          83.677
+         ]
+        },
+        {
+         "t": 3,
+         "at": [
+          -30.692,
+          83.682
+         ]
+        },
+        {
+         "t": 4.8,
+         "at": [
+          -30.6966,
+          83.6828
+         ]
+        }
+       ],
+       "land": {
+        "t": 4.8,
+        "dur": 3
+       }
+      }
+     ]
+    }
+   },
+   "duration": 5
+  },
+  {
+   "narration": "It was only thirty by sixty metres.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "maxZoom": 17,
+      "water": false
+     },
+     "sun": {
+      "azimuth": 200,
+      "elevation": 22
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -30.69778,
+        83.68306
+       ],
+       "zoom": 17.2,
+       "pitch": 35,
+       "bearing": 0
+      },
+      {
+       "t": 3,
+       "center": [
+        -30.69778,
+        83.68306
+       ],
+       "zoom": 17.4,
+       "pitch": 30,
+       "bearing": 0
+      }
+     ],
+     "islands": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "sizeM": [
+        30,
+        60
+       ],
+       "style": "debris",
+       "heightM": 1.6
+      }
+     ],
+     "glowLines": [
+      {
+       "points": [
+        [
+         -30.69778,
+         83.68279
+        ],
+        [
+         -30.69778,
+         83.68333
+        ]
+       ],
+       "t": 0.4,
+       "dur": 0.8,
+       "color": "#ffd60a",
+       "width": 5
+      },
+      {
+       "points": [
+        [
+         -30.699,
+         83.68306
+        ],
+        [
+         -30.69656,
+         83.68306
+        ]
+       ],
+       "t": 1.0,
+       "dur": 0.8,
+       "color": "#ffd60a",
+       "width": 5
+      }
+     ],
+     "decals": [
+      {
+       "at": [
+        -30.6969,
+        83.68338
+       ],
+       "text": "60 m",
+       "t": 0.9,
+       "size": 52,
+       "color": "#ffd60a"
+      },
+      {
+       "at": [
+        -30.6961,
+        83.683
+       ],
+       "text": "30 m",
+       "t": 1.5,
+       "size": 52,
+       "color": "#ffd60a"
+      }
+     ]
+    }
+   },
+   "duration": 3.4
+  },
+  {
+   "narration": "Oodaaq, the island found before it, lay 780 metres away.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "maxZoom": 16,
+      "water": false
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -30.684,
+        83.6795
+       ],
+       "zoom": 15.2,
+       "pitch": 30
+      },
+      {
+       "t": 3.2,
+       "center": [
+        -30.684,
+        83.6795
+       ],
+       "zoom": 15.0,
+       "pitch": 20,
+       "ease": "inOut"
+      },
+      {
+       "t": 5,
+       "center": [
+        -30.69778,
+        83.68306
+       ],
+       "zoom": 16.5,
+       "pitch": 0,
+       "bearing": 0,
+       "ease": "inOut"
+      }
+     ],
+     "islands": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "sizeM": [
+        30,
+        60
+       ],
+       "style": "debris",
+       "heightM": 1.6
+      }
+     ],
+     "pins": [
+      {
+       "at": [
+        -30.66944,
+        83.67583
+       ],
+       "t": 0.5,
+       "label": "Oodaaq"
+      }
+     ],
+     "glowLines": [
+      {
+       "points": [
+        [
+         -30.69778,
+         83.68306
+        ],
+        [
+         -30.66944,
+         83.67583
+        ]
+       ],
+       "t": 0.8,
+       "dur": 1.2,
+       "color": "#ffffff",
+       "width": 4,
+       "dashed": true,
+       "hold": 1.6
+      }
+     ],
+     "callouts": [
+      {
+       "at": [
+        -30.6836,
+        83.6795
+       ],
+       "title": "distance",
+       "value": "+780 m",
+       "t": 1.6,
+       "dur": 2.4
+      }
+     ]
+    }
+   },
+   "duration": 5.2
+  },
+  {
+   "narration": "But under it there was no rock at all: twenty six metres of water and a stranded iceberg.",
+   "transition": {
+    "type": "dissolve",
+    "dur": 0.4
+   },
+   "visual": {
+    "type": "section",
+    "res": "540x960",
+    "samples": 8,
+    "spec": {
+     "sun": {
+      "azimuth": 200,
+      "elevation": 25
+     },
+     "water": false,
+     "objects": [
+      {
+       "kind": "place",
+       "center": [
+        -30.6978,
+        83.6831
+       ],
+       "sizeM": 1400,
+       "aspect": 0.6,
+       "segments": 200,
+       "drape": {
+        "source": "img_qeq"
+       },
+       "dem": "auto",
+       "trees": false,
+       "waterfront": false,
+       "seaIce": true
+      },
+      {
+       "kind": "section",
+       "widthM": 150,
+       "lengthM": 50,
+       "depthM": 26,
+       "particles": 500,
+       "rays": 6,
+       "murk": {
+        "from": 0.06,
+        "to": 0.01,
+        "t0": 2.4,
+        "t1": 3.6
+       },
+       "ice": {
+        "thicknessM": 2.2,
+        "coverage": 0.75,
+        "gap": [
+         -33,
+         33
+        ]
+       },
+       "seabed": {
+        "rocks": 50
+       },
+       "ruler": {
+        "x": -42,
+        "stepM": 5
+       },
+       "cut": {
+        "t": 2.4,
+        "dur": 1.0
+       }
+      },
+      {
+       "kind": "iceberg",
+       "at": [
+        0,
+        0
+       ],
+       "widthM": 60,
+       "lengthM": 42,
+       "draftM": 26,
+       "freeboardM": 2.6,
+       "debrisCap": 1.2
+      },
+      {
+       "kind": "sounding",
+       "at": [
+        40,
+        -10
+       ],
+       "depthM": 26,
+       "t": 1.0,
+       "dur": 2
+      },
+      {
+       "kind": "drill",
+       "at": [
+        8,
+        -6
+       ],
+       "z": 3.8
+      },
+      {
+       "kind": "gravimeter",
+       "at": [
+        -10,
+        -8
+       ],
+       "z": 3.8
+      },
+      {
+       "kind": "glb",
+       "name": "heli",
+       "sizeM": 12,
+       "at": [
+        18,
+        -4
+       ],
+       "lift": 40,
+       "snap": false,
+       "library": "helicopter"
+      },
+      {
+       "kind": "lidar",
+       "from": [
+        18,
+        -4,
+        40
+       ],
+       "toX": [
+        -36,
+        30
+       ],
+       "z": 3.0,
+       "t": 0.5,
+       "beams": 11
+      }
+     ],
+     "camera": [
+      {
+       "t": 0,
+       "map": "auto"
+      },
+      {
+       "t": 1.8,
+       "ease": "inOut",
+       "map": {
+        "center": [
+         -30.69778,
+         83.68306
+        ],
+        "zoom": 18.4,
+        "pitch": 35
+       }
+      },
+      {
+       "t": 3.2,
+       "ease": "inOut",
+       "pos": [
+        0,
+        14,
+        150
+       ],
+       "look": [
+        0,
+        -6,
+        0
+       ],
+       "fov": 40
+      },
+      {
+       "t": 5.0,
+       "ease": "inOut",
+       "pos": [
+        -12,
+        6,
+        205
+       ],
+       "look": [
+        0,
+        -13,
+        0
+       ],
+       "fov": 42
+      }
+     ]
+    }
+   },
+   "duration": 5.2
+  },
+  {
+   "narration": "Every 'northernmost island' spotted here since 1978 has gone the same way.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "maxZoom": 16,
+      "water": false
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -30.672,
+        83.676
+       ],
+       "zoom": 14.2,
+       "pitch": 25
+      },
+      {
+       "t": 4,
+       "center": [
+        -30.67,
+        83.676
+       ],
+       "zoom": 14.0,
+       "pitch": 25,
+       "ease": "inOut"
+      }
+     ],
+     "decals": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "text": "X",
+       "t": 0.6,
+       "size": 90,
+       "color": "#ff3b30",
+       "weight": 900
+      },
+      {
+       "at": [
+        -30.66944,
+        83.67583
+       ],
+       "text": "X",
+       "t": 1.2,
+       "size": 90,
+       "color": "#ff3b30",
+       "weight": 900
+      }
+     ],
+     "pins": [
+      {
+       "at": [
+        -30.69778,
+        83.68306
+       ],
+       "t": 0.3,
+       "label": "Qeqertaq Avannarleq",
+       "color": "#ff3b30"
+      },
+      {
+       "at": [
+        -30.66944,
+        83.67583
+       ],
+       "t": 0.9,
+       "label": "Oodaaq",
+       "color": "#ff3b30"
+      }
+     ]
+    }
+   },
+   "duration": 4.2
+  },
+  {
+   "narration": "So the real northernmost land is still Kaffeklubben Island.",
+   "visual": {
+    "type": "geo",
+    "spec": {
+     "basemap": {
+      "chain": [
+       {
+        "source": "eox",
+        "maxLat": 82.8
+       },
+       {
+        "source": "img_qeq"
+       },
+       {
+        "source": "gibs",
+        "date": "2021-07-12"
+       }
+      ],
+      "sat": 1.1,
+      "maxZoom": 15,
+      "water": false
+     },
+     "camera": [
+      {
+       "t": 0,
+       "center": [
+        -30.66,
+        83.672
+       ],
+       "zoom": 12.3,
+       "pitch": 30
+      },
+      {
+       "t": 3.5,
+       "center": [
+        -30.62917,
+        83.665
+       ],
+       "zoom": 12.6,
+       "pitch": 40,
+       "bearing": 15,
+       "ease": "inOut"
+      }
+     ],
+     "pins": [
+      {
+       "at": [
+        -30.62917,
+        83.665
+       ],
+       "t": 0.8,
+       "label": "Kaffeklubben Island 83°39'54\"N"
+      }
+     ]
+    }
+   },
+   "duration": 4
+  }
+ ]
+}

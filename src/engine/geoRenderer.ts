@@ -424,6 +424,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   // glowing lines (draw-on, morph) and ground decals
+  // 3D islands + models sit on the map; rulers / glow lines / decals are drawn over them (measurements must stay readable)
+  if (tiled && (spec.models?.length || spec.islands?.length)) { const mc = renderModels(view!, spec.models ?? [], t, resolvePoint, spec.sun, spec.islands); if (mc) ctx.drawImage(mc, 0, 0); }
   if (spec.glowLines?.length) drawGlowLines(ctx, proj, spec.glowLines, t, px, resolvePoint, theme.highlight);
   if (spec.decals?.length) drawDecals(ctx, proj, spec.decals, t, px, resolvePoint, FONT);
 
@@ -446,7 +448,6 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   }
 
   if (spec.props?.length) drawProps(ctx, proj, spec.props, t, px, resolvePoint, FONT);
-  if (tiled && (spec.models?.length || spec.islands?.length)) { const mc = renderModels(view!, spec.models ?? [], t, resolvePoint, spec.sun, spec.islands); if (mc) ctx.drawImage(mc, 0, 0); }
   if (tiled && spec.camera?.some((k) => k.clouds)) drawFlyClouds(ctx, width, height, [...spec.camera].sort((a, b) => a.t - b.t) as never, t, view!.zoom0);   // A5: under labels/sprites, over the map + 3D layer
   if (spec.sprites?.length) drawSprites(ctx, proj, spec.sprites, t, px, resolvePoint, (at) => metresPerPixel(proj, at), FONT);
   if (spec.callouts?.length) drawCallouts(ctx, proj, spec.callouts, t, px, resolvePoint, FONT, placed);

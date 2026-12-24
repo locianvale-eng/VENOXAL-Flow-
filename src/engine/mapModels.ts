@@ -51,13 +51,13 @@ export interface Sun { azimuth?: number; elevation?: number; intensity?: number;
 interface Loaded { m: MapModel; root: THREE.Group; holder: THREE.Group; mixer?: THREE.AnimationMixer; clipDur: number; size: number; spins: { node: string; rpm?: number; axis?: 'x' | 'y' | 'z'; obj: THREE.Object3D }[]; base: Map<THREE.Object3D, THREE.Euler> }
 const findByName = (o: THREE.Object3D, n: string): THREE.Object3D | undefined => { let hit: THREE.Object3D | undefined; const ln = n.toLowerCase(); o.traverse((x) => { if (!hit && x.name.toLowerCase().includes(ln)) hit = x; }); return hit; };
 const listNames = (o: THREE.Object3D) => { const a: string[] = []; o.traverse((x) => { if (x.name) a.push(x.name); }); return a; };
-let loaded: Loaded[] = [], loadedFor: MapModel[] | null = null;
+const loadedBy = new Map<MapModel[], Loaded[]>();   // per geo spec (several map scenes can each have models)
 const loader = new GLTFLoader();
 
 /** download + analyse every model once (setup) */
 export async function prepareModels(models: MapModel[]): Promise<void> {
-  if (loadedFor === models) return;
-  loaded = [];
+  if (loadedBy.has(models)) return;
+  const loaded: Loaded[] = [];
   for (const m of models) {
     if (!m.url) throw new Error('geo model needs file / library / url');
     const g = await loader.loadAsync(m.url);
@@ -74,7 +74,7 @@ export async function prepareModels(models: MapModel[]): Promise<void> {
     }
     loaded.push({ m, root, holder, mixer, clipDur, size: big, spins: spins.filter((x) => x.obj) as Loaded['spins'], base: new Map(spins.filter((x) => x.obj).map((x) => [x.obj!, x.obj!.rotation.clone()])) });
   }
-  loadedFor = models;
+  loadedBy.set(models, loaded);
 }
 
 let R: THREE.WebGLRenderer | null = null, scene: THREE.Scene | null = null, cam: THREE.PerspectiveCamera | null = null, world: THREE.Group | null = null, sunL: THREE.DirectionalLight | null = null, amb: THREE.HemisphereLight | null = null;
@@ -118,7 +118,8 @@ function posAt(m: MapModel, t: number, resolve: (p: LL | string) => LL): { p: LL
 
 /** renders all models for scene time `t`; returns the transparent canvas, or null if nothing is visible */
 export function renderModels(v: View, models: MapModel[], t: number, resolve: (p: LL | string) => LL, sun?: Sun, islands?: MapIsland[]): HTMLCanvasElement | null {
-  if (models.length && loadedFor !== models) throw new Error('geo models: prepareModels() was not awaited');
+  const loaded = loadedBy.get(models) ?? [];
+  if (models.length && !loadedBy.has(models)) throw new Error('geo models: prepareModels() was not awaited');
   init(v.W, v.H);
   const f = v.f, sinP = v.sinP, cosP = v.cosP;
   world!.clear(); blobs.length = 0; let shown = 0, span = 1;
