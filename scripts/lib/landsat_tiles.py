@@ -8,7 +8,7 @@ import numpy as np, rasterio
 from rasterio.enums import Resampling
 from rasterio.transform import from_bounds
 from rasterio.vrt import WarpedVRT
-from PIL import Image
+from PIL import Image, ImageFilter
 from s2_tiles import E, get, lonlat
 
 PC = 'https://planetarycomputer.microsoft.com/api'
@@ -41,11 +41,22 @@ def search(box, lat):
 
 
 def read(item, bounds, w, h):
-    rows = []
-    for b in ('red', 'green', 'blue'):
+    """-> reflectance numbers, where there is a picture, where it is free of cloud"""
+    rows, bands = [], ['red', 'green', 'blue'] + (['qa_pixel'] if 'qa_pixel' in item['assets'] else [])
+    for b in bands:
         with rasterio.open(signed(item['assets'][b]['href'])) as src:
-            with WarpedVRT(src, crs='EPSG:3857', transform=from_bounds(*bounds, w, h), width=w, height=h, resampling=Resampling.bilinear, src_nodata=0, nodata=0) as v: rows.append(v.read(1))
-    a = np.stack(rows); return a, (a > 0).all(0)
+            with WarpedVRT(src, crs='EPSG:3857', transform=from_bounds(*bounds, w, h), width=w, height=h, resampling=Resampling.nearest if b == 'qa_pixel' else Resampling.bilinear, src_nodata=1 if b == 'qa_pixel' else 0, nodata=1 if b == 'qa_pixel' else 0) as v: rows.append(v.read(1))
+    a = np.stack(rows[:3]); seen = shrink((a > 0).all(0), 3)   # the outermost dots are fringed with colour
+    return a, seen, seen & shrink((rows[3].astype(int) & 0b1110) == 0, 5) if len(rows) > 3 else seen
+
+
+def shrink(m, k): return np.asarray(Image.fromarray(m.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(k))) > 0
+
+
+def fits(new, old, both):
+    """brightness of a further picture matched to what is already there"""
+    if both.sum() < 400: return new
+    g = np.array([np.clip((np.median(o[both]) + .02) / (np.median(n[both]) + .02), .4, 2.5) for n, o in zip(new, old)], np.float32); return np.clip(new * g[:, None, None], 0, 1)
 
 
 def tone(a):
@@ -53,7 +64,16 @@ def tone(a):
     r = a.astype(np.float32) * 2.75e-5 - 0.2; ok = (a > 0).all(0)
     if ok.any(): r -= np.array([min(0.0, float(np.percentile(c[ok], 2)) - .015) for c in r], np.float32)[:, None, None]   # low sun: dark ground comes out below zero, lift it back
     r = np.clip(r, 0, 1.3); lum = np.maximum(r.mean(0), 1e-3)
-    t = np.where(lum < .25, (lum / .25) ** .8 * .34, .34 + .56 * np.tanh((lum - .25) / .62)); return np.clip(r * (t / lum), 0, 1)
+    t = np.where(lum < .25, (lum / .25) ** .62 * .42, .42 + .5 * np.tanh((lum - .25) / .58)); c = r * (t / lum); grey = c.mean(0); return np.clip(grey + (c - grey) * .72, 0, 1)
+
+
+def lay(out, done, c, m):
+    """fill what is still empty, with a soft seam"""
+    new = m & ~done
+    if not new.any(): return
+    if done.any():
+        k = np.asarray(Image.fromarray((done * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(7)), np.float32) / 255; seam = m & done & (k < .98); w = np.clip((k[seam] - .5) * 2, 0, 1); out[:, seam] = out[:, seam] * w + c[:, seam] * (1 - w)
+    out[:, new] = c[:, new]; done |= new
 
 
 def block(root, z, bx, by, n, want):
@@ -63,12 +83,15 @@ def block(root, z, bx, by, n, want):
     def rd(i):
         try: return read(i, box, size, size)
         except Exception as e: print('landsat:', i.get('id'), str(e)[:140], file=sys.stderr); return None
+    cloudy = []
     for k in range(0, len(items), 4):
         if done.mean() > .9995: break
         with ThreadPoolExecutor(4) as ex:
             for r in ex.map(rd, items[k:k + 4]):
-                if r is None: continue
-                new = r[1] & ~done; out[:, new] = tone(r[0])[:, new]; done |= r[1]
+                if r is None or not r[1].any(): continue
+                c = fits(tone(r[0]), out, done & r[2]); lay(out, done, c, r[2]); cloudy = (cloudy + [(c, r[1])])[:4]
+    for c, m in cloudy:   # nothing clear there in any year: better a cloud than a hole
+        if done.mean() < .9995: lay(out, done, fits(c, out, done & m), m)
     full = np.mean([done[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].mean() for x, y in want])
     if full < .97: print(f'landsat: only {full * 100:.0f}% of {len(want)} tile(s) at zoom {z} have a picture ({len(items)} pictures found); the rest shows the wide map', file=sys.stderr)
     im = Image.fromarray(np.moveaxis(np.concatenate([out * 255 + .5, done[None] * 255.]).clip(0, 255).astype(np.uint8), 0, 2))

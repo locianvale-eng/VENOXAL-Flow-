@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const memo = (fn) => { let v; return () => (v ??= fn()); };
 /** keys with free text or data inside, never looked into */
-const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment', 'after']);
+const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment', 'after', 'parts']);
 /** always fine: notes, spoken-word cues, and the fog of the browser 3D scenes that Blender does not use */
 const FREE = new Set(['word', 'occ', 'offset', 'fog', 'near', 'far', 'comment', 'note', 'notes', 'description', 'id', 'title']);
 
@@ -21,7 +21,7 @@ const geoKeys = memo(() => {
   return new Set([...src.matchAll(/(?<![\w$])([A-Za-z_]\w*)\??\s*:/g), ...src.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 const blenderKeys = memo(() => {
-  const py = read('scripts/blender/render3d.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs');
+  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs');
   return new Set([...py.matchAll(/(?:\.get\(|\[|\bin \(?|, )\s*['"]([A-Za-z_]\w*)['"]/g), ...py.matchAll(/['"]([A-Za-z_]\w*)['"]\s+(?:not )?in\b/g), ...js.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 function distance(a, b) {
