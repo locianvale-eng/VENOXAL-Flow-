@@ -5,6 +5,8 @@ import { deleteDriveFile, getDriveFileBlob, listDriveFiles, saveDriveFile } from
 import { mediaKindFromName } from '../engine/mediaImport';
 import { isModelSet, loadModel, modelFormatOf, packModelFiles } from '../engine/modelLoader';
 import { storeModelFile } from '../engine/modelFiles';
+import { extractAudioWaveform } from '../engine/audioSynth';
+import { guessAudioRole } from '../engine/audioRole';
 import { createSfxWavBlob, SFX_CATALOG } from '../engine/sfxLibrary';
 import { dataUrlToBlob } from './utils';
 import type { StudioState } from './useStudioState';
@@ -44,14 +46,17 @@ export function useDriveActions(st: StudioState) {
   /** One 3D model (one file, or a .gltf/.obj with its .bin, .mtl and textures). Throws the real reason if it cannot be shown. */
   const handleUpload3DModelFile = useCallback(async (files: File[]) => storeModelFile(await packModelFiles(files)), []);
 
-  const handleUploadDriveMediaFiles = useCallback(
-    async (fileList: FileList) => {
-      const filesArr = Array.from(fileList);
+  /** Any file: video, photo, sound, or 3D model (one file, or a .gltf/.obj with its parts). Everything is kept on this device. */
+  const handleImportFiles = useCallback(
+    async (filesArr: File[]) => {
+      let saved = 0;
+      const oneModel = filesArr.length > 1 && isModelSet(filesArr.map((f) => f.name)) && filesArr.some((f) => !modelFormatOf(f.name));
+      if (oneModel) { try { showToast(`Saved "${(await handleUpload3DModelFile(filesArr)).name}" in the Library`); } catch (e) { showToast(e instanceof Error ? e.message : String(e)); } return; }
       for (const file of filesArr) {
         const mime = file.type;
         const kind = mediaKindFromName(file.name, mime);
         if (!kind) {
-          if (modelFormatOf(file.name)) await handleUpload3DModelFile([file]).catch((e) => showToast(e instanceof Error ? e.message : String(e)));
+          if (modelFormatOf(file.name)) await handleUpload3DModelFile([file]).then(() => { saved++; }, (e) => showToast(e instanceof Error ? e.message : String(e)));
           else showToast(`"${file.name}" is not a file the app can use.`);
           continue;
         }
@@ -68,7 +73,10 @@ export function useDriveActions(st: StudioState) {
           });
         }
 
+        // what kind of sound it is decides the shelf: voice, music or effect
+        const sound = category === 'audio' ? await extractAudioWaveform(file, 32).catch(() => null) : null;
         const record: DriveFileRecord = {
+          ...(sound ? { durationSec: sound.duration, audioRole: guessAudioRole(file.name, sound.shape) } : {}),
           id: `drv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: file.name,
           category,
@@ -78,26 +86,11 @@ export function useDriveActions(st: StudioState) {
           previewDataUrl,
           formatTag,
         };
-        await saveDriveFile(record, file);
+        try { await saveDriveFile(record, file); } catch (e) { showToast(e instanceof Error ? e.message : String(e)); continue; }
+        saved++;
         setDriveFiles((prev) => [record, ...prev]);
       }
-      showToast(`Uploaded ${filesArr.length} file${filesArr.length > 1 ? 's' : ''} to Cloud Drive`);
-    },
-    [showToast]
-  );
-
-  const handleUploadDrive3DFiles = useCallback(
-    async (fileList: FileList) => {
-      const files = Array.from(fileList);
-      const models = files.length > 1 && isModelSet(files.map((f) => f.name)) && files.some((f) => !modelFormatOf(f.name)) ? [files] : files.map((f) => [f]);
-      for (const m of models) {
-        try {
-          const saved = await handleUpload3DModelFile(m);
-          showToast(`Saved "${saved.name}" to Cloud Drive`);
-        } catch (e) {
-          showToast(e instanceof Error ? e.message : String(e));
-        }
-      }
+      if (saved) showToast(saved === 1 ? `Saved "${filesArr[0].name}" in the Library` : `Saved ${saved} files in the Library`);
     },
     [handleUpload3DModelFile, showToast]
   );
@@ -118,7 +111,7 @@ export function useDriveActions(st: StudioState) {
       };
       await saveDriveFile(record, blob);
       setDriveFiles((prev) => [record, ...prev]);
-      showToast(`Saved "${filename}" to Cloud Drive`);
+      showToast(`Saved "${filename}" in the Library`);
     },
     [showToast]
   );
@@ -136,7 +129,7 @@ export function useDriveActions(st: StudioState) {
       };
       await saveDriveFile(record, blob);
       setDriveFiles((prev) => [record, ...prev]);
-      showToast(`Saved "${filename}" to Cloud Drive`);
+      showToast(`Saved "${filename}" in the Library`);
     },
     [showToast]
   );
@@ -169,7 +162,7 @@ export function useDriveActions(st: StudioState) {
 
       const blob = await getDriveFileBlob(file.id);
       if (!blob) {
-        showToast('Could not read 3D file from local Drive vault');
+        showToast('Could not read 3D file from this device');
         return;
       }
       try {
@@ -235,7 +228,7 @@ export function useDriveActions(st: StudioState) {
     async (id: string) => {
       await deleteDriveFile(id);
       setDriveFiles((prev) => prev.filter((f) => f.id !== id));
-      showToast('File removed from Cloud Drive');
+      showToast('File removed from the Library');
     },
     [showToast]
   );
@@ -374,8 +367,7 @@ export function useDriveActions(st: StudioState) {
   return {
     driveFiles,
     handleUpload3DModelFile,
-    handleUploadDriveMediaFiles,
-    handleUploadDrive3DFiles,
+    handleImportFiles,
     handleSavePhotoDataUrlToDrive,
     handleSaveAudioBlobToDrive,
     handleSpawnDrive3DAsset,

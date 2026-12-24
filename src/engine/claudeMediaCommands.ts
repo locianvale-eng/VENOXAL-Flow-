@@ -14,6 +14,9 @@ import { applyTemplate, type ApplyTemplateOptions } from './videoTemplates';
 import { placeVoiceover, type PlaceVoiceoverOptions } from './voiceover';
 import { buildScriptVideo, SCENE_BACKGROUNDS, type BuildScriptVideoOptions, type ScriptSceneInput } from './scriptVideo';
 import { getCanvasDimensions } from './exportEstimator';
+import { modelFormatOf } from './modelLoader';
+import { storeModelFile } from './modelFiles';
+import { modelClipSpec } from './scene3dRenderer';
 import { prepareProjectScenes } from './scenes/sceneClips';
 
 export interface MediaCommandDeps {
@@ -34,6 +37,8 @@ interface IncomingFile {
   url: string;
   name: string;
   mimeType?: string;
+  /** known kind of sound, else it is guessed */
+  audioRole?: MediaAsset['audioRole'];
 }
 
 function loadVideoMeta(url: string): Promise<{ duration: number; width?: number; height?: number }> {
@@ -56,19 +61,25 @@ function loadImageMeta(url: string): Promise<{ width?: number; height?: number }
   });
 }
 
-async function readAsset(file: IncomingFile, index: number, seed: string): Promise<{ asset: MediaAsset; kind: ImportKind }> {
-  const kind = mediaKindFromName(file.name, file.mimeType);
-  if (!kind) throw new Error(`"${file.name}" is not a video, photo or audio file.`);
+type ImportedItem = Parameters<typeof placeImportedMedia>[1][number];
+
+async function readAsset(file: IncomingFile, index: number, seed: string, overlay = false): Promise<ImportedItem> {
+  const model = modelFormatOf(file.name), kind = mediaKindFromName(file.name, file.mimeType);
+  if (!kind && !model) throw new Error(`"${file.name}" is not a video, photo or audio file.`);
   const res = await fetch(file.url);
   if (!res.ok) throw new Error(`Could not load "${file.name}" from the app server (${res.status}).`);
   const blob = await res.blob();
   const typed = new File([blob], file.name, { type: file.mimeType || blob.type });
-  const objectUrl = URL.createObjectURL(typed);
   const id = `asset_imp_${seed}_${index}`;
+  if (model) {
+    const m = await storeModelFile(typed);
+    return { kind: 'model', asset: { id, name: m.name, kind: 'procedural-3d', duration: 3600 }, scene3d: modelClipSpec({ driveFileId: m.driveFileId, name: file.name, format: m.format, transparent: overlay }) };
+  }
+  const objectUrl = URL.createObjectURL(typed);
 
   if (kind === 'audio') {
     const { waveform, duration, shape } = await extractAudioWaveform(typed, 96);
-    return { kind, asset: { id, name: file.name, kind: 'audio', objectUrl, duration, waveform, audioRole: guessAudioRole(file.name, shape) } };
+    return { kind, asset: { id, name: file.name, kind: 'audio', objectUrl, duration, waveform, audioRole: file.audioRole ?? guessAudioRole(file.name, shape) } };
   }
   if (kind === 'video') {
     const meta = await loadVideoMeta(objectUrl);
@@ -76,7 +87,7 @@ async function readAsset(file: IncomingFile, index: number, seed: string): Promi
     return { kind, asset: { id, name: file.name, kind: 'video', objectUrl, ...meta, thumbnails } };
   }
   const meta = await loadImageMeta(objectUrl);
-  return { kind, asset: { id, name: file.name, kind: 'image', objectUrl, duration: 3600, ...meta } };
+  return { kind: 'image', asset: { id, name: file.name, kind: 'image', objectUrl, duration: 3600, ...meta } };
 }
 
 /** A soft two-colour gradient picture for a scene without footage. */
@@ -207,12 +218,11 @@ export async function runMediaCommand(command: string, args: Record<string, unkn
       if (files.length === 0) throw new Error('No files to import.');
       if (!d.addAsset) throw new Error('This version of the editor cannot add media from Claude.');
       const seed = Date.now().toString(36);
-      const items: { asset: MediaAsset; kind: ImportKind }[] = [];
-      for (let i = 0; i < files.length; i++) items.push(await readAsset(files[i], i, seed));
-      const placement = (args.placement ?? {}) as ImportPlacement;
+      const items: ImportedItem[] = [], placement = (args.placement ?? {}) as ImportPlacement;
+      for (let i = 0; i < files.length; i++) items.push(await readAsset(files[i], i, seed, placement.track === 'overlay'));
       // Dry run on the current state for the report; the commit re-runs it on the latest state.
       const preview = placeImportedMedia(d.project, items, placement, seed);
-      items.forEach(({ asset }) => d.addAsset!(asset));
+      items.forEach(({ asset, kind }) => kind !== 'model' && d.addAsset!(asset));
       d.commitProject((prev) => placeImportedMedia(prev, items, placement, seed).project);
       d.notify(items.length === 1 ? `Claude imported "${items[0].asset.name}"` : `Claude imported ${items.length} files`);
       return {

@@ -15,13 +15,13 @@ src/
       usePlayback.ts         playhead, transport, audio engine, requestAnimationFrame loop
       useAutosave.ts         project library list + debounced save
     useProjectLibrary.ts     navigate, open / create / duplicate / delete projects
-    useDriveActions.ts       Cloud Drive files and Drive <-> Photo / 3D / timeline bridges, SFX and generated audio
+    useDriveActions.ts       Library files of this device and their way to Photo / 3D / timeline, SFX and generated audio
     useTimelineActions.ts    split, trim, duplicate, delete, bottom toolbar, text and audio clips, keyboard shortcuts
     useMediaImport.ts        file picker and Drive imports onto the timeline
     useAIDirectorActions.ts  rule-based AI Director quick actions
     constants.ts, utils.ts
   views/
-    HubShell.tsx             sidebar, mobile nav, Home / Tools / Cloud Drive / Plugins
+    HubShell.tsx             sidebar, mobile nav, Home / Scenes / Library / Tools / Connections
     VideoEditorScreen.tsx    editor layout and the export settings screen
     PhotoStudioScreen.tsx
     Blender3DScreen.tsx

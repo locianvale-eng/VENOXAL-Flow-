@@ -2,6 +2,7 @@
 import type { StudioProject, TimelineClip, TimelineTrack } from '../../types/studio';
 import { createTrack, SPEED_CURVE_PRESETS } from '../timelineEngine';
 import { expandScene, type Order } from './presets';
+import { createInitialProject } from '../initialProject';
 
 /** every scene of the project loaded for this picture size (before capture, review and export) */
 export async function prepareProjectScenes(project: StudioProject, W: number, H: number, only?: number): Promise<void> {
@@ -32,4 +33,14 @@ export function addSceneToProject(project: StudioProject, order: Order, start: n
   };
   if (!only) put('video', order.use, expandScene(order, dur)); const ov = overlaySpec(order); if (ov) put('overlay', 'overlay', ov); if (!ids.length) throw new Error('Nothing to add: give "use" (a scene) or "overlay" (a list).');
   return { project: { ...project, tracks, duration: Math.max(project.duration, r3(start + dur)) }, clipIds: ids, track: label };
+}
+/** where the next full-screen scene goes: after the last picture */
+export const scenesEnd = (project: StudioProject) => r3(Math.max(0, ...project.tracks.filter((t) => t.type === 'video').flatMap((t) => t.clips.map((c) => c.startTime + c.duration))));
+let demoIds: Set<string> | null = null;
+/** a project that still shows the demo video, without the demo's clips (own clips stay) */
+export function withoutDemo(project: StudioProject): StudioProject {
+  if (!project.tracks.some((t) => t.clips.some((c) => c.assetId === 'asset_shrine_main'))) return project;
+  demoIds ??= new Set(createInitialProject().tracks.flatMap((t) => t.clips.map((c) => c.id)));
+  const tracks = project.tracks.map((t) => (t.locked ? t : { ...t, subtitle: '', ...(t.cameraNodes ? { cameraNodes: [] } : {}), clips: t.clips.filter((c) => !demoIds!.has(c.id) && c.assetId !== 'asset_shrine_main') }));
+  return { ...project, tracks, duration: r3(Math.max(0, ...tracks.flatMap((t) => t.clips.map((c) => c.startTime + c.duration)))) };
 }

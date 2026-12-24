@@ -22,7 +22,9 @@ export interface ExportEntry {
 export function listExports(exportDir: string): ExportEntry[] {
   if (!fs.existsSync(exportDir)) return [];
   return fs
-    .readdirSync(exportDir)
+    .readdirSync(exportDir, { withFileTypes: true })
+    // whole story videos (make_story_video) have a folder each: only the finished video and its thumbnail
+    .flatMap((d) => (d.isDirectory() ? ['video.mp4', 'thumbnail.png'].map((f) => `${d.name}/${f}`).filter((f) => fs.existsSync(path.join(exportDir, f))) : [d.name]))
     .filter((name) => VIDEO_EXT.has(path.extname(name).toLowerCase()))
     .map((name) => {
       const st = fs.statSync(path.join(exportDir, name));
@@ -34,7 +36,7 @@ export function listExports(exportDir: string): ExportEntry[] {
 export function renderExportsPage(entries: ExportEntry[]): string {
   const items = entries
     .map((e) => {
-      const href = `/exports/files/${encodeURIComponent(e.name)}`;
+      const href = `/exports/files/${e.name.split('/').map(encodeURIComponent).join('/')}`;
       const mb = (e.sizeBytes / 1024 / 1024).toFixed(1);
       const when = new Date(e.modifiedAt).toLocaleString();
       const media = /\.srt$/i.test(e.name)

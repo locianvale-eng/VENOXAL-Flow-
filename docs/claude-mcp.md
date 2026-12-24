@@ -56,6 +56,8 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
 | `capture_frame` | Renders a frame at a time and returns the image |
 | `list_scenes` | Ready-made maps, charts, explainer scenes, overlays and recipes; with a name: its fields and an example ([scenes.md](scenes.md)) |
+| `search_library`, `add_library_item` | The own library (3D models, music, sounds, voices, pictures): search by words and kind; put one on the timeline, its credit goes to `get_credits` |
+| `make_story_video`, `story_video_status` | A whole finished video from one story (`story.json` format), in the background: first `previewOnly: true`, then for real; percent, time left, files. Shows on `/exports` |
 | `add_scene` | Puts one ready-made scene or overlay on the timeline |
 | `make_recipe_video` | A whole narrated video from a recipe (top5, history, country, compare, news, data, quiz): Claude gives only words and numbers |
 | `undo` / `redo` | Same as the editor buttons |

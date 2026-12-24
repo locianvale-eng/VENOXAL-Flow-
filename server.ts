@@ -17,6 +17,7 @@ import { registerBridgeRoutes } from './server/browserBridge';
 import { registerMcpRoutes } from './server/mcpServer';
 import { closeHeadlessBrowser, configureHeadless } from './server/headlessBrowser';
 import { registerExportsPage } from './server/exportsPage';
+import { registerLibraryRoutes } from './server/libraryTools';
 import { localOnly } from './server/localOnly';
 import { registerMediaRoutes } from './server/mediaFiles';
 import { registerYouTubeRoutes, setYouTubeAppPort } from './server/youtube/tools';
@@ -60,6 +61,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   registerBridgeRoutes(app);
   registerMediaRoutes(app);
   registerYouTubeRoutes(app);
+  registerLibraryRoutes(app);
   registerMcpRoutes(app, exportDir);
   registerExportsPage(app, exportDir);
 

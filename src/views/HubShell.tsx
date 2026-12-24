@@ -1,15 +1,16 @@
 import React from 'react';
-import { Box, Film, HardDrive, Home, Palette, Puzzle, Sparkles, Wrench } from 'lucide-react';
+import { Box, Film, HardDrive, Home, Map as MapIcon, Palette, Puzzle, Sparkles, Wrench } from 'lucide-react';
 import type { AppView } from '../types/studio';
 import { savePlugins } from '../engine/projectStorage';
 import { HomeDashboard } from '../components/HomeDashboard';
 import { ToolsHubView } from '../components/ToolsHubView';
-import { CloudDriveView } from '../components/CloudDriveView';
+import { LibraryView } from '../components/LibraryView';
+import { ScenesScreen } from './ScenesScreen';
 import { PluginsHubView } from '../components/PluginsHubView';
 import type { Studio } from '../app/useStudio';
 import { Toast } from '../app/Toast';
 
-/** Hub shell: desktop sidebar, mobile bottom navigation, and the Home, Tools, Cloud Drive and Plugins views. */
+/** Hub shell: desktop sidebar, mobile bottom navigation, and the Home, Scenes, Library, Tools and Connections views. */
 export function HubShell({ studio }: { studio: Studio }) {
   const {
     projects,
@@ -40,8 +41,10 @@ export function HubShell({ studio }: { studio: Studio }) {
     handleOpenProjectFile,
     handleDeleteProject,
     driveFiles,
-    handleUploadDriveMediaFiles,
-    handleUploadDrive3DFiles,
+    handleImportFiles,
+    handleAddLibraryItem,
+    currentTime,
+    commitProject,
     handleSavePhotoDataUrlToDrive,
     handleSaveAudioBlobToDrive,
     handleSpawnDrive3DAsset,
@@ -58,19 +61,20 @@ export function HubShell({ studio }: { studio: Studio }) {
   const sidebarItems: Array<{ id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'video-editor', label: 'Video Editor', icon: Film },
+    { id: 'scenes', label: 'Scenes & Maps', icon: MapIcon },
+    { id: 'cloud-drive', label: 'Library', icon: HardDrive },
     { id: 'photo-editor', label: 'Photo Studio', icon: Palette },
     { id: 'blender-3d', label: 'Blender 3D', icon: Box },
     { id: 'tools-hub', label: 'Tools & AI', icon: Wrench },
-    { id: 'cloud-drive', label: 'Cloud Drive', icon: HardDrive },
-    { id: 'plugins-hub', label: 'Plugins Hub', icon: Puzzle },
+    { id: 'plugins-hub', label: 'Connections', icon: Puzzle },
   ];
 
   const mobileNavItems: Array<{ id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'tools-hub', label: 'Tools', icon: Wrench },
+    { id: 'scenes', label: 'Scenes', icon: MapIcon },
+    { id: 'cloud-drive', label: 'Library', icon: HardDrive },
     { id: 'blender-3d', label: '3D Studio', icon: Box },
-    { id: 'cloud-drive', label: 'Drive', icon: HardDrive },
-    { id: 'plugins-hub', label: 'Plugins', icon: Puzzle },
+    { id: 'tools-hub', label: 'Tools', icon: Wrench },
   ];
 
   const isLightHome = activeView === 'home' && homeTheme === 'light';
@@ -232,11 +236,17 @@ export function HubShell({ studio }: { studio: Studio }) {
           />
         )}
 
+        {activeView === 'scenes' && (
+          <ScenesScreen project={project} currentTime={currentTime} commitProject={commitProject} onNotify={showToast} onOpenEditor={(at) => { if (at !== undefined) setCurrentTime(at); handleNavigate('video-editor'); }} />
+        )}
+
         {activeView === 'cloud-drive' && (
-          <CloudDriveView
+          <LibraryView
             files={driveFiles}
-            onUploadMediaFiles={handleUploadDriveMediaFiles}
-            onUpload3DModelFiles={handleUploadDrive3DFiles}
+            onImport={handleImportFiles}
+            onAddLibraryItem={handleAddLibraryItem}
+            onAddSfx={handleAddSfxToTimeline}
+            onNotify={showToast}
             onSpawn3DAsset={handleSpawnDrive3DAsset}
             onOpenPhotoInEditor={handleOpenDrivePhotoInEditor}
             onAddMediaToVideo={handleAddDriveMediaToVideo}

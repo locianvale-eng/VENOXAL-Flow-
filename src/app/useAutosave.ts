@@ -8,7 +8,7 @@ export function useAutosave(project: StudioProject) {
   // Toast / status feedback
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({
     state: 'saved',
-    label: 'Saved to Cloud',
+    label: 'Saved on this device',
     lastSavedAt: Date.now(),
   });
 
@@ -28,7 +28,7 @@ export function useAutosave(project: StudioProject) {
     setSaveStatus((prev) => ({ ...prev, state: 'saving', label: 'Saving...' }));
     const timer = setTimeout(() => {
       saveProjectLocally(project).then(() => {
-        setSaveStatus({ state: 'saved', label: 'Saved to Cloud', lastSavedAt: Date.now() });
+        setSaveStatus({ state: 'saved', label: 'Saved on this device', lastSavedAt: Date.now() });
       });
     }, 450);
     return () => clearTimeout(timer);

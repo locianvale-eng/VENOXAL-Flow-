@@ -48,8 +48,8 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] D2 `status.mjs` Done: `scripts/status.mjs` (`--runs`, `--json`), tested in runs.test.mjs.
 - [x] D3 `packs.mjs` Done: `scripts/packs.mjs` need / import / export / update, list in library/packs.json, tested in packs.test.mjs.
 - [x] D4 resume everywhere Done: make.mjs `--background`, percent, refuses a second run in the same folder, stop + run again reuses finished parts (tried: 1 of 2 parts reused).
-- [ ] D5 look QA
-- [ ] D6 phone screens, one import button, MCP tools, no fake items
+- [x] D5 look QA: `scripts/look.mjs`, also a step of make.mjs
+- [x] D6 phone screens: Scenes & Maps (`src/views/ScenesScreen.tsx`, form logic `scenes/sceneForm.ts`, small pictures `public/scenes` from `scenes.mjs sheet x.png --thumbs`), Library (`src/components/LibraryView.tsx`, server `server/libraryTools.ts`), one Import button, MCP tools search_library / add_library_item / make_story_video / story_video_status; fake plugins and file sizes gone
 - [ ] D7 upload pack
 
 ## Final acceptance test

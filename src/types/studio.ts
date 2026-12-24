@@ -4,6 +4,7 @@ export type AppView =
   | 'photo-editor'
   | 'blender-3d'
   | 'tools-hub'
+  | 'scenes'
   | 'cloud-drive'
   | 'plugins-hub';
 
@@ -350,6 +351,11 @@ export interface DriveFileRecord {
   formatTag?: string; // e.g. 'GLB', 'OBJ', 'PNG', 'WAV', 'MP4'
   builtInPropKind?: Prop3DKind;
   builtIn?: boolean;
+  durationSec?: number;
+  /** what a sound is, guessed when it was imported */
+  audioRole?: 'voice' | 'music' | 'sfx';
+  /** credit line its licence asks for */
+  credit?: string;
 }
 
 export type PluginCategory = 'ai' | '3d-blender' | 'cloud' | 'effects' | 'connectors';
