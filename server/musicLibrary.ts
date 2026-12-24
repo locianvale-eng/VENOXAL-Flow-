@@ -5,6 +5,8 @@
  * account or key is needed. Only licenses that allow use in any video,
  * including monetised ones, are asked for: CC0, Public Domain Mark and CC BY
  * (credit the artist). Each track's license is kept in media/credits.json.
+ * Openverse allows few searches a day per internet address, so when it refuses
+ * or cannot be reached, Freesound is searched instead (free key FREESOUND_API_KEY).
  */
 import path from 'path';
 import { assetDir, defaultFetch, downloadOnce, getJson, recordCredit, safeFileName, type AssetCredit, type FetchLike } from './freeAssets';
@@ -112,7 +114,60 @@ export function musicQuery(s: MusicSearch): string {
 }
 
 const OPENVERSE = 'https://api.openverse.org/v1/audio/';
+const FREESOUND = 'https://freesound.org/apiv2';
+const FREESOUND_FIELDS = 'id,name,url,previews,license,username,duration,tags';
 const cache = new Map<string, MusicTrack>();
+
+const freesoundKey = () => {
+  const v = process.env.FREESOUND_API_KEY?.trim();
+  return v && !v.startsWith('MY_') ? v : null;
+};
+
+/** The key goes in a header, so it can never show up in an address or an error text. */
+const freesoundGet = (fetcher: FetchLike, path: string, key: string) =>
+  getJson(fetcher, `${FREESOUND}${path}`, { Authorization: `Token ${key}` });
+
+/** One Freesound sound as a music track. The high quality MP3 preview is used: originals need a login. */
+export function parseFreesoundTrack(r: Obj): MusicTrack {
+  const licenseUrl = str(r.license);
+  const m = /creativecommons\.org\/(?:licenses\/([a-z-]+)|publicdomain\/(zero))\/([\d.]+)/i.exec(licenseUrl);
+  const cc0 = !!m?.[2];
+  const license = cc0 ? 'CC0' : m?.[1] ? `CC ${m[1].toUpperCase()} ${m[3]}` : licenseUrl || 'unknown';
+  const title = str(r.name, 'Untitled');
+  const creator = str(r.username, 'Unknown artist');
+  const pageUrl = str(r.url);
+  return {
+    id: `freesound-${Number(r.id)}`,
+    title,
+    creator,
+    creatorUrl: r.username ? `https://freesound.org/people/${encodeURIComponent(creator)}/` : undefined,
+    durationSec: Math.round((Number(r.duration) || 0) * 10) / 10,
+    genres: [],
+    tags: Array.isArray(r.tags) ? (r.tags as unknown[]).map(String).slice(0, 8) : [],
+    license,
+    licenseVersion: m?.[3],
+    licenseUrl: licenseUrl || undefined,
+    attributionRequired: !cc0,
+    attribution: `"${title}" by ${creator} (${license}, ${licenseUrl}) ${pageUrl}`,
+    source: 'freesound',
+    pageUrl,
+    audioUrl: str((r.previews as Obj | undefined)?.['preview-hq-mp3']),
+    fileType: 'mp3',
+  };
+}
+
+const isSafe = (license: string) => /^(cc0|public domain mark|cc by( [\d.]+)?)$/i.test(license);
+
+async function searchFreesound(s: MusicSearch, n: number, fetcher: FetchLike, key: string): Promise<MusicTrack[]> {
+  const mood = MUSIC_MOODS.find((m) => m.id === s.mood);
+  // Freesound needs every word to match, so one search word plus the tag "music" finds more than the full mood phrase.
+  const query = s.query?.trim() || mood?.keywords[0] || '';
+  const license = s.noAttribution ? '"Creative Commons 0"' : '("Creative Commons 0" OR "Attribution")';
+  const filter = `tag:music duration:[${s.minDurationSec ?? 20} TO ${s.maxDurationSec ?? 900}] license:${license}`;
+  const q = new URLSearchParams({ query, filter, fields: FREESOUND_FIELDS, page_size: String(Math.min(50, n * 4)) });
+  const data = (await freesoundGet(fetcher, `/search/text/?${q}`, key)) as { results?: Obj[] };
+  return filterTracks((data.results ?? []).map(parseFreesoundTrack), s).filter((t) => isSafe(t.license));
+}
 
 export function filterTracks(tracks: MusicTrack[], s: MusicSearch): MusicTrack[] {
   return tracks.filter((t) => {
@@ -129,13 +184,22 @@ export async function searchMusic(s: MusicSearch, fetcher: FetchLike = defaultFe
   const q = musicQuery(s);
   const licenses = s.noAttribution ? 'cc0,pdm' : SAFE_LICENSES.join(',');
   const url = `${OPENVERSE}?q=${encodeURIComponent(q)}&license=${licenses}&category=music&page_size=${Math.min(50, n * 4)}`;
-  let data: { results?: Obj[] };
+  let tracks: MusicTrack[];
+  let from = '';
   try {
-    data = (await getJson(fetcher, url)) as { results?: Obj[] };
+    const data = (await getJson(fetcher, url)) as { results?: Obj[] };
+    tracks = filterTracks((data.results ?? []).map(parseOpenverseTrack), s).slice(0, n);
   } catch (err) {
-    throw new Error(`Could not reach the free music library (Openverse): ${err instanceof Error ? err.message : String(err)}`);
+    const why = `Could not reach the free music library (Openverse): ${err instanceof Error ? err.message : String(err)}`;
+    const key = freesoundKey();
+    if (!key) throw new Error(`${why} Openverse allows only a few searches a day; with a free FREESOUND_API_KEY music is searched on Freesound instead.`);
+    try {
+      tracks = (await searchFreesound(s, n, fetcher, key)).slice(0, n);
+    } catch (e) {
+      throw new Error(`${why} Freesound did not work either: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    from = ' Openverse was not available, so these come from Freesound.';
   }
-  const tracks = filterTracks((data.results ?? []).map(parseOpenverseTrack), s).slice(0, n);
   for (const t of tracks) cache.set(t.id, t);
   return {
     query: q,
@@ -143,13 +207,22 @@ export async function searchMusic(s: MusicSearch, fetcher: FetchLike = defaultFe
     note:
       tracks.length === 0
         ? 'Nothing matched. Try another mood, fewer words, or drop the duration limits.'
-        : 'All tracks are free to use in any video. When attributionRequired is true, put the attribution line in the video description (get_credits gives the full list).',
+        : `All tracks are free to use in any video. When attributionRequired is true, put the attribution line in the video description (get_credits gives the full list).${from}`,
   };
 }
 
 export async function lookupMusic(id: string, fetcher: FetchLike = defaultFetch): Promise<MusicTrack> {
   const hit = cache.get(id);
   if (hit) return hit;
+  const fsId = /^freesound-(\d+)$/.exec(id.trim());
+  if (fsId) {
+    const key = freesoundKey();
+    if (!key) throw new Error('FREESOUND_API_KEY is not set, so this Freesound track cannot be downloaded.');
+    const track = parseFreesoundTrack((await freesoundGet(fetcher, `/sounds/${fsId[1]}/?fields=${FREESOUND_FIELDS}`, key)) as Obj);
+    if (!isSafe(track.license)) throw new Error(`${id} has license ${track.license}, which is not safe for every video. Pick another track.`);
+    cache.set(id, track);
+    return track;
+  }
   const m = /^openverse-([0-9a-f-]{36})$/i.exec(id.trim());
   if (!m) throw new Error(`"${id}" is not a music id from search_music.`);
   const track = parseOpenverseTrack((await getJson(fetcher, `${OPENVERSE}${m[1]}/`)) as Obj);
@@ -164,7 +237,7 @@ export async function lookupMusic(id: string, fetcher: FetchLike = defaultFetch)
 export function musicCredit(t: MusicTrack, file: string): AssetCredit {
   return {
     id: t.id,
-    provider: `openverse/${t.source}`,
+    provider: t.id.startsWith('freesound-') ? 'freesound' : `openverse/${t.source}`,
     kind: 'music',
     title: t.title,
     creator: t.creator,
@@ -181,7 +254,7 @@ export function musicCredit(t: MusicTrack, file: string): AssetCredit {
 
 export async function downloadMusic(id: string, fetcher: FetchLike = defaultFetch) {
   const track = await lookupMusic(id, fetcher);
-  const name = safeFileName(`${track.title.slice(0, 50)}_${track.creator.slice(0, 30)}_${id.slice(10, 18)}.${track.fileType}`);
+  const name = safeFileName(`${track.title.slice(0, 50)}_${track.creator.slice(0, 30)}_${id.replace(/^[a-z]+-/, '').slice(0, 8)}.${track.fileType}`);
   const filePath = await downloadOnce(fetcher, track.audioUrl, assetDir('music', name));
   const credit = musicCredit(track, path.relative(process.cwd(), filePath));
   recordCredit(credit);
