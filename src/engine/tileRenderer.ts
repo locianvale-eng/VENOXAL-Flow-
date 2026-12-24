@@ -12,7 +12,8 @@
  */
 import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
 
-export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; haze?: number }
+/** detail: B3 synthesis above the native resolution; nativeRes m/px, magnification at the camera centre, anchor = scene z16 tile */
+export interface TileCfg { detail?: false | { strength?: number; melt?: number }; nativeRes?: number; mag?: number; anchor?: [number, number]; time?: number; source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; haze?: number }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
 const images = new Map<string, HTMLImageElement | null>();
 
@@ -81,7 +82,39 @@ void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
 const FS1 = `#version 300 es
 precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base;
 uniform float u_sat; uniform float u_con; uniform vec3 u_gain;
+// B3 detail synthesis (world-locked): u_tb = tile origin in z16 tiles relative to the scene anchor, u_tk = z16 tiles per tile,
+// u_uvr = texture sub-rect (ancestor fallback), u_m16 = metres per z16 tile, u_det = strength (0 at native resolution), u_melt, u_time
+uniform vec2 u_tb; uniform float u_tk; uniform vec3 u_uvr; uniform float u_m16; uniform float u_det; uniform float u_melt; uniform float u_time;
+float hashi(ivec2 q){ uvec2 v = uvec2(q) * uvec2(1597334673u, 3812015801u); uint n = (v.x ^ v.y) * 1597334673u; n ^= n >> 16; n *= 2246822519u; n ^= n >> 13; return float(n) * (1.0/4294967295.0); }
+float vn(vec2 p){ vec2 fi = floor(p), f = p - fi; ivec2 i = ivec2(fi); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(hashi(i), hashi(i+ivec2(1,0)), u.x), mix(hashi(i+ivec2(0,1)), hashi(i+ivec2(1,1)), u.x), u.y); }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++){ s += a*vn(p); p = p*2.03 + 17.1; a *= 0.5; } return s; }
+vec3 detail(vec3 c, vec2 m){
+  float l = dot(c, vec3(0.299,0.587,0.114)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float ice = smoothstep(0.50, 0.70, l) * (1.0 - smoothstep(0.14, 0.30, sat));
+  float water = smoothstep(-0.02, 0.05, c.b - max(c.r, c.g*0.92)) * (1.0 - smoothstep(0.30, 0.50, l));
+  float land = clamp(1.0 - ice - water, 0.0, 1.0);
+  // ice: floe edges (fbm contour lines, only in patches, anti-aliased with fwidth so they never turn into speckle when denser than pixels),
+  // pressure ridges (long bright lines with a shadow side), melt ponds, snow grain
+  float n1 = fbm(m / 260.0), w1 = fwidth(n1), patchy = smoothstep(0.42, 0.62, fbm(m / 900.0 + 3.1));
+  float crack = (1.0 - smoothstep(0.0, w1 * 1.2 + 0.004, abs(n1 - 0.5))) * (1.0 - smoothstep(0.015, 0.05, w1)) * patchy;
+  float ang = 6.2832 * fbm(m / 3000.0 + 11.0), ca = cos(ang), sa = sin(ang);   // ridge direction wanders over km
+  vec2 rr = mat2(ca, sa, -sa, ca) * m; float n2 = fbm(rr / vec2(520.0, 60.0)), w2 = fwidth(n2);
+  float ridgeZone = smoothstep(0.5, 0.62, fbm(m / 1400.0 + 5.7));
+  float ridge = (1.0 - smoothstep(0.0, w2 * 1.5 + 0.005, abs(n2 - 0.52))) * (1.0 - smoothstep(0.02, 0.06, w2)) * ridgeZone;
+  float sh = (1.0 - smoothstep(0.0, w2 * 1.5 + 0.005, abs(fbm((rr + vec2(0.0, 5.0)) / vec2(520.0, 60.0)) - 0.52))) * (1.0 - smoothstep(0.02, 0.06, w2)) * ridgeZone;
+  float pond = smoothstep(0.66, 0.71, fbm(m / 34.0 + 7.3)) * u_melt * (1.0 - smoothstep(0.03, 0.1, fwidth(m.x / 34.0)));
+  vec3 ci = c * (1.0 - 0.16*crack) + 0.06*ridge - 0.05*sh*(1.0-ridge);
+  float rub = fbm(m / 22.0) * 0.6 + fbm(m / 7.0) * 0.4;                        // rubble / snow drifts: the mid frequencies the low-res picture lacks
+  ci = ci * (0.88 + 0.24 * rub);
+  ci = mix(ci, vec3(0.42, 0.65, 0.77), pond*0.55) * (0.975 + 0.05*vn(m/2.2));
+  // land: rock / gravel at metre scale; water: faint moving ripples
+  vec3 cl = c * (0.82 + 0.30*fbm(m/9.0)) * (0.93 + 0.14*vn(m/1.3));
+  vec3 cw = c * (0.97 + 0.05*vn(m/5.0 + vec2(u_time*0.6, u_time*0.25)));
+  return clamp(ci*ice + cl*land + cw*water, 0.0, 1.0);
+}
 void main(){ vec4 c = texture(u_tex, v_uv); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
+  if (u_det > 0.001) { vec2 lp = (v_uv - u_uvr.xy) / u_uvr.z; vec2 m = (u_tb + lp*u_tk) * u_m16; c.rgb = mix(c.rgb, detail(c.rgb, m), u_det); }
   float r = u_dz + log2(u_f / v_depth);
   float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
@@ -265,6 +298,12 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.uniform1f(U(g.p1, 'u_sinP'), v.sinP); gl.uniform1f(U(g.p1, 'u_cosP'), v.cosP);
   gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08);
   gl.uniform1i(U(g.p1, 'u_tex'), 0);
+  // B3: detail strength grows from 0 at 1.5x magnification to full at 6x (continuous, no pop); off with basemap.detail:false
+  const dOpt = cfg.detail === false ? null : (cfg.detail ?? {}), mag = cfg.mag ?? 0;
+  const det = dOpt ? (dOpt.strength ?? 0.85) * Math.min(1, Math.max(0, (mag - 1.5) / 4.5)) : 0;
+  const anc = cfg.anchor ?? [0, 0], latR = v.cam.lat * Math.PI / 180;
+  gl.uniform1f(U(g.p1, 'u_det'), det); gl.uniform1f(U(g.p1, 'u_melt'), dOpt?.melt ?? 0.55); gl.uniform1f(U(g.p1, 'u_time'), cfg.time ?? 0);
+  gl.uniform1f(U(g.p1, 'u_m16'), 40075016.686 * Math.cos(latR) / 65536);
   gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
   const aUw = gl.getAttribLocation(g.p1, 'a_uw'), aUv = gl.getAttribLocation(g.p1, 'a_uv');
   gl.enableVertexAttribArray(aUw); gl.enableVertexAttribArray(aUv);
@@ -287,6 +326,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
       });
       if (corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
       gl.uniform3f(U(g.p1, 'u_gain'), gn[0], gn[1], gn[2]);
+      if (det > 0) { const tk = Math.pow(2, 16 - z); gl.uniform2f(U(g.p1, 'u_tb'), t.x * tk - anc[0], t.y * tk - anc[1]); gl.uniform1f(U(g.p1, 'u_tk'), tk); gl.uniform3f(U(g.p1, 'u_uvr'), u0, v0, s); }
       gl.bindTexture(gl.TEXTURE_2D, g.texture(texKey, im));
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...corners[0], ...corners[1], ...corners[2], ...corners[0], ...corners[2], ...corners[3]]), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

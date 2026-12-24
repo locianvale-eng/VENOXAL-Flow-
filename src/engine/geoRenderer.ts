@@ -254,9 +254,12 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
   if (tiled) {   // A4: what one final-export pixel shows on the ground vs the native resolution of the imagery there
     const bmr = spec.basemap as any, reg = bmr.__registry ?? {}, mpp = mppAtZoom(view!.cam.zoom, view!.cam.lat) * Math.max(width, height) / 1920, nat = nativeResAt(bmr, view!.cam.lon, view!.cam.lat, reg);
+    if (lastGeoStats.length > 4000) lastGeoStats.splice(0, 2000);
     lastGeoStats.push({ t, lon: view!.cam.lon, lat: view!.cam.lat, zoom: view!.zoom0, mpp: +mpp.toFixed(2), nativeRes: nat, blurry: isBlurry(mpp, nat), source: srcKey });
   }
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: srcKey!, minZoom: spec.basemap!.minZoom, maxZoom: maxZoomOf(spec.basemap as any, (spec.basemap as any).__registry ?? {}), sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
+  const st = tiled ? lastGeoStats[lastGeoStats.length - 1] : null, k0 = tiled ? [...tilesCamKeys(spec)].sort((a, b) => (b.zoom ?? 0) - (a.zoom ?? 0))[0] : null;   // detail anchor = deepest-zoom key (keeps noise coordinates small where detail shows)
+  const anchor: [number, number] | undefined = k0 ? (() => { const c = cameraAtKeys(tilesCamKeys(spec), k0.t ?? 0), n = 65536, la = c.lat * Math.PI / 180; return [Math.floor((c.lon + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n)] as [number, number]; })() : undefined;
+  if (tiled) ctx.drawImage(renderTiles(view!, { detail: (spec.basemap as any).detail, nativeRes: st?.nativeRes, mag: st ? st.nativeRes / Math.max(1e-6, st.mpp) : 0, anchor, time: t, source: srcKey!, minZoom: spec.basemap!.minZoom, maxZoom: maxZoomOf(spec.basemap as any, (spec.basemap as any).__registry ?? {}), sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise }), 0, 0);
   if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
