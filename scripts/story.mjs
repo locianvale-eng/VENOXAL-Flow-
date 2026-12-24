@@ -23,6 +23,7 @@ import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { placeCaption } from './lib/safezone.mjs';
+import { placesOf, sourcesOf } from './lib/pack.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { ensureSynthPack, sfxEntries, sceneEvents, KIND } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
@@ -154,7 +155,8 @@ j.assets = {}; j.audio = [];
 j.project.title = story.title ?? 'Story';
 if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
 j.project.duration = +total.toFixed(3);
-j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title' }));   // for review.mjs / pack.mjs
+j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title', ...(sc.use ? { use: sc.use } : {}) }));   // for review.mjs / pack.mjs
+j.about = { recipe: story.recipe, places: placesOf(scenes), sources: sourcesOf(story) };
 if (story.loop) j.project.loop = story.loop;   // true | seconds | {xfade}: last part crossfades into the first (render.mjs)
 j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
 j.project.filterIntensity = 0;

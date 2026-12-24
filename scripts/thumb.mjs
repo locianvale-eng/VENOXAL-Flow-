@@ -20,10 +20,13 @@ else if (size) { console.error('--size: 1080x1920 or 1280x720'); process.exit(2)
 const brand = flag('brand') ? loadBrand(flag('brand')) : null;
 if (!argv.includes('--captions')) for (const tr of job.project.tracks) if (tr.type === 'text') tr.clips = [];
 for (const tr of job.project.tracks) if (tr.type === 'overlay') tr.clips = tr.clips.filter((c) => !/^(clip_brandfx)$/.test(c.id));   // no intro banner on a still
+// the picture carries one text: the big one. Titles of the scene itself would stand under it
+const bare = (m) => { for (; m; m = m.after?.spec) for (const k of ['title', 'subtitle', 'kicker']) delete m[k]; };
+if (flag('title')) for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-scene' && a.spec?.scene === 'map') bare(a.spec);
 const items = [], num = (s) => s.split(',').map(Number);
 if (flag('circle')) { const [x, y, r] = num(flag('circle')); items.push({ type: 'circle', at: [x, y], r: r ?? 10, t: 0, color: flag('callout-color') ?? '#FFD60A', width: 14, draw: 0.2 }); }
 if (flag('arrow')) { const [x1, y1, x2, y2] = num(flag('arrow')); items.push({ type: 'arrow', from: [x1, y1], to: [x2, y2], t: 0, color: flag('callout-color') ?? '#FFD60A', width: 16, draw: 0.2 }); }
-if (flag('title')) items.push({ type: 'title', text: flag('title').replace(/\\n/g, '\n'), at: [50, Number(flag('title-y') ?? (es.aspectRatio === '16:9' ? 50 : 22))], size: Number(flag('title-size') ?? (es.aspectRatio === '16:9' ? 9 : 13)), color: flag('title-color') ?? brand?.colors?.accent ?? '#FFD60A', stroke: '#000', glow: 'rgba(0,0,0,0.8)', font: brand?.fonts?.title, t: 0, fade: 0.01 });
+if (flag('title')) items.push({ type: 'title', text: flag('title').replace(/\\n/g, '\n'), at: [50, Number(flag('title-y') ?? (es.aspectRatio === '16:9' ? 50 : 22))], size: Number(flag('title-size') ?? (es.aspectRatio === '16:9' ? 11 : 19)), color: flag('title-color') ?? brand?.colors?.accent ?? '#FFD60A', stroke: '#000', glow: 'rgba(0,0,0,0.8)', font: brand?.fonts?.title, t: 0, fade: 0.01 });
 if (brand?.logo?.file) { items.push({ type: 'logo', src: brand.logo.file, position: brand.logo.position, size: brand.logo.size, opacity: 1, margin: brand.logo.margin, t: 0, fade: 0.01 }); }
 if (items.length) {
   const tmpl = job.project.tracks.find((x) => x.type === 'video').clips[0], ot = job.project.tracks.find((x) => x.type === 'overlay');

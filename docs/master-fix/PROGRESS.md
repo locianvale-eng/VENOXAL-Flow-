@@ -50,7 +50,7 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] D4 resume everywhere Done: make.mjs `--background`, percent, refuses a second run in the same folder, stop + run again reuses finished parts (tried: 1 of 2 parts reused).
 - [x] D5 look QA: `scripts/look.mjs`, also a step of make.mjs
 - [x] D6 phone screens: Scenes & Maps (`src/views/ScenesScreen.tsx`, form logic `scenes/sceneForm.ts`, small pictures `public/scenes` from `scenes.mjs sheet x.png --thumbs`), Library (`src/components/LibraryView.tsx`, server `server/libraryTools.ts`), one Import button, MCP tools search_library / add_library_item / make_story_video / story_video_status; fake plugins and file sizes gone
-- [ ] D7 upload pack
+- [x] D7 upload pack: `scripts/lib/pack.mjs` (tests in `scripts/pack.test.mjs`): 3 titles, description with story `sources` and credits, tags, pinned question about the topic; thumbnail from the best map or 3D moment with 2-3 big words, scene titles hidden (looked at)
 
 ## Final acceptance test
 - [ ] 1 fresh clone  - [ ] 2 phone import/export  - [ ] 3 40-60 s Short  - [ ] 4 contact sheet + before/after  - [ ] 5 Hindi summary

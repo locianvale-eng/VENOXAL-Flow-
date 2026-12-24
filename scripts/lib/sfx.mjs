@@ -29,9 +29,10 @@ export function synthesize(name, outFile) {
   if (!s) throw new Error(`unknown synth sfx ${name}`);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const tmp = outFile + '.tmp.wav';
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', s.src, '-af', s.af.replace(/,?volume=[\d.]+$/, '') || 'anull', '-ac', '2', '-ar', '44100', tmp]);
-  // normalise every effect to a -3 dB peak so volumes in KIND are meaningful and nothing clips
-  const log = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', tmp, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  // one run makes the sound and measures its peak; the second brings every effect to a -3 dB peak, so volumes in KIND are meaningful and nothing clips
+  const r = spawnSync('ffmpeg', ['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', s.src, '-af', `${s.af.replace(/,?volume=[\d.]+$/, '') || 'anull'},volumedetect`, '-ac', '2', '-ar', '44100', tmp], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`ffmpeg could not make the sound "${name}": ${(r.stderr || r.error?.message || '').trim().split('\n').pop()}`);
+  const log = r.stderr;
   const peak = Number(/max_volume: (-?[\d.]+) dB/.exec(log)?.[1] ?? -3);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', tmp, '-af', `volume=${(-3 - peak).toFixed(2)}dB`, outFile]);
   fs.rmSync(tmp);

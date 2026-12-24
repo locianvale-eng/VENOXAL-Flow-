@@ -54,7 +54,7 @@ test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', 
   expect(r.status).toBe(0);
   const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   expect(Number(/max_volume: (-?[\d.]+)/.exec(m)[1])).toBeLessThan(0);
-});
+}, 30000);   // makes 31 sounds with ffmpeg
 
 import { segmentRanges, segmentHash } from './lib/segcache.mjs';
 test('segment cache: only the changed scene gets a new hash', () => {
@@ -97,4 +97,4 @@ test('C8: sounds by meaning: recordings first, never one file twice in a row, qu
   expect(sea).toMatchObject({ duration: 6, loop: true });
   const cut = sceneEvents({ type: 'blender', dur: 5, spec: { objects: [{ kind: 'cut', model: 'trench', parts: { floor: { label: 'Floor', t: 2 } } }] } }, 10);
   expect(cut).toContainEqual({ t: 10, kind: 'bed:under', dur: 5 }); expect(cut).toContainEqual({ t: 12, kind: 'key' });
-});
+}, 30000);   // makes 31 sounds with ffmpeg

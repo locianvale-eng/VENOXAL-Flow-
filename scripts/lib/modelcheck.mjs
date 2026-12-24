@@ -9,7 +9,7 @@ export async function checkModels(lib, items, { fix = {}, out } = {}) {
   const p = await openPage(files);
   try {
     for (const [n, it] of items.entries()) {
-      const name = it.name ?? it.title ?? it.id;
+      const name = String(it.name ?? it.title ?? it.id).replace(/\.(fbx|obj|gltf|glb)$/i, '');   // the file may have become a .glb since
       try {
         const r = await p.page.evaluate((o) => window.venoxal.modelCheck(o), { url: `/__files/${n}${path.extname(files[n])}`, name: [name, ...(it.tags ?? [])].join(' '), ...(it.pose?.byHand ? it.pose : {}), ...fix });
         const picture = path.resolve(out && items.length === 1 ? out : it.id ? files[n].replace(/\.[^.]+$/, '') + '.check.png' : files[n] + '.check.png');

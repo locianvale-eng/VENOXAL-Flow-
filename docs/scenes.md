@@ -160,6 +160,10 @@ from your sound packs come first (folder names are the tags), our own pack is th
 `cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
 <!-- /sounds -->
 
+Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and
+dates come from: `"sources": ["World Bank 2024, https://..."]` (they go into the description; the checklist says when numbers have none).
+Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [], "tags": [] }`. Thumbnail: `"thumb": { "at": 12.5, "title": "ONE\nSHOT" }`.
+
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
 music; `"music": false` switches that off. Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).

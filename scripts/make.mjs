@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { noteRun, readRun } from './lib/runs.mjs';
+import { thumbPlan } from './lib/pack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 const argv = process.argv.slice(2), VAL = new Set(['--thumb-at', '--thumb-title']);
@@ -82,9 +83,8 @@ const cr = await step('credits', 'credits.mjs', [out.job, '--out', out.credits])
 if (cr.code) problems.push(`credits: an asset has a licence that is not allowed, see ${cr.log}`);
 const pk = await step('pack', 'pack.mjs', [out.job, '--video', out.video, '--out', out.upload]);
 if (pk.code && !cr.code) problems.push(`upload text: see ${pk.log}`);
-const th = story.thumb ?? {};
-const at = Number(flag('thumb-at') ?? th.at ?? (dur * 0.4).toFixed(2));
-const title = flag('thumb-title') ?? th.title ?? (typeof story.title === 'string' ? story.title : story.title?.en);
+const th = story.thumb ?? {}, plan = thumbPlan(JSON.parse(fs.readFileSync(out.job, 'utf8')), story);
+const at = Number(flag('thumb-at') ?? plan.at), title = flag('thumb-title') ?? plan.text;
 const tb = await step('thumbnail', 'thumb.mjs', [out.job, '--at', String(at), out.thumb, ...(title ? ['--title', title] : []), ...(th.size ? ['--size', th.size] : [])]);
 if (tb.code) problems.push(`thumbnail was not made, see ${tb.log}`);
 

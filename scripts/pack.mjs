@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Upload pack for YouTube: title, description with credits, tags, pinned comment and a pre-publish checklist.
+// Upload pack for YouTube: 3 titles, description with sources and credits, tags, pinned comment and a pre-publish checklist.
 //   node scripts/pack.mjs job.json [--video out.mp4] [--out upload.txt]
 // Editable template: story.json  "upload": { "title": "{title} | {places} #shorts", "intro": "text", "tags": [..], "pinned": "...", "hashtags": ["#geography"] }
-//   {title} = project title, {places} = countries/places used in the maps.  Without --video the video-based checks are marked "not checked".
+//   "titles": [..] = own title options; without them three are made from the story. {title} = project title, {places} = places of the maps.
+//   Sources for the description: story.json "sources": ["World Bank 2024, https://..."] and the "source" of a scene.
+//    Without --video the video-based checks are marked "not checked".
 import './lib/keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,33 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { jobCredits, creditProblems } from './lib/credits.mjs';
 import { textZoneProblems } from './lib/safezone.mjs';
+import { uploadPack, TITLE_MAX } from './lib/pack.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2), flag = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : undefined; };
 const [jobFile] = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1] ?? '').startsWith('--'));
 if (!jobFile) { console.error('usage: pack.mjs job.json [--video out.mp4] [--out upload.txt]'); process.exit(2); }
-const job = JSON.parse(fs.readFileSync(jobFile, 'utf8')), lib = new Library(path.join(root, 'library')), up = job.upload ?? {};
-const title0 = job.project?.title ?? 'Untitled';
-
-// places used in the maps
-const places = new Set();
-for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-geo') {
-  for (const c of a.spec?.countries ?? []) c.name && places.add(c.name);
-  for (const p of a.spec?.pins ?? []) typeof p.label === 'string' && places.add(p.label);
-}
-for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-scene' && a.spec?.scene === 'map') for (const p of [...(a.spec.highlights ?? []).map((h) => h.place), ...(a.spec.pins ?? []).map((x) => x.at)]) typeof p === 'string' && places.add(p);
-const placeList = [...places].slice(0, 4).join(', ');
-const fill = (t) => t.replaceAll('{title}', title0).replaceAll('{places}', placeList || title0).replace(/\s+\|\s*$/, '').replace(/\s{2,}/g, ' ').trim();
-let title = fill(up.title ?? '{title} #shorts');
-const titleWarn = title.length > 100 ? ` (${title.length} chars - YouTube max 100, shortening)` : '';
-if (title.length > 100) title = title.slice(0, 97).replace(/\s+\S*$/, '') + '...';
+const job = JSON.parse(fs.readFileSync(jobFile, 'utf8')), lib = new Library(path.join(root, 'library'));
 
 // credits + licence gate
 const bad = creditProblems(job, lib), cr = jobCredits(job, lib);
-const hashtags = up.hashtags ?? ['#shorts', '#geography', ...[...places].slice(0, 2).map((p) => '#' + p.replace(/\W+/g, ''))];
-const desc = [up.intro ?? `${title0}.`, '', ...(cr.lines.length ? ['Credits:', ...cr.lines, ''] : []), hashtags.join(' ')].join('\n');
-const tags = up.tags ?? [...new Set(['geography', 'shorts', 'explained', ...[...places].flatMap((p) => [p.toLowerCase()]), ...title0.toLowerCase().split(/\W+/).filter((w) => w.length > 3)])].slice(0, 15);
-const pinned = up.pinned ?? `Which place should we cover next? Tell me in the comments 👇`;
+const p = uploadPack(job, cr);
 
 // checklist
 const items = [];
@@ -47,7 +33,7 @@ mark(bad.length === 0, 'licences verified (no NC/ND/unknown assets)', bad.join('
 const W = 1080, H = 1920, vertical = (job.project?.exportSettings?.aspectRatio ?? '9:16') === '9:16', capProblems = [];
 if (vertical) for (const tr of job.project.tracks) if (tr.type === 'text' && tr.visible !== false) for (const c of tr.clips) {
   const st = c.textStyle; if (!st) continue;
-  const p = textZoneProblems(st, W, H); if (p.length) capProblems.push(`"${st.content.slice(0, 18)}" @${c.startTime.toFixed(1)}s in ${p.join(', ')}`);
+  const z = textZoneProblems(st, W, H); if (z.length) capProblems.push(`"${st.content.slice(0, 18)}" @${c.startTime.toFixed(1)}s in ${z.join(', ')}`);
 }
 mark(vertical ? capProblems.length === 0 : true, 'captions in the Shorts safe zone', capProblems.slice(0, 3).join('; '));
 const video = flag('video');
@@ -59,10 +45,11 @@ if (video && fs.existsSync(video)) {
   const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)];
   mark(black.length === 0, 'no black frames', black.map((m) => `${m[1]}-${m[2]}s`).join(', '));
 } else { mark(null, 'loudness -14 LUFS, true peak < -1 dBFS', 'not checked: pass --video out.mp4'); mark(null, 'no black frames', 'not checked: pass --video out.mp4'); }
-mark(title.length <= 100, `title length ${title.length}/100`, titleWarn);
+mark(!p.problems.length, `titles under ${TITLE_MAX} characters, description under 5000`, p.problems.join('; '));
+if (p.notes.length) mark(null, 'sources named', p.notes.join('; '));
 mark(!!cr.lines.length || !bad.length, 'credit lines present in the description');
 
-const text = [`TITLE\n${title}`, `\nDESCRIPTION\n${desc}`, `\nTAGS\n${tags.join(', ')}`, `\nPINNED COMMENT\n${pinned}`, `\nCHECKLIST\n${items.join('\n')}`, cr.notes.length ? `\nNOTES\n${cr.notes.map((n) => '- ' + n).join('\n')}` : ''].join('\n') + '\n';
+const text = [`TITLE (choose one)\n${p.titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}`, `\nDESCRIPTION\n${p.description}`, `\nTAGS\n${p.tags.join(', ')}`, `\nPINNED COMMENT\n${p.pinned}`, `\nCHECKLIST\n${items.join('\n')}`, cr.notes.length ? `\nNOTES\n${cr.notes.map((n) => '- ' + n).join('\n')}` : ''].join('\n') + '\n';
 const out = flag('out') ?? 'upload.txt';
 fs.writeFileSync(out, text);
 console.log(text + `wrote ${out}`);
