@@ -34,13 +34,13 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 
 ## Phase C: ready-made parts
 - [ ] C1 themes `ggt` / `knowledgia`, `seed`, `scenes.mjs sheet`
-- [ ] C2 border, island, skydive, river, orbit, truesize, zoomout, loop
-- [ ] C3 on-map elements
+- [x] C2 border, island, skydive, river, orbit, truesize, zoomout, loop
+- [x] C3 on-map elements (`elementList.ts`, 19 types)
 - [ ] C4 `shot.*`
-- [ ] C5 `cut.*`
-- [ ] C6 8 hooks, 5 endings
-- [ ] C7 7 recipes, own voice file
-- [ ] C8 sound sets, music by mood
+- [x] C5 `cut.*` ten scenes (`cuts.ts`, `scripts/blender/cutaway.py`)
+- [x] C6 8 hooks, 5 endings (`hooks.ts`); no automatic subscribe scene
+- [x] C7 7 recipes (`storyRecipes.ts`), own voice file
+- [x] C8 sounds by meaning (`scripts/lib/sounds.mjs`), music by mood with drop, several tracks (`scripts/lib/music.mjs`)
 - [ ] C9 shared animation set, lip movement
 
 ## Phase D: easy for Claude and the phone

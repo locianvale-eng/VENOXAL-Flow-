@@ -13,8 +13,16 @@ Every order may also have: `say` (spoken words, story files and recipes), `look`
 Unknown places and fields give an error that suggests the right name.
 
 ## Recipes
+<!-- recipes -->
 | Name | What it makes | Needs | Example data |
 | --- | --- | --- | --- |
+| `border` | Strange border: flight along it, why it is there, the reveal. beats: list of {say, q (question on the screen), and a picture: use, cut, border, river, coast, from+to, frames, places, image, value, items, year+text, or place (with close or value)} | a, b, hook, beats | `{"a":"Spain","b":"Portugal","hook":{"say":"This border has hardly moved in seven hundred years. Why?","text":"Europe's *oldest* border?"},"beats":[{"say":"It runs for more than a thousand kilometres.","q":"How long is it?","places":["Spain","Portugal"]},{"say":"A treaty drew it in 1297.","year":1297,"text":"Treaty of Alcañices"}],"reveal":{"say":"And for much of the way, the border is simply a river.","river":"Tagus"},"end":{"say":"And that brings us back to where we started."}}` |
+| `island` | Lonely island: a dot in the ocean, how far it is, who lives there. to = nearest land; seabed: words show the mountain under it | place, hook, beats | `{"place":"Easter Island","to":"Santiago","hook":{"say":"This tiny dot is one of the loneliest places on Earth."},"seabed":{"say":"What you see is only the top of a mountain.","parts":{"island":"Island","mountain":"Volcano"}},"beats":[{"say":"So how did people ever find it?","q":"Who found it first?","from":"Tahiti","to":"Easter Island","vehicle":"ship"}],"end":{"say":"And that brings us back to where we started."}}` |
+| `formed` | How a country formed: its land year by year. frames: {year, places (countries or states of today), say} | country, hook, frames | `{"country":"Italy","hook":{"say":"Two hundred years ago, Italy was not a country.","text":"Italy did *not* exist"},"frames":[{"year":1861,"places":["Italy"],"say":"In 1861 the kingdom was proclaimed."}],"end":{"say":"And that brings us back to where we started."}}` |
+| `war` | Why a war started: two sides, red arrows for from+to, the spark as the reveal | a, b, hook, beats | `{"a":"Germany","b":"Poland","year":1939,"hook":{"say":"One morning in 1939 changed the world."},"beats":[{"say":"Troops crossed the border before dawn.","q":"Who moved first?","from":"Berlin","to":"Warsaw"}],"end":{"say":"And that brings us back to where we started."}}` |
+| `vanished` | Vanished place: it is struck off the map, what was there, where it went | place, hook, beats | `{"place":"Aral Sea","hook":{"say":"The fourth largest lake in the world is gone.","text":"Where did it *go?*"},"beats":[{"say":"Its rivers were turned towards cotton fields.","q":"Who took the water?","river":"Amu Darya"}],"end":{"say":"And that brings us back to where we started."}}` |
+| `wonder` | Engineering wonder: hard zoom to it, how it is built (cut: tunnel, dam ...), numbers | place, hook, beats | `{"place":"Channel Tunnel","hook":{"say":"Under this water, trains run at 160 kilometres an hour.","text":"Wait, *what?*"},"beats":[{"say":"The tunnel lies deep below the sea.","cut":"tunnel","parts":{"tunnel":"Rail tunnel","sea":"English Channel"}},{"say":"It is fifty kilometres long.","q":"How long is it?","value":50,"unit":"km"}],"end":{"say":"And that brings us back to where we started."}}` |
+| `disaster` | Disaster story: countdown, what happened hour by hour, the cause as the reveal | place, hook, beats | `{"place":"Krakatoa","hook":{"say":"Three, two, one. The loudest sound ever heard."},"beats":[{"say":"Below the island, magma had been rising for months.","cut":"volcano","parts":{"magma":"Magma chamber"}},{"say":"People heard it almost five thousand kilometres away.","q":"How far did it reach?","use":"map","camera":[{"t":0,"fit":["Krakatoa","Mauritius"]}],"elements":[{"type":"ruler","from":"Krakatoa","to":"Mauritius"}]}],"end":{"say":"And that brings us back to where we started."}}` |
 | `top5` | Top list, counts down to number 1 (any length). Each item: say, plus place, image or value for its picture. List the best first | title, intro, items | `{"title":"Longest *rivers* on Earth","intro":"These are the longest rivers on Earth.","unit":"km","items":[{"name":"Nile","place":"Egypt","value":6650,"say":"Number one, the Nile."},{"name":"Amazon","place":"Brazil","value":6400,"say":"Number two, the Amazon."}]}` |
 | `history` | History story. Each event: year, text, say, plus place, from+to (journey), or image | title, intro, events | `{"title":"The *Titanic*","intro":"She was called unsinkable.","events":[{"year":"1912","text":"Sets sail","from":"Southampton","to":"New York","vehicle":"ship","say":"In April 1912 she left for New York."}]}` |
 | `country` | Facts about a country: globe zoom, numbers, capital, states, neighbours, extra facts (any scene order with say) | country, intro | `{"country":"Japan","intro":"Japan is made of thousands of islands.","stats":{"say":"It is home to 124 million people.","items":[{"label":"People","value":124000000},{"label":"Prefectures","value":47}]},"capital":{"city":"Tokyo","say":"Its capital is Tokyo."},"facts":[{"use":"chart.counter","value":100,"label":"active volcanoes, about","say":"It has about 100 active volcanoes."}]}` |
@@ -22,12 +30,22 @@ Unknown places and fields give an error that suggests the right name.
 | `news` | News explained: headline, where, key points, number, quote | headline, say | `{"headline":"New bridge opens","say":"A new bridge has opened.","place":{"at":"Istanbul","say":"It stands in Istanbul."},"points":{"title":"What changes","items":["Shorter trips","Less traffic"],"say":"Trips get shorter and traffic drops."}}` |
 | `data` | Story of one chart: title, the chart, what it means | title, intro, chart | `{"title":"How *fast* we grew","intro":"In 70 years the world tripled.","chart":{"use":"chart.line","say":"From 2.5 to almost 8 billion people.","unit":"B","labels":["1950","2020"],"series":[{"name":"World","values":[2.5,7.8]}]},"takeaway":{"text":"Three times more people","say":"That is three times more people."}}` |
 | `quiz` | Quiz: questions with options, the answer is revealed | title, intro, questions | `{"title":"Can you get *all* right?","intro":"Only one in ten people gets all of these right.","questions":[{"text":"Largest ocean?","options":["Atlantic","Pacific"],"answer":1,"say":"Which ocean is the largest? It is the Pacific."}]}` |
+<!-- /recipes -->
+
+The seven map stories (`border` to `disaster`) open with a hook, ask a new question in every beat (`q`), keep the `answer` for `reveal` and close
+with an ending. A beat gets its picture from its fields: `cut`, `border`, `river`, `coast`, `at` (a town), `from` + `to`, `frames`, `places`, `image`,
+`value`, `items`, `year` + `text`, `place`, or any scene with `use`. An answer that is said too early is an error; a long stretch without a question gives a tip.
+A subscribe button is never added by itself: ask for it with `outro` or `handle`.
+
+Your own recorded voice: `"voice": "/path/file.m4a"` beside `recipe`. Write the whole script in the `say` texts, the scenes follow the spoken words.
 
 ## Scenes
+Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.*`). `cut.*` scenes are rendered by Blender (minutes, once; then kept).
+<!-- scenes -->
 | Name | What it shows | Example |
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
-| `map.place` | Zoom to a city or point and drop a pin | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
+| `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
@@ -36,6 +54,15 @@ Unknown places and fields give an error that suggests the right name.
 | `map.versus` | Two countries in two colours | `{"use":"map.versus","a":"India","b":"Pakistan"}` |
 | `map.tour` | The camera visits several places in turn, a pin at each | `{"use":"map.tour","places":["Paris","Rome","Athens"]}` |
 | `map.globe` | The Earth turning slowly, countries may glow | `{"use":"map.globe","places":["India"]}` |
+| `map.border` | Fly along the border between two neighbours while it lights up | `{"use":"map.border","a":"India","b":"Nepal"}` |
+| `map.river` | Fly along a river from its source, it lights up | `{"use":"map.river","river":"Nile"}` |
+| `map.coast` | Fly along the coast of a country | `{"use":"map.coast","place":"Norway"}` |
+| `map.island` | A lonely island: far away a dot in the ocean, then the dive to its satellite picture. to = nearest land, the distance is measured | `{"use":"map.island","place":"Easter Island","to":"Santiago"}` |
+| `map.skydive` | Fall from space down to a place without a cut (zoom 13 = streets as fields of houses) | `{"use":"map.skydive","place":"Istanbul"}` |
+| `map.zoomout` | From the ground up into space without a cut: the place becomes a dot | `{"use":"map.zoomout","place":"Istanbul"}` |
+| `map.orbit` | The camera circles around a place (mountain, city, bay) | `{"use":"map.orbit","place":"Mount Fuji"}` |
+| `map.truesize` | A country is lifted and laid over another place, with its true size | `{"use":"map.truesize","place":"Greenland","over":"India"}` |
+| `map.loop` | Last scene: the camera flies back to the first picture of the video, so a Short loops without a jump | `{"use":"map.loop"}` |
 | `chart.bars` | Bars lying down, biggest first (3 to 8 items, flags or pictures) | `{"use":"chart.bars","title":"Largest economies","unit":"T","prefix":"$","items":[{"label":"USA","value":29.2,"flag":"USA"},{"label":"China","value":18.7,"flag":"China"}]}` |
 | `chart.columns` | Standing columns (2 to 6 items) | `{"use":"chart.columns","title":"Users","unit":"M","items":[{"label":"2023","value":12},{"label":"2024","value":31}],"highlight":"2024"}` |
 | `chart.line` | A line that draws itself over time (1 to 4 lines) | `{"use":"chart.line","title":"World population","unit":"B","labels":["1950","1990","2020"],"series":[{"name":"World","values":[2.5,5.3,7.8]}]}` |
@@ -60,7 +87,70 @@ Unknown places and fields give an error that suggests the right name.
 | `text.profile` | A person or thing: photo, name, facts | `{"use":"text.profile","name":"Marie Curie","role":"Physicist","facts":[{"label":"Born","value":"1867"}]}` |
 | `text.picture` | Full-screen photo with slow zoom and a caption | `{"use":"text.picture","image":"/path/photo.jpg","caption":"Cairo, 1920"}` |
 | `text.outro` | Ending with a subscribe button that gets clicked | `{"use":"text.outro","text":"Follow for *more*","handle":"@yourchannel"}` |
+| `cut.mountain` | A mountain sliced open: a cave, bunker or tunnel inside. Blender; words on: inside, peak, rock | `{"use":"cut.mountain","inside":"bunker","parts":{"inside":"Hidden bunker"}}` |
+| `cut.lake` | A lake (crater: true for a crater lake) cut in half, with depth marks. Blender; words on: water, bottom, shore | `{"use":"cut.lake","crater":true,"marks":[100,300],"parts":{"bottom":"Lake bed"}}` |
+| `cut.trench` | An ocean trench: the camera sinks past the depth marks. Blender; words on: surface, seabed, bottom | `{"use":"cut.trench","marks":[2000,6000,10000],"parts":{"bottom":"Deepest point"}}` |
+| `cut.volcano` | A volcano with its magma chamber, vent and smoke. Blender; words on: magma, vent, crater, lava | `{"use":"cut.volcano","parts":{"magma":"Magma chamber","vent":"Vent","crater":"Crater"}}` |
+| `cut.iceberg` | An iceberg: first only the tip above the water, then the camera sinks and shows the rest. Blender; words on: above, below, waterline | `{"use":"cut.iceberg","parts":{"above":"What you see","below":"What you do not"}}` |
+| `cut.tunnel` | A rail tunnel under the sea, a train runs through. Blender; words on: tunnel, sea, seabed | `{"use":"cut.tunnel","parts":{"tunnel":"Rail tunnel","sea":"Sea"}}` |
+| `cut.layers` | The Earth cut open: crust, mantle, core. Blender; words on: crust, mantle, lower, outer, inner | `{"use":"cut.layers","parts":{"crust":"Crust","mantle":"Upper mantle","lower":"Lower mantle","outer":"Outer core","inner":"Inner core"}}` |
+| `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
+| `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
+| `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
+| `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
+| `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
+| `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
+| `hook.trick` | Opening, wrong-map trick: a wrong name on a place, then it is struck out. as = the wrong name | `{"use":"hook.trick","place":"Istanbul","as":"Capital of Turkey","text":"What is *wrong* here?"}` |
+| `hook.countdown` | Opening, countdown 3-2-1 over a place, the camera falls while it runs | `{"use":"hook.countdown","place":"Kuwait","from":3,"text":"Three seconds to *disaster*"}` |
+| `hook.zoom` | Opening, "wait, what?": the globe, then one hard zoom onto a tiny spot with a circle | `{"use":"hook.zoom","place":"Baarle-Nassau","text":"Wait, *what?*"}` |
+| `hook.beforeafter` | Opening, before and after: the same land in two years | `{"use":"hook.beforeafter","before":{"year":1914,"places":["Austria","Hungary","Czechia","Slovakia","Croatia","Slovenia","Bosnia and Herzegovina"]},"after":{"year":1920,"places":["Austria"]},"text":"Where did it *go?*"}` |
+| `hook.drop` | Opening, something falls onto the map with a thud: text, a picture (image) or a flag (country) | `{"use":"hook.drop","at":"Tunguska","drop":"2,150 km²","text":"What *fell* here?"}` |
+| `end.question` | Ending: a question to the viewer over the map | `{"use":"end.question","text":"Would *you* live there?","place":"Longyearbyen"}` |
+| `end.loop` | Ending: back to the first picture, so the Short loops | `{"use":"end.loop"}` |
+| `end.twist` | Ending, twist: one place lights up and the answer falls onto it | `{"use":"end.twist","place":"France","text":"12 time zones"}` |
+| `end.pullback` | Ending: the camera rises from the place until it is a dot on the globe | `{"use":"end.pullback","place":"Easter Island"}` |
+| `end.next` | Ending: a tease for the next video, its place stays a question mark | `{"use":"end.next","place":"Suriname","text":"Next: the country *nobody* knows"}` |
 | `background` | Only a moving background | `{"use":"background","background":"waves"}` |
+<!-- /scenes -->
+
+## Things on a map
+Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of the scene.
+<!-- elements -->
+| Type | What it is | Example |
+| --- | --- | --- |
+| `name` | big letters lying on the land or sea | `{"type":"name","at":"Arabian Sea"}` |
+| `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
+| `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
+| `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
+| `ruler` | a measuring line; the real distance is worked out | `{"type":"ruler","from":"Mumbai","to":"Dubai"}` |
+| `flag` | a waving flag on a pole | `{"type":"flag","at":"India"}` |
+| `flags` | many flags: one on each of "places", or n of "country" spread "over" a place | `{"type":"flags","places":["France","Germany","Italy"]}` |
+| `badge` | a round flag | `{"type":"badge","at":"Japan"}` |
+| `arrow` | a curved war arrow | `{"type":"arrow","from":"Berlin","to":"Warsaw"}` |
+| `hatch` | a disputed area in moving stripes | `{"type":"hatch","place":"Western Sahara"}` |
+| `spread` | a colour that runs over places from one point | `{"type":"spread","places":["Italy","France","Spain"],"from":"Rome"}` |
+| `line` | a glowing line: border [a, b], river, coast or points | `{"type":"line","border":["India","Nepal"]}` |
+| `people` | dots of people: value / per, or n | `{"type":"people","place":"Egypt","n":110}` |
+| `shape` | a country moved over another place, true size kept | `{"type":"shape","place":"Greenland","over":"India"}` |
+| `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
+| `point` | a big bouncing arrow at a place | `{"type":"point","at":"Singapore"}` |
+| `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
+| `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
+| `tiny` | a place too small to see, enlarged in a glass | `{"type":"tiny","place":"Monaco"}` |
+<!-- /elements -->
+
+## Sound and music
+Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn and waves, a word a key click, a big camera move a big whoosh. Real recordings
+from your sound packs come first (folder names are the tags), our own pack is the stand-in, and one file never plays twice in a row.
+`"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
+<!-- sounds -->
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
+<!-- /sounds -->
+
+Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
+begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
+music; `"music": false` switches that off. Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+Only library tracks with a free licence are used; `credits.txt` lists them.
 
 ## Overlays
 `name`, `subscribe`, `location`, `source`, `handle`, `progress`, `stamp`, `breaking`, `number`. Example: `{"use": "map.country", "place": "India", "overlay": [{"type": "name", "text": "Asha Rao", "sub": "Historian"}]}`
@@ -77,7 +167,7 @@ Map styles: `satellite`, `terrain`, `dark`, `night`, `vintage`, `light`, `neon`,
 
 ## Good to know
 - India's borders follow Natural Earth's India point of view: all of Jammu and Kashmir, Ladakh with Aksai Chin, and Arunachal Pradesh are inside India.
-- Maps are part of the repository (`public/maps`, 16 MB) and need no internet. They are sharp for the world, countries and states. For streets and harbours use the satellite tiles in [job-files.md](job-files.md).
+- Maps are part of the repository (`public/maps`, 16 MB) and need no internet. They are sharp for the world, countries and states. `"close": "city"` on `map.place` (and the last part of skydive and island) loads real satellite pictures from the internet.
 - Ships look for a way over water. `"canals": false` keeps them out of Suez and Panama; the history recipe does that for years before 1869.
 - Sources: borders, rivers, cities and relief from Natural Earth (public domain); small towns and English town names from GeoNames (CC BY 4.0); Earth pictures from NASA. `scripts/credits.mjs` prints both lines.
 - To rebuild the map data: `sh scripts/maps/build.sh`.

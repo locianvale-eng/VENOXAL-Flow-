@@ -9,7 +9,7 @@ node scripts/scenes.mjs              # all scenes, overlays, looks and recipes, 
 node scripts/scenes.mjs history      # fields + example of one recipe or scene
 node scripts/make.mjs story.json out/   # story -> preview sheet -> video -> checks -> credits, upload text, thumbnail
 ```
-Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`. A whole video is one small file:
+Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`; map stories with hook, questions and reveal: `border`, `island`, `formed`, `war`, `vanished`, `wonder`, `disaster`. A whole video is one small file:
 ```json
 { "recipe": "country", "data": { "country": "Japan", "intro": "Japan is made of thousands of islands." } }
 ```
