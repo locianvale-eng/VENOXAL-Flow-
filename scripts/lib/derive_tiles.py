@@ -128,7 +128,8 @@ def geo_weight(mem, z, x, y):
     if mn is not None: w = w * smooth(mn, mn + f, la)
     bb = mem.get('bbox', info.get('bounds'))
     if bb:
-        fx = max(1e-6, (bb[2] - bb[0]) * 0.03); fy = max(1e-6, (bb[3] - bb[1]) * 0.03)
+        lon_px = 360 / (256 * 2 ** z)   # a mosaic edge fades over >= 40 px and >= 6 % of its size: never a visible rectangle
+        fx = max((bb[2] - bb[0]) * 0.06, 40 * lon_px); fy = max((bb[3] - bb[1]) * 0.06, 40 * lon_px * math.cos(math.radians(lat_c)))
         w = w * smooth(bb[0], bb[0] + fx, lo) * (1 - smooth(bb[2] - fx, bb[2], lo)) * smooth(bb[1], bb[1] + fy, la) * (1 - smooth(bb[3] - fy, bb[3], la))
     return w
 def soft_mask(m):
@@ -145,44 +146,53 @@ def region_of_keys(keys):
         _, z, x, y = split(k); lons += [tile_lon(z, x), tile_lon(z, x + 1)]; lats += [tile_lat(z, y), tile_lat(z, y + 1)]
     lo0, lo1 = math.floor(min(lons) / 10) * 10, math.ceil(max(lons) / 10) * 10
     return [lo0, max(-85, min(lats) - 1), lo1, min(85, max(lats) + 1)]
+def pair_box(chain, i, j, region):
+    """lon/lat box where member i and member j can both have data (their bands / bounds intersected with the request region)"""
+    box = list(region)
+    for m in (chain['members'][i], chain['members'][j]):
+        info = SRC.get(m['key'], {}); bb = m.get('bbox', info.get('bounds'))
+        mx = m.get('maxLat', info.get('maxLat')); mn = m.get('minLat', info.get('minLat'))
+        if bb: box = [max(box[0], bb[0]), max(box[1], bb[1]), min(box[2], bb[2]), min(box[3], bb[3])]
+        if mx is not None: box[3] = min(box[3], mx)
+        if mn is not None: box[1] = max(box[1], mn)
+    if mx_band(chain, i, j) and box[3] - box[1] > 1.5: box[1] = box[3] - 1.5     # a latitude seam: sample the band next to it
+    return box
+def mx_band(chain, i, j): return any(m.get('maxLat', SRC.get(m['key'], {}).get('maxLat')) is not None for m in (chain['members'][i], chain['members'][j]))
 def stats_tiles(chain, ckey, region):
-    """(z, list of x,y) sampled for the overlap of member i with the members above it"""
+    """[(i, j, z, tiles)] for every member i and every member j above it"""
     out = []
     for i in range(1, len(chain['members'])):
-        m, ref = chain['members'][i], chain['members'][i - 1]
-        info_r = SRC.get(ref['key'], {}); mx = ref.get('maxLat', info_r.get('maxLat'))
-        bb = m.get('bbox', SRC.get(m['key'], {}).get('bounds'))
-        if bb: box = [max(bb[0], region[0]), max(bb[1], region[1]), min(bb[2], region[2]), min(bb[3], region[3])]
-        elif mx is not None: box = [region[0], max(region[1], mx - 1.5), region[2], min(region[3], mx)]
-        else: box = region
-        if box[0] >= box[2] or box[1] >= box[3]: out.append((i, None, [])); continue
-        zmax = min(fetch_limit(m['key']), fetch_limit(ref['key']), 12)
-        z = int(max(2, min(zmax, math.floor(math.log2(360 / max(1e-6, box[2] - box[0]))) + 2)))
-        n = 2 ** z; x0, x1 = int((box[0] + 180) / 360 * n), int((box[2] + 180) / 360 * n)
-        ty = lambda lat: int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
-        y0, y1 = ty(box[3]), ty(box[1])
-        xs = range(x0, x1 + 1); ys = range(y0, y1 + 1)
-        tl = [(x, y) for x in xs for y in ys][:48]
-        out.append((i, z, tl))
+        for j in range(i):
+            box = pair_box(chain, i, j, region)
+            if box[0] >= box[2] or box[1] >= box[3]: continue
+            zmax = min(fetch_limit(chain['members'][i]['key']), fetch_limit(chain['members'][j]['key']), 12)
+            z = int(max(2, min(zmax, math.floor(math.log2(360 / max(1e-6, box[2] - box[0]))) + 2)))
+            n = 2 ** z; x0, x1 = int((box[0] + 180) / 360 * n), int((box[2] + 180) / 360 * n)
+            ty = lambda lat: int((1 - math.log(math.tan(math.radians(lat)) + 1 / math.cos(math.radians(lat))) / math.pi) / 2 * n)
+            tl = [(x, y) for x in range(x0, x1 + 1) for y in range(ty(box[3]), ty(box[1]) + 1)][:48]
+            out.append((i, j, z, tl))
     return out
 
 def harmonise_stats(chain, ckey, region):
+    """per member i: the member j above it with the largest real overlap (both valid, both inside their bands), Lab mean/std of each"""
     sf = os.path.join(TD, ckey, 'stats.json'); st = json.load(open(sf)) if os.path.exists(sf) else {}
-    rk = ','.join(f'{v:g}' for v in region)
+    rk = 'v2:' + ','.join(f'{v:g}' for v in region)
     if rk in st: return st[rk]
     res = {}
-    for i, z, tl in stats_tiles(chain, ckey, region):
-        if z is None: continue
+    for i, j, z, tl in stats_tiles(chain, ckey, region):
         A, B = [], []
+        mi, mj = chain['members'][i], chain['members'][j]
         for (x, y) in tl:
-            ta = member_tile(chain['members'][i]['key'], z, x, y); tb = member_tile(chain['members'][i - 1]['key'], z, x, y)
+            ta = member_tile(mi['key'], z, x, y); tb = member_tile(mj['key'], z, x, y)
             if ta is None or tb is None: continue
-            ok = (ta[1] > 0.9) & (tb[1] > 0.9)
+            ok = (ta[1] > 0.9) & (tb[1] > 0.9) & (geo_weight(mi, z, x, y) > 0.9) & (geo_weight(mj, z, x, y) > 0.9)
             if ok.sum() < 200: continue
             A.append(to_lab(ta[0][ok])); B.append(to_lab(tb[0][ok]))
         if not A: continue
         A, B = np.concatenate(A), np.concatenate(B)
-        res[str(i)] = {'meanA': A.mean(0).tolist(), 'stdA': A.std(0).tolist(), 'meanB': B.mean(0).tolist(), 'stdB': B.std(0).tolist(), 'n': int(len(A)), 'z': z}
+        # prefer the member right above (the user's order) when it overlaps well; otherwise the biggest overlap
+        if str(i) in res and (res[str(i)]['ref'] == i - 1 and res[str(i)]['n'] >= 2000 or (j != i - 1 or len(A) < 2000) and res[str(i)]['n'] >= len(A)): continue
+        res[str(i)] = {'ref': j, 'meanA': A.mean(0).tolist(), 'stdA': A.std(0).tolist(), 'meanB': B.mean(0).tolist(), 'stdB': B.std(0).tolist(), 'n': int(len(A)), 'z': z}
     st[rk] = res; os.makedirs(os.path.dirname(sf), exist_ok=True); json.dump(st, open(sf, 'w'), indent=1)
     return res
 
@@ -204,10 +214,9 @@ if mode == 'plan':
     for ck, chain in CH.items():
         ks = [k for k in KEYS if k.startswith(ck + '/')]
         if not ks or chain.get('harmonise', 1) <= 0: continue
-        for i, z, tl in stats_tiles(chain, ck, region_of_keys(ks)):
-            if z is None: continue
+        for i, j, z, tl in stats_tiles(chain, ck, region_of_keys(ks)):
             for (x, y) in tl:
-                need_member(chain['members'][i]['key'], z, x, y, need); need_member(chain['members'][i - 1]['key'], z, x, y, need)
+                need_member(chain['members'][i]['key'], z, x, y, need); need_member(chain['members'][j]['key'], z, x, y, need)
     print('\n'.join(sorted(need)))
     sys.exit(0)
 
@@ -230,10 +239,10 @@ for k in KEYS:
             t = member_tile(m['key'], z, x, y)
             if t is None: layers.append(None); continue
             rgb, msk = t
-            if hk > 0:   # transfer i -> i-1 -> ... -> 0 so every member ends up in the colours of the top member
-                for j in range(i, 0, -1):
-                    sj = stats.get(s, {}).get(str(j))
-                    if sj: rgb = transfer(rgb, sj, hk)
+            if hk > 0:   # transfer i -> its reference -> that one's reference ... so every member ends up in the top member's colours
+                j = i; seen = set()
+                while str(j) in stats.get(s, {}) and j not in seen:
+                    seen.add(j); sj = stats[s][str(j)]; rgb = transfer(rgb, sj, hk); j = sj['ref']
             w = soft_mask(msk) * geo_weight(m, z, x, y)
             layers.append((rgb, w))
         acc = None

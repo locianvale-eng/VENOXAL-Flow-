@@ -19,7 +19,7 @@ export function mosaicRegistry() {
   const reg = {};
   for (const d of fs.existsSync(tilesDir) ? fs.readdirSync(tilesDir) : []) {
     const f = path.join(tilesDir, d, 'source.json');
-    if (d.startsWith('img_') && fs.existsSync(f)) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); reg[d] = j; SOURCES[d] ??= { url: null, ext: j.ext ?? 'png', maxZoom: j.maxZoom, fetchMaxZoom: j.maxZoom, license: j.license, credit: j.credit, nodataBlack: true, bounds: j.bounds }; } catch { /* broken registry file */ } }
+    if (d.startsWith('img_') && fs.existsSync(f)) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); reg[d] = j; SOURCES[d] ??= { url: null, ext: j.ext ?? 'png', maxZoom: j.maxZoom, fetchMaxZoom: j.fetchMaxZoom ?? j.maxZoom, nativeRes: j.nativeRes, license: j.license, credit: j.credit, nodataBlack: true, bounds: j.bounds }; } catch { /* broken registry file */ } }
   }
   return reg;
 }
