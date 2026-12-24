@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { unknownPlaces } from './mapNames';
 import test from 'node:test';
 import { resolvePlace } from './places';
 import { REGIONS } from './regions';
@@ -21,4 +22,9 @@ test('every region has a place and a usable outline', () => {
 });
 test('small countries and islands the border file leaves out are known', () => {
   near('Maldives', 73.3, 3.2); near('Tuvalu', 178.7, -7.9); near('Tahiti', -149.4, -17.7); near('Java', 110, -7.3); near('Falkland Islands', -59, -52); near('Socotra', 53.9, 12.5); assert.equal(resolvePlace('Hawaii').kind, 'state');
+});
+
+test('continents are places; wrong names of a scene are listed all at once', () => {
+  assert.equal(resolvePlace('Africa').kind, 'region'); assert.equal(resolvePlace('Europe').kind, 'region'); assert.equal(resolvePlace('South Africa').kind, 'country');
+  const bad = unknownPlaces({ scene: 'map', camera: [{ t: 0, fit: 'Afrika Land' }, { t: 1, fit: 'India' }], pins: [{ at: 'Qwertyville' }] } as never); assert.equal(bad.length, 2); assert.match(bad[0], /Afrika Land/);
 });

@@ -3,13 +3,18 @@
  * rings (a glow round the area, not a border); `water` has no outline at all, only a place and a size for the camera.
  */
 import type { LonLat } from '../geoData';
-export interface Region { name: string; at: LonLat; ring?: LonLat[]; /** half the width for the camera, degrees */ span?: number; water?: boolean; also?: string[] }
+export interface Region { name: string; at: LonLat; ring?: LonLat[]; /** half the width for the camera, degrees */ span?: number; water?: boolean; also?: string[]; /** a continent: the countries (ISO codes) whose joined land glows */ land?: string }
 const r = (name: string, ring: number[], also: string[] = []): Region => { const p = Array.from({ length: ring.length / 2 }, (_, i): LonLat => [ring[2 * i], ring[2 * i + 1]]); return { name, ring: p, at: [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length], also }; };
 const w = (name: string, lon: number, lat: number, span: number, ...also: string[]): Region => ({ name, at: [lon, lat], span, water: true, also });
 /** an island, a small country or another small area: a place and half its width for the camera */
 const i = (name: string, lon: number, lat: number, span: number, ...also: string[]): Region => ({ name, at: [lon, lat], span, also });
 const p = (name: string, lon: number, lat: number, ...also: string[]): Region => ({ name, at: [lon, lat], also });
 export const REGIONS: Region[] = [
+  // ---- continents (Europe and Asia have no agreed line between them, so they only guide the camera) ----
+  { name: 'Africa', at: [18, 3], span: 38, land: 'DZ AO BJ BW BF BI CM CV CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY MG MW ML MR MU MA MZ NA NE NG RW ST SN SC SL SO ZA SS SD TZ TG TN UG ZM ZW EH' },
+  { name: 'South America', at: [-60, -18], span: 32, land: 'AR BO BR CL CO EC GY PY PE SR UY VE FK' },
+  { name: 'North America', at: [-98, 45], span: 45, land: 'US CA MX GL GT BZ SV HN NI CR PA CU JM HT DO PR BS TT BB LC VC GD DM AG KN' },
+  i('Europe', 14, 53, 26), i('Asia', 90, 35, 55), i('Oceania', 150, -22, 34), i('Central America', -84, 13.5, 11), i('Southeast Asia', 113, 6, 21), i('Central Asia', 66, 44, 20), i('Middle East', 45, 29, 18, 'The Middle East'), i('Scandinavia', 17, 64, 13), i('Balkans', 21, 43, 8, 'The Balkans'),
   // deserts and plains
   r('Sahara', [-16, 21, -13, 27, -8, 30, 0, 33, 9, 33.5, 15, 31, 20, 30.5, 26, 30.5, 31, 30, 33, 27.5, 35.5, 24, 37, 20, 36, 17, 30, 16, 22, 15.5, 14, 15.5, 5, 16, -4, 16.5, -11, 16.5, -16, 17], ['Sahara Desert']),
   r('Sahel', [-17, 13, -16.5, 16.8, -5, 17, 5, 16.6, 15, 16.2, 25, 16, 35, 16.5, 38, 15.5, 36, 12, 25, 11, 15, 11.5, 5, 12, -5, 12, -13, 12]), r('Gobi Desert', [90, 44, 95, 46, 102, 45.5, 110, 46, 116, 45, 114, 42, 108, 41, 103, 39.5, 97, 40.5, 91, 42.5], ['Gobi']),

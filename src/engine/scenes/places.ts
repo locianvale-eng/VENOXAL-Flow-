@@ -2,7 +2,7 @@
  * "Where is it?" for ready-made maps: countries, states/provinces of 211 countries, and ~4,600 cities by plain name.
  * Everything is offline. State shapes and the sharp country shapes load on demand from /maps (public/maps).
  */
-import { feature, mesh } from 'topojson-client';
+import { feature, merge, mesh } from 'topojson-client';
 import { geoArea, geoBounds, geoCentroid, geoDistance } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, MultiLineString, MultiPolygon } from 'geojson';
 import cityRows from '../maps/cities.json';
@@ -38,6 +38,7 @@ const regionFeature = new Map<string, AreaFeature>();
 function regionPlace(g: Region): Place {
   let f = regionFeature.get(g.name);
   if (g.ring && !f) { let ring = g.name === 'Bermuda Triangle' ? [...g.ring, g.ring[0]] : roundRing(g.ring); if (geoArea({ type: 'Polygon', coordinates: [ring] } as never) > 2 * Math.PI) ring = [...ring].reverse(); f = { type: 'Feature', properties: { name: g.name }, geometry: { type: 'Polygon', coordinates: [ring] } }; regionFeature.set(g.name, f); }
+  if (g.land && !f && hdTopo) { const a2 = new Set(g.land.split(' ')); f = { type: 'Feature', properties: { name: g.name }, geometry: merge(hdTopo, hdTopo.objects.countries.geometries.filter((x: any) => a2.has(x.properties.a2))) } as AreaFeature; regionFeature.set(g.name, f); }
   return { kind: g.ring || g.span ? 'region' : 'point', name: g.name, lonLat: g.at, span: g.span, water: g.water, feature: f };
 }
 let stateIdx: Map<string, { a2: string; name: string }[]> | null = null;

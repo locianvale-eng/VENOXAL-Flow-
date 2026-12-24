@@ -95,7 +95,9 @@ _stac = os.environ.get('VENOXAL_STAC') != '0'
 
 def scenes(root, sq, lat):
     f = os.path.join(root, 's2', 'scenes', sq + '.json')
-    if os.path.exists(f): return [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
+    if os.path.exists(f):
+        try: return [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
+        except ValueError: pass   # cut off by a stopped run: ask again
     this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
     global _stac
     try: found = by_stac(sq, years) if _stac else by_bucket(sq, years, lat)
@@ -108,7 +110,9 @@ def scenes(root, sq, lat):
     off = lambda i: min((int(i['date'][5:7]) - best_month) % 12, (best_month - int(i['date'][5:7])) % 12)
     found.sort(key=lambda i: i['cloud'] + i['empty'] * 0.35 + i['snow'] * 0.7 + max(0, off(i) - 1) * 2.5)
     os.makedirs(os.path.dirname(f), exist_ok=True); best = found[:6]
-    json.dump(best, open(f, 'w'), indent=1)   # also 'nothing here', so it is not asked again
+    part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
+    with open(part, 'w') as o: json.dump(best, o, indent=1)
+    os.replace(part, f)   # also 'nothing here', so it is not asked again
     return best
 
 
@@ -221,7 +225,7 @@ def block(root, z, bx, by, n, want):
         t = out[:, (y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256]
         if not seen[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].any(): continue
         f = os.path.join(root, 's2', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True)
-        im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f, quality=90, exact=True)
+        im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f + '.part', 'WEBP', quality=90, exact=True); os.replace(f + '.part', f)
 
 
 if __name__ == '__main__':

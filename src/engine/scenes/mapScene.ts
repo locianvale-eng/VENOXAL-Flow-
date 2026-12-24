@@ -17,7 +17,8 @@ import { BASE_ZOOM, bbox, landPicture, visible } from './baseMap';
 import { planTiles, renderTiles } from '../tileRenderer';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
 import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
-import { elementNames, groundElement, ON_GROUND, topElement, type ElementEnv, type MapElement } from './mapElements';
+import { homesOf, mapNames } from './mapNames';
+import { groundElement, ON_GROUND, topElement, type ElementEnv, type MapElement } from './mapElements';
 import { lengthKm, lineOf, pointOn, softLine, type LineRef } from './mapLines';
 import { camAt, fitCam, globeZoom, mapView, seenBox, type LL, type MapView, type ViewKind } from './mapView';
 import { GRID_H, GRID_W, seaGrid, seaRoute, spread } from './seaRoute';
@@ -55,15 +56,13 @@ const DIVE = [4.1, 4.9];
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
-export const homesOf = (s: MapSpec) => { const out = new Set<string>(); for (const c of s.states ?? []) { const p = resolvePlace(c); if (p.a2) out.add(p.a2); } return [...out]; };
 
 export async function prepareMap(spec: MapSpec, W: number, H: number, duration = 8): Promise<void> {
   const look = lookOf(spec.look), style = MAP_STYLES[spec.style ?? look.map];
   if (!style) throw new Error(`Unknown map style "${spec.style}". Use one of: ${Object.keys(MAP_STYLES).join(', ')}.`);
-  const homes = homesOf(spec), els = spec.elements ?? [], elNames = els.map(elementNames), areaNames = [...elNames.flatMap((x) => x.areas), ...(spec.highlights ?? []).map((h) => h.place), ...Object.keys(spec.values?.data ?? {}), ...(spec.camera ?? []).flatMap((k) => (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? (k.fit as PlaceRef[]) : [k.fit as PlaceRef]).filter((x): x is string => typeof x === 'string' && x !== 'world' && x !== 'ride'))];
+  const homes = homesOf(spec), els = spec.elements ?? [], { areas: areaNames, points: pointNames } = mapNames(spec);
   const need = new Set(homes);
   for (const n of areaNames) { const p = tryPlace(n, 'area', homes); if (p?.kind === 'state') need.add(stateOf(n, homes)!.a2); }
-  const pointNames = [...elNames.flatMap((x) => x.points), ...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((r) => r.points), ...(spec.camera ?? []).map((k) => k.at)].filter((x): x is string => typeof x === 'string');
   for (const n of pointNames) { const p = tryPlace(n, 'point', homes); if (p?.kind === 'state') need.add(p.a2!); }
   await Promise.all([loadHd(), loadWater(), prepareGround(style), prepareHeights(), ...[...need].map(loadStates)]);
   const places = new Map<string, Place>();

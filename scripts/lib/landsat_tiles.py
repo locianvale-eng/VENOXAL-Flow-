@@ -100,7 +100,7 @@ def block(root, z, bx, by, n, want):
     for x, y in want:
         c = (x - bx) * 256, (y - by) * 256
         if not done[c[1]:c[1] + 256, c[0]:c[0] + 256].any(): continue
-        f = os.path.join(root, 'landsat', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True); im.crop((*c, c[0] + 256, c[1] + 256)).save(f, quality=90, exact=True)
+        f = os.path.join(root, 'landsat', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True); im.crop((*c, c[0] + 256, c[1] + 256)).save(f + '.part', 'WEBP', quality=90, exact=True); os.replace(f + '.part', f)
 
 
 if __name__ == '__main__':

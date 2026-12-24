@@ -1,5 +1,6 @@
 import React, { useCallback, useRef } from 'react';
 import type { DriveFileRecord, MediaAsset } from '../types/studio';
+import { withoutDemo } from '../engine/scenes/sceneClips';
 import { guessAudioRole } from '../engine/audioRole';
 import type { LibraryItem } from '../engine/libraryItems';
 import { mediaKindFromName, placeImportedMedia } from '../engine/mediaImport';
@@ -92,9 +93,9 @@ export function useMediaImport(st: StudioState) {
           const at = start;
           let clipId = `clip_imp_${seed}_0`, clipStart = -1;
           commitProject((prev) => {
-            // the first own video or 3D scene takes the place of the demo clip; after that everything is added, nothing replaced
+            // the first own video or 3D scene takes the place of the whole demo (its clips, title and music); after that everything is added, nothing replaced
             const demo = mode === 'auto' && (kind === 'video' || kind === 'model');
-            const base = demo ? { ...prev, tracks: prev.tracks.map((t) => (t.type === 'video' && !t.locked ? { ...t, clips: t.clips.filter((c) => c.assetId !== 'asset_shrine_main') } : t)) } : prev;
+            const base = demo ? withoutDemo(prev) : prev;
             const placed = placeImportedMedia(base, [{ asset, kind, scene3d }], {
               track: kind === 'audio' ? 'audio' : mode === 'overlay' ? 'overlay' : 'auto',
               startTime: kind === 'audio' || mode === 'overlay' ? at : undefined,
@@ -102,7 +103,7 @@ export function useMediaImport(st: StudioState) {
             }, seed);
             clipId = placed.placed[0].clipId;
             clipStart = placed.placed[0].startTime;
-            return { ...placed.project, duration: Math.max(prev.duration, placed.project.duration) };
+            return { ...placed.project, duration: Math.max(base.duration, placed.project.duration) };
           });
           if (kind !== 'audio') start = Number((start + 0.5).toFixed(2));
           setSelectedClipId(clipId);
