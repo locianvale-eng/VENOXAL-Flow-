@@ -18,6 +18,8 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   shape: { what: 'a country moved over another place, true size kept', needs: ['place', 'over'], may: ['label'], example: { place: 'Greenland', over: 'India' } },
   circle: { what: 'a hand-drawn circle around a place', needs: ['at'], may: [], example: { at: 'Malta' } },
   point: { what: 'a big bouncing arrow at a place', needs: ['at'], may: ['side', 'label'], example: { at: 'Singapore' } },
+  drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
+  countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
   tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
 };
 /** what is wrong with the elements of an order ('' = fine) */

@@ -8,7 +8,7 @@ import { autoMoves, makeView, nearLon, type Cam, type CamKey, type Motion, type 
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
-import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
+import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { TYPICAL, type ModelPose } from '../modelPose';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
@@ -60,7 +60,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
-  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...(spec.pins ?? []).map((p) => p.image && loadImage(p.image, 'pin picture'))]);
+  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...[...(spec.pins ?? []), ...els].map((p) => p.image && loadImage(p.image, 'picture on the map'))]);
   const f0 = boxOf(spec, W, H), start = await startOf(spec.after, W, H, f0.x + f0.w / 2, f0.y + f0.h / 2);
   const lines = new Map<object, LL[]>(); for (const e of els) if (e.type === 'line') lines.set(e, lineOf(e)); if (spec.ride) lines.set(spec.ride, lineOf(spec.ride.along));
   const r = layout(spec, look, style, places, homes, W, H, duration, start, lines);
@@ -263,9 +263,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (vals && scale && vals.showValues) { const taken: Box[] = []; for (const x of r.valueAreas) { const q = v.at(x.at); if (!q) continue; const bx = { x: q[0] - 42 * u, y: q[1] - 17 * u, w: 84 * u, h: 34 * u }; if (taken.some((b) => hit(b, bx))) continue; taken.push(bx); halo(ctx, num(x.v, { unit: vals.unit, prefix: vals.prefix, short: true, decimals: scale.dec }), q[0], q[1] + (spec.labels && spec.labels !== 'none' ? 28 * u : 0), 26 * u, look.body, st, near, 800); } }
 
   if (vals && scale) legend(ctx, r, vals, scale, u, look, st, smooth((t - 0.2) / 0.6));
-  if (spec.title) { const fr = frameOf(W, H, spec.captions !== false), f = fitText(ctx, spec.title, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(t / 0.6);
+  if (spec.title) { const fr = frameOf(W, H, spec.captions !== false), ti = stars(spec.title), f = fitText(ctx, ti.text, { w: fr.box.w, h: 120 * u, max: 66 * u, family: look.display, weight: 800, maxLines: 2 }), a = outCubic(t / 0.6);
     ctx.globalAlpha = a; const g = ctx.createLinearGradient(0, 0, 0, fr.box.y + 240 * u); g.addColorStop(0, alpha(st.dark ? '#000000' : st.sky2, 0.72)); g.addColorStop(1, alpha(st.dark ? '#000000' : st.sky2, 0)); ctx.fillStyle = g; ctx.fillRect(0, 0, W, fr.box.y + 240 * u);
-    const cx = fr.box.x + fr.box.w / 2, ink = st.dark ? '#ffffff' : st.label; drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6 });
+    const cx = fr.box.x + fr.box.w / 2, ink = st.dark ? '#ffffff' : st.label; drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: t / 0.6, hot: ti.hot, hotColor: st.hi });
     if (spec.subtitle) { ctx.font = font(32 * u, 600, look.body); ctx.textAlign = 'center'; ctx.fillStyle = alpha(ink, 0.8); ctx.fillText(spec.subtitle, cx, fr.box.y + f.h + 40 * u); } }
   ctx.restore(); return true;
 }

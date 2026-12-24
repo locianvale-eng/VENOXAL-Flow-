@@ -8,6 +8,8 @@ import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkElements } from './elementList';
 export { expandCut, isCut } from './cuts';
 export { ELEMENTS } from './elementList';
+import { HOOKS, isHook } from './hooks';
+import { questionGaps, STORY_RECIPES } from './storyRecipes';
 export interface Order { use: string; look?: string; background?: unknown; captions?: boolean; overlay?: unknown[]; [field: string]: any }
 export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
@@ -60,6 +62,7 @@ export const SCENES: Record<string, Entry> = {
   'text.picture': { what: 'Full-screen photo with slow zoom and a caption', needs: ['image'], may: [...HEAD, 'caption', 'mark'], example: { image: '/path/photo.jpg', caption: 'Cairo, 1920' } },
   'text.outro': { what: 'Ending with a subscribe button that gets clicked', needs: ['text'], may: [...HEAD, 'handle', 'button'], example: { text: 'Follow for *more*', handle: '@yourchannel' } },
   ...Object.fromEntries(Object.entries(CUTS).map(([k, c]) => [k, { what: `${c.what}. Blender; words on: ${c.parts.join(', ')}`, needs: [], may: [...CUT_FIELDS, ...(c.may ?? [])], example: c.example }])),
+  ...Object.fromEntries(Object.entries(HOOKS).map(([k, h]) => [k, { what: h.what, needs: h.needs, may: [...MAP, ...(h.may ?? [])], example: h.example }])),
   background: { what: 'Only a moving background', needs: [], may: [], example: { background: 'waves' } },
 };
 export const OVERLAYS: Record<string, Record<string, unknown>> = {
@@ -91,7 +94,7 @@ export const CLOSE: Record<string, number> = { region: 8.8, city: 11, district: 
 const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean } = {}): any {
-  const bad = checkOrder(o); if (bad) throw new Error(bad); const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
+  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ ...f, scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
@@ -149,7 +152,7 @@ const flies = (s: any) => !!s && ((s.scene === 'map' && s.view !== 'world') || (
  */
 export function chainMaps(list: { spec?: any; dur: number; /** its order, when it was made from one */ order?: any; transition?: unknown }[]): boolean[] {
   // the way back to the first picture: same place, same style as the first map of the video
-  const top = list.find((s) => s.spec?.scene === 'map'); for (const s of list) if (s.order?.use === 'map.loop' && top && top !== s) { const f = top.spec, k = { ...(f.camera?.[0] ?? { fit: 'world' }) }; Object.assign(s.spec, clean({ look: f.look, style: f.style, view: f.view === 'globe' ? 'dive' : f.view, title: f.title, subtitle: f.subtitle }), { camera: [{ ...k, t: Math.max(0.6, s.dur - 0.25), ease: 'inOut' }], motion: 'still' }); }
+  const top = list.find((s) => s.spec?.scene === 'map'); for (const s of list) if (['map.loop', 'end.loop'].includes(s.order?.use) && top && top !== s) { const f = top.spec, k = { ...(f.camera?.[0] ?? { fit: 'world' }) }; Object.assign(s.spec, clean({ look: f.look, style: f.style, view: f.view === 'globe' ? 'dive' : f.view, title: f.title, subtitle: f.subtitle }), { camera: [{ ...k, t: Math.max(0.6, s.dur - 0.25), ease: 'inOut' }], motion: 'still' }); }
   return list.map((s, i) => {
     const p = list[i - 1]; if (!p || !flies(p.spec) || !flies(s.spec) || (s.transition !== undefined && s.transition !== 'fly')) return false;
     if (s.spec.view === 'globe' && p.spec.view !== 'globe' && s.order && !s.order.view && s.order.use !== 'map.globe') s.spec.view = 'flat';
@@ -158,10 +161,12 @@ export function chainMaps(list: { spec?: any; dur: number; /** its order, when i
 }
 
 // ---------------------------------------------------------------- recipes: whole videos
-export interface Recipe { what: string; needs: string[]; may: string[]; look: string; example: Record<string, unknown>; build(d: any): RecipeScene[] }
-const outro = (d: any): RecipeScene => ({ use: 'text.outro', say: d.outro ?? 'Follow for more.', text: d.outroText ?? 'Follow for *more*', handle: d.handle });
+export interface Recipe { what: string; needs: string[]; may: string[]; look: string; example: Record<string, unknown>; build(d: any): (RecipeScene | null)[] }
+/** the subscribe scene, only when it was asked for */
+const outro = (d: any): RecipeScene | null => (d.outro || d.outroText || d.handle ? { use: 'text.outro', say: d.outro ?? 'Follow for more.', text: d.outroText ?? 'Follow for *more*', handle: d.handle } : null);
 const S = ['outro', 'outroText', 'handle'];
 export const RECIPES: Record<string, Recipe> = {
+  ...STORY_RECIPES,
   top5: { what: 'Top list, counts down to number 1 (any length). Each item: say, plus place, image or value for its picture. List the best first', look: 'midnight', needs: ['title', 'intro', 'items'], may: ['unit', 'prefix', 'recap', 'kicker', ...S],
     example: { title: 'Longest *rivers* on Earth', intro: 'These are the longest rivers on Earth.', unit: 'km', items: [{ name: 'Nile', place: 'Egypt', value: 6650, say: 'Number one, the Nile.' }, { name: 'Amazon', place: 'Brazil', value: 6400, say: 'Number two, the Amazon.' }] },
     build: (d) => { const it = d.items as any[], n = it.length, vals = it.every((x) => typeof x.value === 'number'); return [{ use: 'text.title', say: d.intro, kicker: d.kicker ?? `Top ${n}`, text: d.title }, ...it.map((x, i): RecipeScene => { const num = i + 1, overlay = [{ type: 'number', value: num, text: x.name }], say = x.say; if (x.use) { const { name, ...o } = x; return { overlay, ...o }; } if (x.image) return { use: 'text.picture', say, image: x.image, overlay }; if (x.place) return { use: 'map.country', say, place: x.place, from: 'world', title: undefined, value: x.note ?? (typeof x.value === 'number' ? fmt(x.value, d) : undefined), overlay }; if (typeof x.value === 'number') return { use: 'chart.counter', say, title: `#${num}  ${x.name}`, value: x.value, unit: d.unit, prefix: d.prefix, note: x.note }; return { use: 'text.chapter', say, number: num, text: x.name, subtitle: x.note }; }).reverse(), ...(vals && n > 1 ? [{ use: 'chart.ranking', say: d.recap ?? 'Here is the full list.', title: d.title.replace(/\*/g, ''), unit: d.unit, prefix: d.prefix, items: it.map((x) => ({ label: x.name, value: x.value })) }] : []), outro(d)]; } },
@@ -187,12 +192,12 @@ export const RECIPES: Record<string, Recipe> = {
 const fmt = (v: number, o: { unit?: string; prefix?: string }) => `${o.prefix ?? ''}${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}${o.unit ? (/^[a-z]{2,}/i.test(o.unit) ? ' ' : '') + o.unit : ''}`;
 
 /** recipe + data -> checked scenes with the narration in `say` */
-export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[] } {
+export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[]; /** advice, not errors */ notes: string[] } {
   const r = RECIPES[name]; if (!r) throw new Error(`Unknown recipe "${name}". Use one of: ${Object.keys(RECIPES).join(', ')}.`); const gone = r.needs.filter((k) => data?.[k] === undefined); if (gone.length) throw new Error(`Recipe ${name} needs ${gone.join(' and ')}. Example: ${JSON.stringify(r.example)}`);
   const odd = Object.keys(data).filter((k) => ![...r.needs, ...r.may, 'look'].includes(k)); if (odd.length) throw new Error(`Recipe ${name} does not know ${odd.join(', ')}. It takes: ${[...r.needs, ...r.may].join(', ')}.`);
-  const scenes = r.build(data).map((s) => clean(s) as RecipeScene); checkScenes(scenes, true);
+  const scenes = r.build(data).filter((s): s is RecipeScene => !!s).map((s) => clean(s) as RecipeScene); checkScenes(scenes, true);
   // two maps are one flight (see chainMaps), a map and a text melt into each other; two text scenes cut, because their words would show through each other
-  const map = (s: Order) => s.use.startsWith('map'); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes };
+  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, notes: name in STORY_RECIPES ? questionGaps(scenes) : [] };
 }
 /** throws one message that lists every problem, so all of them can be fixed in one go */
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }

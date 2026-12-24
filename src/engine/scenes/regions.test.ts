@@ -19,3 +19,6 @@ test('small towns never take the name of a country or a big city', () => {
 test('every region has a place and a usable outline', () => {
   for (const g of REGIONS) { const p = resolvePlace(g.name); assert.ok(Math.abs(g.at[1]) <= 90, g.name); if (g.ring) assert.ok(p.feature, `${g.name} -> ${p.kind}`); }
 });
+test('small countries and islands the border file leaves out are known', () => {
+  near('Maldives', 73.3, 3.2); near('Tuvalu', 178.7, -7.9); near('Tahiti', -149.4, -17.7); near('Java', 110, -7.3); near('Falkland Islands', -59, -52); near('Socotra', 53.9, 12.5); assert.equal(resolvePlace('Hawaii').kind, 'state');
+});

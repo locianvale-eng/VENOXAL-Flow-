@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES, ELEMENTS } from './presets';
+import { buildRecipe, expandCut, isCut, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES, ELEMENTS } from './presets';
 
 test('every scene in the catalogue has an example that works', () => {
   for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; if (use.startsWith('cut.')) continue; // Blender: cuts.test.ts
@@ -11,7 +11,7 @@ test('missing and unknown fields are named in one message', () => {
   assert.throws(() => checkScenes([{ use: 'map.route' }, { use: 'nope' }]), /Scene 1[\s\S]*Scene 2/);
 });
 test('every recipe builds a narrated video from its example', () => {
-  for (const [k, r] of Object.entries(RECIPES)) { const v = buildRecipe(k, r.example); assert.ok(v.scenes.length >= 3, k); assert.ok(v.scenes.every((s) => s.say), k); for (const s of v.scenes) expandScene(s, 4, { look: v.look }); }
+  for (const [k, r] of Object.entries(RECIPES)) { const v = buildRecipe(k, r.example); assert.ok(v.scenes.length >= 2, k); assert.ok(v.scenes.every((s) => s.say), k); for (const s of v.scenes) isCut(s.use) ? expandCut(s, 4) : expandScene(s, 4, { look: v.look }); }
   assert.throws(() => buildRecipe('top5', {}), /needs/); assert.ok(Object.keys(OVERLAYS).length > 5);
 });
 test('two text scenes cut, a map dissolves', () => {
@@ -39,4 +39,14 @@ test('elements of a map are checked and explained', () => {
 test('map.loop goes back to the first camera of the video', () => {
   const list = [{ use: 'map.country', place: 'India' }, { use: 'text.title', text: 'x' }, { use: 'map.loop' }].map((order) => ({ order, dur: 4, spec: expandScene(order, 4) })); chainMaps(list);
   assert.deepEqual([list[2].spec.camera[0].fit, list[2].spec.view], ['world', 'dive']); assert.ok(list[2].spec.camera[0].t < 4);
+});
+test('no subscribe scene unless it is asked for', () => {
+  for (const [k, r] of Object.entries(RECIPES)) assert.ok(!buildRecipe(k, r.example).scenes.some((s) => s.use === 'text.outro'), k);
+  assert.equal(buildRecipe('quiz', { ...RECIPES.quiz.example, outro: 'Follow for more.' }).scenes.at(-1)!.use, 'text.outro');
+});
+test('story recipes: hook first, reveal and ending last, the answer is not given away, questions keep coming', () => {
+  const d = { a: 'Spain', b: 'Portugal', hook: { say: 'Why is this border here?' }, beats: [{ say: 'It is long.', places: ['Spain', 'Portugal'] }], reveal: { say: 'It is a river.', answer: 'river', river: 'Tagus' }, end: { say: 'Would you cross it?', text: 'Would you?' } }, v = buildRecipe('border', d);
+  assert.deepEqual(v.scenes.map((s) => s.use), ['hook.border', 'map', 'map.river', 'end.question']); assert.deepEqual(v.notes, []);
+  assert.throws(() => buildRecipe('border', { ...d, hook: { say: 'It is a river.' } }), /already said in the hook/); assert.throws(() => buildRecipe('island', { place: 'Malta', hook: { say: 'x' }, beats: [{ q: 'no words' }] }), /beats\[0\]/);
+  assert.match(buildRecipe('border', { ...d, beats: Array.from({ length: 4 }, () => ({ say: 'word '.repeat(20), places: ['Spain'] })) }).notes[0], /without a new question/);
 });

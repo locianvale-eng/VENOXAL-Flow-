@@ -5,7 +5,7 @@
  */
 import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
 import { flagImage } from '../flags';
-import { alpha, c01, cover, font, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
+import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
 import type { MapStyle } from './mapStyles';
@@ -28,6 +28,8 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'years': for (const f of e.frames ?? []) areas.push(...many(f.places)); break;
     case 'shape': areas.push(e.place); points.push(e.over); break;
     case 'tiny': areas.push(e.place); break;
+    case 'drop': areas.push(e.country); points.push(e.at); break;
+    case 'countdown': break;
     default: points.push(e.at);
   }
   const str = (x: unknown): x is string => typeof x === 'string' && !!x; return { areas: areas.filter(str), points: points.filter(str) };
@@ -137,6 +139,15 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     }
   } else if (e.type === 'circle') {
     const q = at(e.at); if (seen(q)) { const R = 105 * u * size, k = smooth(t0 / 0.7); for (const j of [0, 1]) { ctx.beginPath(); const n = 70, to = c01(k * 1.25 - j * 0.25); for (let i = 0; i <= n * to; i++) { const w = -1.9 + (i / n) * 6.9, r = R * (1 + 0.035 * Math.sin(w * 2 + j * 2) + (j ? 0.05 : 0)); ctx.lineTo(q[0] + Math.cos(w) * r * 1.08, q[1] + Math.sin(w) * r * 0.94); } ctx.lineWidth = (j ? 5 : 10) * u; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); } env.placed.push({ x: q[0] - R, y: q[1] - R, w: R * 2, h: R * 2 }); if (e.text) { ctx.globalAlpha = a * k; put(e.text, q[0], q[1] - R - 48 * u, 40 * u); } }
+  } else if (e.type === 'drop') {
+    const q0 = at(e.at); if (seen(q0)) { const q: [number, number] = [q0[0], q0[1]]; q[1] = Math.max(q[1], box.y + 150 * u * size); const k = c01(t0 / 0.42), hit = t0 - 0.42, im = e.image ? imageOf(e.image) : e.country ? flagImage(env.area(e.country).a2) : null, sq = hit > 0 ? Math.exp(-hit * 9) * Math.cos(hit * 26) * 0.22 : 0, y = q[1] - (1 - k * k) * v.H * 0.75, s = 104 * u * size;
+      ctx.globalAlpha = a * k * 0.5 * (im ? 1 : 1 - c01(hit / 0.3)); ctx.beginPath(); ctx.ellipse(q[0], q[1] + 6 * u, s * (2.6 - 1.4 * k), s * (0.7 - 0.4 * k), 0, 0, 7); ctx.fillStyle = '#000'; ctx.fill();
+      if (hit > 0 && hit < 0.7) { for (let i = 0; i < 14; i++) { const w = (i / 14) * Math.PI * 2, r = s * (0.7 + 2.3 * outCubic(hit / 0.7)); ctx.globalAlpha = a * 0.55 * (1 - hit / 0.7); ctx.beginPath(); ctx.arc(q[0] + Math.cos(w) * r, q[1] + Math.sin(w) * r * 0.34, s * (0.14 + 0.2 * hit), 0, 7); ctx.fillStyle = '#e9e2d2'; ctx.fill(); } }
+      ctx.globalAlpha = a; ctx.translate(q[0], y); ctx.rotate((1 - k) * -0.2 - 0.03); ctx.scale(1 + sq, 1 - sq);
+      if (im) { const w = s * 2.7, h = (w * im.naturalHeight) / im.naturalWidth; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 24 * u; ctx.fillStyle = '#fff'; rr(ctx, -w / 2 - 9 * u, -h - 9 * u, w + 18 * u, h + 18 * u, 14 * u); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.drawImage(im, -w / 2, -h, w, h); }
+      else { const txt = String(e.text ?? '!'); ctx.font = font(s, 900, look.display); let fs = s; const wide = ctx.measureText(txt).width; if (wide > v.W * 0.8) fs = (s * v.W * 0.8) / wide; ctx.font = font(fs, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; for (let i = 7; i > 0; i--) { ctx.fillStyle = mix(c, '#000000', 0.55); ctx.fillText(txt, i * 1.3 * u, i * 1.6 * u); } ctx.lineWidth = fs * 0.12; ctx.strokeStyle = 'rgba(8,12,20,0.92)'; ctx.strokeText(txt, 0, 0); ctx.fillStyle = mix(c, '#ffffff', 0.18); ctx.fillText(txt, 0, 0); env.placed.push({ x: q[0] - wide / 2, y: q[1] - fs, w: wide, h: fs * 1.2 }); } }
+  } else if (e.type === 'countdown') {
+    const n = e.from ?? 3, each = (e.dur ?? n) / n, i = Math.min(n - 1, Math.floor(t0 / each)), k = t0 / each - i; if (t0 < n * each) { const x = box.x + box.w / 2, y = box.y + box.h / 2, R = 190 * u * size; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fillStyle = 'rgba(8,12,20,0.6)'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - c01(k))); ctx.lineWidth = 16 * u; ctx.strokeStyle = c; ctx.stroke(); ctx.translate(x, y); const z = 1 + 0.5 * (1 - outCubic(k / 0.3)); ctx.scale(z, z); ctx.font = font(250 * u * size, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(String(n - i), 0, 14 * u); }
   } else if (e.type === 'point') {
     const q = at(e.at); if (seen(q)) { const side = e.side ?? (q[1] < box.y + 300 * u ? 'below' : 'above'), s = side === 'below' ? 1 : -1, bob = Math.sin(t0 * 5) * 12 * u, y0 = q[1] + s * (30 * u + bob), len = 170 * u * size * outBack(t0 / 0.45), y1 = y0 + s * len; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 14 * u; ctx.beginPath(); ctx.moveTo(q[0], y1); ctx.lineTo(q[0], y0 + s * 40 * u); ctx.lineWidth = 26 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 16 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); ctx.fillStyle = '#fff'; arrowHead(ctx, q[0], y0 - s * 8 * u, (-s * Math.PI) / 2, 88 * u); ctx.shadowColor = 'transparent'; ctx.fillStyle = e.color ?? '#ff3b30'; arrowHead(ctx, q[0], y0, (-s * Math.PI) / 2, 72 * u); if (e.text) put(e.text, q[0], y1 + s * 44 * u, 42 * u); env.placed.push({ x: q[0] - 50 * u, y: Math.min(y0, y1), w: 100 * u, h: Math.abs(len) }); }
   } else if (e.type === 'tiny') {

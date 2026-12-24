@@ -86,12 +86,15 @@ export function fitText(ctx: Ctx, text: string, o: { w: number; h: number; max: 
   }
 }
 /** draws fitted lines; `y` is the top of the block. `reveal` 0..1 brings lines up one after the other */
-export function drawLines(ctx: Ctx, f: Fitted, x: number, y: number, o: { align?: CanvasTextAlign; color: string; weight?: number; family: string; reveal?: number }) {
-  ctx.save(); ctx.font = font(f.size, o.weight ?? 800, o.family); ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = o.color;
+/** "a *hot* word" -> plain text and which words stood between stars */
+export function stars(text: string): { text: string; hot: Set<number> } { const hot = new Set<number>(); let on = false; const out = text.split(/\s+/).map((w, i) => { const n = (w.match(/\*/g) ?? []).length; if (on || n) hot.add(i); if (n % 2) on = !on; return w.replace(/\*/g, ''); }); return { text: out.join(' '), hot }; }
+export function drawLines(ctx: Ctx, f: Fitted, x: number, y: number, o: { align?: CanvasTextAlign; color: string; weight?: number; family: string; reveal?: number; /** words (counted from 0) in another colour, centred lines only */ hot?: Set<number>; hotColor?: string }) {
+  let word = 0; ctx.save(); ctx.font = font(f.size, o.weight ?? 800, o.family); ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = o.color;
   const n = f.lines.length, a0 = ctx.globalAlpha;
   f.lines.forEach((l, i) => {
     const p = o.reveal === undefined ? 1 : outCubic(o.reveal * (1 + (n - 1) * 0.35) - i * 0.35); if (p <= 0) return;
     ctx.globalAlpha = a0 * p; ctx.fillText(l, x, y + f.lh * i + f.lh / 2 + f.size * 0.355 + (1 - p) * f.size * 0.5);
+    if (o.hot?.size) { const y1 = y + f.lh * i + f.lh / 2 + f.size * 0.355 + (1 - p) * f.size * 0.5, ws = l.split(' '), x0 = x - ctx.measureText(l).width / 2; ctx.textAlign = 'left'; ctx.fillStyle = o.hotColor!; ws.forEach((w, k) => { if (o.hot!.has(word + k)) ctx.fillText(w, x0 + ctx.measureText(ws.slice(0, k).join(' ') + (k ? ' ' : '')).width, y1); }); word += ws.length; ctx.textAlign = o.align ?? 'left'; ctx.fillStyle = o.color; }
   });
   ctx.restore();
 }

@@ -35,7 +35,7 @@ const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
 const { buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, sceneSounds } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 try {
-  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; }
+  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
   checkScenes((story.scenes ?? []).filter((s) => s.use));
 } catch (e) { console.error(e.message); process.exit(1); }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, ...order } = s; s.visual = { type: 'scene', order }; }
