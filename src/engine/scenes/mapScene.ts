@@ -34,9 +34,9 @@ export interface MapSpec {
   /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** another number = other directions, angles and speeds */ seed?: number;
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean;
-  /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, whole world (default), usgs = 1 m, United States only; false = never */ source?: 's2' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After;
+  /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After;
 }
-interface Ready { style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
+interface Ready { near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
@@ -69,12 +69,21 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
 }
 /** satellite pictures for close views: only the photo look, only where the camera comes nearer than the ready-made map is sharp */
 export const closeSource = (spec: MapSpec): string | null => (spec.source === false || (spec.view ?? 'flat') !== 'flat' || !(spec.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > BASE_ZOOM[0]) || (spec.style ?? lookOf(spec.look).map) !== 'satellite' ? null : spec.source ?? 's2');
-const tileCfg = (source: string) => ({ source, minZoom: 8, maxZoom: ({ s2: 14, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true });
+/** between which zooms the tiles fade in over the ready-made map. A quick dive starts later: the wide tiles would show for a few frames only, but cost pictures of a whole region */
+const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
+  if (r.near) return r.near; const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs';
+  for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
+  return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
+};
+const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true });
 const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
 /** the tiles a prepared map scene needs ("source/z/x/y") */
 export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: number): string[] {
   const r = ready.get(spec)?.get(`${W}x${H}`), src = closeSource(spec); if (!r || !src) return [];
-  const views: View[] = []; for (let t = 0; t <= duration + 1e-6; t += 0.1) { const v = tileView(r, W, H, t); if (v.zoom0 > BASE_ZOOM[0]) views.push(v); } return planTiles(tileCfg(src), views);
+  // while the camera dives, one level coarser is enough: nobody sees single pixels then, and it saves most of the reading
+  const near = nearOf(spec, r), cfg = tileCfg(src, near), still: View[] = [], fast = new Map<number, View[]>(), zoomAt = (t: number) => r.cam(Math.max(0, Math.min(duration, t))).zoom;
+  for (let t = 0; t <= duration + 1e-6; t += 0.1) { const v = tileView(r, W, H, t); if (v.zoom0 <= near[0]) continue; if (Math.abs(zoomAt(t + 0.1) - zoomAt(t - 0.1)) < 0.24) still.push(v); else { const top = Math.max(cfg.minZoom, Math.ceil(v.cam.zoom) - 1); fast.set(top, [...(fast.get(top) ?? []), v]); } }
+  return [...new Set([...planTiles(cfg, still), ...[...fast].flatMap(([top, vs]) => planTiles({ ...cfg, maxZoom: Math.min(cfg.maxZoom, top) }, vs))])];
 }
 /** the 3D vehicle of a route; null = the flat icon is drawn instead */
 async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
@@ -191,8 +200,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c] of fills) { p.beginPath(); pp(f as never); p.fillStyle = c; p.fill(); } paint = p.canvas; }
 
   let ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
-  const src = closeSource(spec), nearK = src && kind === 'flat' ? smooth((v.cam.zoom - BASE_ZOOM[0]) / (BASE_ZOOM[1] - BASE_ZOOM[0])) : 0;
-  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = nearK * (1 - dim * 0.6); c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!), land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
+  const src = closeSource(spec), nearK = src && kind === 'flat' ? smooth((v.cam.zoom - nearOf(spec, r)[0]) / (nearOf(spec, r)[1] - nearOf(spec, r)[0])) : 0;
+  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = nearK * (1 - dim * 0.6); c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!, nearOf(spec, r)), land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
   // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them
   const tilted = kind === 'flat' && v.sinP > 0.02, screen = ctx; if (tilted) ctx = poolC('sm-flat', W, H);
   ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';

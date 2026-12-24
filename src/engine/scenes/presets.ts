@@ -82,8 +82,9 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
-      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8; delete rest.close; // the globe cannot come this close
-      if (deep) return out({ view: 'flat', camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
+      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8, far = deep && Array.isArray(place) && Math.abs(Number(place[1])) > 82.7; delete rest.close; // the globe cannot come this close
+      // past 82.7 degrees only Landsat (30 m) has pictures: stop where those are still sharp
+      if (deep) return out({ view: 'flat', ...(far && rest.source === undefined ? { source: 'landsat' } : {}), camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: far ? Math.min(z, 10.4) : z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
       return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, at: place, zoom: z, ...arrive }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
     }
     case 'map.route': { const pts = [from, ...(Array.isArray(via) ? via : via ? [via] : []), to]; return out({ camera: [{ t: 0, fit: pts, pitch: pitch ?? 0 }], focus: 0.25, routes: [{ points: pts, t: t ?? 0.5, dur: fd ?? Math.max(1.5, dur * 0.6), vehicle: vehicle ?? 'plane', label, line, color, canals, model, size, stops: true }].map(clean), pins: pts.map((p, i) => ({ at: p, t: (t ?? 0.5) + (i ? (fd ?? Math.max(1.5, dur * 0.6)) * (i / (pts.length - 1)) - 0.3 : -0.3), style: 'dot', color })).map(clean) }); }

@@ -9,6 +9,8 @@ export const SOURCES = {
   ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
   // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
   s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10 },
+  // Landsat 8/9, 30 m per pixel, for the far north and south where Sentinel-2 has nothing
+  landsat: { url: null, python: 'landsat_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 11, metres: 30 },
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
@@ -62,7 +64,7 @@ export function ensureTiles(keys) {
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }
     for (const [from, zs] of Object.entries(by)) ensureTiles(zs.map((r) => `${from}/${r}`));
     const zxy = derived.map((k) => k.split('/').slice(1).join('/'));
-    for (let i = 0; i < zxy.length; i += 200) spawnSync('python3', [path.join(root, 'scripts/lib/dem_tiles.py'), tilesDir, ...zxy.slice(i, i + 200)], { stdio: 'inherit' });
+    for (let i = 0; i < zxy.length; i += 200) spawnSync(geoPython(), [path.join(root, 'scripts/lib/dem_tiles.py'), tilesDir, ...zxy.slice(i, i + 200)], { stdio: 'inherit' });
   }
   const read = keys.filter((k) => SOURCES[k.split('/')[0]]?.python && !fs.existsSync(tilePath(k)));
   if (read.length) { // neighbouring tiles together, two readers at a time

@@ -61,7 +61,7 @@ export function preloadTiles(keys: string[]): Promise<number> {
     const im = new Image();
     im.onload = () => { images.set(k, im); res(); };
     im.onerror = () => { images.set(k, null); missing++; res(); };
-    im.src = `/__tiles/${k}.${k.startsWith('s2/') ? 'webp' : 'jpg'}`;
+    im.src = `/__tiles/${k}.${/^(s2|landsat)\//.test(k) ? 'webp' : 'jpg'}`;
   }));
   return Promise.all(jobs).then(() => missing);
 }

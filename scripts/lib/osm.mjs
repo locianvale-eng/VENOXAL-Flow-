@@ -74,7 +74,7 @@ export function fetchOSM(bbox, layers, { vector = fetchVector, overpass = overpa
   if (a.length) try { out = vector(bbox, a); } catch (e) { if (/too large/.test(e.message)) throw e; first = `tiles.openfreemap.org: ${short(e)}`; log(`${first}; trying Overpass`); rest = layers; }
   if (rest.length) {
     let gj; try { gj = toGeoJSON(overpass(buildQuery(bbox, rest))); } catch (e) {
-      const m = `overpass-api.de: ${short(e)}`; if (out.features.length) { log(`${m}; without ${rest.join(', ')}`); return out; }
+      const m = `overpass-api.de: ${short(e)}`; if (out.features.length) { log(`WARNING: ${m}; the result has NO ${rest.join(' and no ')}. Run it again later, or set OVERPASS_URL to another Overpass server.`); return out; }
       throw new Error(`map data could not be loaded.\n  ${[first, m].filter(Boolean).join('\n  ')}\nAllow tiles.openfreemap.org (or overpass-api.de) in the network settings.`);
     }
     for (const f of gj.features) if (f.properties.kind === 'building' && !f.properties.height && !f.properties.levels && f.geometry.type === 'Polygon') { const r = f.geometry.coordinates[0], k = 111320 ** 2 * Math.cos((r[0][1] * Math.PI) / 180); Object.assign(f.properties, { height: estimateHeight({ areaM2: ringArea(r) * k, seed: r[0][0] * 1e4 + r[0][1] * 1e4 }), estimated: true }); }

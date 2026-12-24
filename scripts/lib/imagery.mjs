@@ -63,11 +63,11 @@ const US = [[-124.8, 24.4, -66.9, 49.4], [-160.3, 18.9, -154.8, 22.3], [-67.3, 1
 /** Sources for a point, best first. */
 export function sourcesAt(lon, lat, { inUS = true } = {}) {
   const us = inUS && US.some((b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3]);
-  return [...(us ? ['usgs'] : []), ...(lat > 83 || lat < -80 ? ['gibs'] : ['s2', 'eox'])];
+  return [...(us ? ['usgs'] : []), ...(lat > 82.7 || lat < -80 ? ['landsat', 'gibs'] : ['s2', 'eox'])];
 }
 /** Camera keys of a satellite scene that come closer than its pictures are sharp. */
 export function tooClose(spec, where = 'spec') {
-  const src = spec?.basemap?.source; if (!['s2', 'usgs', 'gibs'].includes(src) || spec.inserts?.length || spec.basemap.blurOk) return [];
+  const src = spec?.basemap?.source; if (!['s2', 'landsat', 'usgs', 'gibs'].includes(src) || spec.inserts?.length || spec.basemap.blurOk) return [];
   return (spec.camera ?? []).flatMap((k, i) => { const lat = Array.isArray(k.center) ? k.center[1] : 0, z = sharpZoom(src, lat); return (k.zoom ?? 0) > z + 0.05 ? [`${where}.camera[${i}]: zoom ${k.zoom} is closer than these pictures are sharp ("${src}": ${METRES[src]} m per dot, at most zoom ${z} here). Stop at ${z} and go on with a 3D scene of the place, or run: node scripts/imagery.mjs check "<place>"`] : []; });
 }
 

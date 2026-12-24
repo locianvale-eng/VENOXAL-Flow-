@@ -19,7 +19,7 @@ if (cmd === 'find' && arg) {
   let bbox = flag('bbox')?.split(',').map(Number);
   if (!bbox) {
     const q = encodeURIComponent(arg);
-    const raw = execFileSync('curl', ['-sS', '--fail', '-m', '30', '-A', 'venoxal-flow/1.0', `https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1`]).toString();
+    const raw = execFileSync('curl', ['-sS', '--fail', '-m', '30', '-A', 'VenoxalFlow/1.0 (video map tool)', `https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1`]).toString();
     const hit = JSON.parse(raw)[0];
     if (!hit) { console.error(`place "${arg}" not found (try --bbox W,S,E,N)`); process.exit(1); }
     const r = Number(flag('radius') ?? 0.05), lon = Number(hit.lon), lat = Number(hit.lat);

@@ -151,7 +151,7 @@ export async function prepareTiled(spec: GeoSpec, duration: number, W: number, H
 export const tileHeights = (spec: GeoSpec, views: View[]) => ((spec.basemap?.relief ?? 1) > 0 ? planHeights(views.map((v) => ({ ...v.cam, zoom: v.zoom0 }))) : []);
 /** tiles are only drawn where the ready-made map underneath is not sharp enough */
 /** the finest and coarsest tiles worth loading: where a ready-made map lies under them, wide views never need tiles */
-export const tileRange = (b: NonNullable<GeoSpec['basemap']>) => ({ minZoom: b.minZoom ?? (usesBase(b) ? 8 : undefined), maxZoom: b.maxZoom ?? (b.source === 's2' ? 14 : undefined) });
+export const tileRange = (b: NonNullable<GeoSpec['basemap']>) => ({ minZoom: b.minZoom ?? (usesBase(b) ? 8 : undefined), maxZoom: b.maxZoom ?? (b.source === 's2' ? 14 : b.source === 'landsat' ? 11 : undefined) });
 export const tiledViews = (spec: GeoSpec, views: View[]) => (usesBase(spec.basemap!) ? views.filter((v) => v.zoom0 > BASE_ZOOM[0]) : views);
 const starts = new WeakMap<GeoSpec, Cam>(), keyCache = new WeakMap<GeoSpec, { from: unknown; start?: Cam; keys: CamKey[] }>();
 function tilesCamKeys(spec: GeoSpec): CamKey[] {
