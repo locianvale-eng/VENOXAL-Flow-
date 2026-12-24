@@ -9,7 +9,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx'];
-const MAP = ['style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -89,6 +89,20 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
 }
 const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
 
+/** scenes the camera can fly through without a cut */
+const flies = (s: any) => !!s && ((s.scene === 'map' && s.view !== 'world') || (!!s.basemap?.source && !s.scene));
+/**
+ * Two map scenes in a row are one flight: the second starts where the camera of the first stopped. Give `transition` (or
+ * `"transition": "none"` for a hard cut) to the second one to stop that. Returns true for every scene that was joined to the one before.
+ */
+export function chainMaps(list: { spec?: any; dur: number; /** its order, when it was made from one */ order?: any; transition?: unknown }[]): boolean[] {
+  return list.map((s, i) => {
+    const p = list[i - 1]; if (!p || !flies(p.spec) || !flies(s.spec) || (s.transition !== undefined && s.transition !== 'fly')) return false;
+    if (s.spec.view === 'globe' && p.spec.view !== 'globe' && s.order && !s.order.view && s.order.use !== 'map.globe') s.spec.view = 'flat';
+    const { after, ...before } = p.spec; s.spec.after = { spec: after ? { ...before, after: { spec: null, dur: 0 } } : before, dur: p.dur }; return true;
+  });
+}
+
 // ---------------------------------------------------------------- recipes: whole videos
 export interface Recipe { what: string; needs: string[]; may: string[]; look: string; example: Record<string, unknown>; build(d: any): RecipeScene[] }
 const outro = (d: any): RecipeScene => ({ use: 'text.outro', say: d.outro ?? 'Follow for more.', text: d.outroText ?? 'Follow for *more*', handle: d.handle });
@@ -123,8 +137,8 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
   const r = RECIPES[name]; if (!r) throw new Error(`Unknown recipe "${name}". Use one of: ${Object.keys(RECIPES).join(', ')}.`); const gone = r.needs.filter((k) => data?.[k] === undefined); if (gone.length) throw new Error(`Recipe ${name} needs ${gone.join(' and ')}. Example: ${JSON.stringify(r.example)}`);
   const odd = Object.keys(data).filter((k) => ![...r.needs, ...r.may, 'look'].includes(k)); if (odd.length) throw new Error(`Recipe ${name} does not know ${odd.join(', ')}. It takes: ${[...r.needs, ...r.may].join(', ')}.`);
   const scenes = r.build(data).map((s) => clean(s) as RecipeScene); checkScenes(scenes, true);
-  // maps melt into each other; two text scenes cut, because their words would show through each other
-  const map = (s: Order) => s.use.startsWith('map'); scenes.forEach((s, i) => { if (i) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes };
+  // two maps are one flight (see chainMaps), a map and a text melt into each other; two text scenes cut, because their words would show through each other
+  const map = (s: Order) => s.use.startsWith('map'); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes };
 }
 /** throws one message that lists every problem, so all of them can be fixed in one go */
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }

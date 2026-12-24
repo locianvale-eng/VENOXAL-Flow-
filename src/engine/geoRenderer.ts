@@ -3,7 +3,8 @@
  * Pure function of (spec, t) -> deterministic, so it renders identically in the app and in the headless CLI.
  * All times in the spec are seconds relative to the start of the clip.
  */
-import { cameraAtKeys, lonLatToWorld, makeView, nearLon, projectLonLat, type View } from './mapCamera';
+import { autoMoves, cameraAtKeys, lonLatToWorld, makeView, nearLon, projectLonLat, type Cam, type CamKey, type Motion, type View } from './mapCamera';
+import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from './flight';
 import { finishGround, groundCam, heightAt, heightScale, liftPoint, loadHeightTiles, planHeights, prepareHeights, restHeight } from './mapTerrain';
 import { BASE_ZOOM, drawBase, prepareBase } from './scenes/baseMap';
 import { renderTiles, getLandMask } from './tileRenderer';
@@ -55,6 +56,8 @@ export interface GeoSpec extends OverlaySpec, SpriteSpec {
   projection?: 'naturalEarth' | 'mercator' | 'equirectangular' | 'orthographic';
   theme?: keyof typeof THEMES | GeoTheme;
   camera?: GeoCameraKey[];
+  /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; seed?: number;
+  /** the scene before: this one goes on from its camera */ after?: After;
   countries?: GeoCountry[];
   routes?: GeoRoute[];
   pins?: GeoPin[];
@@ -148,9 +151,20 @@ export async function prepareTiled(spec: GeoSpec, duration: number, W: number, H
 export const tileHeights = (spec: GeoSpec, views: View[]) => ((spec.basemap?.relief ?? 1) > 0 ? planHeights(views.map((v) => ({ ...v.cam, zoom: v.zoom0 }))) : []);
 /** tiles are only drawn where the ready-made map underneath is not sharp enough */
 export const tiledViews = (spec: GeoSpec, views: View[]) => (usesBase(spec.basemap!) ? views.filter((v) => v.zoom0 > BASE_ZOOM[0]) : views);
-function tilesCamKeys(spec: GeoSpec) {
-  return [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
+const starts = new WeakMap<GeoSpec, Cam>(), keyCache = new WeakMap<GeoSpec, { from: unknown; start?: Cam; keys: CamKey[] }>();
+function tilesCamKeys(spec: GeoSpec): CamKey[] {
+  const start = starts.get(spec), c = keyCache.get(spec); if (c && c.from === spec.camera && c.start === start) return c.keys;
+  const given: CamKey[] = [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
+  if (start && given.length) { const first: CamKey = { t: 0, center: [start.lon, start.lat], zoom: start.zoom, pitch: start.pitch, bearing: start.bearing, drift: { zoom: 0.02 } }; if (given.length > 1 && given[0].t <= 0) given[0] = first; else { given[0] = { ...given[0], t: Math.max(given[0].t, 1.4), ease: 'kick', dur: Math.max(given[0].t, 1.4) - 0.05 }; given.unshift(first); } }
+  const keys = autoMoves(given, 900, { motion: spec.motion, seed: spec.seed, zoom: 0.3 }); keyCache.set(spec, { from: spec.camera, start, keys }); return keys;
 }
+/** finds where the scene before stopped; call before the camera path is used */
+export async function prepareStart(spec: GeoSpec, W: number, H: number): Promise<void> { if (!spec.after || starts.has(spec)) return; const s = await startOf(spec.after, W, H, W / 2, H / 2); if (s) starts.set(spec, s.cam); }
+addFlyer('geo', {
+  prepare: async (spec, W, H, dur) => { await prepareGeoSpec(spec); await prepareStart(spec, W, H); await prepareTiled(spec, dur, W, H); },
+  pose: (spec, W, H, t) => ({ cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: W / 2, oy: H / 2 }),
+  draw: (ctx, W, H, spec, t, pose) => renderGeoScene(ctx, W, H, spec, t, pose),
+});
 /** camera samples for pre-downloading tiles (CLI): views every `dt` s over [0,duration]. */
 export { geoFrameReady } from './mapSprites';
 export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: number, dt = 0.1): View[] {
@@ -227,7 +241,11 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
   ctx.restore();
 }
 
-export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
+export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number, pose?: Pose): void {
+  if (!pose && spec.after && t < MELT && spec.basemap?.source) { // melts out of the scene before, seen by the same camera
+    const now: Pose = { cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: width / 2, oy: height / 2 };
+    if (drawBefore(ctx, width, height, spec.after, t, now)) { const c = poolC('geo-next', width, height); renderGeoScene(c, width, height, spec, t, now); ctx.save(); ctx.globalAlpha = smooth(clamp01(t / MELT)); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return; }
+  }
   const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
   const tiled = !!spec.basemap?.source;
   let view: View | undefined;
@@ -236,7 +254,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   let proj: any;
   const sphere = { type: 'Sphere' } as const;
   if (tiled) {
-    const c = cameraAtKeys(tilesCamKeys(spec), t);
+    const at = pose ?? { cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: width / 2, oy: height / 2 } as Pose, c = recentre(at, width, height, width / 2, height / 2);
     const v = makeView(c, width, height); view = v;
     cam = { center: [c.lon, c.lat], zoom: Math.pow(2, c.zoom - 3) };
     proj = tiledProjection(v, 0);

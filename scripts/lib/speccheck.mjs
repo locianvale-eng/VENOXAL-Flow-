@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const memo = (fn) => { let v; return () => (v ??= fn()); };
 /** keys with free text or data inside, never looked into */
-const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment']);
+const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment', 'after']);
 /** always fine: notes, spoken-word cues, and the fog of the browser 3D scenes that Blender does not use */
 const FREE = new Set(['word', 'occ', 'offset', 'fog', 'near', 'far', 'comment', 'note', 'notes', 'description', 'id', 'title']);
 

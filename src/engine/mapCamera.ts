@@ -141,3 +141,40 @@ export function cameraAtKeys(keys: CamKey[], t: number): Cam {
   const L = keys[keys.length - 1];
   return held(L, t - L.t);
 }
+
+/** how the camera behaves when nothing is asked of it */
+export type Motion = 'lively' | 'calm' | 'still';
+export interface MotionOptions {
+  motion?: Motion; /** another number = other directions, angles and speeds */ seed?: number; /** false: never tilt or turn (globe, world map) */ tilt?: boolean;
+  /** how far to zoom in and out (default 0.22: a framed country stays in the picture) */ zoom?: number;
+  /** seconds in which something else moves the camera */ busy?: [number, number][];
+}
+/** a small repeatable random number 0..1 */
+export function rnd(seed: number, i: number): number { let x = (Math.imul(seed + 101, 374761393) + Math.imul(i + 7, 668265263)) | 0; x = Math.imul(x ^ (x >>> 13), 1274126177); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; }
+/**
+ * Keeps the camera alive: wherever the given keys leave it standing for longer than about 2 s, a short move (fast start, long
+ * soft settle) comes every 1.5-3 s and a slow drift runs until the next one. Keys with their own drift are left alone. The
+ * moves are made forward in time, so a longer clip starts the same way as a shorter one.
+ */
+export function autoMoves(keys: CamKey[], end: number, o: MotionOptions = {}): CamKey[] {
+  if (o.motion === 'still' || !keys.length) return keys;
+  const out: CamKey[] = [], seed = o.seed ?? 0, tilt = o.tilt !== false, Z = o.zoom ?? 0.22, side = rnd(seed, 0) < 0.5 ? 1 : -1; let n = 0;
+  // 1 tilt and turn, 2 pull back, 3 close in and turn the other way, 4 back to the start
+  const steps = [{ z: 0.45, p: 34, b: -8 }, { z: -0.7, p: 0, b: 3 }, { z: 1, p: 0, b: 9 }, { z: -0.35, p: 26, b: -4 }, { z: 0.7, p: 0, b: -9 }, { z: 0, p: 0, b: 0 }], first = Math.floor(rnd(seed, 1) * 3) * 2;
+  keys.forEach((k, i) => {
+    const next = keys[i + 1], stop = next ? (next.ease === 'kick' || next.dur !== undefined ? Math.max(k.t, next.t - (next.dur ?? 0.9)) : k.t) : end;
+    if (k.drift && Object.values(k.drift).some((d) => d)) { out.push(k); return; }
+    const slow = (dir: number, b: number) => (tilt ? { zoom: 0.02 * dir, bearing: 0.7 * b } : { zoom: 0.03 * dir }), calm = o.motion === 'calm';
+    out.push({ ...k, drift: slow(1, side) }); if (calm) return;
+    let started = k.t === 0 && !i ? -0.6 : k.t - (k.dur ?? 0.9), prev = k.t;
+    for (;;) {
+      const dur = 1.05 + 0.3 * rnd(seed, n * 3 + 11); let go = Math.max(prev + 0.35, started + 1.9 + 0.9 * rnd(seed, n * 3 + 12)); go = Math.min(go, Math.max(started + 3, prev));
+      for (const b of o.busy ?? []) if (go + dur > b[0] && go < b[1]) go = b[1] + 0.05;
+      if (go + dur > stop - (next ? 0.15 : 0) || out.length > 4000) break;
+      const s = steps[(first + n) % steps.length], j = 0.85 + 0.3 * rnd(seed, n * 3 + 13), pitch = Math.max(k.pitch ?? 0, tilt && !k.pitch ? Math.round(s.p * j) : 0), dir = s.z > 0 ? 1 : -1;
+      out.push({ t: +(go + dur).toFixed(3), center: k.center, zoom: +((k.zoom ?? 3) + s.z * Z * j).toFixed(3), pitch, bearing: tilt ? +((k.bearing ?? 0) + s.b * side * j).toFixed(2) : k.bearing, ease: 'kick', dur: +dur.toFixed(3), drift: slow(dir, s.b * side > 0 ? 1 : -1) });
+      started = go; prev = go + dur; n++;
+    }
+  });
+  return out;
+}

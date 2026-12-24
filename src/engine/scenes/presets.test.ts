@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecipe, checkOrder, checkScenes, expandScene, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
+import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
 
 test('every scene in the catalogue has an example that works', () => {
   for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; assert.equal(checkOrder(o) || '', '', use); const spec = expandScene(o, 5) as { scene: string }; assert.ok(spec.scene, use); for (const s of sceneSounds(spec, 5)) assert.ok(s.t >= 0 && s.t < 5, use); }
@@ -15,4 +15,12 @@ test('every recipe builds a narrated video from its example', () => {
 });
 test('two text scenes cut, a map dissolves', () => {
   const s = buildRecipe('history', RECIPES.history.example).scenes; s.slice(1).forEach((x, i) => assert.equal(x.transition, x.use.startsWith('map') || s[i].use.startsWith('map') ? 'dissolve' : 'none'));
+});
+
+test('B5: map after map is one flight, a text or an own transition stops it', () => {
+  const mk = (o: any) => ({ spec: expandScene(o, 4) as any, dur: 4, order: o, transition: o.transition });
+  const l = [mk({ use: 'map.country', place: 'India' }), mk({ use: 'map.route', from: 'Mumbai', to: 'Dubai' }), mk({ use: 'map.country', place: 'Iran' }), mk({ use: 'text.title', text: 'x' }), mk({ use: 'map.place', place: 'Rome' }), mk({ use: 'map.place', place: 'Paris', transition: 'none' })];
+  assert.deepEqual(chainMaps(l), [false, true, true, false, false, false]);
+  assert.equal(l[1].spec.after.dur, 4); assert.equal(l[2].spec.after.spec.after.spec, null); assert.equal(l[2].spec.view, 'flat'); assert.equal(l[4].spec.after, undefined);
+  const s = buildRecipe('country', RECIPES.country.example).scenes, i = s.findIndex((x, k) => k > 0 && x.use.startsWith('map') && s[k - 1].use.startsWith('map')); if (i > 0) assert.equal(s[i].transition, undefined);
 });

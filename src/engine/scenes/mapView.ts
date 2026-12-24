@@ -51,6 +51,11 @@ function unproject(v: Pick<MapView, 'ox' | 'oy' | 'f' | 'tanP' | 'cosP' | 'sinB'
   const xs = sx - v.ox, ys = sy - v.oy, k = Math.max(0.08, 1 + (ys / v.f) * v.tanP), depth = v.f / k, u = (xs * depth) / v.f, w = (ys * depth) / (v.f * v.cosP);
   return [u * v.cosB - w * v.sinB, u * v.sinB + w * v.cosB];
 }
+/** the place under a screen point */
+export function groundAt(v: MapView, sx: number, sy: number): LL {
+  if (v.kind !== 'flat') { const lat = Math.max(-85, Math.min(85, v.cam.lat - (sy - v.oy) / v.R / D)); return [v.cam.lon + (sx - v.ox) / v.R / D / Math.max(0.2, Math.cos(lat * D)), lat]; }
+  const [dx, dy] = unproject(v, sx, sy); return [v.cam.lon + dx / v.R / D, (2 * Math.atan(Math.exp(mercY(v.cam.lat) - dy / v.R)) - Math.PI / 2) / D];
+}
 /** lon/lat box seen by the camera (rough, a little too big): which mountain pictures are needed */
 export function seenBox(v: MapView): [number, number, number, number] {
   if (v.kind !== 'flat') { const r = Math.min(90, (Math.asin(Math.min(1, Math.hypot(Math.max(v.ox, v.W - v.ox), Math.max(v.oy, v.H - v.oy)) / v.R)) / D)); const k = Math.min(180, r / Math.max(0.2, Math.cos(v.cam.lat * D))); return [v.cam.lon - k, Math.max(-90, v.cam.lat - r), v.cam.lon + k, Math.min(90, v.cam.lat + r)]; }
