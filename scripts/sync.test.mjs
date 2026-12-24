@@ -45,6 +45,10 @@ test('sceneEvents: camera kick -> sized whoosh before the landing, pins pop, cou
 test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', () => {
   const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-')));
   expect(ensureSynthPack(lib).length).toBe(Object.keys(SYNTH).length);
+  for (const n of Object.keys(SYNTH)) {   // every sound, mono source or stereo, peaks at -3 dB
+    const log = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', pth.join(lib.root, `media/sfx/sfx-synth-${n}.wav`), '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+    expect(Math.abs(Number(/max_volume: (-?[\d.]+)/.exec(log)[1]) + 3)).toBeLessThan(0.4);
+  }
   const entries = sfxEntries(lib, [{ t: 0.5, kind: 'cut' }, { t: 0.55, kind: 'cut' }, { t: 1.2, kind: 'boom' }, { t: 2, kind: 'pop' }]);
   expect(entries.length).toBe(3);           // second cut is inside the 0.3s gap -> dropped
   const a = buildAudio(entries, 4);

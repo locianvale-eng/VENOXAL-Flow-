@@ -30,7 +30,7 @@ export function synthesize(name, outFile) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const tmp = outFile + '.tmp.wav';
   // one run makes the sound and measures its peak; the second brings every effect to a -3 dB peak, so volumes in KIND are meaningful and nothing clips
-  const r = spawnSync('ffmpeg', ['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', s.src, '-af', `${s.af.replace(/,?volume=[\d.]+$/, '') || 'anull'},volumedetect`, '-ac', '2', '-ar', '44100', tmp], { encoding: 'utf8' });
+  const r = spawnSync('ffmpeg', ['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', s.src, '-af', `${s.af.replace(/,?volume=[\d.]+$/, '') || 'anull'},aresample=44100,aformat=channel_layouts=stereo,volumedetect`, '-ac', '2', '-ar', '44100', tmp], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`ffmpeg could not make the sound "${name}": ${(r.stderr || r.error?.message || '').trim().split('\n').pop()}`);
   const log = r.stderr;
   const peak = Number(/max_volume: (-?[\d.]+) dB/.exec(log)?.[1] ?? -3);
