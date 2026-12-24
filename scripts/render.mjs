@@ -1,125 +1,110 @@
 #!/usr/bin/env node
-// Headless frame-by-frame render.
-//   node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5]
+// Headless frame-by-frame render. Several hidden browsers draw different parts of the video at the same time.
+//   node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--best]
+//        [--draft]                    quick look: half size, 15 fps (about 8x less work)
+//        [--workers N]                browsers drawing at once (default: from cores and free memory)
 //        [--blur [N]]                 motion blur on fast camera moves (N = max sub-frames, default 8)
-//        [--segment-seconds S]        render in S-second pieces (resumable: finished pieces are kept in out.parts/) then join
-//        [--cache]                    scene cache: render each scene to out.cache/<hash>.mp4, rebuild only scenes whose content changed, join with ffmpeg
-//        [--no-resume]                with segments: ignore pieces from an earlier run
+//        [--cache]                    keep every finished part in out.cache/ and redraw only parts whose content changed
+//        [--no-resume]                ignore finished parts of an interrupted run
+// A run that was stopped goes on where it was: finished parts stay in out.parts/ (or out.cache/) until the video is complete.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { openJob } from './lib/renderer.mjs';
-import { buildAudioTwoPass, collectAudio, loopAudioFile } from './lib/audio.mjs';
-import { segmentRanges, segmentHash } from './lib/segcache.mjs';
+import { collectAudio } from './lib/audio.mjs';
+import { startMixdown } from './lib/mixdown.mjs';
+import { planParts, segmentHash, segmentRanges, workerCount } from './lib/segcache.mjs';
 
-const argv = process.argv.slice(2);
-const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds']);
+const argv = process.argv.slice(2), has = (n) => argv.includes('--' + n);
+const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds', 'workers']);
 const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1]?.startsWith('--') && (flagWithValue.has(argv[i - 1].slice(2)) || (argv[i - 1] === '--blur' && /^\d+$/.test(a)))));
 const [jobFile, outFile] = pos;
 const opt = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? Number(argv[i + 1]) : undefined; };
-if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--segment-seconds S] [--best]'); process.exit(2); }
+if (!jobFile || !outFile) { console.error('usage: node scripts/render.mjs job.json out.mp4 [--draft] [--best] [--cache] [--workers N] [--fps N] [--max-seconds N] [--scale 0.5] [--blur [N]] [--no-resume]'); process.exit(2); }
 const blurIdx = argv.indexOf('--blur');
 const blur = blurIdx >= 0 ? (/^\d+$/.test(argv[blurIdx + 1] ?? '') ? Number(argv[blurIdx + 1]) : 8) : 0;
+const started = Date.now(), secs = (ms) => { const s = Math.round(ms / 1000); return s < 90 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`; };
 
-let r;
-let JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+const JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8')), scale = opt('scale') ?? (has('draft') ? 0.5 : 1);
 { const { resolveBlenderAssets } = await import('./lib/blenderjobs.mjs'); if (await resolveBlenderAssets(JOB)) console.log('blender: using the full renders (drafts replaced)'); }
-try { r = await openJob(JOB, { scale: opt('scale') ?? 1 }); } catch (e) { console.error(e.message); process.exit(1); }
+let r;
+try { r = await openJob(JOB, { scale }); } catch (e) { console.error(e.message); process.exit(1); }
 const { info, job } = r;
-const fps = opt('fps') ?? info.fps;
+const fps = opt('fps') ?? (has('draft') ? 15 : info.fps);
 const fullDur = Math.min(info.duration, opt('max-seconds') ?? Infinity);
 // seamless loop: project.loop (true | seconds | {xfade}) or --loop: the last L s crossfade into the first L s, output is fullDur - L long
-const lp = job.project.loop ?? (argv.includes('--loop') ? true : false);
+const lp = job.project.loop ?? has('loop');
 const L = lp ? Math.min(typeof lp === 'number' ? lp : lp === true ? 0.4 : (lp.xfade ?? 0.4), fullDur / 4) : 0;
-const duration = fullDur - L;
-const total = Math.round(duration * fps);
-const segSec = opt('segment-seconds'), useCache = argv.includes('--cache');
-console.log(`rendering ${total} frames${L ? ` (seamless loop, ${L}s crossfade)` : ''} ${info.width}x${info.height} @ ${fps}fps -> ${outFile}${blur ? ` (motion blur ≤${blur} samples)` : ''}${segSec ? `, segments of ${segSec}s` : ''}`);
+const duration = fullDur - L, total = Math.round(duration * fps);
 
-let blurred = 0;
-const grab = async (i) => {
-  if (L && i / fps < L) { const u = i / fps; return r.frameMix(Math.min(fullDur - 0.01, fullDur - L + u), u, u / L); }
-  if (!blur) return r.frame(i / fps);
-  const o = await r.frameBlur(i / fps, fps, blur, 0.5); blurred += o.n > 1 ? 1 : 0; return o.png;
-};
-// C5: H.264 High, yuv420p, CRF 18, veryfast (--best = slow preset), GOP 2 s; audio AAC 192k 48 kHz; +faststart
-const VIDEO = ['-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', argv.includes('--best') ? 'slow' : 'veryfast', '-crf', '18', '-g', String(Math.round(fps * 2))];
-const runFF = (a) => spawnSync('ffmpeg', a, { encoding: 'utf8' }).stderr;
-let audio = buildAudioTwoPass(collectAudio(job), fullDur, runFF, { loop: !!L });
-if (audio && L) {   // loop: mix the full track to a wav, then crossfade its tail into its head (see loopAudioFile)
-  const tmp = outFile.replace(/\.mp4$/i, '') + '.loopmix.wav', mix = tmp + '.full.wav';
-  runFF(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${fullDur}`, ...audio.inArgs, '-filter_complex', audio.filter, '-map', audio.map, '-c:a', 'pcm_s16le', mix]);
-  loopAudioFile(mix, tmp, fullDur, L, runFF); fs.rmSync(mix, { force: true });
-  audio = { inArgs: ['-i', tmp], filter: '[1:a]anull[aout]', map: '[aout]' };
+// parts: scene by scene (long scenes are cut), so that a changed scene is the only thing drawn again
+const useCache = has('cache'), base = outFile.replace(/\.mp4$/i, ''), dir = base + (useCache ? '.cache' : '.parts');
+if (has('no-resume')) fs.rmSync(dir, { recursive: true, force: true });
+fs.mkdirSync(dir, { recursive: true });
+const look = { fps, blur, scale, w: info.width, h: info.height, loop: L, best: has('best') };
+const parts = planParts(segmentRanges(job, duration), fps, total, opt('segment-seconds') || 5).map(([from, to], k) => {
+  const a = from / fps, b = to / fps, h = segmentHash(job, a, b, L && a < L ? { ...look, tail: segmentHash(job, fullDur - L, fullDur, look) } : look);
+  return { k, from, to, file: path.join(dir, `${h}_${from}-${to}.mp4`) };
+});
+const todo = parts.filter((p) => !(fs.existsSync(p.file) && fs.statSync(p.file).size > 1000));
+const workers = Math.min(opt('workers') || workerCount(os.cpus().length, os.freemem(), info.width * info.height), Math.max(1, todo.length));
+console.log(`rendering ${total} frames${L ? ` (seamless loop, ${L}s crossfade)` : ''} ${info.width}x${info.height} @ ${fps}fps -> ${outFile}${blur ? ` (motion blur ≤${blur} samples)` : ''}, ${workers} at once${r.gpu ? ' on the graphics card' : ''}${todo.length < parts.length ? `, ${parts.length - todo.length} of ${parts.length} parts already done` : ''}`);
+const sound = startMixdown({ entries: collectAudio(job), duration: fullDur, loop: L }, dir).then((file) => ({ file }), (error) => ({ error }));
+
+// H.264 High, yuv420p, CRF 18, veryfast (--best = slow preset), GOP 2 s; audio AAC 192k 48 kHz; +faststart
+const VIDEO = ['-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', has('best') ? 'slow' : has('draft') ? 'ultrafast' : 'veryfast', '-crf', has('draft') ? '24' : '18', '-g', String(Math.round(fps * 2))];
+let drawn = 0, blurred = 0, repeated = 0, lastSaid = Date.now();
+const toDraw = todo.reduce((n, p) => n + p.to - p.from, 0), drawStart = Date.now();
+
+async function renderPart(w, p) {
+  const tmp = p.file + '.tmp.mp4', before = drawn;
+  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${info.width}x${info.height}`, '-framerate', String(fps), '-i', '-', ...VIDEO, tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
+  let dead = false; const done = new Promise((res) => ff.on('close', (c) => { dead = true; res(c); })); ff.stdin.on('error', () => { dead = true; });
+  let last = [];
+  const write = (chunk) => new Promise((res, rej) => (dead ? rej(new Error('ffmpeg stopped')) : ff.stdin.write(chunk, (e) => (e ? rej(e) : res()))));
+  try {
+    const o = await w.range(p.from, p.to, { fps, blur, loop: L, fullDuration: fullDur }, async (chunks) => {
+      if (chunks.length) last = chunks;
+      for (const c of last) await write(c);
+      drawn++;
+      if (Date.now() - lastSaid > 10000) { lastSaid = Date.now(); const left = ((Date.now() - drawStart) / drawn) * (toDraw - drawn); console.log(`${Math.round((drawn / toDraw) * 100)}% (${drawn}/${toDraw} frames), about ${secs(left)} left`); }
+    });
+    ff.stdin.end();
+    if ((await done) !== 0) throw new Error('ffmpeg could not write the part');
+    fs.renameSync(tmp, p.file); blurred += o.blurred; repeated += o.repeated;
+  } catch (e) { drawn = before; ff.kill('SIGKILL'); await done; fs.rmSync(tmp, { force: true }); throw e; }
 }
 
-async function encode(from, to, out, withAudio) {
-  const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-'];
-  if (withAudio && audio) args.push(...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration));
-  args.push(...VIDEO, '-movflags', '+faststart', out);
-  const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
-  const done = new Promise((res) => ff.on('close', res));
-  for (let i = from; i < to; i++) {
-    if (!ff.stdin.write(await grab(i))) await new Promise((res) => ff.stdin.once('drain', res));
-    if (i % 60 === 0) console.log(`frame ${i}/${total}`);
+// each browser takes the next part; a part that fails gets one more try in a new browser
+let failure = null; const queue = [...todo];
+void sound.then((s) => { failure ??= s.error ?? null; });   // no sound: stop now, not after an hour of drawing
+await Promise.all(Array.from({ length: todo.length ? workers : 0 }, async (_, n) => {
+  let w = null;
+  while (queue.length && !failure) {
+    const p = queue.shift();
+    for (let attempt = 0; ; attempt++) {
+      try { w ??= await r.worker(n > 0 || attempt > 0); await renderPart(w, p); break; } catch (e) {
+        await w?.close(); w = null;
+        if (attempt) { failure ??= e; break; }
+        console.warn(`part ${p.k + 1} (${(p.from / fps).toFixed(1)}s) stopped: ${String(e.message).split('\n')[0]}. Trying once more.`);
+      }
+    }
   }
-  ff.stdin.end();
-  return done;
-}
-
-let code;
-if (useCache) {
-  const dir = outFile.replace(/\.mp4$/i, '') + '.cache';
-  fs.mkdirSync(dir, { recursive: true });
-  const ranges = segmentRanges(job, duration), parts = [], used = new Set();
-  const fx = { fps, blur, scale: opt('scale') ?? 1, w: info.width, h: info.height, loop: L };
-  const t0 = Date.now(); let built = 0, reused = 0;
-  for (const [k, [a, b]] of ranges.entries()) {
-    const from = Math.round(a * fps), to = k === ranges.length - 1 ? total : Math.round(b * fps);
-    const h = segmentHash(job, a, b, L && a < L ? { ...fx, tail: segmentHash(job, fullDur - L, fullDur, fx) } : fx), file = path.join(dir, `${h}_${from}-${to}.mp4`);
-    used.add(path.basename(file)); parts.push(file);
-    if (fs.existsSync(file) && fs.statSync(file).size > 1000) { reused++; console.log(`scene ${k + 1}/${ranges.length}: cached (${a.toFixed(1)}-${b.toFixed(1)}s)`); continue; }
-    console.log(`scene ${k + 1}/${ranges.length}: rendering ${a.toFixed(1)}-${b.toFixed(1)}s`);
-    const c = await encode(from, to, file + '.tmp.mp4', false); if (c !== 0) { code = c; break; }
-    fs.renameSync(file + '.tmp.mp4', file); built++;
-  }
-  if (code === undefined) {
-    for (const f of fs.readdirSync(dir)) if (f.endsWith('.mp4') && !used.has(f)) fs.rmSync(path.join(dir, f));   // drop stale scenes
-    const list = path.join(dir, 'list.txt');
-    fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
-    const tail = audio
-      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration), '-movflags', '+faststart', outFile]
-      : ['-c', 'copy', '-movflags', '+faststart', outFile];
-    code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
-    console.log(`scene cache: ${built} rendered, ${reused} reused, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  }
-} else if (!segSec) {
-  code = await encode(0, total, outFile, true);
-} else {
-  const per = Math.max(1, Math.round(segSec * fps)), dir = outFile.replace(/\.mp4$/i, '') + '.parts';
-  fs.mkdirSync(dir, { recursive: true });
-  const parts = [];
-  for (let from = 0, k = 0; from < total; from += per, k++) {
-    const to = Math.min(total, from + per), file = path.join(dir, `part${String(k).padStart(3, '0')}_${from}-${to}.mp4`);
-    parts.push(file);
-    if (!argv.includes('--no-resume') && fs.existsSync(file) && fs.statSync(file).size > 1000) { console.log(`segment ${k}: reuse ${path.basename(file)}`); continue; }
-    console.log(`segment ${k}: frames ${from}-${to}`);
-    const c = await encode(from, to, file + '.tmp.mp4', false);
-    if (c !== 0) { code = c; break; }
-    fs.renameSync(file + '.tmp.mp4', file);
-  }
-  if (code === undefined) {
-    const list = path.join(dir, 'list.txt');
-    fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'));
-    const tail = audio
-      ? [...audio.inArgs, '-filter_complex', audio.filter, '-map', '0:v', '-map', audio.map, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration), '-movflags', '+faststart', outFile]
-      : ['-c', 'copy', '-movflags', '+faststart', outFile];
-    code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...tail], { stdio: 'inherit' }).status;
-    if (code === 0) fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
+  await w?.close();
+}));
 await r.close();
-if (L) fs.rmSync(outFile.replace(/\.mp4$/i, '') + '.loopmix.wav', { force: true });
+const snd = await sound; if (snd.error) failure ??= snd.error;
+if (failure) { console.error(`render failed: ${failure.message}\nFinished parts are kept; run the same command again to go on.`); process.exit(1); }
+
+const list = path.join(dir, 'list.txt');
+fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p.file).replace(/'/g, "'\\''")}'`).join('\n'));
+const code = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...(snd.file ? ['-i', snd.file, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(duration)] : []), '-c:v', 'copy', '-movflags', '+faststart', outFile], { stdio: 'inherit' }).status;
+if (code === 0) {
+  if (!useCache) fs.rmSync(dir, { recursive: true, force: true });
+  else { const used = new Set(parts.map((p) => path.basename(p.file))); for (const f of fs.readdirSync(dir)) if (f.endsWith('.mp4') && !used.has(f)) fs.rmSync(path.join(dir, f)); }   // drop stale parts
+}
+if (useCache) console.log(`scene cache: ${todo.length} parts drawn, ${parts.length - todo.length} reused`);
 if (blur) console.log(`motion blur applied on ${blurred}/${total} frames`);
-console.log(code === 0 ? `done: ${outFile}` : 'ffmpeg failed');
+console.log(code === 0 ? `done: ${outFile} (${secs(duration * 1000)} of video in ${secs(Date.now() - started)}${repeated ? `, ${repeated} frames were unchanged` : ''})` : 'ffmpeg failed');
 process.exit(code || (r.pageErrors.length ? 3 : 0));

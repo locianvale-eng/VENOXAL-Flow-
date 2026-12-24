@@ -120,7 +120,7 @@ export function registerVoiceoverTools(server: McpServer): void {
         'Running it again replaces the earlier voiceover. Returns each line\'s start time and length, so you can time cuts and text to the words. ' +
         'Write the script in English unless the user asks for another language. Then check with review_video.',
       inputSchema: {
-        script: z.string().min(1).max(8000).describe('What to say. Each sentence becomes one voice clip; a blank line or new line also starts a new clip.'),
+        script: z.string().min(1).max(100_000).describe('What to say. Each sentence becomes one voice clip; a blank line or new line also starts a new clip.'),
         ...voiceArgs,
         startTime: z.number().min(0).default(0).describe('Timeline seconds where the voice starts.'),
         pauseBetweenLines: z.number().min(0).max(3).default(0.25).describe('Seconds of silence between sentences.'),
@@ -212,7 +212,7 @@ export const scriptToVideoShape = {
       })
     )
     .min(1)
-    .max(30),
+    .max(400),
   look: z.string().optional().describe('Look of the ready-made scenes: midnight, earth, daylight, vintage, neon or news.'),
   music: z.string().optional().describe('Music file (path). It loops if shorter than the video and plays quietly under the voice.'),
   musicVolume: z.number().min(0).max(1).default(0.18),
@@ -288,7 +288,7 @@ export async function runScriptToVideo(args: ScriptToVideoArgs): Promise<Record<
       const { image: _img, ...report } = await callBrowser<Record<string, unknown>>(
         'review_video',
         { sampleFps: 1, frames: true, audio: true, sheet: false },
-        10 * MINUTE
+        60 * MINUTE
       );
       review = report;
     } catch (err) {

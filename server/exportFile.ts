@@ -4,7 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { callBrowser } from './browserBridge';
+import { callBrowser, takeUpload } from './browserBridge';
 import { autoApplyBrand } from './brandKit';
 
 export interface ExportedFile {
@@ -33,7 +33,7 @@ export function safeFileName(name: string, fallback = 'export.webm'): string {
 export async function exportVideoToFile(dir: string, opts: { full?: boolean; baseName?: string; brand?: boolean } = {}): Promise<ExportedFile> {
   const brandNote = await autoApplyBrand(opts.brand === false);
   const res = await callBrowser<{
-    base64: string;
+    uploadId: string;
     fileName: string;
     mimeType: string;
     sizeBytes: number;
@@ -46,7 +46,7 @@ export async function exportVideoToFile(dir: string, opts: { full?: boolean; bas
   const safeName = safeFileName(res.fileName);
   const ext = path.extname(safeName) || '.mp4';
   const filePath = opts.baseName ? path.join(dir, `${safeFileName(opts.baseName, 'video')}${ext}`) : path.join(dir, `${Date.now()}_${safeName}`);
-  fs.writeFileSync(filePath, Buffer.from(res.base64, 'base64'));
-  const { base64: _omit, ...info } = res;
+  takeUpload(res.uploadId, filePath);
+  const { uploadId: _omit, ...info } = res;
   return { savedTo: filePath, ...info, ...(brandNote ? { brand: brandNote } : {}) };
 }

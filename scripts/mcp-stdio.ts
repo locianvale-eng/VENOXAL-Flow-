@@ -67,7 +67,7 @@ async function withApp<T>(fn: (c: Client) => Promise<T>): Promise<T> {
 const server = new Server({ name: 'venoxal', version: '0.1.0' }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => withApp((c) => c.listTools()));
 server.setRequestHandler(CallToolRequestSchema, async (req) =>
-  withApp((c) => c.callTool(req.params, undefined, { timeout: 30 * 60_000, resetTimeoutOnProgress: true }))
+  withApp((c) => c.callTool(req.params, undefined, { timeout: 12 * 60 * 60_000, resetTimeoutOnProgress: true }))
 );
 
 async function shutdown() {

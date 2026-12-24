@@ -16,6 +16,7 @@ import {
 } from '../src/engine/aiDirector';
 import { callBrowser } from './browserBridge';
 import { registerProjectFileTools } from './projectFileTools';
+import { registerAnalyzeTools } from './analyzeTools';
 import { registerReviewTools } from './reviewTools';
 import { registerMediaTools } from './mcpMediaTools';
 import { registerFreeAssetTools } from './mcpFreeAssetTools';
@@ -183,7 +184,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
     {
       title: 'Export video',
       description:
-        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Full exports can take a few minutes. When a brand kit is saved with autoApply on, its logo, watermark and fonts are put on the video first (brand=false to skip).',
+        'Renders the project in the browser using its export settings (format, resolution, fps, codec; MP4/MOV with audio, or GIF) and saves the file on the server. full=true renders the whole timeline; full=false renders a quick 5 s preview. Returns the saved file path. Any length works, a long video takes a while: about as long as the video itself or more. When a brand kit is saved with autoApply on, its logo, watermark and fonts are put on the video first (brand=false to skip).',
       inputSchema: {
         full: z.boolean().default(true),
         brand: z.boolean().default(true).describe('Apply the saved brand kit first (only when it is set to apply automatically).'),
@@ -201,6 +202,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
 
   registerProjectFileTools(server);
   registerReviewTools(server);
+  registerAnalyzeTools(server);
   registerMediaTools(server);
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
@@ -220,7 +222,12 @@ export function registerMcpRoutes(app: Express, exportDir: string): void {
   app.post('/mcp', async (req, res) => {
     const server = createVenoxalMcpServer(exportDir);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    // A long export says nothing for minutes, and HTTP clients give up on a silent connection after about five.
+    const ping = setInterval(() => {
+      if (res.headersSent && !res.writableEnded && String(res.getHeader('content-type')).includes('event-stream')) res.write(': working\n\n');
+    }, 25_000);
     res.on('close', () => {
+      clearInterval(ping);
       transport.close();
       server.close();
     });

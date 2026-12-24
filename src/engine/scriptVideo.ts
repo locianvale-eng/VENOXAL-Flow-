@@ -199,7 +199,7 @@ function pictureClip(
 function musicClips(trackId: string, asset: MediaAsset, total: number, volume: number, stamp: string): TimelineClip[] {
   const len = Math.max(1, asset.duration);
   const out: TimelineClip[] = [];
-  for (let start = 0, i = 0; start < total - 0.05 && i < 50; start += len, i++) {
+  for (let start = 0, i = 0; start < total - 0.05 && i < 1000; start += len, i++) {
     const duration = Math.min(len, total - start);
     out.push({
       id: `${SCRIPT_VIDEO_PREFIX}music_${stamp}_${i}`,

@@ -82,6 +82,7 @@ export const ExportSettingsScreen: React.FC<ExportSettingsScreenProps> = ({
     abortRef.current = controller;
     setIsExporting(true);
     setExportError(null);
+    lastExport?.dispose();
     setLastExport(null);
     setProgress(4);
     setStageText('Preparing video pipeline...');

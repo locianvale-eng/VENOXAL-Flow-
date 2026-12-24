@@ -16,6 +16,8 @@ import {
   MovOutputFormat,
   Mp4OutputFormat,
   Output,
+  StreamTarget,
+  type StreamTargetChunk,
   type AudioCodec,
   type VideoCodec,
   type WrappedCanvas,
@@ -54,6 +56,8 @@ export interface ExportResult {
   videoCodec: string;
   /** null when the export has no sound (GIF, or nothing audible on the timeline). */
   audioCodec: string | null;
+  /** Frees the finished file (blobUrl stops working). */
+  dispose: () => void;
 }
 
 export interface ExportOptions {
@@ -204,7 +208,12 @@ async function openVideoFrameSources(
     async framesAt(index: number) {
       const t = frameTime(index, plan.fps);
       const out = new Map<string, ExternalVideoFrame>();
-      for (const reader of readers.values()) {
+      for (const [id, reader] of readers) {
+        if (t > reader.clip.startTime + reader.clip.duration) {
+          reader.close(); // a long video has many clips: free the decoder as soon as a clip is over
+          readers.delete(id);
+          continue;
+        }
         if (!isClipActiveAt(reader.clip, t)) continue;
         const frame = await reader.next(computeClipSourceTime(reader.clip, t));
         if (frame) out.set(reader.clip.id, frame);
@@ -247,6 +256,7 @@ function createSinkReader(
     width: Math.max(2, Math.round(track.displayWidth * scale)),
     height: Math.max(2, Math.round(track.displayHeight * scale)),
     fit: 'fill',
+    poolSize: 2, // use the same canvases again: a new one per frame piles up gigabytes in a long video
   });
   const iterator = sink.canvasesAtTimestamps(times.map((t) => t + firstTimestamp));
   let last: ExternalVideoFrame | null = null;
@@ -261,6 +271,7 @@ function createSinkReader(
       return last;
     },
     close() {
+      last = null;
       void iterator.return(undefined);
     },
   };
@@ -447,6 +458,31 @@ function createFrameCanvas(plan: ExportPlan): { canvas: HTMLCanvasElement; ctx: 
   return { canvas, ctx };
 }
 
+interface DiskFile {
+  writable: WritableStream<StreamTargetChunk>;
+  file(): Promise<File>;
+  remove(): Promise<void>;
+}
+
+const DISK_PREFIX = 'export-';
+
+/** A private file of this app on disk (OPFS), or null where the browser has none (then the video is built in memory). */
+async function openDiskFile(ext: string): Promise<DiskFile | null> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    // files left behind by closed tabs
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) {
+      if (name.startsWith(DISK_PREFIX) && Date.now() - Number(name.split('-')[1]) > 24 * 3_600_000) await root.removeEntry(name).catch(() => undefined);
+    }
+    const name = `${DISK_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+    const handle = await root.getFileHandle(name, { create: true });
+    const writable = (await handle.createWritable()) as unknown as WritableStream<StreamTargetChunk>;
+    return { writable, file: () => handle.getFile(), remove: () => root.removeEntry(name).catch(() => undefined) };
+  } catch {
+    return null;
+  }
+}
+
 async function encodeVideo(
   project: StudioProject,
   assets: Record<string, MediaAsset>,
@@ -463,8 +499,10 @@ async function encodeVideo(
     );
   }
 
-  const format =
-    plan.container === 'mov' ? new MovOutputFormat({ fastStart: 'in-memory' }) : new Mp4OutputFormat({ fastStart: 'in-memory' });
+  // The finished video goes to a file on disk while it is made, so its length is not limited by memory.
+  const disk = await openDiskFile(plan.container);
+  const formatOptions = { fastStart: disk ? 'reserve' : 'in-memory' } as const;
+  const format = plan.container === 'mov' ? new MovOutputFormat(formatOptions) : new Mp4OutputFormat(formatOptions);
   const supportedVideo = format.getSupportedVideoCodecs();
   const videoCodec = await getFirstEncodableVideoCodec(
     plan.videoCodecs.filter((c) => supportedVideo.includes(c as VideoCodec)) as VideoCodec[],
@@ -492,18 +530,19 @@ async function encodeVideo(
   }
 
   const { canvas, ctx } = createFrameCanvas(plan);
-  const output = new Output({ format, target: new BufferTarget() });
+  const output = new Output({ format, target: disk ? new StreamTarget(disk.writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : new BufferTarget() });
   const videoSource = new CanvasSource(canvas, {
     codec: videoCodec,
     bitrate: plan.videoBitrate,
     keyFrameInterval: 2,
   });
-  output.addVideoTrack(videoSource, { frameRate: plan.fps });
+  output.addVideoTrack(videoSource, { frameRate: plan.fps, maximumPacketCount: plan.totalFrames + 8 });
 
   let audioSource: AudioBufferSource | null = null;
   if (mixed && audioCodec) {
     audioSource = new AudioBufferSource({ codec: audioCodec, bitrate: 192_000 });
-    output.addAudioTrack(audioSource);
+    // AAC packets hold 1024 samples, Opus 960 (or fewer: leave room)
+    output.addAudioTrack(audioSource, { maximumPacketCount: Math.ceil((mixed.length / 480) * 1.02) + 64 });
   }
 
   await output.start();
@@ -546,17 +585,26 @@ async function encodeVideo(
     await output.finalize();
   } catch (err) {
     if (output.state !== 'finalized' && output.state !== 'canceled') await output.cancel().catch(() => undefined);
+    await disk?.remove();
     throw err;
   }
 
-  const buffer = (output.target as BufferTarget).buffer;
-  if (!buffer) throw new Error('Encoder produced no data.');
+  const type = plan.container === 'mov' ? 'video/quicktime' : 'video/mp4';
   const mimeType = await output.getMimeType();
-  const blob = new Blob([buffer], { type: plan.container === 'mov' ? 'video/quicktime' : 'video/mp4' });
+  let blob: Blob;
+  if (disk) {
+    const file = await disk.file();
+    blob = file.slice(0, file.size, type);
+  } else {
+    const buffer = (output.target as BufferTarget).buffer;
+    if (!buffer) throw new Error('Encoder produced no data.');
+    blob = new Blob([buffer], { type });
+  }
 
   onProgress(100, 'Export complete');
+  const blobUrl = URL.createObjectURL(blob);
   return {
-    blobUrl: URL.createObjectURL(blob),
+    blobUrl,
     fileName: exportFileName(project, plan, preview),
     mimeType,
     sizeBytes: blob.size,
@@ -566,6 +614,10 @@ async function encodeVideo(
     durationSec: plan.duration,
     videoCodec,
     audioCodec: audioSource ? audioCodec : null,
+    dispose: () => {
+      URL.revokeObjectURL(blobUrl);
+      void disk?.remove();
+    },
   };
 }
 
@@ -606,8 +658,9 @@ async function encodeGif(
   const bytes = gif.bytes();
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
   onProgress(100, 'Export complete');
+  const blobUrl = URL.createObjectURL(blob);
   return {
-    blobUrl: URL.createObjectURL(blob),
+    blobUrl,
     fileName: exportFileName(project, plan, preview),
     mimeType: 'image/gif',
     sizeBytes: blob.size,
@@ -617,5 +670,6 @@ async function encodeGif(
     durationSec: plan.duration,
     videoCodec: 'gif',
     audioCodec: null,
+    dispose: () => URL.revokeObjectURL(blobUrl),
   };
 }

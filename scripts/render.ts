@@ -57,7 +57,7 @@ async function main() {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`)));
     const call = async (name: string, toolArgs: Record<string, unknown>) => {
       const res = (await client.callTool({ name, arguments: toolArgs }, undefined, {
-        timeout: 20 * 60_000,
+        timeout: 12 * 60 * 60_000,
       })) as ToolResult;
       if (res.isError) throw new Error(resultText(res));
       return resultText(res);

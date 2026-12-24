@@ -18,6 +18,20 @@ export function segmentRanges(job, duration, every = 4) {
   return out;
 }
 
+/** [fromFrame, toFrame] parts: the ranges in whole frames, long ones cut into pieces of about `maxSec` seconds that several browsers can share */
+export function planParts(ranges, fps, total, maxSec = 5) {
+  const out = [];
+  ranges.forEach(([a, b], k) => {
+    const from = Math.min(total, Math.round(a * fps)), to = k === ranges.length - 1 ? total : Math.min(total, Math.round(b * fps));
+    const n = Math.max(1, Math.round((to - from) / (maxSec * fps)));
+    for (let i = 0; i < n; i++) { const x = from + Math.round(((to - from) * i) / n), y = from + Math.round(((to - from) * (i + 1)) / n); if (y > x) out.push([x, y]); }
+  });
+  return out;
+}
+
+/** browsers to run at once: one per core, as long as each has about 1 GB (more for frames above 1080p) */
+export const workerCount = (cores, freeBytes, pixels) => Math.max(1, Math.min(8, cores, Math.floor(freeBytes / ((0.7 + 0.3 * (pixels / 2073600)) * 1024 ** 3))));
+
 const fileSig = (f) => { try { const s = fs.statSync(f); return `${f}:${s.size}:${Math.round(s.mtimeMs)}`; } catch { return f; } };
 function builtSig() {
   const d = path.join(root, 'dist/assets');
