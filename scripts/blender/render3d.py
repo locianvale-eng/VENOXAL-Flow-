@@ -1288,6 +1288,18 @@ def key_pose(k, f=None):
     return Pp, Lk, k.get('fov', 40), right
 _cam = spec.get('camera'); _cam = _cam.get('keys') if isinstance(_cam, dict) else _cam
 keys = sorted(_cam or [{'t': 0, 'orbit': {'target': [0, 0, 0], 'radius': 800, 'azimuth': 30, 'elevation': 30}}], key=lambda k: k['t'])
+# a camera can follow anything that has a position: objects that never move get one fixed point
+for o_s in spec.get('objects', []) or []:
+    p_s = o_s.get('at') or o_s.get('pos')
+    n_s = o_s.get('name') or 'prop'
+    if n_s in FOLLOW or not isinstance(p_s, (list, tuple)) or len(p_s) < 2: continue
+    xs, ys = to_xy(p_s); zs = WATER_LEVEL if o_s.get('onWater') else ground_z(xs, ys)
+    if len(p_s) > 2 and not is_ll(p_s) and not o_s.get('snap', True): zs = p_s[1]
+    FOLLOW[n_s] = {1: Vector((xs, ys, zs + (o_s.get('lift') or 0.0)))}
+for k_s in keys:
+    tg_s = (k_s.get('orbit') or {}).get('target')
+    if isinstance(tg_s, dict) and tg_s.get('follow') is not None and tg_s['follow'] not in FOLLOW and not FOLLOW:
+        sys.exit(f"camera follows \"{tg_s['follow']}\", but no object with that name has a position")
 FOLLOW_KEYS = [isinstance((k.get('orbit') or {}).get('target'), dict) and 'follow' in k['orbit']['target'] for k in keys]
 poses = [None if fk else key_pose(k) for k, fk in zip(keys, FOLLOW_KEYS)]
 CAM_STATE = {}

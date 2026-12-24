@@ -5,6 +5,7 @@
  */
 import countries50 from './maps/world-mid.json';
 import countries110 from './maps/world-low.json';
+import aliases from './maps/country-aliases.json';
 import { feature } from 'topojson-client';
 import isoCountries from 'i18n-iso-countries';
 import en from 'i18n-iso-countries/langs/en.json';
@@ -31,12 +32,7 @@ export function worldFeatures(detail: 'high' | 'low' = 'high'): CountryFeature[]
   return detail === 'low' ? cached.lo : cached.hi;
 }
 
-const ALIASES: Record<string, string> = {
-  usa: 'US', 'u.s.': 'US', 'u.s.a.': 'US', america: 'US', 'united states': 'US', uk: 'GB', 'u.k.': 'GB', britain: 'GB', 'great britain': 'GB', england: 'GB',
-  uae: 'AE', russia: 'RU', 'south korea': 'KR', 'north korea': 'KP', iran: 'IR', syria: 'SY', vietnam: 'VN', laos: 'LA', bolivia: 'BO', venezuela: 'VE',
-  tanzania: 'TZ', 'ivory coast': 'CI', "cote d'ivoire": 'CI', czechia: 'CZ', 'czech republic': 'CZ', turkey: 'TR', turkiye: 'TR', burma: 'MM', myanmar: 'MM',
-  palestine: 'PS', 'east timor': 'TL', 'cape verde': 'CV', swaziland: 'SZ', eswatini: 'SZ', macedonia: 'MK', 'north macedonia': 'MK', brunei: 'BN', moldova: 'MD', 'republic of congo': 'CG', drc: 'CD', 'dr congo': 'CD',
-};
+const ALIASES: Record<string, string> = aliases;
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
 const byNumeric = (): Map<string, CountryFeature> => {

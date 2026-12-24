@@ -16,6 +16,8 @@ import { renderBlender } from './blender.mjs';
 import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
 import { Library } from './lib/library.mjs';
 import { generateSpeech } from './lib/gemini.mjs';
+import { imageryProblems } from './lib/imagery.mjs';
+import { geoSpecProblems, blenderSpecProblems } from './lib/speccheck.mjs';
 import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
@@ -47,6 +49,10 @@ if (story.brand) {
   if (story.captions !== false) story.captions = merge({ ...brand.captions, ...(brand.fonts?.caption ? { font: brand.fonts.caption } : {}) }, typeof story.captions === 'object' ? story.captions : undefined);
   if (brand.endcard && story.endcard !== false) { const e = merge(brand.endcard, typeof story.endcard === 'object' ? story.endcard : undefined); scenes.push({ narration: '', duration: e.dur ?? 2.5, visual: { type: 'title', theme: 'dark', text: e.title, sub: e.sub }, _endcard: true }); }
 }
+
+// hand-written geo / blender scenes: every typo in one message, before a voice, tile or render is made
+{ const bad = scenes.flatMap((s, i) => { const v = s.visual, w = `scene ${i + 1}`; return v?.type === 'geo' ? geoSpecProblems(v.spec, w) : v?.type === 'blender' ? [...blenderSpecProblems(v.spec, w), ...imageryProblems({ assets: { [w]: v } })] : []; });
+  if (bad.length) { console.error(`INVALID story, ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); process.exit(1); } }
 
 // voice: "gemini" -> synthesise the narration with Gemini TTS (needs GEMINI_API_KEY), cached in library/media/audio
 if (story.voice === 'gemini' || story.voice?.gemini) {
@@ -178,7 +184,7 @@ scenes.forEach((s, i) => {
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = { library: [...objs.map((o) => o.library), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
-      eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+      imagery: [...new Set(objs.filter((o) => o.kind === 'place').map((o) => o.drape?.source ?? o.source ?? 'eox'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 'eox').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
     v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;
