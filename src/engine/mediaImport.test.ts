@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaKindFromName, mimeFromName, placeImportedMedia } from './mediaImport';
+import { mediaKindFromName, mimeFromName, placeImportedMedia, soundStart } from './mediaImport';
 import { createInitialProject } from './initialProject';
 import type { MediaAsset } from '../types/studio';
 
@@ -61,4 +61,12 @@ test('music goes on a free audio track at 0 s, or a new one', () => {
 
 test('a photo cannot be forced onto an audio track', () => {
   assert.throws(() => placeImportedMedia(createInitialProject(), [{ asset: asset('p', 'image', 3), kind: 'image' }], { track: 'audio' }));
+});
+
+test('the first voice starts with the video, not where the playhead jumped to by itself', () => {
+  const project = createInitialProject(), v = { ...asset('v', 'audio', 5), audioRole: 'voice' as const };
+  assert.equal(soundStart(project, 18.5, true, 'voice', { v }), 0);
+  assert.equal(soundStart(project, 18.5, false, 'voice', { v }), 18.5, 'a place the person chose is kept');
+  const one = placeImportedMedia(project, [{ asset: v, kind: 'audio' }], {}, 'q').project;
+  assert.equal(soundStart(one, 18.5, true, 'voice', { v }), 18.5, 'a second voice does not lie on the first');
 });

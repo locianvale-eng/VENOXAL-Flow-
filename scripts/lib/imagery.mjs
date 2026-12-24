@@ -21,7 +21,7 @@ export const IMAGERY = {
 const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gstatic|ggpht)\.com|^google/i, 'Google Maps/Earth'], [/arcgis(online)?\.com|esri|^arcgis/i, 'Esri/ArcGIS'], [/mapbox/i, 'Mapbox'], [/bing\.com|virtualearth/i, 'Bing']];
 
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts) */
-const closeMap = (s) => s.source !== false && (s.view ?? 'flat') === 'flat' && (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > 8.6);
+const closeMap = (s) => s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > 8.6 || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > 8.6));
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];

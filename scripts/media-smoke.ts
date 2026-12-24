@@ -47,6 +47,7 @@ try {
   const c1 = await clips(), by = (n: string) => c1.find((c: any) => c.name.startsWith(n));
   check(c1.filter((c: any) => c.scene3d).length === 4, 'four live 3D clips on the timeline');
   check(Math.abs(by('narration').duration - 65) < 0.2 && Math.abs(by('theme').duration - 90) < 0.2, 'voice 65 s and music 90 s are full length');
+  check(by('narration').startTime === 0 && by('theme').startTime === 0, 'voice and music start with the video');
   check(by('narration').track !== by('theme').track, 'voice and music are on their own tracks');
   await snap('1-editor');
 

@@ -26,4 +26,5 @@ test('B10: Sentinel-2 squares, sharp zoom, best source, credit year, no blurry c
   expect(tooClose(spec(14))).toEqual([]); expect(tooClose(spec(17))[0]).toMatch(/10 m per dot.*3D scene/); expect(tooClose(spec(17, { inserts: [{}] }))).toEqual([]);
   expect(imageryCredits({ assets: { m: { spec: spec(12) } } })[0]).toMatch(/Copernicus Sentinel data 20\d\d/);
   expect(imageryCredits({ assets: { m: { spec: { scene: 'map', camera: [{ t: 0, at: 'Delhi', zoom: 11 }] } } } })[0]).toMatch(/Copernicus/);
+  expect(imageryCredits({ assets: { m: { spec: { scene: 'map', view: 'dive', camera: [{ t: 0, at: 'Delhi' }, { t: 3, at: 'Delhi', zoom: 13 }] } } } })[0]).toMatch(/Copernicus/);
 });

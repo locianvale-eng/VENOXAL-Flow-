@@ -53,4 +53,12 @@ Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`. Another thread owns 
 - [x] D7 upload pack: `scripts/lib/pack.mjs` (tests in `scripts/pack.test.mjs`): 3 titles, description with story `sources` and credits, tags, pinned question about the topic; thumbnail from the best map or 3D moment with 2-3 big words, scene titles hidden (looked at)
 
 ## Final acceptance test
-- [ ] 1 fresh clone  - [ ] 2 phone import/export  - [ ] 3 40-60 s Short  - [ ] 4 contact sheet + before/after  - [ ] 5 Hindi summary
+- [x] 1 fresh clone: setup:jobs, dev, build, npm test, test:jobs, smoke, smoke:media all exit 0
+- [x] 2 phone-size browser (390x780): GLB with an off-centre pivot, animated GLB, FBX, 65 s m4a, 90 s opus; all visible, full length, still there after a reload; MP4 of 93.5 s with all five exported in 143 s (software graphics). Found and fixed on the way: a change made just before closing the page was lost (`useAutosave.ts`, checked in smoke); the first voice and music now start at 0 (`soundStart`).
+- [x] 3 Short of 51 s from a 13-line story (10 ready-made scenes, satellite dive, Blender ship, 3D ship on a route, voice file, music, SFX): 1080x1920, 30 fps, -14.3 LUFS, true peak -1.8 dBFS. The voice was made with espeak-ng (no person's recording here). Found and fixed on the way: canals and rivers were see-through close up, desert burnt out (`tileRenderer.ts`), a caravel was picked as the default ship (`library.mjs`), route labels sat too close to the captions.
+- [x] 4 contact sheet + before/after pictures  - [x] 5 Hindi summary
+
+## Not possible or not proven
+- Overpass (overpass-api.de) refused the connection even with open network; OpenFreeMap is used for buildings and roads.
+- No Whisper model could be downloaded in the sandbox (huggingface.co is blocked), so caption times came from pauses in the voice, not from recognised words.
+- The export time shown on the export screen is a rough guess for a fast device.

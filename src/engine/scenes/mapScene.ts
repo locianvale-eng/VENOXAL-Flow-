@@ -350,7 +350,7 @@ function labelAlpha(spec: MapSpec, t: number, from: number, said?: number): numb
 function clearOf(b: Box, moving: Box[], u: number): number { let a = 1; for (const m of moving) { const dx = Math.max(m.x - b.x - b.w, b.x - m.x - m.w, 0), dy = Math.max(m.y - b.y - b.h, b.y - m.y - m.h, 0); a = Math.min(a, smooth(Math.hypot(dx, dy) / (26 * u))); } return a; }
 /** first free spot near (x, y) that stays in the picture; null = no room, better no name than one over something else */
 function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: number, h: number, gap: number): Box | null {
-  const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: r.box.y + r.box.h + 40 }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
+  const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: r.box.y + r.box.h }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
   const tries: [number, number][] = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [1, -2], [-1, -2], [1, 2], [-1, 2], [1.6, 0], [-1.6, 0], [0, -3], [0, 3], [0, -4], [0, 4]];
   for (const [i, j] of tries) { const b = mk(x + i * (w / 2 + gap), y + j * (h / 2 + gap)); if (!placed.some((p) => hit(p, b))) return b; }
   return null;

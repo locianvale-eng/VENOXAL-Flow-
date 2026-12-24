@@ -3,7 +3,7 @@ import type { DriveFileRecord, MediaAsset } from '../types/studio';
 import { withoutDemo } from '../engine/scenes/sceneClips';
 import { guessAudioRole } from '../engine/audioRole';
 import type { LibraryItem } from '../engine/libraryItems';
-import { mediaKindFromName, placeImportedMedia } from '../engine/mediaImport';
+import { mediaKindFromName, placeImportedMedia, soundStart } from '../engine/mediaImport';
 import { isModelSet, modelFormatOf, packModelFiles } from '../engine/modelLoader';
 import { modelClipSpec } from '../engine/scene3dRenderer';
 import { storeModelFile } from '../engine/modelFiles';
@@ -38,6 +38,7 @@ export function useMediaImport(st: StudioState) {
   const {
     setActiveView,
     commitProject,
+    assets,
     setAssets,
     setActiveScreen,
     setWorkspaceTab,
@@ -49,6 +50,8 @@ export function useMediaImport(st: StudioState) {
   } = st;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  /** where the app itself put the playhead (at the start, or on what was just added): then nobody chose a place for a sound */
+  const ownJump = useRef(currentTime);
   const pendingUploadModeRef = useRef<'auto' | 'overlay' | 'audio'>('auto');
 
   const triggerImport = (mode: 'auto' | 'overlay' | 'audio' = 'auto') => {
@@ -64,6 +67,7 @@ export function useMediaImport(st: StudioState) {
         try { files = [await packModelFiles(picked)]; } catch (e) { showToast(e instanceof Error ? e.message : String(e)); return; }
       }
       let start = Number(currentTime.toFixed(2));
+      const untouched = Math.abs(ownJump.current - currentTime) < 0.05;
       for (let i = 0; i < files.length; i++) {
         const file = files[i], seed = `${Date.now().toString(36)}${i}`, id = `asset_${seed}`;
         try {
@@ -90,7 +94,7 @@ export function useMediaImport(st: StudioState) {
             }
           }
           if (kind !== 'model') setAssets((prev) => ({ ...prev, [id]: asset }));
-          const at = start;
+          const at = start, long = asset.audioRole !== 'sfx';
           let clipId = `clip_imp_${seed}_0`, clipStart = -1;
           commitProject((prev) => {
             // the first own video or 3D scene takes the place of the whole demo (its clips, title and music); after that everything is added, nothing replaced
@@ -98,7 +102,7 @@ export function useMediaImport(st: StudioState) {
             const base = demo ? withoutDemo(prev) : prev;
             const placed = placeImportedMedia(base, [{ asset, kind, scene3d }], {
               track: kind === 'audio' ? 'audio' : mode === 'overlay' ? 'overlay' : 'auto',
-              startTime: kind === 'audio' || mode === 'overlay' ? at : undefined,
+              startTime: kind === 'audio' ? soundStart(base, at, untouched && long, asset.audioRole, assets) : mode === 'overlay' ? at : undefined,
               imageDuration: 6,
             }, seed);
             clipId = placed.placed[0].clipId;
@@ -108,14 +112,14 @@ export function useMediaImport(st: StudioState) {
           if (kind !== 'audio') start = Number((start + 0.5).toFixed(2));
           setSelectedClipId(clipId);
           // show what was just added
-          if (kind !== 'audio') setTimeout(() => { if (clipStart >= 0) setCurrentTime(clipStart + 0.5); }, 0);
+          if (kind !== 'audio') setTimeout(() => { if (clipStart >= 0) { ownJump.current = clipStart + 0.5; setCurrentTime(clipStart + 0.5); } }, 0);
           showToast(kind === 'audio' ? `Imported "${file.name}" as ${asset.audioRole === 'sfx' ? 'a sound effect' : asset.audioRole} (${Math.round(asset.duration)} s)` : `Imported "${file.name}"`);
         } catch (e) {
           showToast(e instanceof Error ? e.message : String(e));
         }
       }
     },
-    [currentTime, commitProject, showToast]
+    [currentTime, assets, commitProject, showToast]
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
