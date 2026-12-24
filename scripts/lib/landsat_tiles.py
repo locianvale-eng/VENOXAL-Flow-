@@ -56,7 +56,9 @@ def shrink(m, k): return np.asarray(Image.fromarray(m.astype(np.uint8) * 255).fi
 def fits(new, old, both):
     """brightness of a further picture matched to what is already there"""
     if both.sum() < 400: return new
-    g = np.array([np.clip((np.median(o[both]) + .02) / (np.median(n[both]) + .02), .4, 2.5) for n, o in zip(new, old)], np.float32); return np.clip(new * g[:, None, None], 0, 1)
+    g = np.array([(np.median(o[both]) + .02) / (np.median(n[both]) + .02) for n, o in zip(new, old)], np.float32); all_ = float(np.clip(g.mean(), .4, 2.5))
+    g = all_ * np.clip(g / g.mean(), .92, 1.08)   # brightness may move a lot, colour only a little: a small overlap must not tint a whole patch
+    c = np.clip(new * g[:, None, None], 0, 1); grey = c.mean(0); k = 1 - .85 * np.clip((grey - .35) / .3, 0, 1); return np.clip(grey + (c - grey) * k, 0, 1)   # snow and cloud are white
 
 
 def tone(a):

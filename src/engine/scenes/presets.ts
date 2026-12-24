@@ -4,6 +4,8 @@
  *   {"recipe":"top5","data":{...}}                                      -> all scenes of a video
  * Pure data in, data out (no browser): used by scripts/story.mjs, the MCP server and the editor.
  */
+import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
+export { expandCut, isCut } from './cuts';
 export interface Order { use: string; look?: string; background?: unknown; captions?: boolean; overlay?: unknown[]; [field: string]: any }
 export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
@@ -46,6 +48,7 @@ export const SCENES: Record<string, Entry> = {
   'text.profile': { what: 'A person or thing: photo, name, facts', needs: ['name'], may: [...HEAD, 'role', 'image', 'flag', 'facts'], example: { name: 'Marie Curie', role: 'Physicist', facts: [{ label: 'Born', value: '1867' }] } },
   'text.picture': { what: 'Full-screen photo with slow zoom and a caption', needs: ['image'], may: [...HEAD, 'caption', 'mark'], example: { image: '/path/photo.jpg', caption: 'Cairo, 1920' } },
   'text.outro': { what: 'Ending with a subscribe button that gets clicked', needs: ['text'], may: [...HEAD, 'handle', 'button'], example: { text: 'Follow for *more*', handle: '@yourchannel' } },
+  ...Object.fromEntries(Object.entries(CUTS).map(([k, c]) => [k, { what: `${c.what}. Blender; words on: ${c.parts.join(', ')}`, needs: [], may: [...CUT_FIELDS, ...(c.may ?? [])], example: c.example }])),
   background: { what: 'Only a moving background', needs: [], may: [], example: { background: 'waves' } },
 };
 export const OVERLAYS: Record<string, Record<string, unknown>> = {
@@ -65,6 +68,7 @@ export function checkOrder(o: Order): string {
   if (o.look && !LOOK_LIST[o.look]) return `Unknown look "${o.look}". Use one of: ${Object.keys(LOOK_LIST).join(', ')}.`; if (o.style && !MAP_STYLE_LIST.includes(o.style)) return `Unknown map style "${o.style}". Use one of: ${MAP_STYLE_LIST.join(', ')}.`;
   const bg = typeof o.background === 'string' ? o.background : (o.background as any)?.kind; if (bg && !BACKGROUND_LIST.includes(bg)) return `Unknown background "${bg}". Use one of: ${BACKGROUND_LIST.join(', ')}.`;
   for (const k of ['items', 'series'] as const) { const bad = o.use.startsWith('chart.') && Array.isArray(o[k]) && (o[k] as any[]).find((i) => (k === 'items' ? typeof i?.value !== 'number' : !Array.isArray(i?.values) || i.values.length !== (o.labels ?? o.frames)?.length)); if (bad) return k === 'items' ? `${o.use}: every item needs a label and a number as value, got ${JSON.stringify(bad)}.` : `${o.use}: "${bad.name}" must have one value for each of the ${(o.labels ?? o.frames)?.length} ${o.labels ? 'labels' : 'frames'}.`; }
+  if (isCut(o.use)) return checkCut(o);
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
   if (Number(o.zoom) > SHARP && o.source !== 'usgs') return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
   for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`;
@@ -77,6 +81,7 @@ const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
+  if (isCut(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ ...f, scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => clean({ scene: 'map', ...x, ...common, ...rest }), list: string[] = places ?? [];
   switch (use) {
@@ -103,8 +108,9 @@ const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) =>
  * Puts every name on the map in the moment it is spoken. `words` are the spoken words of the scene with their second in it.
  */
 export function syncLabels(spec: any, words: { text: string; start: number }[]): void {
-  if (spec?.scene !== 'map') return; const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), w = words.map((x) => norm(x.text));
+  const cut = spec?.objects?.find((o: any) => o.kind === 'cut'); if (spec?.scene !== 'map' && !cut) return; const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), w = words.map((x) => norm(x.text));
   const when = (name: unknown, from = 0) => { if (typeof name !== 'string') return undefined; const n = name.split(/\s+/).map(norm).filter(Boolean); if (!n.length) return undefined; const hits = w.flatMap((_, i) => (n.every((y, j) => w[i + j] === y || (j === n.length - 1 && w[i + j]?.replace(/s$/, '') === y)) ? [words[i].start] : [])); return hits.find((x) => x >= from - 0.3) ?? hits.at(-1); };
+  if (cut) { for (const p of Object.values(cut.parts ?? {}) as any[]) { if (p.auto) p.t = +(when(p.label) ?? p.t).toFixed(2); delete p.auto; } return; }
   for (const h of spec.highlights ?? []) h.said ??= when(typeof h.label === 'string' ? h.label : h.place) ?? when(h.place);
   for (const p of spec.pins ?? []) p.said ??= when(typeof p.label === 'string' ? p.label : p.at) ?? when(p.at);
   for (const x of [...(spec.highlights ?? []), ...(spec.pins ?? [])]) { if (x.said === undefined) delete x.said; else x.said = +x.said.toFixed(3); }

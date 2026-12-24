@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { buildRecipe, checkOrder, checkScenes, expandScene, chainMaps, syncLabels, OVERLAYS, RECIPES, sceneSounds, SCENES } from './presets';
 
 test('every scene in the catalogue has an example that works', () => {
-  for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; assert.equal(checkOrder(o) || '', '', use); const spec = expandScene(o, 5) as { scene: string }; assert.ok(spec.scene, use); for (const s of sceneSounds(spec, 5)) assert.ok(s.t >= 0 && s.t < 5, use); }
+  for (const [use, e] of Object.entries(SCENES)) { const o = { use, ...e.example }; if (use.startsWith('cut.')) continue; // Blender: cuts.test.ts
+    assert.equal(checkOrder(o) || '', '', use); const spec = expandScene(o, 5) as { scene: string }; assert.ok(spec.scene, use); for (const s of sceneSounds(spec, 5)) assert.ok(s.t >= 0 && s.t < 5, use); }
 });
 test('missing and unknown fields are named in one message', () => {
   assert.match(checkOrder({ use: 'map.route', from: 'India' }) || '', /to/); assert.match(checkOrder({ use: 'map.nowhere' }) || '', /map\.nowhere/);
