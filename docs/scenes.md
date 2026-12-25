@@ -166,7 +166,7 @@ Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [],
 
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
-music; `"music": false` switches that off. Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
 Only library tracks with a free licence are used; `credits.txt` lists them.
 
 ## Overlays

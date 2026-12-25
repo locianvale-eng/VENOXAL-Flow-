@@ -8,6 +8,7 @@ import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
+import { musicReport } from './lib/mixcheck.mjs';
 import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,6 +64,8 @@ info.push(`duration ${job.project.duration.toFixed(1)}s, ${vc.length} scene(s), 
 if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses few cuts and continuous camera moves`);
 const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed in description:\n    ${cr.lines.join('\n    ')}`);
 cr.notes.forEach((n) => info.push(`note: ${n}`));
+
+{ const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } }
 
 // ---- video checks ----
 if (video) {

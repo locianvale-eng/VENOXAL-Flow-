@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { collectAudio, musicUnderSpeech } from './lib/audio.mjs';
+import { PHONE_LIMIT_DB, collectAudio, musicUnderSpeech } from './lib/audio.mjs';
 import { detectSpeech } from './lib/sync.mjs';
 
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(['--every', '--cols', '--expect', '--job'].includes(all[i - 1] ?? '')));
@@ -36,8 +36,12 @@ if (a) {
   const voiceFile = entries.find((e) => e.role === 'voice');
   if (voiceFile && fs.existsSync(voiceFile.file)) {
     const off = voiceFile.start ?? 0, speech = detectSpeech(voiceFile.file).segs.map((g) => ({ start: g.start + off, end: g.end + off }));
-    const m = musicUnderSpeech(entries, dur, speech, ff);
-    if (m) { rep.push(`music under speech: ${m.under} dB below the voice (want 20-26)${m.pauseLift != null ? `, rises ${m.pauseLift} dB in pauses` : ''}`); if (m.under > 30) ERR.push(`music is ${m.under} dB below the voice: inaudible (want 20-26)`); else if (m.under < 14) ERR.push(`music is only ${m.under} dB below the voice: it covers the words (want 20-26)`); else if (m.under < 19 || m.under > 27) NOTE.push(`music ${m.under} dB below the voice (want 20-26)`); }
+    const m = musicUnderSpeech(entries, dur, speech, ff, undefined, { phone: true }), exact = entries.some((e) => e.role === 'music' && Number.isFinite(e.level));
+    if (m) {
+      rep.push(`music under speech: ${m.under} dB below the voice (want 10-22), on a phone speaker ${m.phoneUnder} dB${m.pauseLift != null ? `, rises ${m.pauseLift} dB in pauses` : ''}`);
+      if (m.under > 26) ERR.push(`music is ${m.under} dB below the voice: inaudible (want 10-22)`); else if (m.phoneUnder > PHONE_LIMIT_DB) ERR.push(`music is ${m.phoneUnder} dB below the voice on a phone speaker (300 Hz to 8 kHz): it cannot be heard there. Choose a track with more middle and high notes, or a smaller "level"`);
+      else if (m.under < 8 && !exact) ERR.push(`music is only ${m.under} dB below the voice: it covers the words (want 10-22)`); else if (m.under < 9 || m.under > 23) NOTE.push(`music is ${m.under} dB below the voice (want 10-22)`);
+    }
   }
   const eb = ff(['-i', video, '-af', 'ebur128=peak=true', '-vn', '-f', 'null', '-']);
   const sum = eb.slice(eb.lastIndexOf('Summary:'));
