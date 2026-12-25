@@ -26,6 +26,7 @@ import { placeCaption } from './lib/safezone.mjs';
 import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
+import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
 import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
@@ -53,6 +54,7 @@ try {
     if (story.sfx !== false) story.sfx = { volume: t.sfxVolume, ...(typeof story.sfx === 'object' ? story.sfx : {}) };
   }
 } catch (e) { console.error(e.message); process.exit(1); }
+{ const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
 const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
