@@ -35,7 +35,8 @@ def land_mask(w, h):
     return np.asarray(im) > 127
 
 def fill(rgb, keep):
-    """keeps `keep` pixels and spreads their colours smoothly over the rest (push-pull)"""
+    """keeps `keep` pixels and spreads their colours smoothly over the rest (push-pull), also across the date line"""
+    side = rgb.shape[1] // 16; wrap = lambda x: np.concatenate([x[:, -side:], x, x[:, :side]], 1); rgb, keep = wrap(rgb), wrap(keep)
     levels = [(rgb.astype(np.float32) * keep[..., None], keep.astype(np.float32))]
     while min(levels[-1][1].shape) > 2:
         c, a = levels[-1]; h, w = a.shape; h2, w2 = h // 2 * 2, w // 2 * 2
@@ -47,7 +48,7 @@ def fill(rgb, keep):
         h, w = a.shape
         up = np.stack([np.asarray(Image.fromarray(out[..., k]).resize((w, h), Image.BILINEAR)) for k in range(3)], -1)
         out = c + up * (1 - a)[..., None]
-    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+    return Image.fromarray(np.clip(out[:, side:-side], 0, 255).astype(np.uint8))
 
 def erode(m, n):
     for _ in range(n):

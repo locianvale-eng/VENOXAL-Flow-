@@ -105,7 +105,7 @@ export async function exportTimelineVideo(
   onProgress(1, 'Loading media...');
   await preloadImages(project, assets, cache);
   await ensureProjectFonts(project);
-  await prepareProjectScenes(project, plan.width, plan.height);
+  await prepareProjectScenes(project, plan.width, plan.height, undefined, 15 * 60_000);
   checkAborted(options.signal);
 
   const frames = await openVideoFrameSources(project, assets, cache, plan);

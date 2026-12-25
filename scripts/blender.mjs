@@ -2,7 +2,7 @@
 // Real Blender (bpy) render of a 3D scene spec -> mp4 (or PNG sequence with --alpha). Same spec as the in-app 3D scene ("type":"3d").
 //   node scripts/blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--alpha]
 // Needs bpy:  python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy   (or set BLENDER_PYTHON=/path/to/python)
-// Slow on CPU (about 11-24 s/frame at 540x960, 4-8 samples + OIDN, 2 cores): use the in-app "3d" type for drafts, Blender for the final hero shot.
+// Every second frame is rendered and the rest interpolated (--step 1 = all). See docs/job-files.md for measured times.
 import fs from 'node:fs';
 import os from 'node:os';
 import { blenderSpecProblems } from './lib/speccheck.mjs';
@@ -10,13 +10,30 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { preparePlaces } from './lib/place.mjs';
+import { blenderForward, Library, resolveCast } from './lib/library.mjs';
 import { tilesDir } from './lib/tiles.mjs';
 
+/** pixels per frame (at 540 wide) above which a made-up frame would smear, so it is rendered */
+const FAST_PX = 7;
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 export function blenderPython() {
   const c = [process.env.BLENDER_PYTHON, path.join(os.homedir(), '.venoxal/bpyenv/bin/python'), 'python3'].filter(Boolean);
   for (const p of c) if (spawnSync(p, ['-c', 'import bpy'], { stdio: 'ignore' }).status === 0) return p;
   throw new Error('bpy not found. Install: python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy  (or set BLENDER_PYTHON)');
+}
+const ff = (args) => { const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { encoding: 'utf8' }); if (f.status !== 0) throw new Error('ffmpeg failed: ' + f.stderr); };
+/** PNG frames -> mp4. With `picked` only those (and some more) exist: the rest is made from the movement between them, a rendered frame always wins. */
+export function joinFrames(dir, outFile, { fps, total, picked, step = 1 }) {
+  const enc = ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], name = (n) => `f${String(n).padStart(4, '0')}.png`;
+  if (!picked) return ff(['-framerate', String(fps), '-i', path.join(dir, 'f%04d.png'), ...enc]);
+  const missing = []; for (let n = 1; n <= total; n++) if (!fs.existsSync(path.join(dir, name(n)))) missing.push(n);
+  const all = path.join(dir, 'all'), made = path.join(dir, 'made'); for (const d of [all, made]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
+  if (missing.length) {
+    picked.forEach((n, i) => fs.symlinkSync(path.resolve(dir, name(n)), path.join(made, `k${String(i + 1).padStart(4, '0')}.png`)));
+    ff(['-framerate', String(fps / step), '-i', path.join(made, 'k%04d.png'), '-vf', `tpad=stop_mode=clone:stop=${step * 3},minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:me=epzs:vsbmc=1:scd=none`, '-frames:v', String(total), path.join(made, 'f%04d.png')]);
+  }
+  for (let n = 1; n <= total; n++) { const own = path.join(dir, name(n)), m = path.join(made, name(n)); fs.symlinkSync(path.resolve(fs.existsSync(own) ? own : m), path.join(all, name(n))); }
+  ff(['-framerate', String(fps), '-i', path.join(all, 'f%04d.png'), ...enc]);
 }
 export function renderBlender(specFile, outFile, o = {}) {
   const fps = o.fps ?? 30;
@@ -25,6 +42,7 @@ export function renderBlender(specFile, outFile, o = {}) {
   { const bad = blenderSpecProblems(spec); if (bad.length) throw new Error(`the Blender scene has ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); }
   const py = blenderPython();
   const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);
+  { const lib = new Library(path.join(root, 'library')); for (const x of spec.objects ?? []) { const it = x.library && lib.get(x.library); if (it?.pose) x.forward ??= blenderForward(it.pose); } resolveCast(spec, lib, root); }   // movers look where they go
   preparePlaces(spec, console.log, { W: rw, H: rh });
   const resolved = path.join(os.tmpdir(), `bl-spec-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(resolved, JSON.stringify(spec));
@@ -32,18 +50,22 @@ export function renderBlender(specFile, outFile, o = {}) {
   const dir = o.framesDir ?? path.resolve(outFile) + '.frames';
   if (!o.resume) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
+  if (spec.objects?.some((x) => x.kind === 'cut')) spec.interpolate ??= false;   // cut-aways have words in them: letters smear in made-up frames, and their frames are quick
+  // B13: every second frame is rendered, the ones between are made from the movement of the picture ("interpolate": false in the spec turns it off)
+  const total = Math.max(2, Math.round((o.seconds ?? 6) * fps)), step = o.frames || o.alpha || spec.interpolate === false || fps < 24 ? 1 : (o.step ?? 2);
+  const picked = step > 1 ? Array.from({ length: Math.ceil((total - 1) / step) + 1 }, (_, i) => Math.min(total, 1 + i * step)) : null;
+  fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ total: picked?.length ?? total }));   // for the percent in status.mjs
   const args = [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
-    '--samples', String(o.samples ?? 8), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
+    '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
-    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames ? ['--frames', o.frames] : []), ...(o.alpha ? ['--alpha'] : [])];
+    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(picked ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
   const r = spawnSync(py, ['-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'pipe'] });
-  if (r.stdout) for (const l of r.stdout.split('\n')) if (/^(FRAME|place|WARN|INFO|TIME|\[render3d\])/.test(l)) console.log('  ' + l);
+  if (r.stdout) { const l = r.stdout.split('\n'), frames = l.filter((x) => /^FRAME/.test(x)); for (const x of l) if (/^(WARN|INFO)/.test(x) || (process.env.VENOXAL_VERBOSE && /^(FRAME|place|TIME|\[render3d\])/.test(x))) console.log('  ' + x); if (frames.length > 1 && !o.quiet) console.log(`  ${frames.length} frames rendered`); }
   fs.rmSync(resolved, { force: true });
   if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500));
   if (o.frames) return dir;   // partial range: caller joins later
   fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
-  const f = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(dir, 'f%04d.png'), '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', outFile], { encoding: 'utf8' });
-  if (f.status !== 0) throw new Error('ffmpeg failed: ' + f.stderr);
+  joinFrames(dir, outFile, { fps, total, picked, step });
   if (!o.keepFrames) fs.rmSync(dir, { recursive: true, force: true });
   return outFile;
 }
@@ -52,10 +74,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pos = argv.filter((a, i) => !a.startsWith('--') && !(argv[i - 1] ?? '').startsWith('--') || false);
   const [spec, out] = pos;
   if (!spec || !out) { console.error('usage: blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--engine cycles|eevee] [--threads N] [--frames a-b] [--resume] [--keep-frames] [--alpha] [--keys N (out = contact sheet .png)] [--background]'); process.exit(2); }
-  const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 8)), alpha: argv.includes('--alpha'),
+  const O = { seconds: Number(opt('seconds', 6)), fps: Number(opt('fps', 30)), res: opt('res', '540x960'), samples: Number(opt('samples', 3)), step: opt('step') ? Number(opt('step')) : undefined, alpha: argv.includes('--alpha'),
     engine: opt('engine'), threads: opt('threads') ? Number(opt('threads')) : 0, frames: opt('frames'), resume: argv.includes('--resume'), keepFrames: argv.includes('--keep-frames') };
   if (opt('keys')) {   // C1: quick look: N evenly spaced frames, low res, one contact sheet PNG
-    const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * i / Math.max(1, k - 1))));
+    const k = Number(opt('keys')), n = Math.round(O.seconds * O.fps), fr = Array.from({ length: k }, (_, i) => Math.max(1, Math.round(1 + (n - 1) * (k === 1 ? 0.8 : i / (k - 1)))));
     const t0 = Date.now(), res = argv.includes('--res') ? O.res : (O.res.split('x')[0] > O.res.split('x')[1] ? '480x270' : '270x480');
     const dir = renderBlender(spec, out, { ...O, res, samples: argv.includes('--samples') ? O.samples : 4, frames: fr.join(','), resume: true });
     const ins = fr.flatMap((f) => ['-i', path.join(dir, `f${String(f).padStart(4, '0')}.png`)]);

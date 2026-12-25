@@ -5,9 +5,9 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { renderBlender } from '../blender.mjs';
+import { alive, blenderProgress, progressText } from './runs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../..');
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const lockOf = (mp4) => mp4 + '.lock';
 /** pid of a running background render for mp4, else 0 (stale locks are removed). */
 export function runningPid(mp4) {
@@ -19,7 +19,7 @@ export function runningPid(mp4) {
 export function startBackground(specFile, mp4, o) {
   if (fs.existsSync(mp4) || runningPid(mp4)) return;
   const args = [path.join(root, 'scripts/blender.mjs'), specFile, mp4, '--atomic', '--resume', '--seconds', String(o.seconds), '--fps', String(o.fps ?? 30),
-    '--res', o.res, '--samples', String(o.samples ?? 8)];
+    '--res', o.res, '--samples', String(o.samples ?? 3)];
   const log = fs.openSync(mp4 + '.log', 'a');
   const ch = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] });
   fs.writeFileSync(lockOf(mp4), String(ch.pid)); ch.unref();
@@ -50,11 +50,10 @@ export async function resolveBlenderAssets(job, log = console.log) {
       const pid = runningPid(b.final);
       if (pid) {
         log(`blender: waiting for the background render of ${path.basename(b.final)} (pid ${pid}; ctrl-c is safe, it resumes)...`);
-        let last = '';
+        let last = '', said = 0;
         while (runningPid(b.final) && !fs.existsSync(b.final)) {
           await new Promise((r) => setTimeout(r, 5000));
-          const tail = (fs.existsSync(b.final + '.log') ? fs.readFileSync(b.final + '.log', 'utf8') : '').match(/FRAME \d+\/\d+/g)?.at(-1) ?? '';
-          if (tail && tail !== last) { log(`  ${tail}`); last = tail; }
+          const now = progressText(blenderProgress(b.final)); if (now !== last && Date.now() - said > 14000) { log(`  ${path.basename(b.final)}: ${now}`); last = now; said = Date.now(); }
         }
       }
       if (!fs.existsSync(b.final)) { log(`blender: rendering ${path.basename(b.final)} now (resumes finished frames)...`); renderBlender(b.spec, b.final, { ...b.opts, resume: true }); }

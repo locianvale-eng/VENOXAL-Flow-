@@ -8,8 +8,8 @@ import countries110 from './maps/world-low.json';
 import aliases from './maps/country-aliases.json';
 import { feature } from 'topojson-client';
 import isoCountries from 'i18n-iso-countries';
-import en from 'i18n-iso-countries/langs/en.json';
-import hi from 'i18n-iso-countries/langs/hi.json';
+import en from 'i18n-iso-countries/langs/en.json' with { type: 'json' }; // plain Node (npm start) needs the type
+import hi from 'i18n-iso-countries/langs/hi.json' with { type: 'json' }; // plain Node (npm start) needs the type
 import { geoArea, geoBounds, geoCentroid, geoDistance } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 

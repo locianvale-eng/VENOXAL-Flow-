@@ -52,7 +52,9 @@ void main(){
     float hi=k<1.?mix(tx(uRelief,uv,gx,gy).r,hv,k):hv;
     float base=.812, sh=(hi-base); float shade=1.+kRelief*sh*(sh<0.?2.1:3.4);
     L=mix(cLand,cShade,clamp(-sh*kRelief*2.6,0.,1.)); L*=mix(1.,shade,.75);
-    if(kPhoto>0.){ vec3 ph=tx(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r; ph*=1.+kRelief*(hi-bl)*2.2; ph=mix(vec3(lum(ph)),ph,kSat)*kBright; L=mix(L,ph,kPhoto); }
+    if(kPhoto>0.){ vec3 ph=tx(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r; ph*=max(.4,1.+kRelief*(hi-bl)*2.2); ph=max(vec3(0.),mix(vec3(lum(ph)),ph,kSat)*kBright);
+      float pk=max(max(ph.r,ph.g),ph.b); float ice=smoothstep(.72,1.05,lum(ph))*smoothstep(.75,.92,min(min(ph.r,ph.g),ph.b)/max(pk,1e-3));   // snow and desert stay below white, ice shows its slopes
+      ph*=(pk>.5?.5+.43*tanh((pk-.5)/.47):pk)/max(pk,1e-3); ph*=mix(1.,.9+clamp((hi-bl)*5.,-.3,.16),ice); ph=mix(ph,ph*vec3(.93,.985,1.05),ice); L=mix(L,ph,kPhoto); }
     if(kPaint>0.){ vec4 pt=texelFetch(uPaint,ivec2(s),0); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); } }
   }
   if(land<1.){
@@ -60,6 +62,7 @@ void main(){
     S=mix(cSea,cShallow,mix(.0,dep,kFloor)); S=mix(S,cShallow,wide*.55); S+=cCoast*(near*.55+wide*.25)*kCoast;
   }
   vec3 c=mix(S,L,land); c*=1.-.22*(1.-kPhoto*.4)*smoothstep(.0,.5,land)*smoothstep(.75,.35,near)*min(1.,kRelief);
+  if(uKind==0){ float far=(1.-smoothstep(200.,320.,uR/u1))*(1.-smoothstep(-1.24,-1.08,lat)); if(far>0.) c=mix(c,cSea,far*(kPaint>0.?1.-texelFetch(uPaint,ivec2(s),0).a:1.)); }   // the flat world map stretches Antarctica without end: it fades into the sea
   if(kLights>0.){ vec3 nl=tx(uLights,uv,gx,gy).rgb; float li=smoothstep(.02,.42,nl.r-nl.b*.25); vec3 warm=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),li); c+=warm*li*kLights*mix(.3,1.,land); }
   if(kGrid>0.){ vec2 g=vec2(lon,lat)*180./PI/15.; vec2 a=abs(fract(g+.5)-.5)/max(vec2(length(vec2(dFdx(g.y),dFdy(g.y)))),vec2(1e-5)); float gl=1.-clamp(min(a.x*cos(lat),a.y)-.2,0.,1.); c=mix(c,mix(cShade,cCoast,.5),gl*kGrid); }
   if(kDim>0.){ float out_=1.-mk.g; vec3 dk=mix(vec3(lum(c)),c,.45)*.42; c=mix(c,dk,kDim*out_); }
@@ -142,7 +145,7 @@ class Ground {
     gl.uniform4f(loc('uHiBox'), ...(hi?.box ?? [0, 0, 1, 1])); f('kHi', hi ? 1 : 0);
     col('cLand', st.land); col('cShade', st.landShade); col('cSea', st.sea); col('cShallow', st.seaShallow); col('cCoast', st.coast); col('cSky', st.sky); col('cSky2', st.sky2); col('cAir', st.air);
     f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
-    f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kHaze', v.kind === 'flat' ? Math.max(0, Math.min(1, (v.sinP - 0.25) / 0.5)) : 0);
+    f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kHaze', 0); /* haze, sky and mountains: mapTerrain.ts */
     gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
   }
 }

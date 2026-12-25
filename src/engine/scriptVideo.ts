@@ -31,7 +31,7 @@ import {
   type VoiceLine,
 } from './voiceover';
 
-import { expandScene, type Order } from './scenes/presets';
+import { chainMaps, expandScene, syncLabels, type Order } from './scenes/presets';
 import { overlaySpec, sceneClip } from './scenes/sceneClips';
 
 export const SCRIPT_VIDEO_PREFIX = 'clip_sv_';
@@ -273,7 +273,9 @@ export function buildScriptVideo(
   const allLines: VoiceLine[] = [];
   let t = leadIn;
   let sceneStart = 0;
+  let lastMap: Parameters<typeof chainMaps>[0][number] | null = null;
   scenesIn.forEach((scene, si) => {
+    if (!scene.scene) lastMap = null;
     const lines: VoiceLine[] = [];
     scene.voice.forEach((v, li) => {
       const line = { text: v.text, start: r3(t), duration: r3(Math.max(0.05, v.duration)) };
@@ -289,8 +291,10 @@ export function buildScriptVideo(
     // Pictures share the scene time evenly.
     const media = scene.media.filter((m) => m.kind === 'video' || m.kind === 'image');
     if (scene.scene) {
-      const id = `${SCRIPT_VIDEO_PREFIX}scene_${stamp}_${si}`, base = { look: opts.look, captions: opts.captions };
-      videoTrack.clips.push(sceneClip(videoTrack.id, id, scene.scene.use, sceneStart, dur, expandScene(scene.scene, r3(dur), base), 'video', si === 0 || scene.scene.transition === 'none' ? 'none' : transition, transitionDuration));
+      const id = `${SCRIPT_VIDEO_PREFIX}scene_${stamp}_${si}`, base = { look: opts.look, captions: opts.captions }, spec = expandScene(scene.scene, r3(dur), base), now = { spec, dur: r3(dur), order: scene.scene, transition: scene.scene.transition }, fly = lastMap ? chainMaps([lastMap, now])[1] : false;
+      lastMap = now;
+      syncLabels(spec, lines.flatMap((l) => { const ws = l.text.split(/\s+/).filter(Boolean), all = ws.reduce((a, w) => a + w.length + 1, 0); let at = 0; return ws.map((w) => { const o = { text: w, start: l.start - sceneStart + (l.duration * at) / all }; at += w.length + 1; return o; }); }));
+      videoTrack.clips.push(sceneClip(videoTrack.id, id, scene.scene.use, sceneStart, dur, spec, 'video', fly || si === 0 || scene.scene.transition === 'none' ? 'none' : transition, transitionDuration));
       const ov = overlaySpec(scene.scene, opts.look);
       if (ov) overlayTrack.clips.push(sceneClip(overlayTrack.id, `${id}_ov`, 'overlay', sceneStart, dur, ov, 'overlay'));
     } else if (media.length === 0) notes.push(`Scene ${si + 1} has no picture.`);

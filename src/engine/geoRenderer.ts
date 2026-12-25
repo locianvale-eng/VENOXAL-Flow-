@@ -3,7 +3,10 @@
  * Pure function of (spec, t) -> deterministic, so it renders identically in the app and in the headless CLI.
  * All times in the spec are seconds relative to the start of the clip.
  */
-import { cameraAtKeys, makeView, projectLonLat, type View } from './mapCamera';
+import { autoMoves, cameraAtKeys, lonLatToWorld, makeView, nearLon, projectLonLat, type Cam, type CamKey, type Motion, type View } from './mapCamera';
+import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from './flight';
+import { finishGround, groundCam, heightAt, heightScale, liftPoint, loadHeightTiles, planHeights, prepareHeights, restHeight } from './mapTerrain';
+import { BASE_ZOOM, drawBase, prepareBase } from './scenes/baseMap';
 import { renderTiles, getLandMask } from './tileRenderer';
 import { maskEdge, poolC } from './maskOps';
 import { visibleAnchor, freeLabelSpot, polylineBoxes, type Box } from './labelAnchor';
@@ -22,7 +25,7 @@ export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
 export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase; pitch?: number; bearing?: number; dur?: number; drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number } }
 export interface GeoCountry {
   name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi';
-  /** fill opacity (default 0.4 on photo/satellite maps so the texture shows through) */
+  /** fill opacity (default 0.55 on photo/satellite maps; the colour stays clean, light and shade of the ground show through) */
   alpha?: number;
   /** soft LIGHT glow along the edge, px (default 14; 0 = off) */
   glow?: number;
@@ -53,6 +56,8 @@ export interface GeoSpec extends OverlaySpec, SpriteSpec {
   projection?: 'naturalEarth' | 'mercator' | 'equirectangular' | 'orthographic';
   theme?: keyof typeof THEMES | GeoTheme;
   camera?: GeoCameraKey[];
+  /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; seed?: number;
+  /** the scene before: this one goes on from its camera */ after?: After;
   countries?: GeoCountry[];
   routes?: GeoRoute[];
   pins?: GeoPin[];
@@ -64,7 +69,9 @@ export interface GeoSpec extends OverlaySpec, SpriteSpec {
   basemap?: { url?: string; file?: string; library?: string; dim?: number; highlightAlpha?: number;
     /** satellite tile pyramid (perspective camera: zoom is real Web-Mercator zoom, pitch/bearing in camera keys) */
     source?: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; water?: boolean; harmonise?: number;
-    /** distance haze override, shallow-sea band px at 1080 (default 24), open-sea rule (seaMask.ts) */ haze?: number; seaBand?: number; sea?: import("./seaMask").SeaMaskOpts };
+    /** haze near the horizon 0..1 (default 1 = a thin band), shallow-sea band px at 1080 (default 24), open-sea rule (seaMask.ts) */ haze?: number; seaBand?: number;
+    /** height of the mountains when the camera is tilted: 1 = natural look (default), 0 = flat, 2 = twice as high */ relief?: number;
+    /** false = no ready-made satellite map under the tiles (it carries all wide shots) */ base?: boolean; sea?: import("./seaMask").SeaMaskOpts };
 }
 
 export const THEMES = {
@@ -125,9 +132,41 @@ function drawBasemap(ctx: CanvasRenderingContext2D, im: HTMLImageElement, proj: 
     ctx.drawImage(im, sx, sy0, sw, sy1 - sy0, dx, y, dw, step + 0.5);
   }
 }
-function tilesCamKeys(spec: GeoSpec) {
-  return [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
+/** which tile sources lie on the ready-made satellite map (test maps and drawn maps do not) */
+export const usesBase = (b: NonNullable<GeoSpec['basemap']>) => b.base ?? !['ne', 'dem', 'eoxsim'].includes(b.source ?? '');
+function redToAlpha(x: CanvasRenderingContext2D): HTMLCanvasElement { const im = x.getImageData(0, 0, x.canvas.width, x.canvas.height), d = im.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; } x.putImageData(im, 0, 0); return x.canvas; }
+/** places -> screen for the tilted satellite camera; `lift` = world px per metre of height (0 = flat ground) */
+function tiledProjection(v: View, lift: number) {
+  const gc = groundCam(v, v.zoom0), h0 = lift ? restHeight(gc) : 0, at = (lon: number, lat: number) => { if (!lift) return projectLonLat(v, lon, lat); const [x, y] = lonLatToWorld(nearLon(lon, v.cam.lon), lat, v.cam.zoom); return liftPoint(gc, x - v.cx, y - v.cy, (heightAt(lon, lat, gc) - h0) * lift); };
+  // a shape keeps its parts together: every point is taken on the side of the point before it
+  let prev: number | null = null;
+  const stream = geoTransform({ lineStart() { prev = null; (this as any).stream.lineStart(); }, point(x: number, y: number) { const lon: number = nearLon(x, prev ?? v.cam.lon); prev = lon; const w = lonLatToWorld(lon, y, v.cam.zoom), r = liftPoint(gc, w[0] - v.cx, w[1] - v.cy, lift ? (heightAt(lon, y, gc) - h0) * lift : 0); (this as any).stream.point(r[0], r[1]); } }).stream;
+  return Object.assign((p: LonLat) => { const r = at(p[0], p[1]); return r[2] > 0.2 * v.f && r[2] < 60 * v.f ? [r[0], r[1]] : null; }, { stream });
 }
+/** loads what the satellite camera path needs besides the picture tiles: the ready-made map under it and the mountain heights */
+export async function prepareTiled(spec: GeoSpec, duration: number, W: number, H: number): Promise<void> {
+  if (!spec.basemap?.source) return; const views = geoTileViews(spec, duration, W, H);
+  await Promise.all([prepareHeights(), usesBase(spec.basemap) ? prepareBase(spec, views) : null, loadHeightTiles(tileHeights(spec, views))]);
+}
+export const tileHeights = (spec: GeoSpec, views: View[]) => ((spec.basemap?.relief ?? 1) > 0 ? planHeights(views.map((v) => ({ ...v.cam, zoom: v.zoom0 }))) : []);
+/** tiles are only drawn where the ready-made map underneath is not sharp enough */
+/** the finest and coarsest tiles worth loading: where a ready-made map lies under them, wide views never need tiles */
+export const tileRange = (b: NonNullable<GeoSpec['basemap']>) => ({ minZoom: b.minZoom ?? (usesBase(b) ? 8 : undefined), maxZoom: b.maxZoom ?? (b.source === 's2' ? 14 : b.source === 'landsat' ? 11 : undefined) });
+export const tiledViews = (spec: GeoSpec, views: View[]) => (usesBase(spec.basemap!) ? views.filter((v) => v.zoom0 > BASE_ZOOM[0]) : views);
+const starts = new WeakMap<GeoSpec, Cam>(), keyCache = new WeakMap<GeoSpec, { from: unknown; start?: Cam; keys: CamKey[] }>();
+function tilesCamKeys(spec: GeoSpec): CamKey[] {
+  const start = starts.get(spec), c = keyCache.get(spec); if (c && c.from === spec.camera && c.start === start) return c.keys;
+  const given: CamKey[] = [...(spec.camera ?? [])].sort((a, b) => a.t - b.t).map((k) => ({ ...k, center: resolvePoint(k.center), ease: k.ease === 'linear' || k.ease === 'out' || k.ease === 'kick' ? k.ease : 'inOut' as const }));
+  if (start && given.length) { const first: CamKey = { t: 0, center: [start.lon, start.lat], zoom: start.zoom, pitch: start.pitch, bearing: start.bearing, drift: { zoom: 0.02 } }; if (given.length > 1 && given[0].t <= 0) given[0] = first; else { given[0] = { ...given[0], t: Math.max(given[0].t, 1.4), ease: 'kick', dur: Math.max(given[0].t, 1.4) - 0.05 }; given.unshift(first); } }
+  const keys = autoMoves(given, 900, { motion: spec.motion, seed: spec.seed, zoom: 0.3 }); keyCache.set(spec, { from: spec.camera, start, keys }); return keys;
+}
+/** finds where the scene before stopped; call before the camera path is used */
+export async function prepareStart(spec: GeoSpec, W: number, H: number): Promise<void> { if (!spec.after || starts.has(spec)) return; const s = await startOf(spec.after, W, H, W / 2, H / 2); if (s) starts.set(spec, s.cam); }
+addFlyer('geo', {
+  prepare: async (spec, W, H, dur) => { await prepareGeoSpec(spec); await prepareStart(spec, W, H); await prepareTiled(spec, dur, W, H); },
+  pose: (spec, W, H, t) => ({ cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: W / 2, oy: H / 2 }),
+  draw: (ctx, W, H, spec, t, pose) => renderGeoScene(ctx, W, H, spec, t, pose),
+});
 /** camera samples for pre-downloading tiles (CLI): views every `dt` s over [0,duration]. */
 export { geoFrameReady } from './mapSprites';
 export function geoTileViews(spec: GeoSpec, duration: number, W: number, H: number, dt = 0.1): View[] {
@@ -204,7 +243,11 @@ function pill(ctx: CanvasRenderingContext2D, placed: Rect[], text: string, x: nu
   ctx.restore();
 }
 
-export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number): void {
+export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, height: number, spec: GeoSpec, t: number, pose?: Pose): void {
+  if (!pose && spec.after && t < MELT && spec.basemap?.source) { // melts out of the scene before, seen by the same camera
+    const now: Pose = { cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: width / 2, oy: height / 2 };
+    if (drawBefore(ctx, width, height, spec.after, t, now)) { const c = poolC('geo-next', width, height); renderGeoScene(c, width, height, spec, t, now); ctx.save(); ctx.globalAlpha = smooth(clamp01(t / MELT)); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return; }
+  }
   const theme: GeoTheme = typeof spec.theme === 'object' ? spec.theme : THEMES[spec.theme ?? 'paper'];
   const tiled = !!spec.basemap?.source;
   let view: View | undefined;
@@ -213,11 +256,10 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   let proj: any;
   const sphere = { type: 'Sphere' } as const;
   if (tiled) {
-    const c = cameraAtKeys(tilesCamKeys(spec), t);
+    const at = pose ?? { cam: cameraAtKeys(tilesCamKeys(spec), t), kind: 'flat', ox: width / 2, oy: height / 2 } as Pose, c = recentre(at, width, height, width / 2, height / 2);
     const v = makeView(c, width, height); view = v;
     cam = { center: [c.lon, c.lat], zoom: Math.pow(2, c.zoom - 3) };
-    proj = Object.assign((p: LonLat) => { const r = projectLonLat(v, p[0], p[1]); return r[2] > 0.2 * v.f ? [r[0], r[1]] : null; },
-      { stream: geoTransform({ point(x: number, y: number) { const r = projectLonLat(v, x, y); (this as any).stream.point(r[0], r[1]); } }).stream });
+    proj = tiledProjection(v, 0);
   } else {
     proj = makeProjection(spec.basemap ? 'mercator' : spec.projection);
     proj.translate([width / 2, height / 2]);
@@ -229,15 +271,21 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       proj.rotate([0, 0]).scale(s0 * cam.zoom).center(cam.center).translate([width / 2, height / 2]);
     }
   }
-  const path = geoPath(proj, ctx);
-  const px = Math.max(1, width / 1920); // resolution-independent line widths
+  let path = geoPath(proj, ctx);
+  const px = Math.min(width, height) / 1080; // resolution-independent line widths
   const feats = worldFeatures(cam.zoom > 2.2 ? 'high' : 'low');
 
   // water
   ctx.save();
   ctx.fillStyle = theme.water; ctx.fillRect(0, 0, width, height);
-  if (tiled) ctx.drawImage(renderTiles(view!, { source: spec.basemap!.source!, minZoom: spec.basemap!.minZoom, maxZoom: spec.basemap!.maxZoom, sat: spec.basemap!.sat, contrast: spec.basemap!.contrast, dim: spec.basemap!.dim, water: spec.basemap!.water, harmonise: spec.basemap!.harmonise, haze: spec.basemap!.haze, seaBand: spec.basemap!.seaBand, sea: spec.basemap!.sea }), 0, 0);
-  if (tiled && spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
+  const screen = ctx, bmap = spec.basemap; let landOf: HTMLCanvasElement | null = null, paint: CanvasRenderingContext2D | null = null;
+  if (tiled) { // the flat ground goes on its own canvas; mountains, colours, haze and sky are added at the end of the ground
+    ctx = poolC('geo-ground', width, height); path = geoPath(proj, ctx); ctx.fillStyle = '#0d2a45'; ctx.fillRect(0, 0, width, height); paint = poolC('geo-paint', width, height);
+    const under = usesBase(bmap!) ? drawBase(spec, view!) : null, k = under ? smooth(clamp01((view!.zoom0 - BASE_ZOOM[0]) / (BASE_ZOOM[1] - BASE_ZOOM[0]))) : 1;
+    if (under) { ctx.drawImage(under.picture, 0, 0); if (bmap!.dim) { ctx.fillStyle = `rgba(0,0,0,${bmap!.dim})`; ctx.fillRect(0, 0, width, height); } }
+    if (k > 0) { ctx.globalAlpha = k; ctx.drawImage(renderTiles(view!, { source: bmap!.source!, ...tileRange(bmap!), sat: bmap!.sat, contrast: bmap!.contrast, dim: bmap!.dim, water: bmap!.water, harmonise: bmap!.harmonise, under: !!under, land: under?.land, ground: under?.picture, seaBand: bmap!.seaBand, sea: bmap!.sea }), 0, 0); ctx.globalAlpha = 1; }
+    if (k >= 0.5) landOf = getLandMask(); else if (under) { const lm = poolC('geo-land', width, height); lm.drawImage(under.land, 0, 0); landOf = redToAlpha(lm); }
+  }
   if (!tiled && spec.projection === 'orthographic') { ctx.beginPath(); path(sphere); ctx.fillStyle = theme.water; ctx.fill(); }
   if (!tiled && spec.graticule !== false && theme.graticule) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = theme.graticule; ctx.lineWidth = px; ctx.stroke(); }
   // land
@@ -254,6 +302,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   const placed: Rect[] = [];
   if (height > width) { const [b0, b1] = spec.captionBand ?? [0.6, 0.74]; placed.push({ x: 0, y: height * b0, w: width, h: height * (b1 - b0) }); } // keep pills out of the caption zone
   const labels: { text: string; polys: number[][][][]; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
+  const edges = tiled ? poolC('geo-edges', width, height) : null; // outlines go over the colours
   for (const c of spec.countries ?? []) {
     const at = c.t ?? 0, dur = c.dur ?? 0.6, fz = c.fadeZoom ?? [9.5, 11];
     // Natural Earth 50m polygons do not follow the real coast at city zoom: they fade out only once the satellite is very detailed;
@@ -266,14 +315,15 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const geom = hit.feature.geometry as { type: string; coordinates: any };
     const polys = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) as number[][][][];
     const photo = !!(bm || tiled);
-    const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.3) : 0.9);
+    const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.55) : 0.9);
     const glow = (c.glow ?? (photo ? 14 : 0)) * px;
     const sw = typeof c.stroke === 'object' ? (c.stroke.width ?? 2.5) : (c.stroke ?? 2.5), sc = typeof c.stroke === 'object' ? (c.stroke.color ?? '#ffffff') : '#ffffff';
     // draw on a scratch layer so the wipe / land clip apply to fill + glow + stroke together
     const L = scratch(width, height), lc = L.getContext('2d')!;
     lc.clearRect(0, 0, width, height);
+    const fc = paint ? poolC('geo-fill', width, height) : lc; // on satellite maps the fill is mixed in later, so its colour stays clean
     const lpath = geoPath(proj, lc);
-    const land = tiled && (c.clipToLand ?? true) ? getLandMask() : null;
+    const land = tiled && (c.clipToLand ?? true) ? landOf : null;
     if (land) {
       // A1: the 50m polygon does not follow the real coast, so fill AND outline come from the fill clipped to the land mask:
       // the outline is the edge of that clipped shape (sits on the real coastline, inland borders stay where the polygon is)
@@ -283,7 +333,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       mc.beginPath(); mp(hit.feature as any); mc.fillStyle = '#fff'; mc.fill();
       if (grow > 1) { mc.lineJoin = 'round'; mc.lineWidth = grow * 2; mc.strokeStyle = '#fff'; mc.stroke(); }
       mc.globalCompositeOperation = 'destination-in'; mc.drawImage(land, 0, 0); mc.globalCompositeOperation = 'source-over';
-      lc.drawImage(mc.canvas, 0, 0); lc.globalCompositeOperation = 'source-in'; lc.fillStyle = hex2rgba(col, fillA); lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over';
+      fc.drawImage(mc.canvas, 0, 0); fc.globalCompositeOperation = 'source-in'; fc.fillStyle = hex2rgba(col, fillA); fc.fillRect(0, 0, width, height); fc.globalCompositeOperation = 'source-over';
       if (sw > 0 || glow > 0) {
         const edge = maskEdge(mc.canvas, Math.max(1, sw * px)), ec = poolC('cedge', width, height);
         ec.drawImage(edge, 0, 0); ec.globalCompositeOperation = 'source-in'; ec.fillStyle = sc; ec.fillRect(0, 0, width, height);
@@ -293,7 +343,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       lc.beginPath(); lpath(hit.feature as any);   // keep the path for the wipe bounds below
     } else {
       lc.beginPath(); lpath(hit.feature as any);
-      lc.fillStyle = hex2rgba(col, fillA); lc.fill();
+      if (paint) { fc.beginPath(); geoPath(proj, fc)(hit.feature as any); } fc.fillStyle = hex2rgba(col, fillA); fc.fill();
       if (glow > 0) { lc.save(); lc.shadowColor = 'rgba(255,255,255,0.85)'; lc.shadowBlur = glow; lc.lineWidth = Math.max(1, sw * px * 0.8); lc.strokeStyle = 'rgba(255,255,255,0.55)'; lc.stroke(); lc.restore(); }
       if (sw > 0) { lc.lineJoin = 'round'; lc.lineWidth = sw * px; lc.strokeStyle = sc; lc.stroke(); }
     }
@@ -309,10 +359,11 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
         const f = (rev ? a : a) * (len + soft) / Math.max(1, len);   // front position as fraction of len
         const f0 = Math.max(0, f - soft / Math.max(1, len)), f1 = Math.min(1, f);
         g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(Math.min(1, f0), 'rgba(0,0,0,1)'); g.addColorStop(Math.min(1, Math.max(f0 + 1e-4, f1)), 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        void pos; lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = g; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over';
+        void pos; for (const q of paint ? [lc, fc] : [lc]) { q.globalCompositeOperation = 'destination-in'; q.fillStyle = g; q.fillRect(0, 0, width, height); q.globalCompositeOperation = 'source-over'; }
       }
-    } else if (a < 1) { lc.globalCompositeOperation = 'destination-in'; lc.fillStyle = `rgba(0,0,0,${a})`; lc.fillRect(0, 0, width, height); lc.globalCompositeOperation = 'source-over'; }
-    ctx.drawImage(L, 0, 0);
+    } else if (a < 1) for (const q of paint ? [lc, fc] : [lc]) { q.globalCompositeOperation = 'destination-in'; q.fillStyle = `rgba(0,0,0,${a})`; q.fillRect(0, 0, width, height); q.globalCompositeOperation = 'source-over'; }
+    if (paint) paint.drawImage(fc.canvas, 0, 0);
+    (edges ?? ctx).drawImage(L, 0, 0);
     if (c.label) {
       const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? spec.lang ?? 'en', hit.feature.properties.name);
       labels.push({ text, polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
@@ -325,7 +376,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (!hit) throw new Error(`geo: area needs polygon or a known country (got "${ar.country}")`);
     const g = hit.feature.geometry as { type: string; coordinates: any };
     return (g.type === 'Polygon' ? g.coordinates : g.coordinates.flat()) as OLL[][];
-  }, tiled ? getLandMask() : null);
+  }, landOf);
 
   // terrain-preserving tints, paper-map crossfade, clouds
   if (spec.tints?.length) drawTints(ctx, proj, spec.tints, t, width, height, (tn) => {
@@ -342,6 +393,15 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
       ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = paper.water; ctx.fillRect(0, 0, width, height);
       ctx.beginPath(); for (const f of feats) path(f); ctx.fillStyle = paper.land; ctx.fill(); ctx.lineWidth = Math.max(0.8 * px, 1.2 * px); ctx.strokeStyle = paper.border; ctx.stroke(); ctx.restore();
     }
+  }
+  if (tiled) {
+    const gc = groundCam(view!, view!.zoom0), flat = ctx.canvas, relief = bmap!.relief ?? 1, opts = { relief, haze: bmap!.haze }, h = heightScale(gc, relief) > 0;
+    // outlines are laid on after the colours, then both are draped over the mountains
+    const coloured = spec.countries?.length ? finishGround(flat, gc, { ...opts, relief: 0, haze: 0, paint: paint!.canvas, flatOnly: true }) : null;
+    if (coloured) { ctx.drawImage(coloured, 0, 0); ctx.drawImage(edges!.canvas, 0, 0); }
+    const done = finishGround(flat, gc, opts); ctx = screen; ctx.drawImage(done, 0, 0);
+    proj = tiledProjection(view!, h ? heightScale(gc, relief) : 0); path = geoPath(proj, ctx);
+    if (spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   }
   if (spec.osm?.length) drawOsm(ctx, proj, spec.osm, t, px, view ? view.sinP : 0.5);
   if (spec.clouds) drawClouds(ctx, width, height, spec.clouds, t);

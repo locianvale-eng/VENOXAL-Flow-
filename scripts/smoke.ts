@@ -74,10 +74,32 @@ async function main() {
     check(await nav.isVisible(), 'home shell shows the primary navigation');
     await snap(page, 'home');
 
-    for (const label of ['Tools & AI', 'Cloud Drive', 'Plugins Hub', 'Home']) {
+    for (const label of ['Scenes & Maps', 'Library', 'Tools & AI', 'Connections', 'Home']) {
       await nav.getByRole('button', { name: label }).click();
       await snap(page, label.toLowerCase().replace(/[^a-z]+/g, '-'));
       check(await nav.isVisible(), `hub view "${label}" opens`);
+    }
+
+    // phone size: a map scene from the Scenes screen lands on the timeline, the Library lists and previews
+    {
+      const phone = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
+      phone.on('pageerror', (err) => pageErrors.push(err.message));
+      await phone.goto(server.url, { waitUntil: 'networkidle' });
+      const bar = phone.getByRole('navigation', { name: 'Mobile studio navigation' }), fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= 390);
+      await bar.getByRole('button', { name: 'Scenes' }).click();
+      await phone.getByLabel('Search a place or a scene').fill('Kathmandu');
+      await phone.getByRole('button', { name: 'Kathmandu' }).first().click();
+      await phone.getByTestId('scene-preview').waitFor();
+      check(await fits(), 'the Scenes screen fits a phone');
+      await snap(phone, 'phone-scene');
+      await phone.getByRole('button', { name: 'Add to the video' }).click();
+      await phone.getByRole('button', { name: 'Open the video (1 scene)' }).waitFor({ timeout: 30_000 });
+      check(true, 'a searched place goes on the timeline as a map');
+      await bar.getByRole('button', { name: 'Library' }).click();
+      await phone.getByLabel('Search the library').fill('whoosh');
+      check((await phone.getByRole('button', { name: /^Listen to/ }).count()) > 0 && (await fits()), 'the Library finds sounds and fits a phone');
+      await snap(phone, 'phone-library');
+      await phone.context().close();
     }
 
     await nav.getByRole('button', { name: 'Blender 3D' }).click();
@@ -157,6 +179,14 @@ async function main() {
     await page.keyboard.press('Control+z');
     const afterKeyUndo = await call2(server.url, 'get_timeline');
     check(countClips(afterKeyUndo) === clipsBefore, 'Ctrl+Z undoes the split');
+
+    // a phone closes a page without warning: a change made just before is kept
+    const stored = () => page.evaluate(() => (JSON.parse(localStorage.getItem('venoxal_studio_projects_v2') || '[]')[0]?.tracks ?? []).reduce((n: number, t: { clips: unknown[] }) => n + t.clips.length, 0) as number);
+    await page.waitForTimeout(1200);
+    const storedBefore = await stored();
+    await page.evaluate(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true })); return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => { r(); }))); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    check(storedBefore > 0 && (await stored()) === storedBefore + 1, 'a change made just before a reload is saved');
 
     check(pageErrors.length === 0, `no page errors${pageErrors.length ? `: ${pageErrors.join(' | ')}` : ''}`);
   } finally {

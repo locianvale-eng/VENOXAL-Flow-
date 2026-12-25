@@ -83,7 +83,7 @@ export async function renderFrame(d: ReviewDeps, time: number, width: number) {
   const dims = getCanvasDimensions(d.project.exportSettings.resolution, d.project.exportSettings.aspectRatio);
   const scale = Math.min(1, width / dims.width);
   const { canvas, ctx } = makeCanvas(dims.width * scale, dims.height * scale);
-  await prepareProjectScenes(d.project, canvas.width, canvas.height, time);
+  await prepareProjectScenes(d.project, canvas.width, canvas.height, time, 12_000);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
   await waitForVideoSeeks(d.mediaCache);
   renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);

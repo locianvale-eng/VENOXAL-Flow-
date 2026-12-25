@@ -17,6 +17,8 @@ export interface FxSpot extends Timed {
 }
 export interface FxLogo extends Timed { type: 'logo'; src?: string; url?: string; position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'; size?: number; opacity?: number; margin?: number }
 export interface FxBanner extends Timed { type: 'banner'; text: string; sub?: string; bg?: string; color?: string; accent?: string; font?: string }
+/** outline of a title: up to 1 = part of the letter height, more = pixels on a 1080 px wide picture */
+export const strokePx = (w: number | undefined, fontPx: number, k: number) => (w === undefined ? 0.14 * fontPx : w <= 1 ? w * fontPx : w * k);
 export interface FxTitle extends Timed { type: 'title'; text: string; at?: P; size?: number; color?: string; stroke?: string; strokeWidth?: number; glow?: string; font?: string; align?: 'left' | 'center' | 'right'; maxWidth?: number; lineHeight?: number; bg?: string }
 export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle;
 export interface FxSpec { items: FxItem[] }
@@ -148,7 +150,7 @@ export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, sp
       lines.forEach((l, i) => {
         const y = y0 + i * lh;
         if (ti.glow) { ctx.shadowColor = ti.glow; ctx.shadowBlur = fs * 0.35; }
-        ctx.lineWidth = (ti.strokeWidth ?? 0.14) * fs; ctx.strokeStyle = ti.stroke ?? '#000'; ctx.strokeText(l, cx, y); ctx.shadowBlur = 0;
+        ctx.lineWidth = strokePx(ti.strokeWidth, fs, Math.min(W, H) / 1080); ctx.strokeStyle = ti.stroke ?? '#000'; ctx.strokeText(l, cx, y); ctx.shadowBlur = 0;
         ctx.fillStyle = ti.color ?? '#fff'; ctx.fillText(l, cx, y);
       });
       ctx.restore(); continue;

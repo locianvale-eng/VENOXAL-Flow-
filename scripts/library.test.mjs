@@ -139,6 +139,12 @@ test('A6: a folder of parts with a separate licence list, other extensions, LICE
   expect(lib.get('sfx-listed')).toMatchObject({ creator: 'Dee', source_url: 'https://example.org/l', attribution: '"Listed" by Dee (CC BY 4.0) https://example.org/l' });
   if (lib.get('cube')) { expect(lib.get('cube').file).toBe('media/model3d/cube.glb'); expect(fs.readFileSync(lib.filePath(lib.get('cube'))).subarray(0, 4).toString()).toBe('glTF'); }
   else expect(r.skipped.join()).toMatch(/need Blender/);
+  // one part alone: its list lies beside it, or inside another part
+  zip('snd.part01of02.zip', ['sounds/listed.ogg']);
+  fs.writeFileSync(path.join(src, 'licenses.json'), JSON.stringify({ 'listed.ogg': { license: 'CC0', author: 'A' } })); zip('snd.part02of02.zip', ['sfx/whoosh_0.ogg', 'licenses.json']);
+  expect((await importZip(tmp(), path.join(pack, 'snd.part01of02.zip'))).added.length).toBe(1);
+  fs.copyFileSync(path.join(pack, 'part1.zip'), path.join(d, 'pack.part1.zip')); fs.copyFileSync(path.join(pack, 'pack_licenses.json'), path.join(d, 'pack_licenses.json'));
+  expect((await importZip(tmp(), path.join(d, 'pack.part1.zip'))).added.length).toBe(2);
   expect(parseLicensesMd('- `hit.wav`: "Hit" by Eve (CC-BY-NC 4.0) https://x.y/z')['hit.wav']).toMatchObject({ license: 'CC-BY-NC 4.0', author: 'Eve' });
 }, 120000);
 
@@ -151,4 +157,27 @@ test('A6: sketchfab keeps only free licences and asks for the GLB link late; pol
   expect(h[0]).toMatchObject({ type: 'hdri', download_url: 'https://x/s.hdr' });
   const t = await sources.polyhaven({ query: 'grass', type: 'texture' }, { f: fake({ 'assets?t=textures': { grass: { name: 'Grass' } }, 'files/grass': { Diffuse: { '2k': { jpg: { url: 'https://x/d.jpg' } } }, nor_gl: { '1k': { jpg: { url: 'https://x/n.jpg' } } } } }) });
   expect(t[0].download_files.map((x) => x.path)).toEqual(['color.jpg', 'normal.jpg']);
+});
+
+test('B7/B8: a 3D model is found by word, and Blender gets its front', async () => {
+  const { blenderForward } = await import('./lib/library.mjs'); const lib = tmp();
+  lib.add({ id: 'an225', type: 'model3d', title: 'Antonov', file: 'media/model3d/a.glb', license: 'cc0', source: 'test', tags: ['plane'], pose: { front: '-z', up: '+y', lengthM: 84, ground: 0, sure: 0.9, kind: 'plane' } }, Buffer.from('x'));
+  lib.add({ id: 'sa', type: 'model3d', title: 'Helicopter', file: 'media/model3d/h.glb', license: 'by-sa', source: 'test', attribution: 'x', tags: ['helicopter'] }, Buffer.from('x'));
+  expect(lib.model('plane').id).toBe('an225'); expect(lib.model('an225').id).toBe('an225'); expect(lib.model('helicopter')).toBeUndefined(); expect(lib.model('train')).toBeUndefined();
+  expect(blenderForward(lib.model('plane').pose)).toBe('+Y'); expect(blenderForward({ front: '+z' })).toBe('-Y');
+});
+
+test('a LICENSES.md with one line per folder covers files by prefix, and the rest by the line that is left', async () => {
+  const { importZip } = await import('./lib/importZip.mjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-')), lib = new Library(path.join(d, 'lib')), src = path.join(d, 'pack'); fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'LICENSES.md'), '# 3D asset licences\n- quaternius/* : Quaternius (quaternius.com), CC0 1.0 public domain. Credit optional.\n- polyhaven/*  : Poly Haven (polyhaven.com), CC0 1.0 public domain.\n- badones/* : Someone, CC BY-NC 4.0\n');
+  for (const f of ['TreeStump.png', 'polyhaven__axe__axe.png', 'badones__x.png']) fs.writeFileSync(path.join(src, f), 'x');
+  const { added, skipped } = await importZip(lib, src);
+  expect(added.map((a) => [a.creator, a.license]).sort()).toEqual([['Poly Haven', 'CC0 1.0'], ['Quaternius', 'CC0 1.0']]);
+  expect(skipped.join()).toContain('badones__x.png');
+});
+
+test('a ship nobody named is never a caravel; asked for by name it is', () => {
+  const lib = Object.assign(Object.create(Library.prototype), { items: [{ id: 'caravel-ship', type: 'model3d', risk: 'none', tags: [] }], get(id) { return this.items.find((i) => i.id === id); }, filePath: () => '/' });
+  expect(lib.model('ship', { auto: true })).toBeUndefined(); expect(lib.model('ship').id).toBe('caravel-ship'); expect(lib.model('caravel-ship', { auto: true }).id).toBe('caravel-ship');
 });

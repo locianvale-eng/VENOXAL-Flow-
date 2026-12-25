@@ -1,6 +1,15 @@
 // Builds the ffmpeg audio graph: voice + music (auto-ducked under voice) + sfx, loudness-normalised.
 // Entry: { file, start=0, volume=1, role: 'voice'|'music'|'sfx', offset=0, duration?, fadeIn?, fadeOut?, loop? }
 // Project audio-track clips whose asset has a file are included automatically (role music, or sfx if short).
+import { spawnSync } from 'node:child_process';
+
+/** how loud a recording is in each `step` seconds of a window, 0..1 (for lips that follow the voice) */
+export function loudness(file, start, dur, step = 0.08) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(start), '-t', String(dur), '-i', file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 1 << 28 }); if (r.status !== 0) return null;
+  const n = Math.round(step * 16000), len = r.stdout.length >> 1, out = [];
+  for (let i = 0; i < len; i += n) { let e = 0; const m = Math.min(n, len - i); for (let j = 0; j < m; j++) e += r.stdout.readInt16LE((i + j) * 2) ** 2; out.push(Math.sqrt(e / m)); }
+  const top = [...out].sort((a, b) => a - b)[Math.floor(out.length * 0.95)] || 1; return out.map((v) => Math.min(1, v / top));
+}
 export function collectAudio(job) {
   const list = [...(job.audio ?? [])].map((a) => ({ role: 'music', ...a }));
   for (const t of job.project.tracks ?? []) {
@@ -19,6 +28,8 @@ export const TARGET_LUFS = -14;
 export const MUSIC_UNDER_VOICE_DB = 22;
 /** and rises by this much in the pauses and after the last word */
 export const MUSIC_LIFT_DB = 11;
+/** quiet passages of a track come up, so it stays audible all the way (many tracks start very softly) */
+const LEVEL = 'dynaudnorm=f=400:g=15:m=30:p=0.5:r=0.12:t=0.0005';
 const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
 /** wanted distance voice - music (dB) under speech. A `volume` other than the default 0.25 nudges it inside 20..26. */
 export function musicLevelFor(e) {
@@ -37,7 +48,7 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
     inArgs.push('-i', e.file);
     const idx = i + 1; // input 0 is the video pipe
     const dur = Math.min(e.duration ?? Infinity, Math.max(0.1, duration - (e.start ?? 0)));
-    const f = [`atrim=start=${e.offset ?? 0}${Number.isFinite(dur) ? `:duration=${dur}` : ''}`, 'asetpts=PTS-STARTPTS', `volume=${musicGain(e, i, levels) ?? e.volume ?? 1}`];
+    const f = [`atrim=start=${e.offset ?? 0}${Number.isFinite(dur) ? `:duration=${dur}` : ''}`, 'asetpts=PTS-STARTPTS', ...(e.role === 'music' && musicGain(e, i, levels) != null ? [LEVEL] : []), `volume=${musicGain(e, i, levels) ?? e.volume ?? 1}`];
     if (e.fadeIn && !loop) f.push(`afade=t=in:d=${e.fadeIn}`);
     const fo = loop ? 0 : e.fadeOut === false ? 0 : e.fadeOut ?? (e.role === 'music' ? 1.5 : 0);
     if (fo && Number.isFinite(dur)) f.push(`afade=t=out:st=${Math.max(0, dur - fo)}:d=${fo}`);
@@ -75,13 +86,13 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
 function musicGain(e, i, levels) {
   const m = levels?.music?.[i];
   if (e.role !== 'music' || m == null || levels.voice == null) return null;
-  return (10 ** ((levels.voice - musicLevelFor(e) + MUSIC_LIFT_DB - m) / 20)).toFixed(5);
+  return (10 ** ((levels.voice - musicLevelFor(e) + MUSIC_LIFT_DB - m + (levels.trim?.[i] ?? 0)) / 20)).toFixed(5);
 }
 
 /** integrated loudness (LUFS) of one stem as it is used in the mix, null when silent */
-function stemLoudness(e, duration, run) {
+function stemLoudness(e, duration, run, pre = '') {
   const dur = Math.min(e.duration ?? Infinity, Math.max(0.1, duration - (e.start ?? 0)));
-  const out = run(['-y', '-hide_banner', '-nostats', ...(e.loop ? ['-stream_loop', '-1'] : []), '-ss', String(e.offset ?? 0), '-t', String(dur), '-i', e.file, '-vn', '-af', 'ebur128', '-f', 'null', '-']);
+  const out = run(['-y', '-hide_banner', '-nostats', ...(e.loop ? ['-stream_loop', '-1'] : []), '-ss', String(e.offset ?? 0), '-t', String(dur), '-i', e.file, '-vn', '-af', `${pre}ebur128`, '-f', 'null', '-']);
   const v = Number(/I:\s+(-?[\d.]+) LUFS/.exec(String(out).slice(String(out).lastIndexOf('Summary:')))?.[1]);
   return Number.isFinite(v) && v > -65 ? v : null;
 }
@@ -90,8 +101,23 @@ export function measureLevels(entries, duration, run) {
   if (!voices.length || !entries.some((e) => e.role === 'music')) return null;
   const lv = voices.map((e) => { const l = stemLoudness(e, duration, run); return l == null ? null : l + 20 * Math.log10(Math.max(0.001, e.volume ?? 1)); }).filter((x) => x != null);
   if (!lv.length) return null;
-  entries.forEach((e, i) => { if (e.role === 'music') { const l = stemLoudness(e, duration, run); if (l != null) music[i] = l; } });
-  return { voice: Math.max(...lv), music };
+  entries.forEach((e, i) => { if (e.role === 'music') { const l = stemLoudness(e, duration, run, `${LEVEL},`); if (l != null) music[i] = l; } });
+  const levels = { voice: Math.max(...lv), music, trim: {} };
+  // loudness of the whole track says little about the part under the words: listen to the real mix and correct it
+  const speech = spokenSpans(entries, duration, run);
+  entries.forEach((e, i) => {   // every track for itself, where it plays alone
+    if (e.role !== 'music' || music[i] == null) return;
+    const a = (e.start ?? 0) + (e.start ? 1.3 : 0), z = Math.min(duration, (e.start ?? 0) + (e.duration ?? Infinity)) - (e.duration ? 1.3 : 0), own = speech.map((s) => ({ start: Math.max(a, s.start), end: Math.min(z, s.end) })).filter((s) => s.end - s.start > 0.3); if (!own.length) return;
+    for (let k = 0; k < 4; k++) { const m = musicUnderSpeech(entries, duration, own, run, levels); if (!m) break; const d = m.music <= -90 ? 12 : m.under - musicLevelFor(e); if (Math.abs(d) < 0.6) break; levels.trim[i] = clampN((levels.trim[i] ?? 0) + d, -15, 24); }
+  });
+  return levels;
+}
+/** when somebody speaks, from the voice as it is in the mix */
+function spokenSpans(entries, duration, run) {
+  const a = buildAudio(entries.filter((e) => e.role === 'voice'), duration, { loudnorm: false });
+  const out = String(run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};[aout]silencedetect=n=-35dB:d=0.25[z]`, '-map', '[z]', '-f', 'null', '-']));
+  const from = [...out.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => Math.max(0, +m[1])), to = [...out.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]), spans = []; let cur = 0;
+  from.forEach((s, i) => { if (s - cur > 0.2) spans.push({ start: cur, end: s }); cur = to[i] ?? duration; }); if (duration - cur > 0.2) spans.push({ start: cur, end: duration }); return spans;
 }
 
 function loudnormFilter(gainDb, print) {
@@ -104,15 +130,17 @@ function loudnormFilter(gainDb, print) {
 }
 
 /** How loud the (ducked) music is under speech and in the pauses, from the real mix graph. null without voice + music. */
-export function musicUnderSpeech(entries, duration, speech, run) {
+export function musicUnderSpeech(entries, duration, speech, run, levels = undefined) {
   if (!entries.some((e) => e.role === 'voice') || !entries.some((e) => e.role === 'music')) return null;
-  const levels = measureLevels(entries, duration, run); if (!levels) return null;
+  levels ??= measureLevels(entries, duration, run); if (!levels) return null;
   const longest = Math.max(...speech.map((s) => s.end - s.start)), inSpeech = speech.filter((s) => s.end - s.start >= Math.min(0.8, longest)).map((s) => [s.start + Math.min(0.3, (s.end - s.start) / 3), s.end]);
   const quiet = []; let cur = 0; for (const s of [...speech, { start: duration, end: duration }]) { if (s.start - cur > 1.5) quiet.push([cur + 1.2, s.start]); cur = s.end; }
   const level = (stem, spans) => {
     if (!spans.length) return null;
-    const a = buildAudio(entries, duration, { loudnorm: false, levels, stem }), sel = spans.map(([x, y]) => `between(t,${x.toFixed(2)},${y.toFixed(2)})`).join('+');
-    const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};[aout]aselect='${sel}',asetpts=N/SR/TB,volumedetect[z]`, '-map', '[z]', '-f', 'null', '-']);
+    const a = buildAudio(entries, duration, { loudnorm: false, levels, stem }), n = spans.length;
+    // cut with atrim, not aselect: aselect keeps everything in the ffmpeg 8.0.1 of Ubuntu 26.04, and the music came out 10 dB too quiet
+    const cut = `[aout]asplit=${n}${spans.map((_, k) => `[c${k}]`).join('')};${spans.map(([x, y], k) => `[c${k}]atrim=${x.toFixed(2)}:${y.toFixed(2)},asetpts=PTS-STARTPTS[d${k}]`).join(';')};${spans.map((_, k) => `[d${k}]`).join('')}concat=n=${n}:v=0:a=1,volumedetect[z]`;
+    const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};${cut}`, '-map', '[z]', '-f', 'null', '-']);
     const v = Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(out)?.[1]); return Number.isFinite(v) ? v : -91;
   };
   const voice = level('voice', inSpeech), music = level('music', inSpeech), pause = level('music', quiet);

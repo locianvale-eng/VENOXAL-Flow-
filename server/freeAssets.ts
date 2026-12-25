@@ -12,7 +12,7 @@ export interface AssetCredit {
   /** Our id, e.g. "pexels-video-123456". */
   id: string;
   provider: string;
-  kind: 'video' | 'photo' | 'music';
+  kind: 'video' | 'photo' | 'music' | '3d' | 'sfx' | 'voice' | 'image';
   title: string;
   creator: string;
   creatorUrl?: string;

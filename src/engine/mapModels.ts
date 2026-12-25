@@ -9,6 +9,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { measurePose } from './modelMeasure';
+import { poseBasis, type Axis } from './modelPose';
 import { lonLatToWorld, metresPerPixel, type View } from './mapCamera';
 
 export type LL = [number, number];
@@ -24,6 +26,8 @@ export interface MapModel {
   sizeM?: number; scale?: number;
   /** compass heading, degrees clockwise from north (fixed models, or an offset added to the travel direction) */
   heading?: number;
+  /** axis of the file the model looks along (library models know it; a file that travels along `path` is measured; otherwise '+z') */ front?: Axis;
+  /** the file's up side (default '+y') */ up?: Axis; /** file name, helps to tell a plane from a ship */ name?: string;
   /** metres above the ground */
   heightM?: number;
   /** animation clip name or index (default 0); animSpeed = clip seconds per scene second; loop (default true) */
@@ -46,7 +50,12 @@ export async function prepareModels(models: MapModel[]): Promise<void> {
     if (!m.url) throw new Error('geo model needs file / library / url');
     const g = await loader.loadAsync(m.url);
     const holder = new THREE.Group(), root = new THREE.Group(); root.add(g.scene); holder.add(root);
-    const box = new THREE.Box3().setFromObject(g.scene), size = box.getSize(new THREE.Vector3()), big = Math.max(size.x, size.y, size.z, 1e-6);
+    // front and up side: as given (or found by model-check); a travelling file that nobody checked is measured here
+    const pose = m.front || m.up ? { front: m.front ?? '+z', up: m.up ?? '+y' } as const : m.path?.length && m.heading === undefined ? measurePose(g.scene, m.name ?? m.url) : null;
+    if (pose && !(pose.front === '+z' && pose.up === '+y')) { const [r, u, f] = poseBasis(pose); root.applyMatrix4(new THREE.Matrix4().set(r[0], r[1], r[2], 0, u[0], u[1], u[2], 0, f[0], f[1], f[2], 0, 0, 0, 0, 1)); root.updateMatrixWorld(true); }
+    const box = new THREE.Box3().setFromObject(g.scene), size = box.getSize(new THREE.Vector3()), big = Math.max(size.x, size.y, size.z, 1e-6), c = box.getCenter(new THREE.Vector3());
+    // a file saved far away from its own zero point would stand somewhere else on the map
+    if (Math.abs(c.x) > size.x / 2 || Math.abs(c.z) > size.z / 2) { root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y; }
     g.scene.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = false; me.frustumCulled = false; } });
     let mixer: THREE.AnimationMixer | undefined, clipDur = 1;
     if (g.animations.length) {

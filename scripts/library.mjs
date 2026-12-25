@@ -29,6 +29,12 @@ for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e)
 
 async function download(url) { const r = await fetch(url); if (!r.ok) throw new Error(`download ${url} -> HTTP ${r.status}`); return Buffer.from(await r.arrayBuffer()); }
 
+/** new 3D models: which way they look, how big they are (a picture to check lies next to the file) */
+async function poses(recs) {
+  const m = recs.filter((r) => r.type === 'model3d'); if (!m.length || flags['no-check']) return;
+  try { const { checkModels } = await import('./lib/modelcheck.mjs'); for (const r of await checkModels(lib, m)) console.log(r.error ? `  ${r.name}: ${r.error}` : `  ${r.name}: front ${r.pose.front}, ${r.pose.lengthM} m, ${r.pose.kind}${r.pose.sure < 0.5 ? ' - NOT SURE, look at' : ', picture'} ${r.picture}`); }
+  catch (e) { console.error(`  direction of the models not checked (${String(e.message).split('\n')[0]}). Later: node scripts/model-check.mjs --all`); }
+}
 if (cmd === 'list') lib.items.filter((i) => !flags.type || i.type === flags.type).forEach((i) => console.log(row(i)));
 else if (cmd === 'search') { const r = lib.search(pos.join(' '), { type: flags.type, safe: !flags.all }); r.forEach((i) => console.log(row(i))); if (!r.length) console.log('no matches'); }
 else if (cmd === 'verify') { const bad = lib.verify(); if (bad.length) die('PROBLEMS:\n- ' + bad.join('\n- ')); console.log(`OK (${lib.items.length} items)`); }
@@ -48,13 +54,14 @@ else if (cmd === 'credits') {
   fs.mkdirSync(path.dirname(path.join(lib.root, rel)), { recursive: true });
   if (convert) await toGlb(path.resolve(file), path.join(lib.root, rel)); else fs.copyFileSync(file, path.join(lib.root, rel));
   const rec = lib.add({ id, type: flags.type, title: flags.title || id, file: rel, license: flags.license, source: flags.source, source_url: flags.url, creator: flags.creator, tags: String(flags.tags || '').split(',').filter(Boolean) });
-  console.log('added', row(rec));
+  console.log('added', row(rec)); await poses([rec]);
 } else if (cmd === 'import-zip') {
   const { importZip } = await import('./lib/importZip.mjs');
   const [zip] = pos; if (!zip) die('usage: import-zip <file.zip | folder> [--licenses licenses.json|credits.json] [--prefix name] [--allow-sa]');
   const r = await importZip(lib, zip, flags.licenses ? JSON.parse(fs.readFileSync(flags.licenses, 'utf8')) : null, { prefix: flags.prefix, allowSa: !!flags['allow-sa'] });
   for (const rec of r.added) console.log('added', row(rec));
   for (const m of r.skipped) console.error('skip', m);
+  await poses(r.added);
   if (!r.added.length) die('nothing imported');
 } else if (cmd === 'fetch') {
   const [src, ...q] = pos; const query = q.join(' ');
@@ -80,7 +87,7 @@ else if (cmd === 'credits') {
       }
       const { download_url, download_files, resolve_download, ...meta } = c;
       const rec = lib.add({ ...meta, file, attribution: c.attribution || `"${c.title}" by ${c.creator} (${c.license}) ${c.source_url}` });
-      console.log('saved', row(rec));
+      console.log('saved', row(rec)); await poses([rec]);
     }
   } else console.log('\n(add --pick 1,2 to download and record these)');
 } else die(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).join('\n').replace(/^\/\/ ?/gm, ''));

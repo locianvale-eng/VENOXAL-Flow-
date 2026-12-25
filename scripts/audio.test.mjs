@@ -32,3 +32,9 @@ test('the end fade is optional and off for loops', () => {
 test('music level: default 22 dB, story volume nudges it inside 20..26, `level` is exact', () => {
   expect(musicLevelFor({})).toBe(22); expect(musicLevelFor({ volume: 1 })).toBe(20); expect(musicLevelFor({ volume: 0.02 })).toBe(26); expect(musicLevelFor({ level: 15 })).toBe(15);
 });
+
+test('a track with a very soft beginning is still 20-26 dB under the words, not 38', () => {
+  const Q = path.join(dir, 'q.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=220:d=20:r=48000', '-af', "volume='if(lt(t,10.5),0.03,0.6)*(0.25+0.75*lt(mod(t,1),0.35))':eval=frame", Q]);
+  const f = render([E[0], { file: Q, role: 'music', start: 0, volume: 0.25 }]), voice = band(f, 1, 4, 'highpass=f=500'), under = band(f, 1.5, 4, music);
+  expect(voice - under).toBeGreaterThan(17); expect(voice - under).toBeLessThan(28);
+}, 90000);

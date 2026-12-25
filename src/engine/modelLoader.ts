@@ -43,7 +43,7 @@ export function normalizeModel(obj: THREE.Object3D): THREE.Group {
   // the file's own root transform stays as it is; the outer groups do the scaling and centring
   const inner = new THREE.Group(), wrapper = new THREE.Group();
   inner.add(obj); inner.scale.setScalar(k); inner.position.set(-center.x * k, -box.min.y * k, -center.z * k);
-  wrapper.add(inner); wrapper.updateMatrixWorld(true);
+  wrapper.add(inner); wrapper.updateMatrixWorld(true); wrapper.userData.fileScale = 1 / k;   // times this = the size in the file
   return wrapper;
 }
 

@@ -165,3 +165,9 @@ export function placeImportedMedia(
 /** For file pickers. Types and endings: phones often give .m4a, .opus or .glb no type at all. */
 export const AUDIO_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.amr,.weba';
 export const IMPORT_ACCEPT = `video/*,image/*,${AUDIO_ACCEPT},.mp4,.mov,.webm,.mkv,.m4v,.glb,.gltf,.obj,.fbx,.zip,.bin,.mtl,.ktx2,application/octet-stream`;
+
+/** Second at which an imported sound begins: the first voice and the first music start with the video, unless the person chose a place with the playhead. */
+export function soundStart(project: StudioProject, playhead: number, untouched: boolean, role: MediaAsset['audioRole'], assets: Record<string, MediaAsset>): number {
+  if (!untouched) return playhead;
+  return project.tracks.some((t) => t.clips.some((c) => c.assetId && assets[c.assetId]?.kind === 'audio' && assets[c.assetId].audioRole === role)) ? playhead : 0;
+}

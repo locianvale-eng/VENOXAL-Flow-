@@ -1,0 +1,37 @@
+/** What can be put on any map scene with "elements": [{"type": ...}]. Drawn by mapElements.ts; pure data, no imports. */
+export interface ElementEntry { what: string; needs: string[]; may: string[]; example: Record<string, unknown> }
+const T = ['t', 'until', 'dur', 'color', 'size'];
+export const ELEMENTS: Record<string, ElementEntry> = {
+  name: { what: 'big letters lying on the land or sea', needs: ['at'], may: ['text'], example: { at: 'Arabian Sea' } },
+  year: { what: 'a big year at the top; from and to = it runs', needs: ['to'], may: ['from'], example: { from: 1900, to: 1947 } },
+  years: { what: 'borders that change by year: each frame has year and places', needs: ['frames'], may: [], example: { frames: [{ year: 1914, places: ['Austria', 'Hungary'] }, { year: 1920, places: ['Austria'] }] } },
+  count: { what: 'a number that counts up, on a place or at the bottom', needs: ['to'], may: ['from', 'at', 'unit', 'prefix', 'label', 'decimals'], example: { to: 1450, unit: 'M', label: 'people', at: 'India' } },
+  ruler: { what: 'a measuring line; the real distance is worked out', needs: ['from', 'to'], may: ['unit', 'label'], example: { from: 'Mumbai', to: 'Dubai' } },
+  flag: { what: 'a waving flag on a pole', needs: ['at'], may: ['country'], example: { at: 'India' } },
+  flags: { what: 'many flags: one on each of "places", or n of "country" spread "over" a place', needs: [], may: ['places', 'over', 'country', 'n'], example: { places: ['France', 'Germany', 'Italy'] } },
+  badge: { what: 'a round flag', needs: ['at'], may: ['country', 'label'], example: { at: 'Japan' } },
+  arrow: { what: 'a curved war arrow', needs: ['from', 'to'], may: ['bend', 'label'], example: { from: 'Berlin', to: 'Warsaw' } },
+  hatch: { what: 'a disputed area in moving stripes', needs: ['place'], may: ['places'], example: { place: 'Western Sahara' } },
+  spread: { what: 'a colour that runs over places from one point', needs: ['places'], may: ['from'], example: { places: ['Italy', 'France', 'Spain'], from: 'Rome' } },
+  line: { what: 'a glowing line: border [a, b], river, coast or points', needs: [], may: ['border', 'river', 'coast', 'points', 'reverse'], example: { border: ['India', 'Nepal'] } },
+  people: { what: 'dots of people: value / per, or n', needs: ['place'], may: ['places', 'value', 'per', 'n'], example: { place: 'Egypt', n: 110 } },
+  shape: { what: 'a country moved over another place, true size kept', needs: ['place', 'over'], may: ['label'], example: { place: 'Greenland', over: 'India' } },
+  circle: { what: 'a hand-drawn circle around a place', needs: ['at'], may: [], example: { at: 'Malta' } },
+  point: { what: 'a big bouncing arrow at a place', needs: ['at'], may: ['side', 'label'], example: { at: 'Singapore' } },
+  drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
+  countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
+  tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
+};
+/** what is wrong with the elements of an order ('' = fine) */
+export function checkElements(use: string, els: any): string {
+  if (els === undefined) return ''; if (!Array.isArray(els)) return `${use}: "elements" is a list, such as [{"type":"flag","at":"India"}].`;
+  for (const e of els) {
+    const d = ELEMENTS[e?.type]; if (!d) return `${use}: unknown element "${e?.type}". Use one of: ${Object.keys(ELEMENTS).join(', ')}.`; const ex = JSON.stringify({ type: e.type, ...d.example });
+    const gone = d.needs.filter((k) => e[k] === undefined && !(k === 'place' && e.places) && !(k === 'places' && e.place)); if (gone.length) return `${use}: element "${e.type}" needs ${gone.join(' and ')}. Example: ${ex}`;
+    const odd = Object.keys(e).filter((k) => k !== 'type' && ![...T, ...d.needs, ...d.may].includes(k)); if (odd.length) return `${use}: element "${e.type}" does not know ${odd.join(', ')}. It takes: ${[...d.needs, ...d.may, ...T].join(', ')}.`;
+    if (e.type === 'line' && !['border', 'river', 'coast', 'points'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast or points. Example: ${ex}`;
+    if (e.type === 'flags' && !e.over && !e.places) return `${use}: element "flags" needs places, or over and country. Example: ${ex}`;
+    if (e.type === 'years' && !(Array.isArray(e.frames) && e.frames.length && e.frames.every((f: any) => f?.year !== undefined && f?.places))) return `${use}: every frame of "years" needs year and places. Example: ${ex}`;
+  }
+  return '';
+}

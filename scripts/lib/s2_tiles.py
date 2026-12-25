@@ -1,0 +1,235 @@
+"""Web-map tiles from Sentinel-2 L2A pictures (10 m per pixel, free also in monetised videos).
+usage: s2_tiles.py <tiles dir> z/x/y [z/x/y ...]      -> <tiles dir>/s2/z/x/y.webp, scenes used in <tiles dir>/s2/scenes/<square>.json
+For every 100 km square the least cloudy pictures are chosen: STAC search first; where that host is not reachable the public
+bucket is listed instead. Only the needed parts of the pictures are read."""
+import datetime, io, json, math, os, sys, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, rasterio
+from rasterio.enums import Resampling
+from rasterio.transform import from_bounds
+from rasterio.vrt import WarpedVRT
+from PIL import Image
+
+STAC = 'https://earth-search.aws.element84.com/v1/search'
+BUCKET = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com'
+E = 20037508.342789244
+os.environ.setdefault('GDAL_DISABLE_READDIR_ON_OPEN', 'EMPTY_DIR'); os.environ.setdefault('GDAL_HTTP_MULTIPLEX', 'YES')
+os.environ.setdefault('GDAL_HTTP_MAX_RETRY', '3'); os.environ.setdefault('CPL_VSIL_CURL_ALLOWED_EXTENSIONS', '.tif')
+if os.environ.get('SSL_CERT_FILE'): os.environ.setdefault('CURL_CA_BUNDLE', os.environ['SSL_CERT_FILE'])
+
+
+def get(url, data=None, timeout=25):
+    req = urllib.request.Request(url, data=data and json.dumps(data).encode(), headers={'Content-Type': 'application/json'} if data else {})
+    return urllib.request.urlopen(req, timeout=timeout).read()
+
+
+def lonlat(z, x, y):
+    n = 2 ** z
+    return x / n * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
+
+
+def utm(lon, lat):
+    """zone, band, easting, northing (WGS84)"""
+    lon = (lon + 180) % 360 - 180
+    zone = int((lon + 180) // 6) + 1
+    if 56 <= lat < 64 and 3 <= lon < 12: zone = 32
+    if 72 <= lat < 84 and 0 <= lon < 42: zone = 31 if lon < 9 else 33 if lon < 21 else 35 if lon < 33 else 37
+    band = 'CDEFGHJKLMNPQRSTUVWX'[min(19, max(0, int((lat + 80) // 8)))]
+    a, f = 6378137.0, 1 / 298.257223563; e2 = f * (2 - f); ep = e2 / (1 - e2); k0 = 0.9996
+    p, l = math.radians(lat), math.radians(lon - (zone * 6 - 183))
+    N = a / math.sqrt(1 - e2 * math.sin(p) ** 2); T = math.tan(p) ** 2; C = ep * math.cos(p) ** 2; A = l * math.cos(p)
+    M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * p - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * math.sin(2 * p)
+             + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * math.sin(4 * p) - 35 * e2 ** 3 / 3072 * math.sin(6 * p))
+    x = k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep) * A ** 5 / 120) + 500000
+    y = k0 * (M + N * math.tan(p) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24)) + (0 if lat >= 0 else 1e7)
+    return zone, band, x, y
+
+
+def square(lon, lat):
+    """Sentinel-2 square (MGRS 100 km): e.g. 43RGM"""
+    zone, band, x, y = utm(lon, lat)
+    col = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'][(zone - 1) % 3][min(7, max(0, int(x // 1e5) - 1))]
+    row = 'ABCDEFGHJKLMNPQRSTUV'[(int(y // 1e5) + (0 if zone % 2 else 5)) % 20]
+    return f'{zone}{band}{col}{row}'
+
+
+def info(item):
+    p = item['properties']
+    href = item['assets']['visual']['href'].replace('s3://sentinel-cogs', BUCKET)
+    if not href.startswith(BUCKET): raise ValueError('not in the public bucket')   # some entries point to the paid original
+    return {'id': item['id'], 'date': p['datetime'][:10], 'cloud': p.get('eo:cloud_cover', 100), 'empty': p.get('s2:nodata_pixel_percentage', 0), 'snow': p.get('s2:snow_ice_percentage', 0) or 0, 'url': href}
+
+
+def by_stac(sq, years):
+    out = get(STAC, {'collections': ['sentinel-2-l2a'], 'limit': 40, 'query': {'grid:code': {'eq': 'MGRS-' + sq}, 'eo:cloud_cover': {'lt': 15}},
+                     'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
+    return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
+
+
+def by_bucket(sq, years, lat):
+    import re
+    zone, band, rest = re.match(r'(\d+)(.)(..)', sq).groups()
+    # sunny half of the year first: summer away from the tropics, dry season near them
+    months = [4, 5, 6, 7, 8, 9] if lat > 35 else [10, 11, 12, 1, 2, 3] if lat < -23 else [1, 2, 3, 11, 12, 4] if lat > 0 else [6, 7, 8, 9, 5, 10]
+    if lat > 35: months = [6, 7, 8, 5, 9, 4]
+    found = []; have = re.findall(r'<Prefix>[^<]*/(\d{4})/</Prefix>', get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/').decode())
+    years = [y for y in years if str(y) in have]   # open sea has no pictures at all: one question is enough
+    def month(ym):
+        y, m = ym
+        try: xml = get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/').decode()
+        except Exception: return []
+        ids = [p.rstrip('/').split('/')[-1] for p in re.findall(r'<CommonPrefixes><Prefix>([^<]+)<', xml)]
+        def one(i):
+            try: return info(json.loads(get(f'{BUCKET}/sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/{i}/{i}.json')))
+            except Exception: return None
+        with ThreadPoolExecutor(8) as ex: return [x for x in ex.map(one, ids) if x]
+    for two in (months[:2], months[2:4], months[4:]):   # the best season first, over three years, so neighbours look alike
+        for y in years:
+            with ThreadPoolExecutor(3) as ex: found += [i for l in ex.map(month, [(y, m) for m in two]) for i in l]
+            if any(i['cloud'] < 4 and i['empty'] < 5 and i['snow'] < 12 for i in found): return found
+    return found
+
+
+_stac = os.environ.get('VENOXAL_STAC') != '0'
+
+
+def scenes(root, sq, lat):
+    f = os.path.join(root, 's2', 'scenes', sq + '.json')
+    if os.path.exists(f):
+        try: return [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
+        except ValueError: pass   # cut off by a stopped run: ask again
+    this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
+    global _stac
+    try: found = by_stac(sq, years) if _stac else by_bucket(sq, years, lat)
+    except Exception:
+        _stac = False
+        try: found = by_bucket(sq, years, lat)
+        except Exception as e: print('s2:', sq, str(e)[:120], file=sys.stderr); return []
+    # one clear full picture first, then others to fill what it does not cover
+    best_month = 7 if lat > 23 else 1 if lat < -23 else 2 if lat > 0 else 7
+    off = lambda i: min((int(i['date'][5:7]) - best_month) % 12, (best_month - int(i['date'][5:7])) % 12)
+    found.sort(key=lambda i: i['cloud'] + i['empty'] * 0.35 + i['snow'] * 0.7 + max(0, off(i) - 1) * 2.5)
+    os.makedirs(os.path.dirname(f), exist_ok=True); best = found[:6]
+    part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
+    with open(part, 'w') as o: json.dump(best, o, indent=1)
+    os.replace(part, f)   # also 'nothing here', so it is not asked again
+    return best
+
+
+def warp(url, bounds, w, h):
+    """the picture on the web map, and how far inside the picture each pixel is (0 at its edge, 1 from 9 km on)"""
+    from rasterio.warp import transform
+    ground = (bounds[2] - bounds[0]) / w / math.cosh((bounds[1] + bounds[3]) / 2 / 6378137.0)   # metres per pixel wanted
+    lv = min(4, int(math.log2(max(1, ground / 10 * 1.15))))   # the picture carries 20, 40, 80 and 160 m copies: read the one that fits
+    with rasterio.open('/vsicurl/' + url, **({'overview_level': lv - 1} if lv else {})) as src:
+        with WarpedVRT(src, crs='EPSG:3857', transform=from_bounds(*bounds, w, h), width=w, height=h, resampling=Resampling.cubic, src_nodata=0, nodata=0) as v: a = v.read((1, 2, 3))
+        X, Y = np.meshgrid(np.linspace(bounds[0], bounds[2], 33), np.linspace(bounds[3], bounds[1], 33)); x, y = (np.array(q).reshape(33, 33) for q in transform('EPSG:3857', src.crs, X.ravel(), Y.ravel())); b = src.bounds
+    d = np.clip(np.minimum(np.minimum(x - b.left, b.right - x), np.minimum(y - b.bottom, b.top - y)) / 9000, -5, 5).astype(np.float32)
+    d = np.clip(np.asarray(Image.fromarray(d).resize((w, h), Image.BILINEAR)), .001, 1)
+    return a, d * d * (3 - 2 * d) * a.any(0)
+
+
+REF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp')
+G = 24  # grid of the colour match over one picture
+_ref = None
+
+
+def reference(b):
+    """the ready-made satellite map (as the app shows it: sat 1.12, bright 1.42) over lon/lat box b, G x G"""
+    global _ref
+    if _ref is None: _ref = Image.open(REF).convert('RGB')
+    W, H = _ref.size; box = ((b[0] + 180) / 360 * W, (90 - b[3]) / 180 * H, (b[2] + 180) / 360 * W, (90 - b[1]) / 180 * H)
+    a = np.asarray(_ref.resize((G, G), Image.BILINEAR, box=(max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3]))), np.float32) / 255
+    l = (a @ [.299, .587, .114])[..., None]; c = np.maximum(0, (l + (a - l) * 1.12) * 1.42)
+    t = np.maximum(c.max(-1, keepdims=True), 1e-3); return c * np.where(t > .5, .5 + .28 * np.tanh((t - .5) / .28), t) / t   # deserts and snow stay below white
+
+
+def smooth(a, w, n=5):
+    """blur that leaves out cells without weight"""
+    for _ in range(n):
+        p, q = np.pad(a * w, ((1, 1), (1, 1), (0, 0)), 'edge'), np.pad(w, ((1, 1), (1, 1), (0, 0)), 'edge')
+        s = lambda m: sum(m[1 + i:1 + i + G, 1 + j:1 + j + G] for i in (-1, 0, 1) for j in (-1, 0, 1))
+        k = s(q); a = np.where(k > 0, s(p) / np.maximum(k, 1e-6), a); w = np.minimum(1, k)
+    return a
+
+
+def colour(root, sc):
+    """gain field that gives one picture the colours of the ready-made map: neighbours then match too"""
+    f = os.path.join(root, 's2', 'scenes', sc['id'] + '.npz')
+    if os.path.exists(f): d = np.load(f); return d['g'], d['b']
+    from rasterio.warp import transform
+    with rasterio.open('/vsicurl/' + sc['url']) as src:
+        n = 4 * G; p = np.moveaxis(src.read((1, 2, 3), out_shape=(3, n, n)), 0, 2).astype(np.float32) / 255   # small built-in overview
+        X, Y = np.meshgrid(src.bounds.left + (np.arange(n) + .5) / n * (src.bounds.right - src.bounds.left), src.bounds.top - (np.arange(n) + .5) / n * (src.bounds.top - src.bounds.bottom))
+        lo, la = (np.array(q) for q in transform(src.crs, 'EPSG:4326', X.ravel(), Y.ravel()))
+    if lo.max() - lo.min() > 180: lo = np.where(lo < 0, lo + 360, lo)   # picture across the date line
+    b = (lo.min(), la.min(), lo.max(), la.max()); p = p.reshape(-1, 3); ok = p.max(1) > 0
+    i = np.minimum(G - 1, ((lo - b[0]) / (b[2] - b[0]) * G).astype(int)); j = np.minimum(G - 1, ((b[3] - la) / (b[3] - b[1]) * G).astype(int))
+    a = np.zeros((G, G, 3), np.float32); c = np.zeros((G, G, 1), np.float32); np.add.at(a, (j[ok], i[ok]), p[ok]); np.add.at(c, (j[ok], i[ok]), 1); a /= np.maximum(c, 1); r = reference(b)
+    land = ((a.max(2) > 0) & (r[..., 2] < r[..., 0] * 1.25 + .02) & (a[..., 2] < a[..., 0] * 1.35 + .02)).astype(np.float32)[..., None]
+    g = np.clip(smooth(r, land) / np.maximum(smooth(a, land), .02), .55, 2.6) if land.sum() > 6 else np.full((G, G, 3), 1.25, np.float32)
+    # brightness follows the map; the hue only a little, so grey towns stay grey
+    l = (g @ np.array([.299, .587, .114], np.float32))[..., None]; g = l ** .8 * (g / l) ** .18
+    os.makedirs(os.path.dirname(f), exist_ok=True); np.savez(f, g=g, b=np.array(b)); return g, np.array(b)
+
+
+def tint(a, field, lon, lat):
+    g, b = field; lon = np.where(lon < b[0] - 180, lon + 360, lon)
+    x = np.clip((lon - b[0]) / (b[2] - b[0]) * G - .5, 0, G - 1.001); y = np.clip((b[3] - lat) / (b[3] - b[1]) * G - .5, 0, G - 1.001)
+    i, j = x.astype(int), y.astype(int); u, v = (x - i)[None, :, None], (y - j)[:, None, None]
+    k = (g[j][:, i] * (1 - u) + g[j][:, i + 1] * u) * (1 - v) + (g[j + 1][:, i] * (1 - u) + g[j + 1][:, i + 1] * u) * v
+    c = np.moveaxis(a, 0, 2) / 255. * k; c = np.where(c > .7, .7 + .3 * np.tanh((c - .7) / .3), c)  # roofs and snow keep their detail
+    return np.moveaxis((np.clip(c, 0, 1) * 255 + .5).astype(np.uint8), 2, 0)
+
+
+def needed(root, first, hole, lon, lat):
+    """is anything still empty inside this square?"""
+    try: b = colour(root, first)[1]
+    except Exception: return True   # the first picture cannot be read: take the next one
+    x = np.where(lon < b[0] - 180, lon + 360, lon)
+    i, j = np.flatnonzero((x > b[0]) & (x < b[2])), np.flatnonzero((lat > b[1]) & (lat < b[3]))
+    return len(i) > 0 and len(j) > 0 and hole[j[0]:j[-1] + 1, i[0]:i[-1] + 1].mean() > .002
+
+
+def block(root, z, bx, by, n, want):
+    """n x n tiles at once: far fewer requests"""
+    s = 2 * E / 2 ** z; x0, y1 = -E + bx * s, E - by * s; size = 256 * n
+    out = np.zeros((3, size, size), np.float32); wt = np.zeros((size, size), np.float32); sqs = {}
+    for i in range(9):   # also squares that only reach in with their 10 km overlap: there neighbours are blended
+        for j in range(9):
+            lon, lat = lonlat(z, bx + n * i / 8, by + n * j / 8)
+            for dx, dy in ((0, 0), (.05, 0), (-.05, 0), (0, .04), (0, -.04)):
+                la = lat + dy; lo = lon + dx / max(.1, math.cos(math.radians(la)))
+                if -80 < la < 84: sqs.setdefault(square(lo, la), la)
+    lon = np.array([lonlat(z, bx + (i + .5) / 256, 0)[0] for i in range(size)]); lat_ = np.array([lonlat(z, 0, by + (j + .5) / 256)[1] for j in range(size)])
+    box = (x0, y1 - s * n, x0 + s * n, y1)
+    def rd(j):
+        try:
+            a, w = warp(j['url'], box, size, size); return (np.maximum(1, tint(a, colour(root, j), lon, lat_)), w) if w.any() else None
+        except Exception as e: print('s2:', j['id'], str(e)[:120], file=sys.stderr); return None
+    with ThreadPoolExecutor(12) as ex: list(ex.map(lambda q: scenes(root, *q), sqs.items()))
+    for rank in range(6):
+        hole = wt <= 0
+        if hole.mean() < .0005: break
+        jobs = [sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))]
+        with ThreadPoolExecutor(4) as ex:
+            for r in ex.map(rd, jobs):
+                if r is None: continue
+                w = r[1] * hole; out += r[0] * w; wt += w
+    out = out / np.maximum(wt, 1e-6); seen = wt > 0
+    # no picture here (a strip along the date line, far seas): see-through with a soft edge, the ready-made map goes on below
+    a = np.clip(wt / .25, 0, 1); a = a * a * (3 - 2 * a); out = np.where(seen, out, np.array([13, 41, 69], np.float32)[:, None, None])
+    out = np.concatenate([out + .5, a[None] * 255]).clip(0, 255).astype(np.uint8)
+    im = Image.fromarray(np.moveaxis(out, 0, 2))
+    for x, y in want:
+        t = out[:, (y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256]
+        if not seen[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].any(): continue
+        f = os.path.join(root, 's2', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True)
+        im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f + '.part', 'WEBP', quality=90, exact=True); os.replace(f + '.part', f)
+
+
+if __name__ == '__main__':
+    root, keys = sys.argv[1], [tuple(map(int, k.split('/'))) for k in sys.argv[2:]]; groups = {}
+    for z, x, y in keys: n = 4; groups.setdefault((z, x // n * n, y // n * n, n), []).append((x, y))
+    # choose the pictures first (shared by many blocks), then read
+    for (z, bx, by, n), want in groups.items(): block(root, z, bx, by, n, want)

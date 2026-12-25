@@ -28,5 +28,4 @@ test.skipIf(!py)('A7: Blender orbits an object that does not move', () => {
   fs.writeFileSync(spec, JSON.stringify({ objects: [{ kind: 'glb', name: 'box', file: path.join(d, 'c.glb'), sizeM: 2, pos: [30, 0, 0] }], camera: [{ t: 0, orbit: { target: { follow: 'box' }, radius: 8, azimuth: 30, elevation: 20 } }] }));
   const dir = renderBlender(spec, path.join(d, 'o.mp4'), { seconds: 0.1, fps: 30, res: '90x160', samples: 1, frames: '1', quiet: true });
   expect(fs.existsSync(path.join(dir, 'f0001.png'))).toBe(true);
-  fs.copyFileSync(path.join(dir, 'f0001.png'), '/tmp/w/follow.png');
 }, 120000);

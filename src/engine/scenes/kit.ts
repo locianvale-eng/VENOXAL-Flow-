@@ -19,6 +19,8 @@ export const LOOKS: Record<string, Look> = {
   vintage: { id: 'vintage', name: 'Vintage', use: 'Old paper and ink: history, empires, biographies', bg: '#efe2c4', bg2: '#dfcba0', text: '#33241a', muted: '#6f5a44', card: 'rgba(255,250,235,0.55)', line: 'rgba(51,36,26,0.22)', accent: '#a3321f', accent2: '#2f5d62', series: ['#1f6fa8', '#b5421f', '#1f8a6b', '#a87400', '#a8447a', '#4d7a00'], good: '#3e7d4f', bad: '#a3321f', display: SERIF, body: SERIF, map: 'vintage', background: 'paper', dark: false },
   neon: { id: 'neon', name: 'Neon', use: 'Loud and glowing: gaming, future, space, hooks', bg: '#0a0618', bg2: '#1c0b3a', text: '#ffffff', muted: '#b7a8dd', card: 'rgba(255,255,255,0.07)', line: 'rgba(180,140,255,0.22)', accent: '#ff3d9a', accent2: '#23e5ff', series: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300'], good: '#2be38b', bad: '#ff5470', display: MONT, body: NOTO, map: 'neon', background: 'waves', dark: true },
   news: { id: 'news', name: 'News', use: 'Red and white newsroom: headlines, politics, current events', bg: '#101418', bg2: '#2a0f14', text: '#ffffff', muted: '#b9c0c8', card: 'rgba(255,255,255,0.08)', line: 'rgba(255,255,255,0.16)', accent: '#ff3b30', accent2: '#ffd60a', series: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300'], good: '#2fbf71', bad: '#ff5a50', display: MONT, body: NOTO, map: 'political', background: 'rays', dark: true },
+  ggt: { id: 'ggt', name: 'GGT', use: 'Bright, playful map Shorts on satellite pictures (theme ggt)', bg: '#0b1d3a', bg2: '#12407a', text: '#ffffff', muted: '#bcd3ee', card: 'rgba(255,255,255,0.1)', line: 'rgba(255,255,255,0.2)', accent: '#ffe100', accent2: '#ff3b30', series: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300'], good: '#2bd46a', bad: '#ff4b3e', display: MONT, body: NOTO, map: 'satellite', background: 'rays', dark: true },
+  knowledgia: { id: 'knowledgia', name: 'Knowledgia', use: 'Historical relief maps, heraldic colours, serif letters (theme knowledgia)', bg: '#2c3947', bg2: '#46586b', text: '#f6eedb', muted: '#c3c7c4', card: 'rgba(246,238,219,0.1)', line: 'rgba(246,238,219,0.24)', accent: '#e0b040', accent2: '#c8423b', series: ['#5b97d6', '#d9604a', '#4ba57a', '#d6a02c', '#a98ad0', '#8d9aa6'], good: '#5fb37c', bad: '#d9604a', display: SERIF, body: SERIF, map: 'relief', background: 'gradient', dark: true },
 };
 export type LookId = keyof typeof LOOKS;
 export type LookInput = string | (Partial<Look> & { base?: string }) | undefined;
@@ -86,12 +88,15 @@ export function fitText(ctx: Ctx, text: string, o: { w: number; h: number; max: 
   }
 }
 /** draws fitted lines; `y` is the top of the block. `reveal` 0..1 brings lines up one after the other */
-export function drawLines(ctx: Ctx, f: Fitted, x: number, y: number, o: { align?: CanvasTextAlign; color: string; weight?: number; family: string; reveal?: number }) {
-  ctx.save(); ctx.font = font(f.size, o.weight ?? 800, o.family); ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = o.color;
+/** "a *hot* word" -> plain text and which words stood between stars */
+export function stars(text: string): { text: string; hot: Set<number> } { const hot = new Set<number>(); let on = false; const out = text.split(/\s+/).map((w, i) => { const n = (w.match(/\*/g) ?? []).length; if (on || n) hot.add(i); if (n % 2) on = !on; return w.replace(/\*/g, ''); }); return { text: out.join(' '), hot }; }
+export function drawLines(ctx: Ctx, f: Fitted, x: number, y: number, o: { align?: CanvasTextAlign; color: string; weight?: number; family: string; reveal?: number; /** words (counted from 0) in another colour, centred lines only */ hot?: Set<number>; hotColor?: string }) {
+  let word = 0; ctx.save(); ctx.font = font(f.size, o.weight ?? 800, o.family); ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = o.color;
   const n = f.lines.length, a0 = ctx.globalAlpha;
   f.lines.forEach((l, i) => {
     const p = o.reveal === undefined ? 1 : outCubic(o.reveal * (1 + (n - 1) * 0.35) - i * 0.35); if (p <= 0) return;
     ctx.globalAlpha = a0 * p; ctx.fillText(l, x, y + f.lh * i + f.lh / 2 + f.size * 0.355 + (1 - p) * f.size * 0.5);
+    if (o.hot?.size) { const y1 = y + f.lh * i + f.lh / 2 + f.size * 0.355 + (1 - p) * f.size * 0.5, ws = l.split(' '), x0 = x - ctx.measureText(l).width / 2; ctx.textAlign = 'left'; ctx.fillStyle = o.hotColor!; ws.forEach((w, k) => { if (o.hot!.has(word + k)) ctx.fillText(w, x0 + ctx.measureText(ws.slice(0, k).join(' ') + (k ? ' ' : '')).width, y1); }); word += ws.length; ctx.textAlign = o.align ?? 'left'; ctx.fillStyle = o.color; }
   });
   ctx.restore();
 }

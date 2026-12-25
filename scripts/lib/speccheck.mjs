@@ -6,11 +6,13 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import { tooClose } from './imagery.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const memo = (fn) => { let v; return () => (v ??= fn()); };
 /** keys with free text or data inside, never looked into */
-const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment']);
+const DATA = new Set(['data', 'geojson', 'properties', 'geometry', 'features', 'urls', 'credits', '_comment', 'after', 'parts']);
 /** always fine: notes, spoken-word cues, and the fog of the browser 3D scenes that Blender does not use */
 const FREE = new Set(['word', 'occ', 'offset', 'fog', 'near', 'far', 'comment', 'note', 'notes', 'description', 'id', 'title']);
 
@@ -19,7 +21,7 @@ const geoKeys = memo(() => {
   return new Set([...src.matchAll(/(?<![\w$])([A-Za-z_]\w*)\??\s*:/g), ...src.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 const blenderKeys = memo(() => {
-  const py = read('scripts/blender/render3d.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs');
+  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py') + read('scripts/blender/shots.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs') + read('scripts/lib/library.mjs');
   return new Set([...py.matchAll(/(?:\.get\(|\[|\bin \(?|, )\s*['"]([A-Za-z_]\w*)['"]/g), ...py.matchAll(/['"]([A-Za-z_]\w*)['"]\s+(?:not )?in\b/g), ...js.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 function distance(a, b) {
@@ -68,7 +70,7 @@ function placeProblem(q, at) {
 export function geoSpecProblems(spec, where = 'spec') {
   if (!spec || typeof spec !== 'object') return [`${where}: needs an object`];
   const list = (k) => (Array.isArray(spec[k]) ? spec[k] : []);
-  return [...keyProblems(spec, geoKeys(), where),
+  return [...keyProblems(spec, geoKeys(), where), ...tooClose(spec, where),
     ...list('countries').flatMap((c, i) => placeProblem(c?.name, `${where}.countries[${i}]`)), ...list('pins').flatMap((c, i) => placeProblem(c?.at, `${where}.pins[${i}]`)),
     ...list('labels').flatMap((c, i) => placeProblem(c?.at, `${where}.labels[${i}]`)), ...list('camera').flatMap((c, i) => placeProblem(c?.center, `${where}.camera[${i}]`)),
     ...list('routes').flatMap((r, i) => (r?.points ?? []).flatMap((p, j) => placeProblem(p, `${where}.routes[${i}].points[${j}]`)))];

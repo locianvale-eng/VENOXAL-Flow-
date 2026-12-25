@@ -7,13 +7,14 @@ render code, unless the catalogue has nothing that fits. Videos are in English u
 ```
 node scripts/scenes.mjs              # all scenes, overlays, looks and recipes, one line each (read this once)
 node scripts/scenes.mjs history      # fields + example of one recipe or scene
+node scripts/scenes.mjs sheet x.png  # one labelled picture of all scenes
 node scripts/make.mjs story.json out/   # story -> preview sheet -> video -> checks -> credits, upload text, thumbnail
 ```
-Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`. A whole video is one small file:
+Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`; map stories with hook, questions and reveal: `border`, `island`, `formed`, `war`, `vanished`, `wonder`, `disaster`. A whole video is one small file:
 ```json
 { "recipe": "country", "data": { "country": "Japan", "intro": "Japan is made of thousands of islands." } }
 ```
-Or pick scenes yourself (`say` = the spoken words, timing and captions follow from it):
+Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (relief map, historical). Or pick scenes yourself (`say` = the spoken words, timing and captions follow from it):
 ```json
 { "title": "Trade", "look": "earth", "voice": "gemini", "scenes": [
   { "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Ships leave Mumbai every day." },
@@ -22,7 +23,9 @@ Or pick scenes yourself (`say` = the spoken words, timing and captions follow fr
 - Look at the preview sheet (`--sheet-only` stops there) before the full render. Wrong names or fields give one message listing every problem.
 - Numbers and dates in a video must come from a source you checked, not from memory.
 - Long videos (10 min and more) work the same way; check with `render.mjs job.json out.mp4 --draft` first. Stopped halfway: run it again, it goes on.
-- `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`.
+- `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`. `look.mjs job.json` finds overlaps and cut-off text.
+- Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
+- Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.
 
 ## In the open editor (MCP)

@@ -11,7 +11,7 @@ A browser-based creative studio for editing video, built with React 19, Vite, Ta
 - **Free stock media, music and title styles**: Claude finds free stock clips and photos (Pexels, Pixabay), copyright-safe music by mood (Openverse) with every license kept in `media/CREDITS.txt`, and adds animated titles with twelve bundled free fonts (English by default, Hindi supported). Stock media needs one free key in `.env`; see [docs/claude-mcp.md](docs/claude-mcp.md#free-stock-media-music-and-title-styles).
 - **Headless rendering**: if no tab is open, the server runs the editor in a hidden browser, so Claude can edit and export without you opening one. `npm run render` does the same from the command line.
 - **Phone link**: `npm run share` gives a free `https://….trycloudflare.com` link and a QR code to open the app and the exported videos on your phone.
-- **Cloud Drive** and **Plugins Hub**: local libraries kept in IndexedDB/`localStorage` (no real sync).
+- **Scenes & Maps**: search a place or a scene, fill in words and numbers, watch it, add it to the video. **Library**: 3D, music, sounds, voices, images and videos of this device and of `library/`, with preview and credit, one Import button for every file type.
 - **Export**: renders every frame with WebCodecs (via Mediabunny) into real MP4/MOV (H.264, or H.265 where available) with mixed AAC/Opus audio, or an animated GIF.
 
 ## Easy setup (no programming needed)
@@ -153,4 +153,4 @@ The engine modules have no React dependencies, so they are the place to add unit
 - Playwright's bundled Chromium has no AAC encoder, so its exports use Opus audio; Chrome and Edge use AAC where the system has it.
 - The best voiceover voices need Piper (`pip install piper-tts`) and a one-time voice download; without it the computer's own voice is used.
 - The in-app "AI Director" is rule-based; Claude drives edits through MCP instead. `@google/genai` is installed but not used.
-- Cloud Drive and Plugins are local to the browser.
+- Files imported in the Library stay in this browser; `library/` is on the computer that runs the app.

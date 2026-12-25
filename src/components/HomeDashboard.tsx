@@ -454,7 +454,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     className="w-full py-2 rounded-xl bg-[#111318] text-white font-semibold text-xs flex items-center justify-center gap-1.5"
                   >
                     <HardDrive className="w-3.5 h-3.5" />
-                    <span>Open Cloud Drive Vault</span>
+                    <span>Open the Library</span>
                   </button>
                 </div>
               )}
@@ -501,9 +501,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   >
                     <span className="flex items-center gap-2">
                       <Puzzle className="w-4 h-4 text-[#14B8A6]" />
-                      <span>Plugins &amp; App Connectors</span>
+                      <span>Connections</span>
                     </span>
-                    <span className={mutedText}>{plugins.filter((p) => p.enabled).length} on</span>
+                    <span className={mutedText}>{plugins.length}</span>
                   </button>
                 </div>
               )}
@@ -647,7 +647,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <HardDrive className="w-4 h-4 text-[#38BDF8] shrink-0" />
                     <div className="min-w-0">
                       <div className="text-xs font-bold truncate">{f.name}</div>
-                      <div className={`text-[10px] ${mutedText}`}>Cloud Drive</div>
+                      <div className={`text-[10px] ${mutedText}`}>Library</div>
                     </div>
                   </button>
                 ))}

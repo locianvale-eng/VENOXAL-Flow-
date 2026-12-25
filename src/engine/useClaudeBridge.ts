@@ -134,7 +134,7 @@ export function useClaudeBridge(deps: ClaudeBridgeDeps): boolean {
           const ctx = canvas.getContext('2d');
           if (!ctx) throw new Error('Could not create a canvas to render the frame.');
           await ensureProjectFonts(d.project);
-          await prepareProjectScenes(d.project, canvas.width, canvas.height, time);
+          await prepareProjectScenes(d.project, canvas.width, canvas.height, time, 12_000);
           // First pass starts any video seeks, second pass draws the settled frame.
           renderCompositeFrame(ctx, d.project, d.assets, d.mediaCache, time, false, true);
           await waitForVideoSeeks(d.mediaCache);
