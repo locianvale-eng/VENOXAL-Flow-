@@ -72,6 +72,7 @@ const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4'], { fatal: true });
 if (argv.includes('--sheet-only')) { console.log(asJson ? JSON.stringify({ ok: true, sheet: out.sheet, job: out.job }) : `\nsheet: ${out.sheet}`); process.exit(0); }
+if (story.soundCheck !== false && (job.audio ?? []).some((a) => a.role === 'voice')) { const sd = await step('sound', 'fixsound.mjs', [out.job, '--work', LOGS], { show: (t) => /^sound: (.*)/m.exec(t)?.[1] }); sd.txt.split('\n').filter((l) => /^  round/.test(l)).forEach((l) => { say(`  ${l}`); notes.push(`sound repaired, ${l.trim()}`); }); }
 await step('render', 'render.mjs', [out.job, out.video, ...(soundOnly ? ['--audio-only'] : []), ...(argv.includes('--no-cache') ? [] : ['--cache']), ...(argv.includes('--best') ? ['--best'] : [])], { fatal: true });
 // from here on there is a video: always make everything that goes with it
 const ins = await step('inspect', 'inspect.mjs', [out.video, out.inspect, '--strict', '--no-place', '--job', out.job], { show: (t) => /loudness: (-?[\d.]+ LUFS)/.exec(t)?.[1] });

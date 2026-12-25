@@ -23,6 +23,11 @@ export function collectAudio(job) {
   return list;
 }
 
+/** short holes in a sound: dips = [{ from, to, gain }] in seconds of the video. The gain at time t (soft edges, `DIP_EDGE` s) */
+export const DIP_EDGE = 0.06;
+export const dipGain = (dips, t) => (dips ?? []).reduce((g, d) => g * (1 - (1 - d.gain) * Math.max(0, Math.min(1, (t - d.from) / DIP_EDGE + 1, (d.to - t) / DIP_EDGE + 1))), 1);
+const dipFilter = (dips) => `asetnsamples=n=256,volume='${dips.map((d) => `(1-${(1 - d.gain).toFixed(3)}*max(0,min(1,min((t-${d.from.toFixed(3)})/${DIP_EDGE}+1,(${d.to.toFixed(3)}-t)/${DIP_EDGE}+1))))`).join('*')}':eval=frame`;
+
 export const TARGET_LUFS = -14;
 /** music sits this many dB (loudness) under the voice while someone speaks; story `music.level` overrides it */
 export const MUSIC_UNDER_VOICE_DB = 15, MUSIC_RANGE = [10, 22];
@@ -56,6 +61,7 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
     if (fo && Number.isFinite(dur)) f.push(`afade=t=out:st=${Math.max(0, dur - fo)}:d=${fo}`);
     const ms = Math.round((e.start ?? 0) * 1000);
     f.push(`adelay=${ms}|${ms}`);
+    if (e.dips?.length && !stem) f.push(dipFilter(e.dips));   // not while the levels are measured: a hole must not make the rest louder
     chains.push(`[${idx}:a]${f.join(',')}[a${i}]`);
     (byRole[e.role] ?? byRole.music).push(`[a${i}]`);
   });
