@@ -220,7 +220,7 @@ export interface TextStyle {
   /** typewriter speed (characters per second); count animation: start value / duration; pill = fully rounded background (year badges) */
   typeCps?: number; countFrom?: number; countDur?: number; pill?: boolean;
   /** karaoke captions: absolute timeline seconds per word */
-  words?: { text: string; start: number; end: number }[];
+  words?: { text: string; start: number; end: number; /** this word starts a new line */ br?: boolean }[];
   highlightColor?: string;
   /** max text width as % of the frame (default 90; 9:16 captions use 76 so they stay left of the Shorts button rail) */
   maxWidth?: number;

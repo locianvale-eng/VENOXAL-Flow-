@@ -3,7 +3,7 @@
 // story.json: { title, aspect:"16:9"|"9:16"|"1:1", resolution:"1080p", fps:30,
 //   voice:"/abs/voice.wav", music:{file,volume}, captions:true|{y,fontSize,color,animation},
 //   scenes:[{ narration:"...", duration?:s, visual:{type:"geo"|"infographic",spec:{...}} |
-//             {type:"image"|"video", file|library}, transition?:"fade" }] }
+//             {type:"image"|"video", file|src|library}, transition?:"fade" }] }
 // Ready-made scenes need no spec: { "say":"...", "use":"map.route", "from":"India", "to":"Dubai" }, whole videos: "recipe" + "data" (docs/scenes.md).
 // Timing: with `voice`, each scene's narration is aligned to the real voice (sync.mjs); otherwise ~15 chars/sec.
 // Geo/infographic spec times are LOCAL to the scene (0 = scene start).
@@ -26,6 +26,7 @@ import { placeCaption } from './lib/safezone.mjs';
 import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
+import { splitPhrases } from './lib/captions.mjs';
 import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
@@ -278,24 +279,20 @@ vtrack.clips.forEach((c, k) => {
   else if (j.assets[prev.assetId]?.kind === 'video' || j.assets[prev.assetId]?.library) prev.remap = buildRemap({ dur: prev.duration, offset: prev.mediaOffset, hold: ext });
   prev.duration = +(prev.duration + ext).toFixed(3); prev.sourceDuration = Math.max(prev.sourceDuration, prev.duration);
 });
-// captions: karaoke phrases (<=4 words, break at punctuation / pauses) with the spoken word highlighted
-const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, fontSize: aspect === '9:16' ? 54 : 46, color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', maxWords: 4, ...(typeof story.captions === 'object' ? story.captions : {}) };
+// captions: karaoke phrases (break at punctuation, pauses and width; all at one size, see lib/captions.mjs) with the spoken word highlighted
+const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, ...(aspect === '9:16' ? { fontSize: 78, maxWords: 3, maxChars: 20, lines: 2, strokeWidth: 5, maxWidth: 76 } : { fontSize: 46, maxWords: 4, maxChars: 32, lines: 1, maxWidth: 90 }), color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', ...(typeof story.captions === 'object' ? story.captions : {}) };
 if (cap) {
-  const phrases = []; let cur = [];
-  allWords.forEach((w, i) => {
-    cur.push(w); const n = allWords[i + 1];
-    if (!n || cur.length >= cap.maxWords || /[.!?,;:।]$/.test(w.text) || n.start - w.end > 0.35) { phrases.push(cur); cur = []; }
-  });
-  phrases.forEach((ws, i) => {
+  const phrases = splitPhrases(allWords, { fontSize: cap.fontSize, font: cap.font, maxWords: cap.maxWords, maxChars: cap.maxChars, lines: cap.lines, maxWidth: cap.maxWidth, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 });
+  phrases.forEach(({ words: ws, br }, i) => {
     const sceneIdx = Math.max(0, starts.findLastIndex((t) => t <= ws[0].start + 0.01)), sc = scenes[sceneIdx] ?? {};
     const text = ws.map((w) => w.text).join(' ');
-    const capY = (sc.caption !== undefined || sc.avoid) ? placeCaption({ want: sc.caption ?? cap.pos ?? cap.y, avoid: sc.avoid ?? [], chars: text.length, fontSize: cap.fontSize, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 }) : cap.y;
-    const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.[0].start ?? total;
+    const capY = (sc.caption !== undefined || sc.avoid) ? placeCaption({ want: sc.caption ?? cap.pos ?? cap.y, avoid: sc.avoid ?? [], chars: br ? Math.max(ws.slice(0, br).map((w) => w.text).join(' ').length, ws.slice(br).map((w) => w.text).join(' ').length) : text.length, lines: br ? 2 : 1, fontSize: cap.fontSize, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 }) : cap.y;
+    const start = Math.max(0, ws[0].start - 0.04), nextStart = phrases[i + 1]?.words[0].start ?? total;
     const endcardAt = scenes.findIndex((x) => x._endcard), capLimit = endcardAt >= 0 ? starts[endcardAt] - 0.02 : total;   // captions never run into the end card
     const end = Math.min(ws.at(-1).end + 0.22, nextStart - 0.04, capLimit);
     if (end - start < 0.15) return;
     ttrack.clips.push({ ...tmpl, id: `cap_${i}`, trackId: ttrack.id, name: `cap ${i + 1}`, kind: 'text', assetId: undefined, startTime: +start.toFixed(3), duration: +(end - start).toFixed(3), mediaOffset: 0, sourceDuration: end - start, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], fadeIn: 0, fadeOut: 0, transitionIn: 'none', transitionOut: 'none', volume: 0, muted: true,
-      textStyle: { content: ws.map((w) => w.text).join(' '), fitGroup: 'captions', fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: aspect === '9:16' ? 76 : 90, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w) => ({ text: w.text, start: w.start, end: w.end })) } });
+      textStyle: { content: br ? `${ws.slice(0, br).map((w) => w.text).join(' ')}\n${ws.slice(br).map((w) => w.text).join(' ')}` : text, fitGroup: 'captions', fontFamily: cap.font ?? 'Montserrat', fontSize: cap.fontSize, color: cap.color, highlightColor: cap.highlight, backgroundColor: 'transparent', x: aspect === '9:16' ? 45 : 50, y: capY, maxWidth: cap.maxWidth, textAlign: 'center', strokeColor: cap.stroke ?? '#000', strokeWidth: cap.strokeWidth ?? 2.5, animation: cap.mode === 'karaoke' ? 'karaoke' : 'fade', words: ws.map((w, k) => ({ text: w.text, start: w.start, end: w.end, ...(br && k === br ? { br: true } : {}) })) } });
   });
 }
 
