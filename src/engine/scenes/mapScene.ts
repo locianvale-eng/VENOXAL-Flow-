@@ -4,6 +4,7 @@
  * Pure function of (spec, time) after prepareMap(), so the app, the hidden browser and job files draw the same picture.
  */
 import { maskPlate } from '../finish';
+import { aliveMap, clouds, snowfall, waves } from './alive';
 import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, blendCams, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
@@ -48,6 +49,7 @@ export interface MapChange { word?: string; t?: number; color?: string; label?: 
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
 export interface MapSpec {
   /** said once when the job is made, e.g. why the camera stops earlier */ note?: string;
+  /** clouds, waves, snow; everything that stands on the map moves a little (alive.ts) */ alive?: unknown;
   scene: 'map'; look?: string; style?: string; /** dive = a globe from far away that turns into the flat, tilted map when the camera comes near */ view?: ViewKind | 'dive'; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
@@ -339,7 +341,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   // elements: `lying` ones on the land, the others later, over everything that stands on it
   const placed: Box[] = [], moving: Box[] = [], els = spec.elements ?? [];
   const poles = polesOf(spec, r).flatMap(({ key, at, s, t: t0 }) => { const q = t > t0 ? v.at(at) : null; return q ? [{ key, ...poleFlagBox(q[0], q[1] - liftOf(spec, r, at, t, 26 * u), s * u, r.ways.get(key)) }] : []; });
-  const env: ElementEnv = { v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e) };
+  const life = aliveMap(spec.alive), openSea = (p: LL) => groundAt(seaMask(true), GRID_W, GRID_H, p) === 'sea';
+  const env: ElementEnv = { sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e) };
   if (spec.ride) { const g = { type: 'line', t: spec.ride.t ?? 0.8, dur: (spec.ride.dur ?? Math.max(1.5, r.end - (spec.ride.t ?? 0.8) - 1.6)) * 1.02, color: spec.ride.color }; groundElement(ctx, g, { ...env, t: r.rideAt?.(t) ?? t, line: () => r.lines.get(spec.ride!)! }); }
   for (const e of els) if (ON_GROUND.includes(e.type)) groundElement(ctx, e, env);
 
@@ -350,10 +353,12 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
     if (k > 0) v = mapView(kind, v.cam, W, H, eye, (lo, la) => (heightAt(lo, la, gc) - h0) * k);
   }
   const liftH = 26 * u;
+  if (life?.waves) waves(ctx, v, t, life.waves * (st.dark ? 0.8 : 1), u, openSea, life.seed);
   for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
 
   for (const e of els) if (e.stand) standingText(ctx, e, env, groundCam(v, v.cam.zoom), { relief: spec.relief ?? 1, haze: st.photo || !st.dark ? DAY_SKY.haze : mix(st.sky2, st.air, 0.4) });
 
+  if (life?.clouds) clouds(ctx, v, t, life.clouds, life.wind, life.seed);
   placed.push(...poles);
   env.v = v; env.ground = ground as HTMLCanvasElement;
   // where a vehicle starts and stops, names keep their distance
@@ -365,6 +370,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   for (const p of spec.pins ?? []) pin(ctx, v, r, spec, p, t, u, st, look, placed, liftH, moving);
   for (const f of onTop) f();
   for (const e of els) if (!ON_GROUND.includes(e.type) || e.type === 'years') topElement(ctx, e, env);
+  if (life?.snow) snowfall(ctx, W, H, t, life.snow, life.seed);
   const tags = placed;
   // names on the map
   const labA = smooth((t - 0.5) / 0.6), last = r.keys[r.keys.length - 1].zoom ?? 3, near = c01((r.moves ? 1.7 : 1) - Math.abs(v.cam.zoom - last) / 1.2) * labA;

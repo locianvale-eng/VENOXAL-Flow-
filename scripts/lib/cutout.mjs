@@ -44,12 +44,15 @@ export function cutOut(file, { what = 'auto', from, seconds } = {}, say = consol
   const i = JSON.parse(fs.readFileSync(info)); return { ...i, files: fs.readdirSync(dir).filter((f) => f.startsWith('f_')).sort().map((f) => path.join(dir, f)) };
 }
 
+// bun (the tests) reads TypeScript by itself, node needs tsx
+const { aliveProblem } = process.versions.bun ? await import('../../src/engine/scenes/alive.ts') : await (await import('tsx/esm/api')).tsImport('../../src/engine/scenes/alive.ts', import.meta.url);
 /** what is wrong with a scene's "cutout", in words */
 export function cutoutProblems(list, where, exists = fs.existsSync) {
   const out = []; if (list === undefined) return out;
   if (!Array.isArray(list)) return [`${where}: "cutout" is a list such as [{"src":"cat.jpg","at":[50,90],"h":45}].`];
   list.forEach((c, i) => {
     const at = `${where}, cutout ${i + 1}`, f = c.src ?? c.file; for (const k of Object.keys(c)) if (!CUTOUT_FIELDS.includes(k)) out.push(`${at}: does not know "${k}". It takes: ${CUTOUT_FIELDS.join(', ')}.`);
+    { const bad = aliveProblem(c.alive, false); if (bad) out.push(`${at}: ${bad}`); }
     if (!f) out.push(`${at}: needs "src", a photo or a video.`); else if (!exists(f)) out.push(`${at}: the file ${f} is not there.`);
     if (c.at !== undefined && !(Array.isArray(c.at) && c.at.length === 2 && c.at.every(Number.isFinite))) out.push(`${at}: "at" is where it stands, [x, y] in % of the frame.`);
     if (c.what !== undefined && !WHAT.includes(c.what)) out.push(`${at}: "what" is one of ${WHAT.join(', ')}.`); if (c.anim !== undefined && !ANIMS.includes(c.anim)) out.push(`${at}: "anim" is one of ${ANIMS.join(', ')}.`);

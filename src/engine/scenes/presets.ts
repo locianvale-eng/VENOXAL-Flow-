@@ -4,6 +4,7 @@
  *   {"recipe":"top5","data":{...}}                                      -> all scenes of a video
  * Pure data in, data out (no browser): used by scripts/story.mjs, the MCP server and the editor.
  */
+import { aliveProblem } from './alive';
 import { loadHd, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
@@ -19,7 +20,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -90,6 +91,7 @@ export function checkOrder(o: Order): string {
   const bg = typeof o.background === 'string' ? o.background : (o.background as any)?.kind; if (bg && !BACKGROUND_LIST.includes(bg)) return `Unknown background "${bg}". Use one of: ${BACKGROUND_LIST.join(', ')}.`;
   for (const k of ['items', 'series'] as const) { const bad = o.use.startsWith('chart.') && Array.isArray(o[k]) && (o[k] as any[]).find((i) => (k === 'items' ? typeof i?.value !== 'number' : !Array.isArray(i?.values) || i.values.length !== (o.labels ?? o.frames)?.length)); if (bad) return k === 'items' ? `${o.use}: every item needs a label and a number as value, got ${JSON.stringify(bad)}.` : `${o.use}: "${bad.name}" must have one value for each of the ${(o.labels ?? o.frames)?.length} ${o.labels ? 'labels' : 'frames'}.`; }
   for (const c of [o.change, ...((Array.isArray(o.pins) ? o.pins : []) as any[]).map((p) => p?.change)]) if (c !== undefined) { const e = badChange(c); if (e) return `${o.use}: ${e}.`; } if (o.change && !(o.pins as any[])?.length) return `${o.use}: change turns the pins of the scene, and there are no "pins".`;
+  if (o.alive !== undefined) { const bad = aliveProblem(o.alive, true); if (bad) return `${o.use}: ${bad}`; }
   if (o.cameraRhythm !== undefined && !['kick', 'off'].includes(o.cameraRhythm as string)) return `${o.use}: cameraRhythm is "kick" or "off".`;
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
   if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
@@ -276,7 +278,7 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { name: 'key', cutout: 'pop', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+const ELEMENT_SOUND: Record<string, string> = { name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
 export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));

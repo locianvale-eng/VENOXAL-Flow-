@@ -1285,6 +1285,10 @@ def add_simple(o):
         # half of its own light, so that a face in the shade of the sun can still be seen
         t_.links.new(im_.outputs['Color'], b_.inputs['Emission Color']); b_.inputs['Emission Strength'].default_value = o.get('light', 0.35)
         me.materials.append(m_); ob = bpy.data.objects.new('cutout', me); sc.collection.objects.link(ob); ob.location = P(pos); CUTOUTS.append((o, ob))
+        if o.get('alive'):   # leans a little from side to side around its feet (a shape key: it does not disturb the turning towards the camera)
+            k_ = 0.03 * h_ * (o['alive'].get('sway', 1) if isinstance(o['alive'], dict) else 1); ob.shape_key_add(name='rest'); sw_ = ob.shape_key_add(name='sway'); sw_.slider_min = -1
+            for i_ in (2, 3): sw_.data[i_].co.x += k_
+            for f_ in range(1, nframes + 1, 3): tt_ = f_ / a.fps; sw_.value = 0.65 * math.sin(tt_ * 1.25 + h_) + 0.35 * math.sin(tt_ * 2.07 + w_ * 3); sw_.keyframe_insert('value', frame=f_)
         # a flat card gives a thin shadow when the sun comes from the side: a second one, seen by the sun only, faces it
         sh_ = bpy.data.objects.new('cutout shadow', me); sc.collection.objects.link(sh_); sh_.visible_camera = False; sh_.visible_glossy = False; sh_.visible_diffuse = False; ob.visible_shadow = False; ob['caster'] = sh_.name
         sh_.rotation_euler = (0, 0, math.pi - SUN_AZ); fo_ = sh_.constraints.new('COPY_LOCATION'); fo_.target = ob; return ob

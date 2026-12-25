@@ -160,6 +160,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
 | `point` | a big bouncing arrow at a place | `{"type":"point","at":"Singapore"}` |
 | `cutout` | a photo or video without its background (cut out by itself) that stands on the map with a shadow, in the colours of the place; what: thing, person or green | `{"type":"cutout","image":"rocket.jpg","at":"Florida"}` |
+| `smoke` | smoke that rises from a place (volcano, factory, fire); color for dark or coloured smoke | `{"type":"smoke","at":"Mount Etna","color":"#4a4a4a"}` |
 | `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
 | `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
 | `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
@@ -267,6 +268,23 @@ Any photo or video is cut out by itself, on this computer, for free. Once: `node
 - `"lut": "teal.cube"` = a colour table from any program (3D or 1D), alone or on top of a finish. `lutStrength` 0 to 1.
 - Finer: `"finish": { "name": "cinematic", "strength": 0.7, "grain": 0, "blur": 1 }`. Values: strength, match (how much scenes are matched), level, warm, contrast, sat, lift, glow, vignette, grain, edge, blur.
 - The same frame always comes out the same; a scene has one light correction from start to end, so nothing flickers.
+
+## Living objects (`alive`)
+
+`"alive": true` for the whole story, for one map scene, or for one object. Everything is computed from the time and a fixed seed, so nothing flickers.
+
+```json
+{ "alive": true, "scenes": [
+  { "use": "map.flight", "alive": { "clouds": 0.6, "waves": 1, "snow": 0.8, "wind": 70, "seed": 2 }, "elements": [
+    { "type": "object", "vehicle": "ship", "at": [69, 14], "label": "Cargo ship" },
+    { "type": "smoke", "at": "Mount Etna", "color": "#4a4a4a" },
+    { "type": "badge", "country": "India", "at": "Mumbai", "t": 1, "until": 4, "alive": { "sway": 1.5, "smoke": true } } ] } ] }
+```
+
+- Map scene: drifting `clouds` with shadows on the ground (thin in the middle, where the story is), `waves` on open water, `snow` (off unless asked for). 0 to 1 each, `wind` = degrees it blows to (90 = east).
+- Objects, flags, badges, points, drops, cut-outs: small sway around the foot; ships bob, with rings. They land with an overshoot and dust (on land) or a splash (at sea), and with `until` they leave the same way. Labels stay still.
+- `alive: false` on one object keeps it still. `{ "sway": 0, "dust": false, "smoke": true }` picks the parts.
+- `cutout` on footage and `stand` in 3D shots take `alive` too (in 3D: the sway only).
 
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle

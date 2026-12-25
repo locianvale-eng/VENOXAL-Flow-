@@ -3,6 +3,7 @@
  * spreading colours, population dots, circles, pointers. `ground` elements lie on the land (mountains and haze go over them),
  * the others stand on it or are fixed to the picture. Pure functions of time.
  */
+import { aliveThing, LEAVE, leaving, puff, rings, seedOfText, smoke, sway } from './alive';
 import { maskPlate } from '../finish';
 import { cutoutFrame, standCutout } from '../cutouts';
 import { imageFor } from '../mapSprites';
@@ -21,7 +22,7 @@ import type { AreaFeature, Place } from './places';
 import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined }
+export interface ElementEnv { /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -37,7 +38,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'shape': areas.push(e.place); points.push(e.over); break;
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
-    case 'cutout': points.push(e.at); break;
+    case 'smoke': case 'cutout': points.push(e.at); break;
     case 'countdown': break;
     default: points.push(e.at);
   }
@@ -114,12 +115,21 @@ function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: n
 export function blob(ctx: C, x: number, y: number, rx: number, ry: number, a: number) { ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore(); }
 function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
 
+/** elements that stand on the ground and can live */
+const STANDS = ['object', 'cutout', 'flag', 'badge', 'drop', 'point'], AIR = ['plane', 'fighter', 'helicopter', 'rocket'];
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
-  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = show(e, t, 0.3), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; if (a <= 0) return;
+  const live = STANDS.includes(e.type) ? aliveThing(e.alive ?? env.alive, seedOfText(`${e.type}${e.at}${e.t}`)) : null, gone = live && e.until !== undefined ? leaving(env.t - e.until) : null;
+  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = gone ? c01(t0 / 0.3) * gone.a : show(e, t, 0.3), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; if (a <= 0) return;
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
-  const put = (text: string, x: number, y: number, s: number, sub?: string) => { env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
-  ctx.save(); ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
-  if (e.type === 'object') {
+  const put = (text: string, x: number, y: number, s: number, sub?: string) => { if (live) late.push(() => { ctx.save(); ctx.globalAlpha = a; env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); ctx.restore(); }); else env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
+  const late: (() => void)[] = [], foot = live ? at(e.at ?? e.country) : null, sea = !!live && !!foot && env.sea(env.point(e.at ?? e.country)), float = sea && e.type === 'object' && !AIR.includes(e.vehicle), S = 110 * u * size * (e.type === 'cutout' ? 1.5 : 1);
+  if (live && seen(foot)) {   // the object moves around its foot; its label stays still
+    const touch = e.type === 'drop' ? 0.42 : 0.2, off = e.until !== undefined ? env.t - e.until - LEAVE * 0.55 : -1; if (live.dust && !(e.type === 'object' && AIR.includes(e.vehicle))) late.push(() => { puff(ctx, foot[0], foot[1], S, t0 - touch, sea, live.seed); if (off > 0) puff(ctx, foot[0], foot[1], S * 0.9, off, sea, live.seed + 9); });
+    if (live.smoke) late.push(() => smoke(ctx, foot[0], foot[1] - S * 1.1, S * 1.5, t0 - 0.5, live.seed, undefined, e.until !== undefined ? e.until - (e.t ?? 0.4) - 0.5 : undefined)); if (float) rings(ctx, foot[0], foot[1], S * 1.9, t0, 0.5);
+  }
+  ctx.save(); if (live && seen(foot)) { const m = sway(t, live.seed, live.sway * c01(t0 / 0.8), float); ctx.translate(foot[0], foot[1] + m.y * S); ctx.rotate(m.rot); ctx.scale(m.sx * (gone?.k ?? 1), m.sy * (gone?.k ?? 1)); ctx.translate(-foot[0], -foot[1]); } ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
+  if (e.type === 'smoke') { const q = at(e.at); if (seen(q)) { ctx.globalAlpha = 1; smoke(ctx, q[0], q[1], 230 * u * size, t0, seedOfText(`${e.at}`), e.color ?? '#dcdcdc', e.until !== undefined ? e.until - (e.t ?? 0.4) : undefined); ctx.globalAlpha = a; if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u); } }
+  else if (e.type === 'object') {
     const q = at(e.at), m = env.object(e); if (!seen(q) || !m) { ctx.restore(); return; } const px = 200 * u * size * lerp(0.4, 1, outBack(t0 / 0.55)), air = ['plane', 'fighter', 'helicopter'].includes(e.vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(44, Math.min(76, deg)), h = (((e.heading ?? 25) + (e.spin ?? 0) * t0 - (v.kind === 'flat' ? v.cam.bearing : 0) - 90) * Math.PI) / 180;
     const pic = vehiclePicture(m, { dir: [Math.cos(h), Math.sin(h)], tilt, t: t0, size: px }), w = px * SPAN, foot = air ? 40 * u : m.mid * Math.sin((tilt * Math.PI) / 180) * px; blob(ctx, q[0], q[1], px * 0.5, px * 0.5 * Math.max(0.3, Math.cos((tilt * Math.PI) / 180)), 0.45);
     ctx.drawImage(pic, q[0] - w / 2, q[1] - foot - w / 2, w, w); env.placed.push({ x: q[0] - px * 0.5, y: q[1] - foot - px * 0.45, w: px, h: px * 0.9 }); if (e.label) put(e.label, q[0], q[1] + 62 * u, 32 * u);
@@ -175,6 +185,6 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
       ctx.save(); ctx.clip(); const main = biggest(p.feature!), pr = geoMercator().rotate([-p.lonLat[0], 0]).fitExtent([[X - R * 0.62, Y - R * 0.62], [X + R * 0.62, Y + R * 0.62]], main as never), pa = geoPath(pr, ctx), im = flagImage(p.a2); ctx.beginPath(); pa(main as never); ctx.fillStyle = c; ctx.fill(); if (im && e.flag !== false && p.kind === 'country') { ctx.save(); ctx.clip(); cover(ctx, im, { x: X - R * 0.7, y: Y - R * 0.7, w: R * 1.4, h: R * 1.4 }); ctx.restore(); } ctx.beginPath(); pa(main as never); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
       ctx.beginPath(); ctx.arc(X, Y, Math.max(0.1, R), 0, 7); ctx.lineWidth = 9 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); env.placed.push({ x: X - R, y: Y - R, w: R * 2, h: R * 2 }); put(e.label ?? p.name, X, Y + R + 12 * u, 42 * u, e.sub); }
   }
-  ctx.restore();
+  ctx.restore(); for (const f of late) f();
 }
 function biggest(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; const a = g.coordinates.map((p: any) => ({ p, a: geoArea({ type: 'Polygon', coordinates: p } as never) })).sort((x: any, y: any) => y.a - x.a); return { ...f, geometry: { type: 'MultiPolygon', coordinates: a.filter((x: any) => x.a > a[0].a * 0.12).map((x: any) => x.p) } as never }; }

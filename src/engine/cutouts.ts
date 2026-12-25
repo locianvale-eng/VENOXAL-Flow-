@@ -2,13 +2,14 @@
  * Cut-outs (scripts/lib/cutout.py) on a picture: a shadow on the ground, colours that match the place, words that can pass behind.
  * Everything is worked out from the frame itself, so the result is the same however the video is split up for rendering.
  */
+import { aliveThing, puff, seedOfText, sway } from './scenes/alive';
 import { imageFor, seqFrame } from './mapSprites';
 
 const c01 = (x: number) => Math.max(0, Math.min(1, x)), back = (x: number) => { const t = c01(x) - 1; return 1 + 2.7 * t ** 3 + 1.7 * t ** 2; }, outC = (x: number) => 1 - (1 - c01(x)) ** 3;
 export interface FxCutout {
   type: 'cutout'; t?: number; dur?: number; fade?: number; files?: string[]; urls?: string[]; fps: number; w: number; hpx: number; /** cut off by the edge of its own picture: left, right, bottom */ cut?: boolean[];
   /** where it stands, % of the frame */ at?: [number, number]; /** height, % of the frame */ h?: number; loop?: boolean; anim?: 'rise' | 'pop' | 'left' | 'right' | 'fade' | 'none';
-  behind?: string; behindColor?: string; behindFont?: string; behindAt?: [number, number]; shadow?: number | boolean; match?: number | boolean; flip?: boolean; opacity?: number;
+  behind?: string; behindColor?: string; behindFont?: string; behindAt?: [number, number]; shadow?: number | boolean; match?: number | boolean; flip?: boolean; opacity?: number; /** moves a little, dust when it lands (scenes/alive.ts) */ alive?: unknown;
 }
 type RGB = [number, number, number];
 const lum = (c: RGB) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
@@ -54,5 +55,6 @@ export function drawCutout(ctx: CanvasRenderingContext2D, it: FxCutout, p: numbe
   }
   let dx = 0, lift = 0, k = 1; if (anim === 'left') dx = -(1 - e) * (x + w); else if (anim === 'right') dx = (1 - e) * (W - x + w); else if (anim === 'pop') k = Math.max(0.02, e); else if (anim === 'rise') { if (cutLow) lift = -(1 - e) * h * 0.6; else k = 0.75 + 0.25 * e; }
   ctx.save(); ctx.globalAlpha *= alpha * (it.opacity ?? 1) * (anim === 'none' ? 1 : c01(p / (anim === 'fade' ? 0.4 : 0.15))); if (cutLow && y < H) { ctx.beginPath(); ctx.rect(0, 0, W, y); ctx.clip(); }
-  standCutout(ctx, im, x + dx, y - Math.min(0, lift), h * k, { key: (it.urls ?? [''])[0], shadow: it.shadow, match: it.match, flip: it.flip, cut: it.cut, lift: Math.max(0, lift) }); ctx.restore();
+  const live = aliveThing(it.alive, seedOfText(it.urls?.[0]?.split('/').pop() ?? '')), m = live && sway(p, live.seed, live.sway * c01(p / 0.8)); if (m) { ctx.translate(x, y); ctx.rotate(m.rot); ctx.scale(m.sx, m.sy); ctx.translate(-x, -y); }
+  standCutout(ctx, im, x + dx, y - Math.min(0, lift), h * k, { key: (it.urls ?? [''])[0], shadow: it.shadow, match: it.match, flip: it.flip, cut: it.cut, lift: Math.max(0, lift) }); ctx.restore(); if (live?.dust && !cutLow && anim !== 'fade' && anim !== 'none') { ctx.save(); ctx.globalAlpha *= alpha; puff(ctx, x, y, h * 0.4, p - 0.22, false, live.seed); ctx.restore(); }
 }
