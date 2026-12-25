@@ -1473,7 +1473,7 @@ def key_pose(k, f=None):
         cx, cy = ll2xy(*c); unit = CIRC / (256 * 2 ** zoom) * K0      # local metres per map pixel
         f_px = MAP_H / 2 * 3.0                                          # tan(36.87/2) = 1/3
         right = Vector((math.cos(br), -math.sin(br), 0)); down = Vector((-math.sin(br), -math.cos(br), 0))   # screen axes on the ground
-        gz = m.get('groundZ', 0.0)
+        gz = m.get('groundZ', 0.0); gz = ground_z(cx, cy) if gz == 'auto' else gz   # auto: the map picture lies on the ground of the place, not at sea level
         pos = Vector((cx, cy, gz)) + down * (f_px * math.sin(pitch) * unit) + Vector((0, 0, f_px * math.cos(pitch) * unit))
         return pos, Vector((cx, cy, gz)), 36.87, right
     if 'orbit' in k:
@@ -1560,6 +1560,8 @@ EXTRA = set()
 if FLIST and a.fast_between > 0:
     fl = sorted(set(FLIST)); EXTRA = {g for f0_, f1_ in zip(fl, fl[1:]) for g in range(f0_ + 1, f1_) if shift_px(f0_, f1_) / (f1_ - f0_) > a.fast_between}
     FLIST = sorted(set(fl) | EXTRA); log(f'{len(EXTRA)} of the frames between are rendered too: the camera is fast there')
+ALL = list(FLIST or range(fa, fb + 1)); TODO = [f for f in ALL if not (a.resume and os.path.exists(os.path.join(a.out, f'f{f:04d}.png')) and os.path.getsize(os.path.join(a.out, f'f{f:04d}.png')) > 1000)]
+print(f'TOTAL {len(TODO)} {len(ALL)}', flush=True)   # read by blenderwatch.mjs: how far, how long
 times = []
 for f in (FLIST or range(fa, fb + 1)):
     fn = os.path.join(a.out, f'f{f:04d}.png')

@@ -12,9 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { preparePlaces } from './lib/place.mjs';
 import { blenderForward, Library, resolveCast } from './lib/library.mjs';
 import { tilesDir } from './lib/tiles.mjs';
+import { make, smearing } from './lib/between.mjs';
 
-/** pixels per frame (at 540 wide) above which a made-up frame would smear, so it is rendered */
-const FAST_PX = 7;
+/** pixels per frame (at 540 wide) above which a made-up frame smears for sure, so it is rendered at once. Below that the pictures decide (lib/between.mjs) */
+const FAST_PX = 36;
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 export function blenderPython() {
   const c = [process.env.BLENDER_PYTHON, path.join(os.homedir(), '.venoxal/bpyenv/bin/python'), 'python3'].filter(Boolean);
@@ -30,7 +31,7 @@ export function joinFrames(dir, outFile, { fps, total, picked, step = 1 }) {
   const all = path.join(dir, 'all'), made = path.join(dir, 'made'); for (const d of [all, made]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
   if (missing.length) {
     picked.forEach((n, i) => fs.symlinkSync(path.resolve(dir, name(n)), path.join(made, `k${String(i + 1).padStart(4, '0')}.png`)));
-    ff(['-framerate', String(fps / step), '-i', path.join(made, 'k%04d.png'), '-vf', `tpad=stop_mode=clone:stop=${step * 3},minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:me=epzs:vsbmc=1:scd=none`, '-frames:v', String(total), path.join(made, 'f%04d.png')]);
+    make(made, step, fps / step, 'f%04d.png', total);
   }
   for (let n = 1; n <= total; n++) { const own = path.join(dir, name(n)), m = path.join(made, name(n)); fs.symlinkSync(path.resolve(fs.existsSync(own) ? own : m), path.join(all, name(n))); }
   ff(['-framerate', String(fps), '-i', path.join(all, 'f%04d.png'), ...enc]);
@@ -55,14 +56,20 @@ export function renderBlender(specFile, outFile, o = {}) {
   const total = Math.max(2, Math.round((o.seconds ?? 6) * fps)), step = o.frames || o.alpha || spec.interpolate === false || fps < 24 ? 1 : (o.step ?? 2);
   const picked = step > 1 ? Array.from({ length: Math.ceil((total - 1) / step) + 1 }, (_, i) => Math.min(total, 1 + i * step)) : null;
   fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ total: picked?.length ?? total }));   // for the percent in status.mjs
-  const args = [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
+  const argsFor = (frames, fast) => [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
     '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
-    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(o.frames || picked ? ['--frames', o.frames ?? picked.join(',')] : []), ...(picked ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
-  const r = spawnSync(py, ['-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'pipe'] });
-  if (r.stdout) { const l = r.stdout.split('\n'), frames = l.filter((x) => /^FRAME/.test(x)); for (const x of l) if (/^(WARN|INFO)/.test(x) || (process.env.VENOXAL_VERBOSE && /^(FRAME|place|TIME|\[render3d\])/.test(x))) console.log('  ' + x); if (frames.length > 1 && !o.quiet) console.log(`  ${frames.length} frames rendered`); }
+    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(frames ? ['--frames', frames] : []), ...(fast ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
+  const run = (args, want) => {
+    const r = spawnSync(process.execPath, [path.join(here, 'lib/blenderwatch.mjs'), String(want), path.join(dir, 'plan.json'), py, '-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'inherit'] });
+    if (r.stdout) { const l = r.stdout.split('\n'), frames = l.filter((x) => /^FRAME/.test(x)); for (const x of l) if (/^(WARN|INFO)/.test(x) || (process.env.VENOXAL_VERBOSE && /^(FRAME|place|TIME|\[render3d\])/.test(x))) console.log('  ' + x); if (frames.length > 1 && !o.quiet) console.log(`  ${frames.length} frames rendered`); }
+    if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) { fs.rmSync(resolved, { force: true }); throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500)); }
+  };
+  run(argsFor(o.frames ?? picked?.join(','), !!picked), o.frames ? String(o.frames).split(',').length : picked?.length ?? total);
+  // the pictures themselves say where a made-up frame would smear (fast camera, wings, propellers): those are rendered too
+  const more = picked ? smearing(dir, picked, { w: 270, h: Math.round(270 * rh / rw / 2) * 2 }) : [];
+  if (more.length) { if (!o.quiet) console.log(`  ${more.length} frames between are rendered too: the picture moves too fast there`); run(argsFor(more.join(',') + ',', false), more.length); }
   fs.rmSync(resolved, { force: true });
-  if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500));
   if (o.frames) return dir;   // partial range: caller joins later
   fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
   joinFrames(dir, outFile, { fps, total, picked, step });
