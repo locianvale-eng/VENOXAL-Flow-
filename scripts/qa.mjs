@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-// QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts]
+// QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts] [--words]
 // Job checks: validation, missing files, library licences, text overlap / off-screen / Shorts safe-zone, scene gaps, cue sanity.
+// Map and scene pictures: flags or names on each other, cut off by the edge = error (--no-place skips it).
+// --words: Whisper on the video must hear the same words as Whisper on the voice alone (needs scripts/setup-whisper.mjs).
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
-import { imageryProblems } from './lib/imagery.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
-import { jobCredits } from './lib/credits.mjs';
+import { musicReport, sfxReport, speechCheck } from './lib/mixcheck.mjs';
+import { isDrawn, placesOnPicture, stutter } from './lib/pictureCheck.mjs';
+import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), pos = args.filter((a) => !a.startsWith('--'));
@@ -25,7 +28,11 @@ const bad = (m) => issues.push(m), warn = (m) => warns.push(m);
 const v = spawnSync('node', [path.join(root, 'scripts/validate.mjs'), jobFile], { encoding: 'utf8' });
 if (v.status !== 0) bad(`validate: ${(v.stdout + v.stderr).trim().split('\n').slice(0, 4).join(' | ')}`);
 const lib = new Library(path.join(root, 'library'));
-for (const p of lib.verify()) bad(`library: ${p}`);
+// what this video uses must be clean (error); the rest of the library is only mentioned
+const used = new Set(usedLibraryIds(job, lib)), others = [];
+for (const p of creditProblems(job, lib)) bad(`licence: ${p}`);
+for (const p of lib.verify()) if (used.has(p.split(': ')[0])) bad(`library: ${p}`); else others.push(p);
+if (others.length) warn(`library: ${others.length} item(s) this video does not use have a problem, e.g. ${others[0]} (node scripts/library.mjs verify)`);
 for (const a of job.audio ?? []) if (!fs.existsSync(a.file)) bad(`audio file missing: ${a.file}`);
 for (const [id, a] of Object.entries(job.assets ?? {})) if (a.src && !/^https?:/.test(a.src) && !fs.existsSync(a.src)) bad(`asset ${id}: file missing ${a.src}`);
 
@@ -55,12 +62,18 @@ vc.forEach((c, i) => { const prev = vc[i - 1];
   if (prev && Math.abs(ov) > 0.05) bad(`gap/overlap between video clips ${i} and ${i + 1} at ${c.startTime.toFixed(2)}s`); if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); });
 if (vc.length && Math.abs(vc.at(-1).startTime + vc.at(-1).duration - job.project.duration) > 0.3) warn('last video clip does not reach project end');
 if (vertical && job.project.duration > 180) warn(`Short is ${job.project.duration.toFixed(0)}s (YouTube Shorts are at most 3 minutes)`);
-for (const p of imageryProblems(job)) bad(`map picture: ${p}`);
 const cps = vc.length ? (vc.length - 1) / job.project.duration : 0;
 info.push(`duration ${job.project.duration.toFixed(1)}s, ${vc.length} scene(s), ${textClips.length} text clips, ${(job.audio ?? []).length} audio entries, ${cps.toFixed(2)} cuts/s`);
 if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses few cuts and continuous camera moves`);
 const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed in description:\n    ${cr.lines.join('\n    ')}`);
 cr.notes.forEach((n) => info.push(`note: ${n}`));
+
+{ const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } const f = sfxReport(job); if (f) { info.push(f.info); f.warn.forEach(warn); } }
+
+// ---- what lies on what: flags and names on maps, texts cut off by the edge (twice a second, small pictures; look.mjs does it finer) ----
+if (!args.includes('--no-place') && v.status === 0 && isDrawn(job)) {
+  try { for (const p of await placesOnPicture(job)) (p.level === 'bad' ? bad : warn)(p.text); } catch (e) { warn(`the picture could not be checked for overlaps: ${e.message.split('\n')[0]}`); }
+}
 
 // ---- video checks ----
 if (video) {
@@ -76,10 +89,14 @@ if (video) {
   }
   const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.3:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${m[1]}-${m[2]}s`);
   if (black.length) bad(`black frames: ${black.join(', ')}`);
+  { const st = await stutter(video); info.push(`repeated frames in moving scenes: ${st.repeated} of ${st.moving}`); st.errors.forEach(bad); }
   const cuts = [...ff(['-i', video, '-vf', "select='gt(scene,0.4)',showinfo", '-an', '-f', 'null', '-']).matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
   info.push(`hard cuts detected: ${cuts.length}${cuts.length ? ' at ' + cuts.map((t) => t.toFixed(1)).join(', ') + 's' : ''}`);
   const sil = [...ff(['-i', video, '-af', 'silencedetect=n=-50dB:d=2', '-vn', '-f', 'null', '-']).matchAll(/silence_start: ([\d.]+)/g)].map((m) => (+m[1]).toFixed(1));
   if (sil.length) warn(`silence >2s starting at ${sil.join(', ')}s`);
+  if (args.includes('--words')) {   // Whisper hears the voice alone and the finished sound: the same words?
+    try { const w = speechCheck(job, video); if (w) { info.push(`words: ${w.words} heard in the voice, ${w.diff.length} heard differently in the video`); if (w.diff.length > Math.max(1, w.words * 0.04)) bad(`the sound covers words: ${w.diff.slice(0, 6).map((d) => `"${d.voice || '-'}" became "${d.mix || '-'}"`).join(', ')}`); } } catch (e) { warn(`words not compared: ${e.message}`); }
+  }
   // loop check: how different are first and last frame (0 = identical)
   const tmp = fs.mkdtempSync('/tmp/qa-');
   spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-frames:v', '1', '-vf', 'scale=64:-1', `${tmp}/a.png`]);

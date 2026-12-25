@@ -100,7 +100,7 @@ export class Library {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return this.items.filter((i) => {
       if (type && i.type !== type) return false;
-      if (safe && i.risk === 'share-alike') return false;
+      if (i.risk === 'blocked' || (safe && i.risk === 'share-alike')) return false;
       const hay = [i.title, i.creator, i.source, ...(i.tags ?? [])].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
     });

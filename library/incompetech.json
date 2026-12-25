@@ -1,0 +1,5762 @@
+{
+"source": "https://incompetech.com/music/royalty-free/pieces.json",
+"what": "title: [seconds, feel]. All pieces by Kevin MacLeod, CC BY 4.0",
+"pieces": {
+"The Britons": [
+307,
+"Ren Faire, Medieval"
+],
+"Dentaneosuchus Hunt": [
+247,
+"Action, Driving, Grooving"
+],
+"Sauropod Spotting": [
+225,
+"Action, Driving, Grooving"
+],
+"Cretaceous Dawn": [
+245,
+"Action, Driving, Grooving"
+],
+"That Zen Moment": [
+602,
+"Calming, Mystical, Relaxed"
+],
+"Sergio's Magic Dustbin": [
+151,
+"Bouncy, Driving, Humorous"
+],
+"Mesmerizing Galaxy": [
+93,
+"Grooving, Mysterious"
+],
+"Lord of the Rangs": [
+92,
+"Grooving, Relaxed"
+],
+"Galactic Rap": [
+142,
+"Grooving, Mysterious, Relaxed"
+],
+"Equatorial Complex": [
+240,
+"Bright, Mystical, Relaxed"
+],
+"Cloud Dancer": [
+220,
+"Grooving, Bouncy, Bright"
+],
+"Brain Dance": [
+215,
+"Grooving, Driving"
+],
+"Vibing Over Venus": [
+411,
+"Calming, Grooving, Relaxed"
+],
+"Southern Gothic": [
+147,
+"Dark, Grooving, Mysterious"
+],
+"Morning": [
+153,
+"Bright, Calming, Relaxed"
+],
+"Evening": [
+186,
+"Bright, Calming, Relaxed"
+],
+"Goblin Tinker Soldier Spy": [
+136,
+"Grooving, Bouncy, Humorous"
+],
+"Paradise Found": [
+187,
+"Bright, Grooving, Bouncy"
+],
+"Magic Escape Room": [
+863,
+"Driving, Grooving, Bouncy"
+],
+"I Got a Stick Arr Bryan Teoh": [
+31,
+"Driving, Grooving, Bouncy"
+],
+"I Got a Stick Feat James Gavins": [
+31,
+"Driving, Grooving, Bouncy"
+],
+"Boogie Party": [
+272,
+"Driving, Grooving, Bouncy"
+],
+"Journey To Ascend": [
+219,
+"Driving, Grooving, Mystical"
+],
+"Ethereal Relaxation": [
+1686,
+"Bright, Relaxed, Calming"
+],
+"Space Jazz": [
+370,
+"Bright, Grooving, Relaxed"
+],
+"Adventures in Adventureland": [
+261,
+"Action, Bright, Grooving"
+],
+"Fox Tale Waltz Part 1": [
+429,
+"Bouncy, Bright, Grooving"
+],
+"Grand Dark Waltz Trio Vivace": [
+172,
+"Relaxed, Calming, Grooving"
+],
+"Grand Dark Waltz Trio Allegro": [
+195,
+"Relaxed, Calming, Grooving"
+],
+"Fox Tale Waltz Part 1 Instrumental": [
+429,
+"Bouncy, Bright, Grooving"
+],
+"Starting Out Waltz Vivace": [
+175,
+"Relaxed, Calming, Grooving"
+],
+"Starting Out Waltz Allegretto": [
+249,
+"Relaxed, Calming, Grooving"
+],
+"Adeste Fideles (Shorter)": [
+85,
+"Relaxed, Calming, Grooving"
+],
+"Adeste Fideles Waltz": [
+140,
+"Relaxed, Calming, Grooving"
+],
+"Grand Dark Waltz Allegro": [
+385,
+"Relaxed, Calming, Grooving"
+],
+"Grand Dark Waltz Allegretto": [
+450,
+"Relaxed, Calming, Grooving"
+],
+"Grand Dark Waltz Moderato": [
+508,
+"Relaxed, Calming, Grooving"
+],
+"Devonshire Waltz Allegretto": [
+313,
+"Relaxed, Calming, Grooving"
+],
+"Devonshire Waltz Moderato": [
+351,
+"Relaxed, Calming, Grooving"
+],
+"Devonshire Waltz Andante": [
+388,
+"Relaxed, Calming, Grooving"
+],
+"Joey's Formal Waltz - Unscented": [
+301,
+"Grooving, Relaxed"
+],
+"Joey's Formal Waltz - Scented": [
+301,
+"Calming, Grooving, Humorous"
+],
+"Valse Gymnopedie": [
+192,
+"Grooving, Relaxed"
+],
+"Funky Boxstep": [
+316,
+"Grooving, Relaxed"
+],
+"Feral Angel Waltz": [
+332,
+"Grooving, Intense, Somber"
+],
+"Burn The World Waltz": [
+200,
+"Aggressive, Driving, Intense"
+],
+"Waltz Primordial": [
+280,
+"Grooving, Mysterious"
+],
+"Ancient Mystery Waltz (Presto)": [
+198,
+"Grooving, Mysterious"
+],
+"Ancient Mystery Waltz (Vivace)": [
+267,
+"Grooving, Mysterious"
+],
+"Ancient Mystery Waltz (Allegro)": [
+319,
+"Grooving, Mysterious"
+],
+"Pleasant Porridge": [
+171,
+"Calming, Grooving, Relaxed"
+],
+"Late Night Radio": [
+264,
+"Calming, Relaxed"
+],
+"Ethernight Club": [
+306,
+"Grooving, Driving, Mysterious"
+],
+"Guzheng City": [
+114,
+"Bright, Calming, Relaxed"
+],
+"Big Drumming": [
+222,
+"Grooving, Driving, Intense"
+],
+"Voxel Revolution": [
+130,
+"Grooving, Bright, Bouncy"
+],
+"Newer Wave": [
+175,
+"Grooving, Bright, Uplifting"
+],
+"Neon Laser Horizon": [
+179,
+"Grooving, Bright, Uplifting"
+],
+"Ether Vox": [
+206,
+"Calming, Mystical, Relaxed"
+],
+"Bleeping Demo": [
+214,
+"Bright, Grooving, Relaxed"
+],
+"Aerosol of my Love": [
+142,
+"Bright, Grooving, Relaxed"
+],
+"On Hold for You": [
+218,
+"Bright, Grooving, Relaxed"
+],
+"Canon In D Interstellar Mix": [
+288,
+"Bright, Calming, Relaxed"
+],
+"Canon In D For 8 Bit Synths": [
+195,
+"Bright, Calming, Relaxed"
+],
+"Canon in D for Autoharp": [
+340,
+"Bright, Calming, Relaxed"
+],
+"Canon in D for Two Harps": [
+340,
+"Bright, Calming, Relaxed"
+],
+"Canon in D for Two Renaissance Harps": [
+340,
+"Bright, Calming, Relaxed"
+],
+"SCP-x7x (6th Floor)": [
+162,
+"Dark, Mysterious"
+],
+"SCP-x6x (Hopes)": [
+210,
+"Dark, Mysterious, Somber"
+],
+"SCP-x5x (Outer Thoughts)": [
+216,
+"Dark, Mysterious, Somber"
+],
+"SCP-x4x (Mind Leech)": [
+336,
+"Dark, Eerie, Unnerving"
+],
+"SCP-x3x (I am Not OK)": [
+280,
+"Dark, Eerie, Unnerving"
+],
+"SCP-x2x (Unseen Presence)": [
+293,
+"Dark, Eerie, Unnerving"
+],
+"SCP-x1x (Gateway to Hell)": [
+352,
+"Dark, Eerie, Unnerving"
+],
+"Tiki Bar Mixer": [
+212,
+"Bright, Grooving, Relaxed"
+],
+"Moonlight Beach": [
+339,
+"Bright, Grooving, Relaxed"
+],
+"Island Meet and Greet": [
+217,
+"Bouncy, Bright, Grooving"
+],
+"Trouble with Tribals": [
+170,
+"Action, Driving, Grooving"
+],
+"A Very Brady Special": [
+388,
+"Calming, Relaxed"
+],
+"The Entertainer": [
+193,
+"Bright, Bouncy"
+],
+"Maple Leaf Rag": [
+179,
+"Bright, Bouncy"
+],
+"Frogs Legs Rag": [
+170,
+"Bright, Bouncy"
+],
+"Night in Venice": [
+218,
+"Calming, Grooving, Relaxed"
+],
+"Blippy Trance": [
+120,
+"Bouncy, Bright, Grooving"
+],
+"Royal Coupling": [
+134,
+"Bright, Calming"
+],
+"The Ice Giants": [
+44,
+"Epic, Somber, Driving"
+],
+"Strength of the Titans": [
+62,
+"Epic, Driving, Action"
+],
+"Circus of Freaks": [
+57,
+"Bouncy, Dark, Driving"
+],
+"New Hero in Town": [
+57,
+"Driving, Grooving, Action"
+],
+"Gothamlicious": [
+48,
+"Epic, Dark, Driving"
+],
+"Ancient Rite": [
+113,
+"Calming, Mysterious, Somber"
+],
+"Night Vigil": [
+288,
+"Mystical, Somber"
+],
+"Screen Saver": [
+182,
+"Calming, Grooving, Relaxed"
+],
+"Deep Relaxation": [
+3068,
+"Calming, Relaxed"
+],
+"Wind of the Rainforest": [
+3534,
+"Calming, Relaxed"
+],
+"Ancient Winds": [
+3534,
+"Calming, Relaxed"
+],
+"Limit 70": [
+302,
+"Calming, Grooving, Relaxed"
+],
+"Adding the Sun": [
+176,
+"Calming, Grooving, Uplifting"
+],
+"Energizing": [
+133,
+"Calming, Grooving, Relaxed"
+],
+"Kalimba Relaxation Music": [
+428,
+"Calming, Relaxed"
+],
+"Mana Two - Part 3": [
+192,
+"Calming, Relaxed"
+],
+"Mana Two - Part 2": [
+362,
+"Calming, Relaxed"
+],
+"Mana Two - Part 1": [
+234,
+"Calming, Relaxed"
+],
+"Elf Meditation": [
+3534,
+"Calming, Relaxed"
+],
+"Ebbs and Flows": [
+3534,
+"Calming, Relaxed"
+],
+"Still Pickin": [
+298,
+"Bouncy, Bright, Grooving"
+],
+"Hillbilly Swing": [
+167,
+"Bright, Bouncy"
+],
+"Del Rio Bravo": [
+204,
+"Calming, Grooving, Bright"
+],
+"Study And Relax": [
+223,
+"Calming, Grooving, Relaxed"
+],
+"Krampus Workshop": [
+95,
+"Dark, Driving, Humorous"
+],
+"Holiday Weasel": [
+85,
+"Dark, Bouncy, Humorous"
+],
+"Dance of the Tuba Plum Fairy": [
+48,
+"Humorous"
+],
+"Aquarium": [
+144,
+"Mysterious, Mystical, Bright"
+],
+"Farting Around": [
+55,
+"Humorous, Bouncy, Bright"
+],
+"Realizer": [
+310,
+"Grooving, Bright, Driving"
+],
+"Celebration": [
+278,
+"Grooving, Relaxed"
+],
+"Wholesome": [
+364,
+"Calming, Grooving, Relaxed"
+],
+"Deep and Dirty": [
+442,
+"Driving, Grooving"
+],
+"Verano Sensual": [
+301,
+"Bouncy, Bright, Grooving"
+],
+"Lotus": [
+328,
+"Calming, Grooving, Relaxed"
+],
+"Stay the Course": [
+272,
+"Suspenseful, Dark, Calming"
+],
+"Fuzzball Parade": [
+314,
+"Bouncy, Bright, Grooving"
+],
+"Sincerely": [
+375,
+"Calming, Grooving, Relaxed"
+],
+"Almost Bliss": [
+317,
+"Bright, Calming, Relaxed"
+],
+"Tyrant": [
+342,
+"Dark, Driving, Calming"
+],
+"Raving Energy": [
+268,
+"Bright, Grooving, Driving"
+],
+"Raving Energy (faster)": [
+244,
+"Bright, Grooving, Driving"
+],
+"Rising Tide (faster)": [
+241,
+"Mysterious, Grooving, Driving"
+],
+"Rising Tide": [
+277,
+"Mysterious, Grooving, Driving"
+],
+"Half Mystery": [
+429,
+"Mysterious, Grooving, Driving"
+],
+"Beauty Flow": [
+433,
+"Calming, Grooving, Driving"
+],
+"Past Sadness": [
+213,
+"Calming, Grooving, Relaxed"
+],
+"Symmetry": [
+366,
+"Eerie, Suspenseful, Unnerving"
+],
+"River Flute": [
+1228,
+"Calming, Relaxed, Mystical"
+],
+"Midnight Tale": [
+162,
+"Calming, Relaxed"
+],
+"Magistar": [
+192,
+"Driving, Epic, Mystical"
+],
+"Leaving Home": [
+490,
+"Dark, Grooving, Somber"
+],
+"Glitter Blast": [
+178,
+"Bouncy, Bright, Grooving"
+],
+"Envision": [
+85,
+"Calming, Grooving, Mysterious"
+],
+"Onion Capers": [
+135,
+"Bouncy, Bright, Relaxed"
+],
+"Crusade - Heavy Industry": [
+557,
+"Driving, Epic, Somber"
+],
+"Le Grand Chase": [
+101,
+"Action, Bouncy, Humorous"
+],
+"Flying Kerfuffle": [
+250,
+"Bouncy, Bright, Uplifting"
+],
+"Dream Catcher": [
+377,
+"Mysterious, Relaxed, Grooving"
+],
+"Laserpack": [
+186,
+"Bouncy, Driving, Grooving"
+],
+"Northern Glade": [
+315,
+"Bright, Calming, Relaxed"
+],
+"Farm": [
+292,
+"Bright, Calming, Relaxed"
+],
+"Manor": [
+234,
+"Bright, Calming, Relaxed"
+],
+"Cottages": [
+234,
+"Bright, Calming, Relaxed"
+],
+"Derp Nugget": [
+169,
+"Grooving, Bouncy, Mysterious"
+],
+"Club Seamus": [
+146,
+"Grooving, Bouncy, Bright"
+],
+"Arroz Con Pollo": [
+162,
+"Grooving, Bouncy, Bright"
+],
+"Morgana Rides": [
+246,
+"Grooving, Driving, Mysterious"
+],
+"Twisting": [
+318,
+"Grooving, Driving, Mysterious"
+],
+"Almost New": [
+203,
+"Bright, Calming, Mysterious"
+],
+"Loopster": [
+182,
+"Bright, Grooving, Driving"
+],
+"Fantasia Fantasia": [
+152,
+"Bright, Grooving, Driving"
+],
+"Werq": [
+162,
+"Bright, Grooving, Relaxed"
+],
+"Getting it Done": [
+210,
+"Bright, Grooving, Relaxed"
+],
+"Townie Loop": [
+155,
+"Calming, Humorous, Relaxed"
+],
+"Cruising for Goblins": [
+149,
+"Bouncy, Driving, Grooving"
+],
+"Desert of Lost Souls": [
+181,
+"Bouncy, Driving, Mysterious"
+],
+"Captain Scurvy": [
+227,
+"Bouncy, Driving, Humorous"
+],
+"Street Party": [
+173,
+"Bouncy, Grooving, Relaxed"
+],
+"Man Down": [
+199,
+"Suspenseful, Dark, Somber"
+],
+"I Can Feel it Coming": [
+215,
+"Driving, Suspenseful, Mysterious"
+],
+"Hot Pursuit": [
+169,
+"Grooving, Driving, Action"
+],
+"Outfoxing the Fox": [
+175,
+"Grooving, Driving, Action"
+],
+"Mystery Sax": [
+275,
+"Grooving, Mysterious, Action"
+],
+"Hiding Your Reality": [
+193,
+"Action, Driving, Epic"
+],
+"Andreas Theme": [
+217,
+"Grooving, Mysterious, Calming"
+],
+"Jet Fueled Vixen": [
+160,
+"Grooving, Action, Driving"
+],
+"Miami Nights - Extended Theme": [
+201,
+"Grooving, Action, Driving"
+],
+"Smooth Lovin": [
+259,
+"Grooving, Calming, Relaxed"
+],
+"Hard Boiled": [
+181,
+"Grooving, Mysterious, Relaxed"
+],
+"Deuces": [
+191,
+"Bright, Grooving, Relaxed"
+],
+"Jazz Brunch": [
+323,
+"Bright, Grooving, Relaxed"
+],
+"Crinoline Dreams": [
+246,
+"Bright, Calming, Relaxed"
+],
+"Nouvelle Noel": [
+191,
+"Bright, Bouncy, Relaxed"
+],
+"Samba Isobel": [
+250,
+"Bright, Grooving, Relaxed"
+],
+"Apero Hour": [
+283,
+"Bright, Grooving, Relaxed"
+],
+"Bossa Antigua": [
+283,
+"Bright, Grooving, Relaxed"
+],
+"Backbay Lounge": [
+267,
+"Bright, Grooving, Relaxed"
+],
+"Industrious Ferret": [
+217,
+"Bouncy, Grooving, Relaxed"
+],
+"Jerry Five": [
+160,
+"Driving, Grooving, Relaxed"
+],
+"Cheery Monday": [
+80,
+"Bouncy, Bright, Relaxed"
+],
+"Teddy Bear Waltz": [
+195,
+"Bouncy, Bright, Relaxed"
+],
+"Balloon Game": [
+222,
+"Bouncy, Bright"
+],
+"Zazie": [
+213,
+"Bouncy, Bright, Relaxed"
+],
+"Robobozo": [
+206,
+"Bouncy, Grooving, Dark"
+],
+"Android Sock Hop": [
+285,
+"Bouncy, Grooving, Humorous"
+],
+"Truth in the Stones": [
+373,
+"Calming, Grooving, Mystical"
+],
+"Silver Flame": [
+396,
+"Calming, Grooving, Mystical"
+],
+"Spirit of the Girl": [
+413,
+"Calming, Grooving, Mystical"
+],
+"The Sky of our Ancestors": [
+431,
+"Calming, Grooving, Mystical"
+],
+"River Fire": [
+400,
+"Calming, Grooving, Mystical"
+],
+"Nightdreams": [
+396,
+"Calming, Grooving, Mystical"
+],
+"Burnt Spirit": [
+115,
+"Action, Driving, Eerie"
+],
+"Unholy Knight": [
+154,
+"Action, Bouncy, Mystical"
+],
+"Aggressor": [
+239,
+"Action, Driving, Dark"
+],
+"Darkling": [
+170,
+"Action, Driving, Dark"
+],
+"Death and Axes": [
+168,
+"Action, Driving, Dark"
+],
+"Nightmare Machine": [
+226,
+"Action, Driving, Eerie"
+],
+"Eternal Terminal": [
+198,
+"Dark, Driving, Epic"
+],
+"Return of the Mummy": [
+170,
+"Dark, Grooving, Mystical"
+],
+"Malicious": [
+223,
+"Dark, Driving, Eerie"
+],
+"Graveyard Shift": [
+197,
+"Dark, Grooving, Humorous"
+],
+"Grim Idol": [
+225,
+"Action, Dark, Grooving"
+],
+"Obliteration": [
+149,
+"Action, Dark, Grooving"
+],
+"Wretched Destroyer": [
+198,
+"Eerie, Dark, Driving"
+],
+"Shadowlands 7 - Codex": [
+212,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 6 - The Pit": [
+206,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 5 - Antechamber": [
+178,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 4 - Breath": [
+230,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 3 - Machine": [
+230,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 2 - Bridge": [
+208,
+"Eerie, Intense, Unnerving"
+],
+"Shadowlands 1 - Horizon": [
+220,
+"Eerie, Intense, Somber"
+],
+"Ever Mindful": [
+1599,
+"Relaxed, Bright, Calming"
+],
+"Bummin on Tremelo": [
+192,
+"Grooving, Relaxed, Bright"
+],
+"Sunday Dub": [
+209,
+"Grooving, Relaxed, Mysterious"
+],
+"Tech Live": [
+228,
+"Bouncy, Grooving"
+],
+"Shaving Mirror": [
+206,
+"Bouncy, Grooving, Relaxed"
+],
+"Send for the Horses": [
+185,
+"Dark, Mystical, Somber"
+],
+"Division": [
+66,
+"Dark, Driving, Intense"
+],
+"Crossing the Chasm": [
+197,
+"Action, Dark, Driving"
+],
+"Cold Sober": [
+201,
+"Bright, Grooving, Relaxed"
+],
+"Ave Marimba": [
+170,
+"Bright, Grooving, Relaxed"
+],
+"Metalmania": [
+190,
+"Aggressive, Driving, Intense"
+],
+"Concentration": [
+1793,
+"Calming, Relaxed"
+],
+"Angel Share": [
+201,
+"Bright, Relaxed, Uplifting"
+],
+"Wepa": [
+195,
+"Grooving, Bright, Action"
+],
+"Miami Viceroy": [
+268,
+"Grooving, Relaxed"
+],
+"Surf Shimmy": [
+123,
+"Grooving, Bright, Bouncy"
+],
+"Laser Groove": [
+168,
+"Grooving, Bright, Relaxed"
+],
+"Galway": [
+220,
+"Bouncy, Bright, Relaxed"
+],
+"Port Horizon": [
+323,
+"Calming, Relaxed, Unnerving"
+],
+"Poppers and Prosecco": [
+194,
+"Grooving, Bright, Relaxed"
+],
+"Doobly Doo": [
+208,
+"Bouncy, Bright, Relaxed"
+],
+"Mountain Emperor": [
+200,
+"Action, Driving, Mystical"
+],
+"Funin and Sunin": [
+219,
+"Bouncy, Bright, Relaxed"
+],
+"Digital Lemonade": [
+180,
+"Bouncy, Bright, Relaxed"
+],
+"Mischief Maker": [
+202,
+"Bouncy, Driving, Humorous"
+],
+"March of the Spoons": [
+186,
+"Bouncy, Grooving, Humorous"
+],
+"Village Consort": [
+215,
+"Bouncy, Bright, Relaxed"
+],
+"Hidden Wonders": [
+180,
+"Grooving, Dark, Mysterious"
+],
+"Mystery Bazaar": [
+158,
+"Calming, Dark, Mysterious"
+],
+"Bittersweet": [
+202,
+"Calming, Relaxed, Somber"
+],
+"Mega Hyper Ultrastorm": [
+193,
+"Action, Bouncy, Grooving"
+],
+"Pookatori and Friends": [
+248,
+"Bright, Bouncy, Grooving"
+],
+"Dewdrop Fantasy": [
+2098,
+"Bright, Calming, Relaxed"
+],
+"Too Cool": [
+182,
+"Grooving, Relaxed"
+],
+"Special Spotlight": [
+192,
+"Bouncy, Driving, Grooving"
+],
+"Shenyang": [
+151,
+"Bright, Relaxed"
+],
+"River of Io": [
+249,
+"Driving, Mysterious, Suspenseful"
+],
+"Ascending the Vale": [
+248,
+"Relaxed, Calming, Mystical"
+],
+"Rainbows": [
+219,
+"Bright, Calming, Grooving"
+],
+"On My Way": [
+253,
+"Bright, Calming, Grooving"
+],
+"Fireflies and Stardust": [
+255,
+"Bright, Calming, Relaxed"
+],
+"Thinking Music": [
+196,
+"Dark, Humorous, Suspenseful"
+],
+"DarxieLand": [
+146,
+"Bouncy, Humorous, Bright"
+],
+"Fearless First": [
+196,
+"Driving, Grooving"
+],
+"Delightful D": [
+184,
+"Bright, Driving, Grooving"
+],
+"Voltaic": [
+196,
+"Action, Driving, Grooving"
+],
+"BossaBossa": [
+167,
+"Calming, Grooving, Bright"
+],
+"Lobby Time": [
+193,
+"Calming, Grooving, Relaxed"
+],
+"Salty Ditty": [
+128,
+"Bouncy, Humorous, Uplifting"
+],
+"Gregorian Chant": [
+194,
+"Mystical, Somber"
+],
+"Nowhere Land": [
+132,
+"Bright, Uplifting"
+],
+"Vanishing": [
+235,
+"Dark, Eerie, Mysterious"
+],
+"ZigZag": [
+225,
+"Grooving, Relaxed"
+],
+"Chill Wave": [
+240,
+"Grooving, Relaxed"
+],
+"Industrial Cinematic": [
+244,
+"Driving, Suspenseful"
+],
+"Airship Serenity": [
+240,
+"Calming, Uplifting"
+],
+"Bit Shift": [
+192,
+"Bouncy, Bright, Grooving"
+],
+"Magic Forest": [
+260,
+"Mystical, Dark, Mysterious"
+],
+"Dreamer": [
+204,
+"Calming, Relaxed"
+],
+"Nonstop": [
+191,
+"Driving, Grooving, Uplifting"
+],
+"Soaring": [
+380,
+"Mystical, Calming, Relaxed"
+],
+"District Four": [
+248,
+"Aggressive, Bouncy, Grooving"
+],
+"Rocket Power": [
+154,
+"Aggressive, Bouncy, Grooving"
+],
+"Secret of Tiki Island": [
+196,
+"Eerie, Grooving, Mysterious, Calming"
+],
+"Super Power Cool Dude": [
+236,
+"Action, Driving, Uplifting"
+],
+"Giant Wyrm": [
+259,
+"Eerie, Unnerving, Dark"
+],
+"Master Disorder": [
+237,
+"Dark, Grooving, Intense"
+],
+"Deadly Roulette": [
+159,
+"Dark, Grooving, Relaxed"
+],
+"Basic Implosion": [
+190,
+"Aggressive, Dark, Grooving"
+],
+"Eternity": [
+198,
+"Relaxed, Grooving"
+],
+"Hidden Past": [
+192,
+"Eerie, Mystical, Somber"
+],
+"Chillin Hard": [
+234,
+"Relaxed, Grooving"
+],
+"Lewis and Dekalb": [
+197,
+"Aggressive, Dark"
+],
+"Vicious": [
+225,
+"Bright, Bouncy, Grooving"
+],
+"Fife and Drum": [
+59,
+"Bright"
+],
+"Killers": [
+305,
+"Action, Epic, Intense"
+],
+"Carpe Diem": [
+295,
+"Bouncy, Bright, Uplifting"
+],
+"Inspired": [
+286,
+"Bright, Relaxed, Calming, Uplifting"
+],
+"Furious Freak": [
+187,
+"Driving, Intense, Bright"
+],
+"Professor Umlaut": [
+212,
+"Driving, Humorous, Suspenseful"
+],
+"Thief in the Night": [
+185,
+"Grooving, Relaxed"
+],
+"Floating Cities": [
+184,
+"Somber, Relaxed, Mystical, Calming"
+],
+"Thunderbird": [
+362,
+"Somber, Relaxed, Mystical, Calming"
+],
+"Rynos Theme": [
+186,
+"Action, Epic, Intense, Suspenseful"
+],
+"Slow Jam": [
+266,
+"Grooving, Relaxed"
+],
+"Curse of the Scarab": [
+327,
+"Dark, Epic, Action, Driving"
+],
+"Crypto": [
+204,
+"Dark, Eerie, Unnerving, Suspenseful"
+],
+"Casa Bossa Nova": [
+242,
+"Calming, Grooving, Humorous"
+],
+"Blue Ska": [
+146,
+"Bouncy, Bright, Grooving"
+],
+"Immersed": [
+249,
+"Calming, Mystical, Relaxed, Somber"
+],
+"Overworld": [
+173,
+"Eerie, Mysterious, Driving"
+],
+"Cyborg Ninja": [
+180,
+"Action, Bouncy, Driving"
+],
+"Myst on the Moor": [
+229,
+"Dark, Eerie, Mystical"
+],
+"Happy Happy Game Show": [
+159,
+"Grooving, Bouncy, Humorous"
+],
+"Cuban Sandwich": [
+195,
+"Grooving, Relaxed"
+],
+"Corruption": [
+423,
+"Aggressive, Driving, Dark"
+],
+"Clash Defiant": [
+376,
+"Aggressive, Driving, Dark, Suspenseful"
+],
+"Heavy Heart": [
+297,
+"Dark, Somber, Mystical"
+],
+"Voice Over Under": [
+197,
+"Bouncy, Bright"
+],
+"Final Battle of the Dark Wizards": [
+272,
+"Dark, Intense, Unnerving, Epic, Mystical"
+],
+"Fresh Air": [
+294,
+"Calming, Relaxed"
+],
+"OctoBlues": [
+256,
+"Grooving, Relaxed"
+],
+"Mighty Like Us": [
+241,
+"Bouncy, Bright, Humorous"
+],
+"Garden Music": [
+2477,
+"Relaxed, Calming, Mystical"
+],
+"Christmas Rap": [
+187,
+"Bright, Uplifting"
+],
+"Baba Yaga": [
+252,
+"Dark, Eerie, Mystical"
+],
+"Suave Standpipe": [
+219,
+"Grooving, Relaxed"
+],
+"Leopard Print Elevator": [
+328,
+"Grooving, Relaxed"
+],
+"Pixelland": [
+234,
+"Bouncy, Humorous"
+],
+"Relaxing Piano Music": [
+1494,
+"Relaxed, Calming"
+],
+"Fretless": [
+336,
+"Bright, Relaxed, Uplifting"
+],
+"Bit Quest": [
+192,
+"Bouncy, Bright"
+],
+"Groundwork": [
+169,
+"Bouncy, Bright"
+],
+"Kings of Tara": [
+222,
+"Bouncy, Bright, Grooving"
+],
+"Welcome to HorrorLand": [
+250,
+"Dark, Eerie, Intense, Unnerving"
+],
+"Ultra Polka": [
+226,
+"Bouncy, Humorous"
+],
+"The Show Must Be Go": [
+216,
+"Bouncy, Humorous"
+],
+"What Is Love": [
+208,
+"Calming, Relaxed"
+],
+"The Lift": [
+467,
+"Driving, Suspenseful"
+],
+"Danger Storm": [
+195,
+"Dark, Mysterious, Humorous, Grooving"
+],
+"Crowd Hammer": [
+207,
+"Dark, Eerie, Relaxed"
+],
+"Upbeat Forever": [
+195,
+"Bouncy, Bright"
+],
+"Intrepid": [
+191,
+"Eerie, Mysterious, Somber, Dark"
+],
+"Spellbound": [
+230,
+"Mystical, Eerie, Mysterious, Calming, Dark"
+],
+"Mystic Force": [
+224,
+"Mystical, Eerie, Mysterious, Calming, Dark"
+],
+"Kawai Kitsune": [
+242,
+"Bouncy, Bright, Calming"
+],
+"Spy Glass": [
+227,
+"Grooving, Mysterious"
+],
+"Meanwhile in Bavaria": [
+215,
+"Bouncy, Humorous"
+],
+"Blip Stream": [
+285,
+"Bouncy, Bright, Uplifting"
+],
+"This House": [
+269,
+"Dark, Eerie, Unnerving"
+],
+"Funky Chunk": [
+239,
+"Bright, Grooving, Uplifting"
+],
+"Quirky Dog": [
+149,
+"Bouncy, Bright, Humorous, Grooving"
+],
+"Wagon Wheel - Electronic": [
+304,
+"Bouncy, Bright, Humorous"
+],
+"Wagon Wheel": [
+304,
+"Bouncy, Bright, Humorous"
+],
+"Lively Lumpsucker": [
+222,
+"Bouncy, Bright, Humorous"
+],
+"Ossuary 7 - Resolve": [
+258,
+"Mysterious, Relaxed, Suspenseful"
+],
+"Ossuary 6 - Air": [
+250,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Ossuary 5 - Rest": [
+236,
+"Calming, Dark, Eerie, Relaxed"
+],
+"Ossuary 4 - Animate": [
+197,
+"Action, Dark, Intense, Mysterious"
+],
+"Ossuary 3 - Words": [
+237,
+"Dark, Eerie, Mysterious"
+],
+"Ossuary 2 - Turn": [
+288,
+"Dark, Relaxed, Calming, Eerie, Mysterious"
+],
+"Ossuary 1 - A Beginning": [
+188,
+"Dark, Relaxed, Calming, Eerie"
+],
+"In Your Arms": [
+169,
+"Bright, Relaxed"
+],
+"Disco Medusae": [
+221,
+"Bright, Grooving"
+],
+"Rhinoceros": [
+204,
+"Intense, Action"
+],
+"Pyro Flow": [
+234,
+"Grooving, Driving"
+],
+"Phantom from Space": [
+156,
+"Eerie, Mysterious"
+],
+"Unwritten Return": [
+309,
+"Grooving, Mysterious"
+],
+"Disquiet": [
+185,
+"Somber, Calming"
+],
+"Universal": [
+270,
+"Relaxed, Mystical"
+],
+"Nano Hoedown": [
+154,
+"Bouncy, Bright, Intense"
+],
+"Motherlode": [
+237,
+"Driving"
+],
+"Lost Time": [
+227,
+"Somber, Dark"
+],
+"Bumba Crossing": [
+277,
+"Bright, Calming"
+],
+"Jellyfish in Space": [
+391,
+"Relaxed, Calming"
+],
+"Exit the Premises": [
+210,
+"Driving, Intense"
+],
+"Carnivale Intrigue": [
+200,
+"Grooving"
+],
+"Dreams Become Real": [
+410,
+"Calming, Somber"
+],
+"EDM Detection Mode": [
+366,
+"Driving"
+],
+"Daily Beetle": [
+317,
+"Calming, Bouncy"
+],
+"Infinite Perspective": [
+345,
+"Calming, Bright"
+],
+"Level Up": [
+219,
+"Dark, Intense"
+],
+"Hep Cats": [
+251,
+"Grooving"
+],
+"Drankin Song": [
+246,
+"Relaxed"
+],
+"Reformat": [
+219,
+"Intense, Bouncy"
+],
+"Maccary Bay": [
+240,
+"Grooving, Relaxed"
+],
+"Severe Tire Damage": [
+412,
+"Aggressive, Driving"
+],
+"Ultralounge": [
+317,
+"Grooving, Relaxed"
+],
+"Mary Celeste": [
+162,
+"Dark, Mysterious, Intense"
+],
+"Marty Gots a Plan": [
+168,
+"Humorous, Bouncy, Mysterious"
+],
+"Meatball Parade": [
+205,
+"Humorous, Bright, Bouncy"
+],
+"Secrets of the Schoolyard": [
+178,
+"Dark, Mysterious"
+],
+"Odyssey": [
+306,
+"Bright, Uplifting, Mystical"
+],
+"The Curtain Rises": [
+28,
+"Bright, Epic"
+],
+"Your Call": [
+224,
+"Grooving"
+],
+"Urban Gauntlet": [
+209,
+"Epic, Intense"
+],
+"Destiny Day": [
+192,
+"Bright, Mystical"
+],
+"Anamalie": [
+208,
+"Dark, Calming, Mysterious"
+],
+"Zanzibar": [
+219,
+"Mystical, Bouncy, Grooving"
+],
+"Mesmerize": [
+424,
+"Somber, Calming"
+],
+"Two Finger Johnny": [
+192,
+"Bright, Bouncy, Humorous"
+],
+"Sunflower Dance Party": [
+345,
+"Bright, Bouncy"
+],
+"Ready Aim Fire": [
+217,
+"Aggressive, Driving, Intense"
+],
+"Allada": [
+223,
+"Bouncy, Bright, Grooving"
+],
+"Adventure Meme": [
+101,
+"Driving, Action, Mystical"
+],
+"Metaphysik": [
+278,
+"Dark, Mysterious, Unnerving"
+],
+"Sardana": [
+192,
+"Mysterious, Intense"
+],
+"Life of Riley": [
+235,
+"Bright, Relaxed, Uplifting"
+],
+"Naraina": [
+211,
+"Driving, Mystical, Grooving"
+],
+"Vivacity": [
+232,
+"Bouncy, Bright, Humorous"
+],
+"Fiddles McGinty": [
+207,
+"Bouncy, Bright, Uplifting"
+],
+"Vadodora Chill Mix": [
+223,
+"Intense, Grooving"
+],
+"Vadodora": [
+223,
+"Intense, Grooving"
+],
+"Electro Cabello": [
+191,
+"Bouncy, Grooving"
+],
+"Anguish": [
+239,
+"Calming, Dark, Somber"
+],
+"Twisted": [
+187,
+"Driving, Grooving"
+],
+"Heart of Nowhere": [
+172,
+"Calming, Mystical, Somber"
+],
+"Crunk Knight": [
+232,
+"Bouncy, Driving, Grooving"
+],
+"Unseen Horrors": [
+251,
+"Dark, Eerie, Unnerving"
+],
+"Come Play with Me": [
+132,
+"Dark, Eerie, Unnerving"
+],
+"The Escalation": [
+327,
+"Dark, Driving, Action, Intense"
+],
+"Waltz of the Carnies": [
+238,
+"Bouncy, Dark, Humorous, Unnerving"
+],
+"Volatile Reaction": [
+165,
+"Action, Aggressive, Dark, Intense"
+],
+"Hyperfun": [
+233,
+"Bouncy, Bright, Humorous"
+],
+"Carefree": [
+205,
+"Bouncy, Bright, Calming, Uplifting"
+],
+"Winner Winner!": [
+198,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Water Lily": [
+144,
+"Relaxed, Calming"
+],
+"Crossing the Divide": [
+193,
+"Relaxed"
+],
+"Pepper's Theme": [
+240,
+"Relaxed"
+],
+"Guts and Bourbon": [
+209,
+"Bouncy, Bright"
+],
+"On the Ground": [
+159,
+"Grooving, Mysterious"
+],
+"Rollin at 5": [
+131,
+"Bouncy, Driving, Grooving"
+],
+"Rollin at 5 - electronic": [
+128,
+"Bouncy, Driving, Grooving"
+],
+"Reign Supreme": [
+66,
+"Dark, Eerie, Mysterious, Somber"
+],
+"Past the Edge": [
+78,
+"Dark, Eerie, Mysterious, Somber"
+],
+"Undaunted": [
+213,
+"Driving, Epic, Action, Intense"
+],
+"Run Amok": [
+107,
+"Action, Bouncy, Bright, Humorous"
+],
+"Suonatore di Liuto": [
+144,
+"Mysterious, Relaxed"
+],
+"Lord of the Land": [
+186,
+"Mysterious, Mystical, Suspenseful"
+],
+"Drums of the Deep": [
+174,
+"Dark, Suspenseful, Unnerving"
+],
+"Teller of the Tales": [
+212,
+"Calming, Mysterious, Relaxed, Somber"
+],
+"Master of the Feast": [
+228,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Jalandhar": [
+249,
+"Mysterious, Mystical, Grooving"
+],
+"Reawakening": [
+214,
+"Calming, Relaxed, Uplifting"
+],
+"The Builder": [
+118,
+"Bouncy, Dark, Humorous"
+],
+"Cowboy Sting": [
+59,
+"Action, Driving, Intense"
+],
+"Unity": [
+264,
+"Action, Driving, Intense"
+],
+"Montauk Point": [
+220,
+"Bright, Bouncy, Uplifting"
+],
+"Despair and Triumph": [
+286,
+"Dark, Mysterious, Somber"
+],
+"Monkeys Spinning Monkeys": [
+125,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Broken Reality": [
+218,
+"Calming, Relaxed"
+],
+"Music for Manatees": [
+1056,
+"Calming, Relaxed"
+],
+"Colorless Aura": [
+158,
+"Mysterious, Somber"
+],
+"Ouroboros": [
+162,
+"Aggressive, Bouncy, Driving"
+],
+"Aurea Carmina": [
+211,
+"Bouncy, Bright, Grooving"
+],
+"Pippin the Hunchback": [
+193,
+"Bouncy, Mysterious"
+],
+"Hush": [
+149,
+"Eerie, Intense, Unnerving"
+],
+"Dhaka": [
+248,
+"Mysterious, Mystical"
+],
+"Gonna Start v2": [
+155,
+"Bouncy, Driving, Uplifting"
+],
+"Gonna Start": [
+191,
+"Bouncy, Humorous, Calming, Uplifting"
+],
+"Fun in a Bottle": [
+111,
+"Bouncy, Humorous, Driving, Dark"
+],
+"Dream Culture": [
+214,
+"Calming, Relaxed, Uplifting"
+],
+"Son of a Rocket": [
+240,
+"Bouncy, Uplifting, Grooving"
+],
+"White Lotus": [
+2072,
+"Calming, Relaxed"
+],
+"Ashton Manor": [
+44,
+"Bright, Uplifting, Calming"
+],
+"Night of Chaos": [
+210,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Evening of Chaos": [
+282,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Day of Chaos": [
+250,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Lost Frontier": [
+265,
+"Eerie, Mysterious, Somber, Suspenseful"
+],
+"Tempting Secrets": [
+182,
+"Dark, Epic, Uplifting, Somber"
+],
+"Black Vortex": [
+170,
+"Action, Aggressive, Dark, Driving, Epic, Intense, Suspenseful"
+],
+"Pamgaea": [
+169,
+"Bouncy, Grooving, Relaxed"
+],
+"George Street Shuffle": [
+268,
+"Bouncy, Grooving, Relaxed"
+],
+"Ghost Story": [
+320,
+"Calming, Mysterious, Relaxed"
+],
+"Clean Soul": [
+307,
+"Calming, Mysterious, Relaxed"
+],
+"River Valley Breakdown": [
+366,
+"Bouncy, Bright"
+],
+"Dark Fog": [
+239,
+"Dark, Grooving, Intense, Somber"
+],
+"Echoes of Time v2": [
+285,
+"Dark, Mysterious, Unnerving"
+],
+"Echoes of Time": [
+285,
+"Dark, Mysterious, Unnerving"
+],
+"Exhilarate": [
+145,
+"Aggressive, Driving, Intense"
+],
+"Perspectives": [
+718,
+"Calming, Relaxed, Uplifting"
+],
+"Fanfare for Space": [
+61,
+"Epic, Uplifting"
+],
+"The Complex": [
+268,
+"Action, Aggressive, Dark, Driving, Epic, Intense, Mysterious"
+],
+"Take a Chance": [
+37,
+"Action, Driving, Epic, Intense, Uplifting"
+],
+"Discovery Hit": [
+15,
+"Epic, Intense, Uplifting"
+],
+"Call to Adventure": [
+247,
+"Action, Bright, Bouncy, Humorous, Epic"
+],
+"Inner Light": [
+576,
+"Calming, Uplifting, Relaxed"
+],
+"Mellowtron": [
+53,
+"Bright, Uplifting"
+],
+"Ambler": [
+46,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Move Forward": [
+69,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Jaunty Gumption": [
+118,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Decline": [
+207,
+"Relaxed, Somber"
+],
+"Happy Bee - Surf": [
+309,
+"Bouncy, Bright, Uplifting"
+],
+"Happy Bee": [
+302,
+"Bouncy, Bright, Uplifting"
+],
+"Hitman": [
+201,
+"Action, Dark, Driving, Epic, Intense"
+],
+"Local Forecast - Elevator": [
+189,
+"Bouncy, Bright, Grooving"
+],
+"Local Forecast - Slower": [
+200,
+"Bouncy, Bright, Grooving"
+],
+"Local Forecast": [
+165,
+"Bouncy, Bright, Grooving"
+],
+"Plaint": [
+197,
+"Calming, Dark, Somber"
+],
+"Go Cart - Loop Mix": [
+84,
+"Aggressive, Bright, Driving, Intense"
+],
+"Go Cart - Drop Mix": [
+132,
+"Aggressive, Bright, Driving, Intense"
+],
+"Go Cart": [
+213,
+"Aggressive, Bright, Driving, Intense"
+],
+"Full On": [
+156,
+"Action, Aggressive, Dark, Driving, Epic, Intense"
+],
+"String Impromptu Number 1": [
+374,
+"Calming, Intense, Relaxed"
+],
+"Bushwick Tarantella Loop": [
+80,
+"Bouncy, Bright, Humorous"
+],
+"Bushwick Tarantella": [
+204,
+"Bouncy, Bright, Humorous"
+],
+"All This": [
+229,
+"Action, Aggressive, Dark, Driving, Epic"
+],
+"New Friendly": [
+169,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Angevin B": [
+129,
+"Dark, Mystical"
+],
+"Angevin": [
+281,
+"Calming, Dark, Mystical, Somber"
+],
+"Space 1990-B": [
+179,
+"Bright, Calming, Grooving"
+],
+"Space 1990": [
+266,
+"Calming, Grooving, Relaxed"
+],
+"Batty McFaddin - Slower": [
+244,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Moorland": [
+339,
+"Dark, Somber"
+],
+"Penumbra": [
+296,
+"Dark, Eerie, Mysterious"
+],
+"Sidewalk Shade - slower": [
+183,
+"Bouncy, Grooving"
+],
+"Sidewalk Shade": [
+158,
+"Bouncy, Grooving"
+],
+"Hidden Agenda": [
+135,
+"Humorous, Suspenseful"
+],
+"Blown Away - No Percussion": [
+226,
+"Aggressive, Driving, Grooving, Intense"
+],
+"Blown Away": [
+226,
+"Aggressive, Driving, Grooving, Intense"
+],
+"Peace of Mind": [
+2158,
+"Calming, Relaxed"
+],
+"Minstrel Guild": [
+186,
+"Bouncy, Bright"
+],
+"Inexorable": [
+389,
+"Dark, Eerie, Mysterious, Mystical, Unnerving"
+],
+"Fig Leaf Times Two": [
+380,
+"Bouncy, Bright, Humorous"
+],
+"Moonlight Hall": [
+198,
+"Humorous, Mysterious, Mystical, Dark"
+],
+"The Descent": [
+192,
+"Action, Dark, Driving, Epic, Intense"
+],
+"Enchanted Valley": [
+190,
+"Relaxed, Mystical, Humorous"
+],
+"Americana": [
+202,
+"Epic, Uplifting"
+],
+"Disco con Tutti": [
+236,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Return of Lazarus": [
+271,
+"Dark, Epic, Humorous, Unnerving"
+],
+"Mining by Moonlight": [
+204,
+"Bouncy, Bright, Grooving, Relaxed"
+],
+"Ice Flow": [
+142,
+"Grooving, Intense"
+],
+"Bent and Broken": [
+268,
+"Dark, Eerie, Intense, Mysterious, Unnerving"
+],
+"Dama-May": [
+314,
+"Mysterious, Mystical, Suspenseful, Unnerving"
+],
+"Lithium": [
+156,
+"Somber"
+],
+"Moon Lounge Omicron Prime": [
+224,
+"Bouncy, Humorous"
+],
+"Summer Day": [
+198,
+"Calming, Relaxed"
+],
+"Wisps of Whorls": [
+856,
+"Calming, Relaxed"
+],
+"Cephalopod": [
+248,
+"Aggressive, Dark"
+],
+"Digya": [
+167,
+"Grooving, Mystical"
+],
+"Electrodoodle": [
+166,
+"Bouncy, Uplifting"
+],
+"Easy Lemon (30 second)": [
+31,
+"Bright, Calming, Relaxed"
+],
+"Easy Lemon (60 second)": [
+62,
+"Bright, Calming, Relaxed"
+],
+"Easy Lemon": [
+126,
+"Bright, Calming, Relaxed"
+],
+"Who Likes to Party": [
+257,
+"Action, Bright, Grooving, Intense, Uplifting"
+],
+"Gypsy Shoegazer No Voices": [
+262,
+"Calming, Dark, Eerie, Somber"
+],
+"Gypsy Shoegazer": [
+260,
+"Calming, Dark, Eerie, Somber"
+],
+"Hall of the Mountain King": [
+153,
+"Dark, Driving, Epic, Intense"
+],
+"Bass Walker": [
+162,
+"Dark, Grooving, Mysterious"
+],
+"Egmont Overture Finale": [
+104,
+"Driving, Epic, Intense, Uplifting"
+],
+"Egmont Overture": [
+546,
+"Dark, Epic, Intense, Mysterious, Somber, Uplifting"
+],
+"Reunited": [
+71,
+"Bright, Relaxed, Uplifting"
+],
+"8bit Dungeon Boss": [
+172,
+"Action, Dark, Humorous"
+],
+"8bit Dungeon Level": [
+217,
+"Dark, Suspenseful"
+],
+"Video Dungeon Boss": [
+134,
+"Action, Dark, Intense"
+],
+"Video Dungeon Crawl": [
+213,
+"Dark, Humorous"
+],
+"Thunder Dreams": [
+230,
+"Dark, Mysterious, Suspenseful, Unnerving"
+],
+"Static Motion": [
+189,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Ice Demon": [
+265,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Controlled Chaos - no percussion": [
+351,
+"Dark, Mysterious, Mystical, Suspenseful, Unnerving"
+],
+"Controlled Chaos": [
+352,
+"Dark, Eerie, Intense, Mysterious, Suspenseful, Unnerving"
+],
+"Blobby Samba": [
+233,
+"Bouncy, Dark, Humorous"
+],
+"Satiate - only percussion": [
+193,
+"Dark, Mysterious, Unnerving"
+],
+"Satiate - only strings": [
+192,
+"Dark, Intense, Suspenseful, Unnerving"
+],
+"Satiate": [
+192,
+"Dark, Intense, Relaxed, Suspenseful, Unnerving"
+],
+"Groove Grove": [
+206,
+"Calming, Grooving, Mysterious, Relaxed"
+],
+"Minima": [
+214,
+"Driving, Epic, Intense, Mysterious, Suspenseful"
+],
+"Steel Rods": [
+144,
+"Dark, Intense, Mystical, Unnerving"
+],
+"Future Gladiator": [
+217,
+"Aggressive, Dark, Driving, Epic, Mysterious, Unnerving"
+],
+"Summon the Rawk": [
+208,
+"Aggressive, Dark, Driving, Grooving, Intense"
+],
+"Evening Melodrama": [
+40,
+"Bouncy, Bright, Epic, Uplifting"
+],
+"Healing": [
+520,
+"Calming, Mystical, Relaxed"
+],
+"Brittle Rille": [
+229,
+"Bright, Calming, Mysterious"
+],
+"Dub Eastern": [
+233,
+"Calming, Dark, Grooving, Mystical, Relaxed"
+],
+"Dub Feral": [
+233,
+"Calming, Dark, Grooving, Relaxed"
+],
+"Drone in D": [
+1283,
+"Calming, Relaxed"
+],
+"Stormfront": [
+334,
+"Dark, Epic, Intense, Suspenseful, Unnerving"
+],
+"RetroFuture Nasty": [
+206,
+"Aggressive, Bouncy, Driving, Grooving, Intense"
+],
+"RetroFuture Dirty": [
+206,
+"Aggressive, Bouncy, Driving, Grooving, Intense"
+],
+"RetroFuture Clean": [
+206,
+"Aggressive, Bouncy, Driving, Grooving"
+],
+"Music for Funeral Home - Part 11": [
+453,
+"Calming, Relaxed, Somber"
+],
+"Danse Morialta": [
+236,
+"Calming, Relaxed, Somber, Uplifting"
+],
+"Unanswered Questions": [
+166,
+"Grooving, Suspenseful"
+],
+"Simplex": [
+183,
+"Dark, Suspenseful, Unnerving"
+],
+"Music to Delight": [
+55,
+"Bouncy, Bright, Humorous"
+],
+"Beachfront Celebration": [
+187,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Junkyard Tribe": [
+187,
+"Action, Aggressive, Intense, Unnerving"
+],
+"Club Diver": [
+146,
+"Aggressive, Dark, Driving, Grooving, Intense, Unnerving"
+],
+"Bet You Can ver 2": [
+156,
+"Aggressive, Dark, Driving, Intense"
+],
+"Bet You Can": [
+198,
+"Aggressive, Dark, Humorous, Intense"
+],
+"Peaceful Desolation": [
+91,
+"Calming, Relaxed, Somber, Uplifting"
+],
+"On the Shore": [
+101,
+"Calming, Mystical, Somber"
+],
+"Latin Industries": [
+201,
+"Aggressive, Driving, Grooving, Intense"
+],
+"Loping Sting": [
+5,
+"Bouncy, Bright, Humorous"
+],
+"Pump": [
+43,
+"Aggressive, Driving, Intense"
+],
+"Iron Bacon": [
+55,
+"Aggressive, Driving, Intense"
+],
+"Theme for Harold (var. 3)": [
+76,
+"Bouncy, Bright, Humorous"
+],
+"Theme for Harold (var. 2)": [
+93,
+"Bouncy, Bright, Humorous"
+],
+"Theme for Harold (var. 1)": [
+112,
+"Bouncy, Bright, Humorous"
+],
+"Light Thought var 2": [
+133,
+"Bright, Relaxed"
+],
+"Light Thought var 1": [
+162,
+"Bright, Calming, Relaxed"
+],
+"Got Funk": [
+281,
+"Bouncy, Bright, Driving, Grooving"
+],
+"Promises to Keep": [
+304,
+"Calming, Somber, Uplifting"
+],
+"Batty McFaddin": [
+201,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Overcast": [
+228,
+"Bouncy, Bright, Grooving"
+],
+"Organic Grunge": [
+209,
+"Aggressive, Bouncy, Grooving, Intense"
+],
+"Wood and Metal and Water": [
+2916,
+"Calming, Relaxed"
+],
+"The Whip (Extended Version)": [
+236,
+"Action, Aggressive, Intense"
+],
+"No Frills Cumbia": [
+236,
+"Grooving"
+],
+"Angels We Have Heard on High": [
+146,
+"Calming, Dark"
+],
+"B-Roll": [
+84,
+"Relaxed"
+],
+"Jingle Bells": [
+102,
+"Bouncy, Bright, Uplifting"
+],
+"Noble Race": [
+316,
+"Intense, Action, Epic, Driving, Mysterious"
+],
+"Prelude and Action": [
+99,
+"Action, Driving, Intense, Suspenseful"
+],
+"Deep Haze": [
+122,
+"Action, Driving, Grooving"
+],
+"Oppressive Gloom": [
+199,
+"Dark, Eerie, Epic, Mysterious, Somber, Suspenseful"
+],
+"Crusade": [
+199,
+"Dark, Epic, Somber, Suspenseful"
+],
+"Brightly Fancy": [
+135,
+"Bouncy, Bright, Uplifting"
+],
+"Hit the Streets v2": [
+200,
+"Grooving, Intense"
+],
+"Hit the Streets": [
+223,
+"Grooving"
+],
+"Hero Down": [
+214,
+"Epic, Intense, Somber"
+],
+"Mechanolith": [
+55,
+"Action, Aggressive, Dark, Driving, Epic"
+],
+"Unlight": [
+189,
+"Aggressive, Dark, Eerie, Epic, Intense, Unnerving"
+],
+"Mirage": [
+240,
+"Calming, Eerie, Mysterious, Relaxed"
+],
+"Death of Kings": [
+144,
+"Dark, Epic, Somber"
+],
+"Five Armies": [
+156,
+"Action, Aggressive, Dark, Driving, Epic, Intense"
+],
+"The Path of the Goblin King v2": [
+178,
+"Dark, Intense, Mysterious"
+],
+"The Path of the Goblin King": [
+206,
+"Mysterious, Relaxed"
+],
+"The Snow Queen": [
+220,
+"Mysterious, Mystical"
+],
+"Over Under": [
+250,
+"Calming"
+],
+"Bicycle": [
+282,
+"Bouncy, Grooving, Relaxed"
+],
+"Wet Riffs": [
+253,
+"Calming, Relaxed"
+],
+"Suvaco do Cristo": [
+156,
+"Driving, Grooving"
+],
+"Leblon": [
+197,
+"Bouncy, Bright, Grooving"
+],
+"Lagoa v2": [
+194,
+"Bouncy, Bright, Driving, Grooving, Intense"
+],
+"Lagoa v1": [
+231,
+"Bouncy, Bright, Grooving"
+],
+"Cool Vibes": [
+218,
+"Calming, Relaxed"
+],
+"First Call": [
+11,
+"Bright"
+],
+"Taps v2": [
+55,
+"Somber"
+],
+"Avec Soin": [
+145,
+"Calming, Relaxed"
+],
+"Calmant": [
+204,
+"Relaxed, Somber"
+],
+"Facile": [
+212,
+"Calming, Relaxed"
+],
+"Pensif": [
+129,
+"Relaxed, Somber"
+],
+"Our Story Begins": [
+85,
+"Epic, Suspenseful, Uplifting"
+],
+"Chipper Doodle v2": [
+172,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Chipper Doodle": [
+189,
+"Bouncy, Grooving, Uplifting"
+],
+"Chee Zee Caves V2": [
+232,
+"Intense, Suspenseful"
+],
+"Cut and Dry": [
+222,
+"Aggressive, Driving, Grooving"
+],
+"Cut and Run": [
+215,
+"Action, Aggressive, Driving, Intense"
+],
+"Constance": [
+140,
+"Action, Dark, Epic, Intense, Mysterious, Suspenseful"
+],
+"Gathering Darkness": [
+265,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Heroic Age": [
+97,
+"Action, Bright, Driving, Epic"
+],
+"Invariance": [
+217,
+"Dark, Driving, Mysterious, Suspenseful"
+],
+"The Pyre": [
+233,
+"Eerie, Epic, Mystical, Somber"
+],
+"The Cannery": [
+182,
+"Aggressive, Bright, Driving, Humorous, Intense"
+],
+"Cipher": [
+231,
+"Bright, Grooving, Uplifting"
+],
+"Wallpaper": [
+220,
+"Bouncy, Bright, Calming, Uplifting"
+],
+"Presenterator": [
+256,
+"Bouncy, Bright, Driving"
+],
+"I Feel You": [
+188,
+"Driving, Grooving"
+],
+"Bassa Island Game Loop": [
+33,
+"Bright, Relaxed"
+],
+"Funk Game Loop": [
+57,
+"Bouncy, Bright, Grooving"
+],
+"Slow Ska Game Loop": [
+36,
+"Bright, Dark, Grooving"
+],
+"Wah Game Loop": [
+80,
+"Grooving"
+],
+"Quasi Motion": [
+152,
+"Bright, Grooving"
+],
+"Slow Heat": [
+222,
+"Bright, Calming, Relaxed"
+],
+"Dubakupado": [
+213,
+"Grooving"
+],
+"Pixel Peeker Polka - faster": [
+202,
+"Bouncy, Bright, Humorous"
+],
+"Pixel Peeker Polka - slower": [
+229,
+"Bouncy, Bright, Humorous"
+],
+"Arcane": [
+323,
+"Bright, Epic, Intense"
+],
+"Firebrand": [
+359,
+"Action, Driving, Grooving, Intense"
+],
+"Rite of Passage": [
+281,
+"Grooving, Mystical, Relaxed"
+],
+"StompDance": [
+223,
+"Dark, Driving, Intense"
+],
+"Tikopia": [
+228,
+"Dark, Driving, Grooving"
+],
+"Gaslamp Funworks": [
+149,
+"Bouncy, Bright, Epic, Humorous, Uplifting"
+],
+"Super Friendly": [
+134,
+"Bouncy, Bright, Uplifting"
+],
+"Supernatural Radio A": [
+106,
+"Eerie, Humorous, Suspenseful"
+],
+"With Regards": [
+178,
+"Calming, Relaxed, Somber"
+],
+"Senbazuru": [
+94,
+"Calming, Relaxed, Uplifting"
+],
+"Amazing Grace 2011": [
+189,
+"Calming, Relaxed, Somber"
+],
+"Melodie Victoria": [
+241,
+"Bright, Calming, Mystical"
+],
+"Tabuk": [
+159,
+"Calming, Epic, Mysterious"
+],
+"Comin Round the Mountain": [
+174,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Cortosis": [
+153,
+"Action, Driving, Intense"
+],
+"Cupid's Revenge": [
+106,
+"Action, Bouncy, Mystical"
+],
+"Gloom Horizon": [
+128,
+"Dark, Intense, Mysterious, Suspenseful"
+],
+"Industrial Music Box": [
+103,
+"Bright, Mysterious, Somber"
+],
+"Industrial Revolution": [
+146,
+"Dark, Driving, Epic, Intense, Mysterious"
+],
+"Ropocolypse 2": [
+107,
+"Aggressive, Driving, Intense"
+],
+"Mandeville": [
+217,
+"Dark, Grooving"
+],
+"Montego": [
+206,
+"Bouncy, Grooving, Uplifting"
+],
+"Yallahs": [
+228,
+"Dark, Grooving"
+],
+"Airport Lounge": [
+308,
+"Bouncy, Calming, Relaxed"
+],
+"Hackbeat": [
+242,
+"Bouncy, Grooving, Humorous, Relaxed"
+],
+"Medusa": [
+79,
+"Dark, Intense, Suspenseful, Unnerving"
+],
+"Motivator": [
+238,
+"Bouncy, Bright, Driving, Uplifting"
+],
+"Steel and Seething": [
+49,
+"Dark, Epic, Intense, Suspenseful, Unnerving"
+],
+"Virtutes Instrumenti": [
+262,
+"Calming, Mystical, Somber, Uplifting"
+],
+"Virtutes Vocis": [
+259,
+"Calming, Mystical, Somber, Uplifting"
+],
+"Enchanted Journey": [
+270,
+"Bright, Calming, Mystical, Uplifting"
+],
+"Pale Rider": [
+130,
+"Intense"
+],
+"Funeral March for Brass": [
+131,
+"Calming, Dark, Somber"
+],
+"Breakdown": [
+204,
+"Aggressive, Driving, Grooving"
+],
+"Covert Affair": [
+194,
+"Bouncy, Suspenseful"
+],
+"Faster Does It": [
+182,
+"Grooving, Intense"
+],
+"Hustle": [
+121,
+"Bouncy, Bright, Driving"
+],
+"Isolated": [
+64,
+"Calming, Relaxed"
+],
+"Raw": [
+118,
+"Bouncy, Dark, Grooving"
+],
+"Silly Fun": [
+75,
+"Bouncy, Humorous"
+],
+"Bump in the Night": [
+112,
+"Dark, Intense, Unnerving"
+],
+"Vanes": [
+106,
+"Somber, Unnerving"
+],
+"Gymnopedie No. 1": [
+187,
+"Calming, Relaxed, Uplifting"
+],
+"Gymnopedie No. 2": [
+159,
+"Calming, Relaxed, Uplifting"
+],
+"Gymnopedie No. 3": [
+145,
+"Calming, Mysterious"
+],
+"Darkest Child var A": [
+197,
+"Dark, Eerie, Unnerving"
+],
+"Darkest Child": [
+239,
+"Dark, Eerie, Unnerving"
+],
+"Enter the Maze": [
+178,
+"Intense, Mysterious, Suspenseful"
+],
+"Scissors": [
+208,
+"Intense, Mysterious, Suspenseful"
+],
+"Grim League": [
+160,
+"Somber"
+],
+"Movement Proposition": [
+141,
+"Action, Aggressive, Driving, Epic, Grooving, Intense"
+],
+"Relent": [
+175,
+"Eerie, Somber"
+],
+"Scattershot": [
+122,
+"Action, Driving"
+],
+"Constancy Part One": [
+65,
+"Dark, Driving, Intense, Suspenseful"
+],
+"Constancy Part Three": [
+64,
+"Dark, Intense, Mysterious, Mystical"
+],
+"Constancy Part Two": [
+64,
+"Dark, Epic, Intense, Suspenseful"
+],
+"Sneaky Snitch": [
+137,
+"Bouncy, Dark, Humorous, Mysterious"
+],
+"At The Shore": [
+38,
+"Bright, Calming"
+],
+"Circus Tent": [
+32,
+"Bouncy, Intense"
+],
+"Fluffing a Duck": [
+67,
+"Bouncy, Bright, Humorous"
+],
+"Private Eye": [
+76,
+"Driving, Grooving, Suspenseful"
+],
+"The Forest and the Trees": [
+94,
+"Bright, Relaxed"
+],
+"Autumn Day": [
+185,
+"Bright, Calming"
+],
+"Itty Bitty 8 Bit": [
+194,
+"Bouncy, Bright"
+],
+"Aces High": [
+193,
+"Bouncy, Driving, Grooving"
+],
+"Not As It Seems": [
+101,
+"Eerie, Mystical, Suspenseful"
+],
+"Organic Meditations One": [
+988,
+"Calming, Relaxed"
+],
+"Organic Meditations Three": [
+967,
+"Calming, Relaxed"
+],
+"Organic Meditations Two": [
+955,
+"Calming, Relaxed"
+],
+"Windswept": [
+208,
+"Calming, Relaxed"
+],
+"Decisions": [
+89,
+"Driving, Intense, Suspenseful"
+],
+"Honey Bee": [
+57,
+"Bouncy, Bright"
+],
+"Rising": [
+151,
+"Grooving, Intense, Suspenseful"
+],
+"There It Is": [
+38,
+"Bouncy, Bright, Grooving"
+],
+"Gone Beyond": [
+161,
+"Calming, Unnerving"
+],
+"Show Your Moves": [
+215,
+"Bouncy, Bright, Grooving"
+],
+"Sneaky": [
+151,
+"Bouncy, Humorous, Suspenseful"
+],
+"At Rest": [
+207,
+"Relaxed, Somber"
+],
+"Dark Times": [
+184,
+"Dark, Somber"
+],
+"In The West": [
+40,
+"Suspenseful"
+],
+"Procession of the King": [
+184,
+"Intense, Uplifting"
+],
+"The Other Side of the Door": [
+168,
+"Driving, Mysterious, Mystical"
+],
+"Cattails": [
+159,
+"Bouncy, Calming, Relaxed"
+],
+"Pinball Spring 160": [
+171,
+"Bouncy, Bright, Driving"
+],
+"Pinball Spring": [
+236,
+"Bouncy, Bright, Humorous, Uplifting"
+],
+"Tafi Maradi no voice": [
+159,
+"Bouncy, Grooving, Uplifting"
+],
+"Tafi Maradi": [
+159,
+"Bouncy, Grooving, Uplifting"
+],
+"Amazing Plan - Distressed": [
+87,
+"Bouncy, Dark"
+],
+"Amazing Plan": [
+87,
+"Bouncy, Dark"
+],
+"Iron Horse - Distressed": [
+120,
+"Dark, Driving, Intense"
+],
+"Iron Horse": [
+100,
+"Dark, Driving, Intense"
+],
+"Merry Go - Distressed": [
+120,
+"Bouncy, Bright, Humorous"
+],
+"Merry Go Slower - Distressed": [
+131,
+"Bright, Humorous"
+],
+"Merry Go Slower": [
+131,
+"Bright, Humorous"
+],
+"Merry Go": [
+120,
+"Bouncy, Bright, Humorous"
+],
+"Villainous Treachery - Distressed": [
+112,
+"Dark, Intense"
+],
+"Villainous Treachery": [
+112,
+"Dark, Intense"
+],
+"Court of the Queen": [
+200,
+"Bright, Relaxed"
+],
+"Evil March": [
+71,
+"Action, Driving, Intense"
+],
+"Failing Defense": [
+106,
+"Action, Aggressive, Intense, Suspenseful"
+],
+"Old Road": [
+114,
+"Driving, Suspenseful"
+],
+"Pop Goes the Weasel": [
+69,
+"Dark, Eerie, Intense, Unnerving"
+],
+"Rains Will Fall": [
+222,
+"Calming, Somber, Uplifting"
+],
+"Rites": [
+127,
+"Dark, Mysterious, Mystical"
+],
+"Spazzmatica Polka": [
+96,
+"Bouncy, Bright, Humorous"
+],
+"Thatched Villagers": [
+245,
+"Bouncy, Bright"
+],
+"Eastminster": [
+405,
+"Calming, Relaxed"
+],
+"Silver Blue Light": [
+350,
+"Bright, Calming, Relaxed"
+],
+"When The Wind Blows": [
+266,
+"Calming, Somber"
+],
+"Porch Swing Days - faster": [
+185,
+"Bright, Calming, Relaxed, Uplifting"
+],
+"Porch Swing Days - slower": [
+216,
+"Bright, Calming, Relaxed, Uplifting"
+],
+"Redletter": [
+268,
+"Dark, Eerie, Intense, Suspenseful, Unnerving"
+],
+"Right Behind You": [
+262,
+"Eerie, Mysterious, Unnerving"
+],
+"Sweeter Vermouth": [
+25,
+"Bouncy, Bright"
+],
+"The Hive": [
+252,
+"Dark, Unnerving"
+],
+"The House of Leaves": [
+206,
+"Dark, Eerie, Intense, Suspenseful, Unnerving"
+],
+"Whiskey on the Mississippi": [
+195,
+"Bouncy, Grooving"
+],
+"Finding the Balance": [
+208,
+"Bright, Grooving, Intense"
+],
+"Grammophone Taps": [
+57,
+"Somber"
+],
+"Ibn Al-Noor": [
+218,
+"Action, Eerie, Suspenseful"
+],
+"Clenched Teeth": [
+91,
+"Action, Driving, Epic, Intense"
+],
+"For the Fallen": [
+95,
+"Epic, Intense, Somber"
+],
+"Split In Synapse": [
+38,
+"Action, Intense, Unnerving"
+],
+"Fig Leaf Rag - distressed": [
+209,
+"Bouncy, Bright"
+],
+"Fig Leaf Rag": [
+209,
+"Bouncy, Bright"
+],
+"For Originz": [
+219,
+"Bright, Calming, Mystical, Relaxed"
+],
+"Mistake the Getaway": [
+123,
+"Action, Driving, Epic, Intense, Suspenseful"
+],
+"Nerves": [
+172,
+"Action, Dark, Eerie, Epic, Intense, Suspenseful"
+],
+"Orion 300XB": [
+223,
+"Calming, Eerie, Mysterious, Mystical"
+],
+"Open Those Bright Eyes": [
+88,
+"Bouncy, Bright"
+],
+"Take the Lead": [
+225,
+"Aggressive, Driving"
+],
+"Devastation and Revenge": [
+185,
+"Eerie, Epic, Intense, Mystical, Somber, Suspenseful"
+],
+"Finding Movement": [
+116,
+"Calming, Uplifting"
+],
+"One-eyed Maestro": [
+118,
+"Bouncy, Eerie, Humorous"
+],
+"Ripples": [
+205,
+"Calming, Mystical, Relaxed"
+],
+"Stealth Groover": [
+200,
+"Bouncy, Grooving"
+],
+"Prelude in C (BWV 846)": [
+179,
+"Calming"
+],
+"Song of the Volga Boatmen": [
+61,
+"Calming, Dark, Somber"
+],
+"Chee Zee Beach": [
+203,
+"Bright, Grooving, Humorous"
+],
+"Chee Zee Cave": [
+232,
+"Dark, Humorous, Intense, Suspenseful"
+],
+"Chee Zee Jungle": [
+162,
+"Driving, Grooving, Humorous, Suspenseful"
+],
+"Chee Zee Lab": [
+256,
+"Driving, Humorous, Intense"
+],
+"Eastern Thought": [
+262,
+"Mystical, Relaxed"
+],
+"Consort for Brass": [
+51,
+"Calming, Uplifting"
+],
+"Nu Flute": [
+83,
+"Calming, Relaxed, Somber, Uplifting"
+],
+"Agnus Dei X": [
+91,
+"Dark, Epic, Mystical"
+],
+"New Direction": [
+680,
+"Calming"
+],
+"Ranz des Vaches": [
+85,
+"Calming, Relaxed, Uplifting"
+],
+"Robo-Western": [
+61,
+"Action, Driving, Grooving, Intense"
+],
+"Second Coming - no percussion": [
+132,
+"Epic, Uplifting"
+],
+"Sinfonia Number 5": [
+128,
+"Dark, Relaxed, Somber"
+],
+"Space Fighter Loop": [
+101,
+"Action, Dark, Epic, Intense"
+],
+"Tenebrous Brothers Carnival - Mermaid": [
+267,
+"Eerie, Intense, Mysterious, Mystical, Relaxed, Suspenseful, Unnerving"
+],
+"Tenebrous Brothers Carnival - Snake Lady": [
+202,
+"Eerie, Epic, Mysterious, Mystical, Unnerving"
+],
+"Zap Beat": [
+118,
+"Aggressive, Dark, Grooving"
+],
+"Ghostpocalypse - 1 Departure": [
+78,
+"Eerie, Unnerving"
+],
+"Ghostpocalypse - 2 The Call": [
+168,
+"Eerie, Intense, Unnerving"
+],
+"Ghostpocalypse - 3 Road of Trials": [
+151,
+"Calming, Mysterious, Somber"
+],
+"Ghostpocalypse - 4 Temptress": [
+115,
+"Dark, Eerie, Mysterious, Somber"
+],
+"Ghostpocalypse - 5 Apotheosis": [
+109,
+""
+],
+"Ghostpocalypse - 6 Crossing the Threshold": [
+109,
+"Eerie, Mystical, Somber"
+],
+"Ghostpocalypse - 7 Master": [
+119,
+"Action, Epic, Intense, Unnerving"
+],
+"Ghostpocalypse - 8 Epilog": [
+103,
+"Eerie, Relaxed, Somber"
+],
+"A Singular Perversion": [
+56,
+"Dark, Eerie, Somber, Unnerving"
+],
+"Dopplerette": [
+44,
+"Mysterious, Mystical, Somber"
+],
+"Feather Waltz": [
+90,
+"Calming, Relaxed, Somber"
+],
+"Final Count": [
+203,
+"Action, Dark, Epic, Intense, Somber, Unnerving"
+],
+"Habanera": [
+248,
+"Bright, Epic"
+],
+"Lightless Dawn": [
+380,
+"Dark, Eerie, Mysterious, Mystical, Somber, Unnerving"
+],
+"Seventh Seal": [
+54,
+"Dark, Mysterious, Unnerving"
+],
+"Spacial Harvest": [
+654,
+"Dark, Eerie, Mysterious, Mystical, Unnerving"
+],
+"Spring Thaw": [
+54,
+"Dark, Eerie, Somber"
+],
+"Sunset at Glengorm": [
+140,
+"Dark, Eerie, Mysterious, Somber"
+],
+"World Vice": [
+204,
+"Action, Grooving"
+],
+"Happy Boy End Theme": [
+54,
+"Bouncy, Bright, Humorous"
+],
+"Happy Boy Theme": [
+37,
+"Bouncy, Bright, Humorous"
+],
+"Investigations": [
+94,
+"Humorous, Mysterious"
+],
+"Resignation": [
+54,
+"Relaxed, Uplifting"
+],
+"Sneaky Adventure": [
+73,
+"Humorous, Mysterious"
+],
+"Tenebrous Brothers Carnival - Act One": [
+237,
+"Dark, Eerie, Mysterious, Mystical, Unnerving"
+],
+"Tenebrous Brothers Carnival - Act Three": [
+123,
+"Dark, Eerie, Mysterious, Mystical"
+],
+"Tenebrous Brothers Carnival - Act Two": [
+69,
+"Bright, Eerie, Intense, Mysterious"
+],
+"Tenebrous Brothers Carnival - Intermission": [
+176,
+"Aggressive, Eerie, Intense, Mysterious, Unnerving"
+],
+"Tenebrous Brothers Carnival - Prelude": [
+435,
+"Eerie, Mysterious, Mystical, Unnerving"
+],
+"The Parting": [
+184,
+"Calming, Relaxed, Somber, Uplifting"
+],
+"Thinking of You": [
+110,
+"Calming, Relaxed"
+],
+"Umbrella Pants": [
+70,
+"Humorous, Suspenseful"
+],
+"Harlequin": [
+64,
+"Humorous, Somber"
+],
+"Hypnothis": [
+283,
+"Calming, Grooving, Relaxed"
+],
+"Shores of Avalon": [
+236,
+"Calming, Mysterious, Mystical, Somber"
+],
+"Alchemists Tower": [
+58,
+"Action, Dark, Epic, Intense"
+],
+"MTA": [
+177,
+"Aggressive, Dark, Driving, Grooving, Intense"
+],
+"Ambiment": [
+1373,
+"Calming, Mystical, Relaxed"
+],
+"Noise Attack": [
+155,
+"Aggressive, Driving, Intense, Unnerving"
+],
+"Sunshine (version 2)": [
+225,
+"Bright, Calming, Relaxed"
+],
+"What You Want (version 2)": [
+88,
+"Aggressive, Dark, Driving, Unnerving"
+],
+"Clear Air": [
+184,
+"Bright, Calming, Relaxed"
+],
+"Dance of the Sugar Plum Fairy": [
+120,
+"Bright, Humorous"
+],
+"Sugar Plum Breakdown": [
+46,
+"Dark, Humorous"
+],
+"Sugar Plum Dark Mix": [
+125,
+"Dark, Humorous"
+],
+"Impact Allegretto": [
+182,
+"Action, Bright, Driving"
+],
+"Impact Andante": [
+169,
+"Calming, Mystical, Relaxed"
+],
+"Impact Intermezzo": [
+65,
+"Dark, Driving, Grooving"
+],
+"Impact Lento": [
+211,
+"Epic, Mysterious, Relaxed"
+],
+"Impact Moderato": [
+76,
+"Calming, Grooving"
+],
+"Impact Prelude": [
+203,
+"Calming, Grooving, Mysterious"
+],
+"Mind Scrape": [
+168,
+"Dark, Mystical"
+],
+"Neo Western": [
+146,
+"Driving, Grooving, Relaxed"
+],
+"Tranquility Base": [
+1109,
+"Mystical, Relaxed"
+],
+"Beach Party": [
+50,
+"Bouncy, Calming, Relaxed"
+],
+"Der Kleber Sting": [
+8,
+"Humorous, Intense, Mysterious"
+],
+"Last Kiss Goodnight": [
+186,
+"Calming, Relaxed"
+],
+"Nile's Blues": [
+153,
+"Grooving, Relaxed"
+],
+"Slow Burn": [
+229,
+"Bright, Dark, Grooving"
+],
+"What You Want": [
+88,
+"Aggressive, Dark, Driving, Unnerving"
+],
+"Lamentation": [
+198,
+"Somber"
+],
+"Padanaya Blokov": [
+128,
+"Bouncy, Bright, Dark"
+],
+"Petulant March": [
+161,
+"Bouncy, Humorous"
+],
+"Symbiosis": [
+259,
+"Calming, Dark"
+],
+"Unpromised": [
+113,
+"Eerie, Relaxed, Somber"
+],
+"Disco Lounge": [
+253,
+"Grooving, Relaxed"
+],
+"Kool Kats": [
+201,
+"Grooving, Mysterious"
+],
+"Birch Run": [
+267,
+"Dark, Eerie, Mystical"
+],
+"Black Bird": [
+174,
+"Dark, Mystical"
+],
+"Firesong": [
+213,
+"Dark, Driving, Epic, Mysterious, Mystical"
+],
+"Night of the Owl": [
+233,
+"Dark, Mystical"
+],
+"Thunderhead": [
+175,
+"Dark, Mystical"
+],
+"Dances and Dames": [
+147,
+"Grooving, Mysterious, Suspenseful"
+],
+"Living Voyage": [
+209,
+"Bright, Calming, Mysterious"
+],
+"Rising Game": [
+112,
+"Dark, Driving, Epic, Grooving, Intense, Mysterious"
+],
+"Truth of the Legend": [
+93,
+"Action, Dark, Driving, Epic, Intense"
+],
+"Willow and the Light": [
+192,
+"Mysterious, Mystical"
+],
+"Fast Talkin": [
+59,
+"Grooving, Mysterious"
+],
+"Long Road Ahead B": [
+104,
+"Epic, Mystical, Somber"
+],
+"Long Road Ahead": [
+146,
+"Epic, Mystical, Somber"
+],
+"Private Reflection": [
+91,
+"Dark, Eerie, Epic, Intense, Somber, Unnerving"
+],
+"Wounded": [
+201,
+"Dark, Somber, Unnerving"
+],
+"Cambodian Odyssey": [
+74,
+"Dark, Grooving, Mysterious, Mystical"
+],
+"Darkness is Coming": [
+171,
+"Dark, Eerie, Epic, Intense"
+],
+"Soporific": [
+290,
+"Dark, Grooving, Relaxed, Somber"
+],
+"Tranquility": [
+987,
+"Calming, Relaxed"
+],
+"Winter Reflections": [
+142,
+"Calming, Relaxed"
+],
+"Freddy's Menagerie": [
+204,
+"Action, Driving, Grooving"
+],
+"Quinn's Song: A New Man": [
+105,
+"Dark, Mysterious, Somber"
+],
+"Quinn's Song: First Night": [
+312,
+"Dark, Mysterious, Somber"
+],
+"Quinn's Song: The Dance Begins": [
+46,
+"Dark, Mysterious, Somber"
+],
+"Aftermath": [
+193,
+"Dark, Eerie, Mysterious"
+],
+"Awkward Meeting": [
+84,
+"Dark, Eerie, Intense, Mysterious, Mystical, Suspenseful, Unnerving"
+],
+"Ghost Dance": [
+73,
+"Dark, Epic, Mysterious"
+],
+"Swimmey Texture": [
+65,
+"Calming, Relaxed"
+],
+"Chanter": [
+86,
+"Dark, Intense, Mysterious, Mystical"
+],
+"Killing Time": [
+204,
+"Bright, Grooving"
+],
+"One of Them": [
+212,
+"Dark, Eerie, Intense, Unnerving"
+],
+"Rocket": [
+147,
+"Aggressive, Dark, Driving, Intense"
+],
+"Somewhere Sunny (ver 2)": [
+115,
+"Bright, Calming, Relaxed, Uplifting"
+],
+"Blue Paint": [
+131,
+"Calming, Relaxed, Somber"
+],
+"Corncob": [
+54,
+"Bouncy, Bright, Grooving"
+],
+"Desert City": [
+89,
+"Grooving, Mysterious, Relaxed"
+],
+"Home Base Groove": [
+22,
+"Bright, Grooving"
+],
+"Ominous": [
+34,
+"Dark, Mysterious, Somber, Unnerving"
+],
+"Round Drums": [
+53,
+"Dark, Driving, Grooving"
+],
+"The North": [
+20,
+"Grooving, Mysterious, Mystical, Unnerving"
+],
+"Danse Macabre - Big Hit 1": [
+5,
+"Epic"
+],
+"Danse Macabre - Big Hit 2": [
+4,
+"Epic"
+],
+"Danse Macabre - Busy Strings": [
+26,
+"Dark, Driving, Epic, Mysterious"
+],
+"Danse Macabre - Finale": [
+22,
+"Action, Aggressive, Dark, Driving, Epic"
+],
+"Danse Macabre - Light Dance": [
+28,
+"Bouncy, Dark, Intense, Mysterious"
+],
+"Danse Macabre - Low Strings Finale": [
+13,
+"Action, Aggressive, Dark, Driving, Epic"
+],
+"Danse Macabre": [
+406,
+"Epic, Intense, Mysterious"
+],
+"Smoother Move": [
+278,
+"Calming, Somber"
+],
+"News Theme": [
+27,
+"Bright, Driving, Intense"
+],
+"The Whip": [
+31,
+"Action, Aggressive, Driving, Intense"
+],
+"Dirt Rhodes": [
+120,
+"Grooving, Mysterious"
+],
+"To the Ends": [
+105,
+"Bright, Dark, Mysterious, Suspenseful"
+],
+"With a Creation": [
+315,
+"Dark, Eerie, Mystical, Unnerving"
+],
+"At Launch": [
+185,
+"Epic, Intense, Suspenseful, Uplifting"
+],
+"Basement Floor": [
+106,
+"Dark, Grooving, Suspenseful, Unnerving"
+],
+"Comfortable Mystery 2": [
+54,
+"Calming, Mystical, Relaxed, Somber"
+],
+"Comfortable Mystery 3": [
+67,
+"Calming, Eerie, Mysterious, Somber"
+],
+"Comfortable Mystery 4": [
+76,
+"Calming, Eerie, Mysterious, Somber"
+],
+"Dark Star": [
+55,
+"Epic, Uplifting"
+],
+"Divertimento K131": [
+122,
+"Bouncy, Bright, Humorous"
+],
+"Dreamy Flashback": [
+127,
+"Bouncy, Bright, Mystical"
+],
+"Frost Waltz (Alternate)": [
+136,
+"Bouncy, Bright, Mystical"
+],
+"Greta Sting": [
+18,
+"Calming, Eerie, Relaxed, Somber"
+],
+"Gustav Sting": [
+18,
+"Action, Driving, Grooving, Intense, Suspenseful"
+],
+"Smooth Move": [
+64,
+"Driving, Grooving"
+],
+"Spider Eyes": [
+215,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Vulcan": [
+215,
+"Dark, Eerie, Mysterious, Mystical"
+],
+"Blue Feather": [
+278,
+"Calming, Dark, Eerie, Mysterious, Relaxed, Somber, Unnerving"
+],
+"Kick Shock": [
+63,
+"Action, Aggressive, Bright, Driving, Grooving"
+],
+"Laconic Granny": [
+33,
+"Bouncy, Dark, Humorous, Mysterious, Somber"
+],
+"One Sly Move": [
+162,
+"Grooving, Mysterious, Relaxed, Somber"
+],
+"On the Passing of Time": [
+225,
+"Calming, Mystical, Somber"
+],
+"Flutey Funk": [
+215,
+"Bouncy, Grooving"
+],
+"Just Nasty": [
+250,
+"Driving, Grooving, Intense"
+],
+"Sunshine": [
+202,
+"Bright, Calming, Relaxed"
+],
+"Frost Waltz": [
+135,
+"Calming, Mysterious, Mystical"
+],
+"Heavy Interlude": [
+53,
+"Bouncy, Driving, Epic, Intense"
+],
+"Blipotron": [
+149,
+"Bouncy, Driving, Grooving"
+],
+"BlockMan": [
+118,
+"Eerie, Mysterious"
+],
+"Decay": [
+278,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Longing and Concern": [
+74,
+"Calming, Mystical"
+],
+"Machinations": [
+105,
+"Bouncy, Driving, Intense"
+],
+"Nothing Broken": [
+166,
+"Bouncy, Bright, Uplifting"
+],
+"Pure Attitude": [
+201,
+"Bouncy, Driving, Intense"
+],
+"Road to Hell": [
+111,
+"Dark, Eerie, Mysterious"
+],
+"Danse of Questionable Tuning": [
+126,
+"Bouncy, Grooving, Somber"
+],
+"Texture for Violincello and Pianoforte No. 2": [
+184,
+"Eerie, Intense, Suspenseful, Unnerving"
+],
+"Cool Intro": [
+17,
+"Calming, Grooving"
+],
+"Double O": [
+235,
+"Bouncy, Grooving, Mystical"
+],
+"The Second Coming Instrumental": [
+146,
+"Eerie, Mysterious, Unnerving"
+],
+"The Second Coming": [
+146,
+"Eerie, Mysterious, Unnerving"
+],
+"Mighty and Meek": [
+100,
+"Action, Epic"
+],
+"Cold Funk": [
+288,
+"Calming, Grooving, Relaxed"
+],
+"Trips It": [
+260,
+"Driving, Intense"
+],
+"Surf Inspector": [
+200,
+"Bouncy, Grooving"
+],
+"Malt Shop Bop": [
+166,
+"Bouncy, Bright, Uplifting"
+],
+"Sock Hop": [
+167,
+"Bouncy, Relaxed, Uplifting"
+],
+"Exciting Trailer": [
+75,
+"Action, Aggressive, Dark, Driving, Epic, Intense"
+],
+"Somewhere Sunny": [
+59,
+"Bright, Calming, Relaxed, Uplifting"
+],
+"DD Groove": [
+221,
+"Calming, Relaxed, Somber"
+],
+"Hero Theme": [
+18,
+"Dark, Epic, Intense, Mysterious"
+],
+"Piano Between": [
+25,
+"Calming, Relaxed, Uplifting"
+],
+"Bad Ideas (clean)": [
+28,
+"Bouncy, Dark, Humorous, Mysterious"
+],
+"Bad Ideas (distressed)": [
+31,
+"Bouncy, Dark, Humorous, Mysterious"
+],
+"Dark Hallway (distressed)": [
+53,
+"Dark, Mysterious"
+],
+"Dark Hallway (clean)": [
+47,
+"Dark, Mysterious"
+],
+"Memory Lane": [
+111,
+"Calming, Dark, Relaxed, Somber"
+],
+"Ujangong Mix": [
+173,
+"Dark, Driving, Grooving, Intense, Unnerving"
+],
+"Happy Alley": [
+80,
+"Bouncy, Bright, Grooving, Uplifting"
+],
+"Dissappointment": [
+118,
+"Somber"
+],
+"Firmament": [
+225,
+"Bouncy, Dark, Grooving"
+],
+"Backed Vibes (clean)": [
+228,
+"Grooving, Relaxed"
+],
+"Monster Promenade": [
+150,
+"Bouncy, Bright, Humorous"
+],
+"Overheat": [
+423,
+"Calming, Mystical, Relaxed"
+],
+"Revival": [
+1046,
+"Calming, Mystical, Relaxed, Uplifting"
+],
+"Feelin Good": [
+225,
+"Bouncy, Bright, Grooving, Humorous, Uplifting"
+],
+"Funkorama": [
+201,
+"Grooving, Uplifting"
+],
+"Guiton Sketch": [
+34,
+"Bouncy, Driving, Grooving, Intense"
+],
+"Tea Roots": [
+280,
+"Calming, Dark, Grooving"
+],
+"Classic Horror 1": [
+91,
+"Dark, Mysterious, Mystical, Unnerving"
+],
+"Classic Horror 2": [
+75,
+"Dark, Mysterious, Unnerving"
+],
+"Classic Horror 3": [
+125,
+"Dark, Intense, Mysterious, Unnerving"
+],
+"Dark Walk": [
+86,
+"Dark, Eerie, Somber, Unnerving"
+],
+"Long Note Four": [
+600,
+"Dark, Eerie, Mystical, Somber"
+],
+"Ritual": [
+264,
+"Dark, Mysterious, Mystical, Somber"
+],
+"The Rule": [
+57,
+"Epic, Uplifting"
+],
+"Unnatural Situation": [
+158,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Achilles": [
+61,
+"Action, Dark, Driving, Epic, Intense"
+],
+"Bass Vibes": [
+169,
+"Grooving, Relaxed"
+],
+"Takeover of the 8-bit Synths": [
+213,
+"Grooving, Humorous, Unnerving"
+],
+"Trio for Piano Violin and Viola": [
+85,
+"Dark, Relaxed, Somber"
+],
+"Piece for Disaffected Piano One": [
+188,
+""
+],
+"Piece for Disaffected Piano Two": [
+327,
+""
+],
+"Comic Plodding": [
+96,
+"Bouncy, Dark, Humorous"
+],
+"Impromptu in Blue": [
+128,
+"Eerie, Mysterious, Unnerving"
+],
+"Impromptu in Quarter Comma Meantone": [
+153,
+"Calming, Eerie, Somber"
+],
+"Sovereign Quarter": [
+291,
+"Calming, Dark"
+],
+"Confused State": [
+174,
+"Dark, Grooving, Mysterious, Unnerving"
+],
+"End of the Era": [
+211,
+"Calming, Somber, Unnerving"
+],
+"Exotic Battle": [
+169,
+"Action, Aggressive, Epic, Mysterious, Unnerving"
+],
+"Ignosi": [
+184,
+"Dark, Epic, Intense, Somber, Unnerving"
+],
+"Infados": [
+223,
+"Eerie, Mystical, Relaxed, Unnerving"
+],
+"Myst": [
+185,
+"Dark, Mystical, Somber"
+],
+"News of Sorrow": [
+53,
+"Dark, Intense, Somber, Suspenseful"
+],
+"Night Cave": [
+110,
+"Calming, Grooving, Mystical, Relaxed"
+],
+"Psychedelic Crater": [
+200,
+"Aggressive, Intense, Mystical"
+],
+"Witch Hunt": [
+211,
+"Aggressive, Dark, Driving, Unnerving"
+],
+"Gagool": [
+345,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Militaire Electronic": [
+85,
+"Action, Aggressive, Driving, Intense"
+],
+"Morocco Sting": [
+15,
+"Bouncy, Dark, Mysterious, Mystical"
+],
+"Phat Sketch": [
+65,
+"Aggressive, Grooving"
+],
+"Vintage Education": [
+20,
+"Humorous"
+],
+"Arid Foothills": [
+198,
+"Dark, Grooving, Mystical, Relaxed"
+],
+"Expeditionary": [
+190,
+"Grooving, Mysterious, Mystical, Relaxed, Unnerving"
+],
+"Flutey Sting": [
+25,
+"Dark, Mysterious, Unnerving"
+],
+"Keystone Deluge": [
+84,
+"Action, Driving, Intense, Unnerving"
+],
+"Light Sting": [
+15,
+"Calming, Uplifting"
+],
+"Monkoto": [
+76,
+"Dark, Grooving, Mysterious"
+],
+"Mourning Song": [
+92,
+"Dark, Somber, Unnerving"
+],
+"Mystery Sting": [
+16,
+"Dark, Eerie, Mysterious, Mystical"
+],
+"Serpentine Trek": [
+107,
+"Dark, Eerie, Epic, Intense, Suspenseful"
+],
+"Water Droplets on the River": [
+105,
+"Bright, Calming, Uplifting"
+],
+"Back on Track": [
+79,
+"Bright, Grooving"
+],
+"Bumbly March": [
+58,
+"Bouncy, Humorous"
+],
+"Long Note Three": [
+192,
+"Dark, Mysterious, Somber, Suspenseful"
+],
+"Majestic Hills": [
+199,
+"Dark, Epic, Somber"
+],
+"Backed Vibes": [
+228,
+"Grooving, Relaxed"
+],
+"Flighty Theme": [
+28,
+"Humorous"
+],
+"Long Note Two": [
+462,
+"Dark, Eerie, Mysterious, Suspenseful, Unnerving"
+],
+"Some Amount of Evil": [
+123,
+"Action, Dark, Intense, Unnerving"
+],
+"Long note One": [
+440,
+"Dark, Intense, Suspenseful, Unnerving"
+],
+"Music Box Theme": [
+64,
+"Bright, Humorous, Relaxed"
+],
+"Tiny Fugue": [
+41,
+"Dark, Intense, Mysterious"
+],
+"Dangerous": [
+58,
+"Action, Dark, Driving, Eerie, Epic, Intense, Unnerving"
+],
+"Griphop": [
+207,
+"Aggressive, Dark, Driving, Grooving, Intense"
+],
+"Lachaim": [
+211,
+"Bouncy, Bright, Grooving"
+],
+"AngloZulu": [
+65,
+"Driving, Epic, Grooving"
+],
+"Dreamlike": [
+99,
+"Dark, Eerie, Mysterious, Somber, Unnerving"
+],
+"Lone Harvest": [
+60,
+"Calming, Dark, Somber, Unnerving, Uplifting"
+],
+"Stages of Grief": [
+108,
+"Calming, Relaxed, Somber"
+],
+"Cantina Blues": [
+50,
+"Grooving, Intense"
+],
+"Epic Unease": [
+38,
+"Dark, Eerie, Epic, Intense, Unnerving"
+],
+"Gnarled Situation": [
+85,
+"Dark, Eerie, Intense, Mysterious, Somber"
+],
+"Tango de Manzana": [
+182,
+"Bouncy, Bright, Dark, Intense"
+],
+"Grave Blow": [
+102,
+"Dark, Epic, Suspenseful, Unnerving"
+],
+"Interloper": [
+263,
+"Action, Dark, Eerie, Epic, Intense, Mysterious, Suspenseful, Unnerving"
+],
+"The Chamber": [
+114,
+"Dark, Eerie, Epic, Mystical, Suspenseful, Unnerving"
+],
+"Chase": [
+133,
+"Action, Driving, Eerie, Epic, Intense"
+],
+"Dark Dance": [
+196,
+"Dark, Eerie"
+],
+"Supernatural": [
+53,
+"Eerie, Epic, Mysterious, Mystical, Unnerving"
+],
+"Asian Drums": [
+139,
+"Dark, Eerie, Suspenseful, Unnerving"
+],
+"Almost in F": [
+1962,
+"Calming, Mystical, Relaxed"
+],
+"Fluidscape": [
+1821,
+"Calming, Mystical, Relaxed"
+],
+"Klockworx": [
+242,
+"Bouncy, Relaxed"
+],
+"Wish Background": [
+1174,
+"Calming, Relaxed, Uplifting"
+],
+"Electro (Sketch)": [
+187,
+"Dark, Grooving"
+],
+"Greko (Sketch)": [
+215,
+"Bright, Driving, Grooving, Intense"
+],
+"Savannah (Sketch)": [
+204,
+"Grooving, Relaxed, Uplifting"
+],
+"Smash (Sketch)": [
+214,
+"Dark, Grooving"
+],
+"Blue Sizzle": [
+146,
+"Dark, Eerie, Unnerving"
+],
+"Chase Pulse Faster": [
+97,
+"Dark, Driving, Mysterious"
+],
+"Chase Pulse": [
+117,
+"Dark, Driving, Mysterious"
+],
+"Cherry Blossom": [
+130,
+"Calming, Relaxed"
+],
+"Deep Noise": [
+152,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Night Break": [
+132,
+"Dark, Eerie, Suspenseful, Unnerving"
+],
+"Seven March": [
+128,
+"Dark, Mysterious, Unnerving"
+],
+"Very Low Note": [
+83,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Bright Wish": [
+41,
+"Bouncy, Bright, Uplifting"
+],
+"AhDah": [
+172,
+"Grooving, Relaxed"
+],
+"Chill": [
+231,
+"Calming, Dark, Grooving, Relaxed"
+],
+"Future Cha Cha": [
+278,
+"Bouncy, Driving"
+],
+"Reign": [
+163,
+"Calming, Epic, Somber, Uplifting"
+],
+"Spy Groove": [
+181,
+"Dark, Grooving, Intense, Mysterious"
+],
+"Opium": [
+369,
+"Calming, Mystical, Relaxed"
+],
+"Hand Balance Redux": [
+437,
+"Dark, Driving, Intense, Mysterious"
+],
+"We Wish you a Merry Christmas": [
+138,
+"Bright, Uplifting"
+],
+"Deck the Halls B": [
+265,
+"Bouncy, Bright, Uplifting"
+],
+"Oh, Christmas Tree": [
+49,
+"Bouncy, Bright, Uplifting"
+],
+"Up on a Housetop": [
+68,
+"Bouncy, Bright, Uplifting"
+],
+"Darkness Speaks": [
+25,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Disco Sting": [
+16,
+"Bouncy, Bright, Grooving"
+],
+"Eyes Gone Wrong": [
+20,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"NewsSting": [
+20,
+"Bright, Driving"
+],
+"Vibe Ace": [
+61,
+"Bouncy, Grooving, Relaxed"
+],
+"Bama Country": [
+212,
+"Bouncy, Bright, Grooving"
+],
+"Colossus": [
+271,
+"Action, Dark, Epic, Intense"
+],
+"Folk Round": [
+184,
+"Dark, Eerie, Relaxed"
+],
+"Frozen Star": [
+221,
+"Calming, Mystical, Relaxed, Uplifting"
+],
+"Halls of the Undead": [
+293,
+"Dark, Eerie, Epic, Mysterious"
+],
+"Rumination": [
+172,
+"Somber, Uplifting"
+],
+"Shamanistic": [
+182,
+"Dark, Driving, Eerie, Mysterious, Mystical"
+],
+"Stoneworld Battle": [
+234,
+"Action, Aggressive, Dark, Driving, Eerie"
+],
+"The Machine Thinks": [
+174,
+"Dark, Eerie, Unnerving"
+],
+"Toccata and Fugue in D Minor": [
+521,
+"Dark, Epic"
+],
+"Martian Cowboy": [
+178,
+"Dark, Eerie, Epic, Somber, Unnerving"
+],
+"Western Streets": [
+109,
+"Dark, Suspenseful, Unnerving"
+],
+"Beach Bum": [
+52,
+"Driving, Grooving"
+],
+"Skye Cuillin": [
+193,
+"Calming, Epic, Mystical, Uplifting"
+],
+"Smoking Gun": [
+188,
+"Dark, Intense, Mysterious, Suspenseful"
+],
+"A Mission": [
+44,
+"Driving, Epic, Intense"
+],
+"Accralate": [
+305,
+"Grooving"
+],
+"Achaidh Cheide": [
+134,
+"Dark, Driving"
+],
+"Acid Trumpet": [
+208,
+""
+],
+"Action": [
+195,
+"Dark, Epic, Action"
+],
+"Air Prelude": [
+341,
+"Dark, Mysterious, Eerie, Mystical"
+],
+"Aitech": [
+151,
+"Grooving, Bright"
+],
+"Alien Restaurant": [
+373,
+"Relaxed, Mystical"
+],
+"Ambush": [
+42,
+"Dark, Mysterious, Epic"
+],
+"An Upsetting Theme": [
+63,
+"Unnerving, Mysterious, Eerie, Intense"
+],
+"Anachronist": [
+42,
+"Driving, Dark, Intense"
+],
+"And Awaken": [
+30,
+""
+],
+"Anxiety": [
+111,
+"Dark, Intense, Suspenseful"
+],
+"Apprehension": [
+80,
+"Dark, Mysterious"
+],
+"Arcadia": [
+98,
+"Eerie, Epic, Mysterious, Mystical, Unnerving, Uplifting"
+],
+"Aretes": [
+276,
+"Calming, Uplifting"
+],
+"Artifact": [
+211,
+"Grooving, Dark, Mystical"
+],
+"As I Figure": [
+217,
+"Dark"
+],
+"Atlantean Twilight": [
+171,
+"Mystical, Somber"
+],
+"Attack of the Mole Men": [
+41,
+"Dark, Suspenseful, Epic"
+],
+"Aunt Tagonist": [
+53,
+"Dark, Humorous"
+],
+"Avant Jazz": [
+41,
+"Grooving, Unnerving"
+],
+"Awaiting Return": [
+105,
+"Relaxed, Somber, Uplifting"
+],
+"Awesome Call": [
+152,
+"Bright, Bouncy"
+],
+"Babylon": [
+255,
+"Dark, Grooving, Mysterious"
+],
+"Take Me Out to the Ballgame": [
+40,
+"Bright"
+],
+"Balzan Groove": [
+125,
+"Driving, Intense"
+],
+"Barroom Ballet": [
+57,
+"Bright, Humorous"
+],
+"Bass Soli": [
+65,
+"Relaxed"
+],
+"Bathed in the Light": [
+166,
+"Bright, Uplifting, Relaxed"
+],
+"Oh, Little Town of Bethlehem": [
+107,
+"Relaxed, Calming"
+],
+"Big Mojo": [
+157,
+"Action, Dark, Driving, Epic, Grooving, Intense, Mystical"
+],
+"Big Rock": [
+231,
+""
+],
+"Blue Scorpion": [
+198,
+"Aggressive, Dark, Intense"
+],
+"Brandenburg Concerto No. 4 in G, Movement I (Allegro), BWV 1049": [
+438,
+"Bright, Uplifting"
+],
+"Breaktime": [
+126,
+"Bouncy, Humorous"
+],
+"Canon in D Major": [
+356,
+"Relaxed, Somber, Uplifting"
+],
+"Cartoon Battle": [
+102,
+"Action, Epic, Driving"
+],
+"Cello Suite #1 in G - Prelude": [
+129,
+"Bright, Calming, Relaxed"
+],
+"Celtic Impulse": [
+158,
+"Dark, Driving, Mystical"
+],
+"Children's Theme": [
+68,
+"Unnerving, Eerie"
+],
+"Chipper": [
+85,
+"Intense, Driving, Aggressive"
+],
+"Chromatic Fuge (Bach BWV 930)": [
+354,
+"Intense, Dark"
+],
+"Chromatic Fantasia (Bach BWV 930)": [
+401,
+"Intense, Dark"
+],
+"Chucky the Construction Worker": [
+28,
+"Driving, Humorous"
+],
+"Circus Waltz": [
+41,
+"Bright, Bouncy"
+],
+"Clear Waters": [
+128,
+"Calming, Relaxed"
+],
+"Cognitive Dissonance": [
+288,
+"Driving, Aggressive, Action"
+],
+"Comedic Juggernaut": [
+46,
+"Bright, Humorous"
+],
+"Comfortable Mystery": [
+236,
+"Relaxed, Eerie, Mystical, Calming"
+],
+"Comic Hero": [
+53,
+"Dark, Bouncy, Humorous"
+],
+"No Frills Comparsa": [
+160,
+"Bright, Driving, Bouncy"
+],
+"Consequence": [
+302,
+"Dark, Driving, Mysterious"
+],
+"Continue Life": [
+114,
+"Relaxed, Calming, Uplifting"
+],
+"Cool Blast": [
+77,
+"Driving, Relaxed"
+],
+"Cool Hard Facts": [
+137,
+"Intense, Driving, Aggressive"
+],
+"Cool Rock": [
+209,
+"Intense, Driving, Aggressive"
+],
+"Creeping to Ship": [
+51,
+"Dark, Mysterious"
+],
+"Crisis": [
+87,
+"Dark, Epic, Driving"
+],
+"Cryptic Sorrow": [
+480,
+"Eerie, Somber, Dark"
+],
+"Cut Trance": [
+220,
+""
+],
+"Dance Monster": [
+200,
+"Driving, Bright"
+],
+"Dance of Deception": [
+89,
+"Dark, Bouncy, Eerie"
+],
+"Dance of the Sugar Plum Fairies": [
+106,
+"Bright, Calming, Mystical"
+],
+"Dark Pad": [
+65,
+""
+],
+"Dark Standoff": [
+44,
+"Dark"
+],
+"Darkening Developments": [
+132,
+"Dark, Eerie, Intense, Mysterious, Unnerving"
+],
+"Daybreak": [
+201,
+"Relaxed, Calming"
+],
+"Daytime TV Theme": [
+48,
+"Relaxed, Uplifting"
+],
+"Dead Drop": [
+143,
+""
+],
+"Deck the Halls A": [
+247,
+"Relaxed, Calming"
+],
+"Delay Rock": [
+179,
+"Driving, Intense"
+],
+"Deliberate Thought": [
+177,
+"Calming, Relaxed"
+],
+"Digital Bark": [
+267,
+"Dark, Unnerving, Mysterious, Eerie"
+],
+"Disconcerned": [
+52,
+"Eerie, Mysterious, Mystical"
+],
+"Dispersion Relation": [
+244,
+"Bright, Grooving"
+],
+"Distant Tension": [
+228,
+"Unnerving, Somber, Eerie"
+],
+"Divertissement - Pizzicato (from the ballet Sylvia)": [
+96,
+"Humorous"
+],
+"Doh De Oh": [
+30,
+"Humorous, Relaxed"
+],
+"Double Drift": [
+248,
+"Grooving, Dark, Mysterious"
+],
+"Double Polka": [
+222,
+""
+],
+"Dragon and Toast": [
+353,
+"Dark, Eerie, Intense, Mystical, Unnerving"
+],
+"Duet Musette": [
+140,
+"Dark, Mysterious"
+],
+"Dvorak Polka": [
+105,
+"Bouncy, Dark, Humorous"
+],
+"Earnest": [
+98,
+"Dark, Somber, Mysterious"
+],
+"Earth Prelude": [
+229,
+"Dark, Mysterious, Calming, Mystical"
+],
+"East of Tunesia": [
+102,
+"Dark, Eerie, Mystical"
+],
+"Easy Jam": [
+296,
+"Dark, Grooving"
+],
+"Eighties Action": [
+171,
+"Driving, Action"
+],
+"El Magicia": [
+246,
+"Aggressive, Driving, Intense, Dark, Action"
+],
+"Enigma": [
+152,
+"Driving, Action, Intense, Suspenseful"
+],
+"Enter the Party": [
+188,
+"Bouncy, Bright, Driving, Grooving"
+],
+"Errigal": [
+134,
+"Bouncy, Mystical, Calming"
+],
+"Eternal Hope": [
+284,
+"Calming, Uplifting, Relaxed"
+],
+"Ether Disco": [
+176,
+"Driving, Bright"
+],
+"Evening Fall (Harp)": [
+145,
+"Dark, Calming, Eerie"
+],
+"Evening Fall (Piano)": [
+165,
+"Dark, Calming, Eerie"
+],
+"Evil Plan": [
+60,
+"Dark, Bouncy, Mysterious"
+],
+"Exotics": [
+320,
+"Intense, Mysterious, Mystical, Aggressive"
+],
+"Fairytale Waltz": [
+99,
+"Relaxed, Calming, Mysterious, Eerie"
+],
+"Fantastic Dim Bar": [
+189,
+"Dark, Unnerving, Eerie, Somber"
+],
+"Feral Chase": [
+67,
+"Action, Driving, Suspenseful, Dark, Epic"
+],
+"Fire Prelude": [
+304,
+"Unnerving, Mysterious, Eerie, Intense"
+],
+"Five Card Shuffle": [
+136,
+"Grooving"
+],
+"Fork and Spoon": [
+196,
+"Grooving"
+],
+"Four Beers' Polka": [
+147,
+"Bright, Driving, Bouncy"
+],
+"Friday Morning": [
+210,
+"Relaxed, Calming"
+],
+"Friendly Day": [
+70,
+"Bouncy, Humorous"
+],
+"Funky One": [
+180,
+""
+],
+"Gearhead": [
+139,
+"Aggressive, Driving"
+],
+"Ghost Processional (digitally processed)": [
+106,
+"Somber, Unnerving, Eerie, Mystical"
+],
+"Ghost Processional": [
+104,
+"Somber, Unnerving, Eerie, Mystical"
+],
+"Glee Club Polka": [
+207,
+"Bouncy, Bright"
+],
+"Gold Rush": [
+48,
+"Bouncy, Driving, Humorous"
+],
+"Golly Gee": [
+33,
+"Bright, Bouncy, Humorous"
+],
+"Grave Matters": [
+95,
+"Dark, Somber"
+],
+"Guess Who": [
+83,
+"Dark, Driving, Humorous, Mysterious"
+],
+"Hammock Fight": [
+42,
+"Bouncy, Bright, Humorous"
+],
+"Hamster March": [
+36,
+"Bright, Bouncy, Humorous"
+],
+"Hand Trolley": [
+95,
+"Bouncy, Bright, Humorous"
+],
+"Harmful or Fatal": [
+331,
+"Aggressive, Driving, Intense, Dark, Action"
+],
+"Heart of the Beast": [
+297,
+"Dark, Unnerving, Eerie, Intense"
+],
+"Heartbreaking": [
+96,
+"Calming, Somber"
+],
+"Heartwarming": [
+72,
+"Bouncy, Bright, Uplifting"
+],
+"Heroic Reception": [
+26,
+"Epic, Humorous"
+],
+"Highlight Reel": [
+176,
+"Driving"
+],
+"Himalayan Atmosphere": [
+230,
+"Dark, Eerie, Mysterious, Unnerving"
+],
+"Spacial Winds": [
+146,
+"Dark, Unnerving, Eerie"
+],
+"Hot Swing": [
+50,
+"Bouncy, Bright, Grooving"
+],
+"Hotrock": [
+205,
+"Intense, Driving, Aggressive"
+],
+"How it Begins": [
+190,
+"Bouncy, Bright, Uplifting"
+],
+"I Knew a Guy": [
+167,
+"Dark, Mysterious"
+],
+"Impending Boom": [
+157,
+"Driving, Epic, Intense, Mysterious, Suspenseful"
+],
+"In a Heartbeat": [
+218,
+"Aggressive, Unnerving, Action, Driving, Dark, Intense"
+],
+"Inner Sanctum": [
+250,
+"Dark, Unnerving, Eerie, Mystical"
+],
+"Intractable": [
+268,
+"Relaxed, Dark, Bouncy"
+],
+"Intuit": [
+470,
+"Mysterious, Mystical, Grooving"
+],
+"Ishikari Lore": [
+164,
+"Calming, Mystical, Relaxed"
+],
+"It Came Upon a Midnight Clear": [
+266,
+"Relaxed, Calming"
+],
+"It is Lost": [
+175,
+"Dark, Unnerving, Eerie"
+],
+"Jesu, Joy of Man's Desiring": [
+193,
+"Uplifting"
+],
+"Jingle Bells (Calm)": [
+142,
+"Relaxed, Eerie"
+],
+"Juniper": [
+199,
+"Dark, Epic, Relaxed"
+],
+"Just As Soon": [
+228,
+"Dark, Somber, Calming"
+],
+"Kumasi Groove (plus flugelhorn)": [
+224,
+"Grooving"
+],
+"Kumasi Groove": [
+223,
+"Grooving"
+],
+"Laid Back Guitars": [
+244,
+"Relaxed, Calming"
+],
+"Land of Phantoms": [
+120,
+"Unnerving, Eerie, Suspenseful"
+],
+"Land of the Dead": [
+261,
+"Dark, Mysterious, Unnerving"
+],
+"Lasting Hope": [
+144,
+"Dark, Eerie, Mystical, Relaxed, Intense, Somber"
+],
+"Legend of One": [
+140,
+"Grooving, Unnerving, Mystical"
+],
+"Lift Motif": [
+44,
+"Dark, Mystical, Uplifting"
+],
+"Light Awash": [
+1760,
+"Bright, Uplifting, Relaxed"
+],
+"Long Stroll": [
+255,
+"Relaxed, Bouncy, Humorous"
+],
+"Long Time Coming": [
+274,
+"Driving, Action, Grooving"
+],
+"Look Busy": [
+107,
+"Bouncy, Bright, Uplifting"
+],
+"Loss": [
+134,
+"Dark, Somber, Unnerving"
+],
+"Love Song": [
+180,
+"Relaxed, Somber, Eerie, Mysterious"
+],
+"Luminous Rain": [
+114,
+"Uplifting"
+],
+"Manic Polka": [
+198,
+""
+],
+"March of the Mind": [
+168,
+"Somber, Unnerving, Eerie, Mystical"
+],
+"Mariachi Snooze": [
+41,
+"Bouncy, Bright, Humorous"
+],
+"Matt's Blues": [
+167,
+"Bouncy, Grooving"
+],
+"Measured Paces": [
+73,
+"Unnerving, Mysterious, Eerie"
+],
+"Meditation Impromptu 01": [
+213,
+"Relaxed, Calming"
+],
+"Meditation Impromptu 02": [
+249,
+"Relaxed, Calming"
+],
+"Meditation Impromptu 03": [
+255,
+"Relaxed, Calming"
+],
+"Midday Dance": [
+91,
+"Driving, Uplifting"
+],
+"Midnight Meeting": [
+50,
+"Dark, Somber, Mysterious"
+],
+"Midsummer Sky": [
+114,
+"Relaxed, Calming, Uplifting"
+],
+"Miri's Magic Dance": [
+94,
+"Dark, Mysterious, Eerie"
+],
+"Mister Exposition": [
+141,
+"Bouncy, Bright, Humorous"
+],
+"Misuse": [
+411,
+"Dark, Driving, Mysterious"
+],
+"Samba Stings": [
+44,
+""
+],
+"Modern Jazz Samba": [
+249,
+"Bright, Driving, Bouncy"
+],
+"Atonal in C-ish": [
+39,
+"Unnerving, Aggressive"
+],
+"The Small": [
+38,
+"Unnerving"
+],
+"Modern Vibes": [
+122,
+"Relaxed, Mystical"
+],
+"Moonstone": [
+255,
+"Relaxed, Calming"
+],
+"Mr. Mealey's Mediocre Machine": [
+44,
+"Bouncy, Humorous"
+],
+"Mysterioso March": [
+168,
+"Dark, Mysterious, Mystical"
+],
+"Mystery!": [
+64,
+"Mysterious, Suspenseful"
+],
+"Neolith": [
+167,
+"Aggressive, Driving, Intense"
+],
+"Nervous": [
+118,
+"Unnerving, Mysterious, Mystical"
+],
+"Netherworld Shanty": [
+195,
+"Bouncy, Dark, Humorous, Unnerving"
+],
+"Night on the Docks - Sax": [
+174,
+"Dark, Somber, Relaxed"
+],
+"Night on the Docks - Trumpet": [
+174,
+"Dark, Somber, Relaxed"
+],
+"Night on the Docks - Piano": [
+174,
+"Dark, Somber, Relaxed"
+],
+"No Frills Salsa - Alternate": [
+88,
+"Relaxed, Bright"
+],
+"No Frills Salsa": [
+167,
+"Relaxed, Bright"
+],
+"No Spam Polka": [
+202,
+""
+],
+"No Good Layabout": [
+186,
+"Bouncy"
+],
+"Notanico Merengue": [
+181,
+"Bright, Driving, Bouncy"
+],
+"Numinous Shine": [
+258,
+"Bright, Uplifting, Relaxed"
+],
+"Off to Osaka": [
+110,
+"Bright, Uplifting, Bouncy"
+],
+"Oh Holy Night": [
+242,
+"Relaxed, Calming"
+],
+"Olde Timey": [
+195,
+"Bouncy, Humorous"
+],
+"Ominous Intro": [
+141,
+"Dark, Epic, Unnerving"
+],
+"On the Cool Side": [
+102,
+"Dark, Unnerving, Mysterious"
+],
+"Opportunity Walks": [
+162,
+"Relaxed, Driving"
+],
+"Overriding Concern": [
+183,
+"Driving, Action, Unnerving, Dark, Mysterious, Suspenseful"
+],
+"Overture": [
+224,
+"Uplifting, Mysterious, Dark"
+],
+"Parisian": [
+41,
+"Relaxed"
+],
+"Parting of the Ways - Part 1": [
+564,
+"Relaxed, Calming"
+],
+"Parting of the Ways - Part 2": [
+398,
+"Relaxed, Calming"
+],
+"Passing Action": [
+50,
+"Dark, Unnerving"
+],
+"Pennsylvania Rose": [
+79,
+"Epic, Uplifting"
+],
+"Peppy Pepe": [
+159,
+"Bright, Bouncy"
+],
+"Perigrine Grandeur": [
+221,
+"Driving, Grooving, Intense, Mysterious"
+],
+"Phantasm": [
+219,
+"Dark, Eerie, Mysterious, Somber, Unnerving"
+],
+"Pilot Error": [
+156,
+"Driving"
+],
+"Plain Loafer": [
+88,
+"Bouncy, Humorous"
+],
+"Plucky Daisy": [
+171,
+"Bright, Bouncy"
+],
+"Political Action Ad": [
+68,
+"Dark, Unnerving"
+],
+"Porch Blues": [
+116,
+"Relaxed"
+],
+"Power Restored": [
+73,
+"Dark, Epic, Action, Suspenseful"
+],
+"Pride": [
+349,
+"Relaxed, Somber, Uplifting"
+],
+"Professor and the Plant": [
+141,
+"Dark, Humorous, Mysterious"
+],
+"Promising Relationship": [
+108,
+"Dark, Mysterious, Somber"
+],
+"Protofunk": [
+182,
+"Grooving, Bright"
+],
+"Pulse": [
+176,
+"Dark, Driving"
+],
+"Quiet Panic": [
+38,
+"Suspenseful, Mysterious"
+],
+"Radio Martini": [
+167,
+"Bouncy, Bright, Humorous"
+],
+"Reaching Out": [
+61,
+"Calming, Somber"
+],
+"Reminiscing": [
+152,
+"Calming, Relaxed"
+],
+"Riptide": [
+333,
+"Driving"
+],
+"Rock Hybrid": [
+130,
+"Intense, Driving, Aggressive"
+],
+"Rock on Chicago": [
+99,
+"Humorous"
+],
+"Rock Over London": [
+139,
+"Humorous"
+],
+"Royal Banana": [
+131,
+"Bouncy, Humorous"
+],
+"Sad Trio": [
+252,
+"Somber, Dark, Calming"
+],
+"Sancho Panza gets a Latte": [
+193,
+"Relaxed, Eerie, Mystical, Calming"
+],
+"Sapphire Isle": [
+132,
+"Relaxed, Calming, Uplifting"
+],
+"Sax, Rock, and Roll": [
+205,
+"Driving, Dark"
+],
+"Scheming Weasel (faster version)": [
+89,
+"Dark, Humorous, Eerie, Bouncy"
+],
+"Scheming Weasel (slower version)": [
+111,
+"Dark, Humorous, Eerie"
+],
+"Semi-Funk": [
+128,
+"Grooving"
+],
+"Serene": [
+131,
+"Relaxed, Somber, Dark"
+],
+"Seven Off": [
+55,
+"Unnerving, Eerie, Mystical, Mysterious, Suspenseful, Somber"
+],
+"Shades of Spring": [
+187,
+"Dark, Bouncy"
+],
+"Sheep May Safely Graze - BWV 208": [
+238,
+"Bright, Uplifting, Humorous"
+],
+"Shiny Tech": [
+223,
+"Driving, Action, Intense, Uplifting, Bright"
+],
+"Shiny Tech II": [
+223,
+"Driving, Action, Intense, Dark"
+],
+"Showdown": [
+73,
+"Dark, Unnerving, Calming"
+],
+"Silent Night": [
+131,
+"Relaxed, Calming"
+],
+"Simple Duet": [
+199,
+"Relaxed, Uplifting"
+],
+"Simple Music to Frighten Small Children By": [
+16,
+"Dark, Bouncy, Mysterious"
+],
+"Sinfonia No. 3 in D Major - BWV 789": [
+110,
+"Grooving"
+],
+"Sing Along with Jim": [
+58,
+"Bright, Bouncy, Humorous"
+],
+"Sleep and Then": [
+41,
+"Uplifting, Calming, Epic"
+],
+"Snare Bounce Polka": [
+160,
+""
+],
+"Sneak 'n Get Caught": [
+52,
+"Dark, Mysterious, Epic, Suspenseful"
+],
+"Sonata 17": [
+152,
+""
+],
+"Sovereign": [
+372,
+"Dark, Calming"
+],
+"Space X-plorers": [
+102,
+"Relaxed, Mysterious, Epic"
+],
+"Spider's Web": [
+40,
+"Dark, Unnerving, Mysterious, Eerie"
+],
+"Starry": [
+199,
+"Relaxed, Calming"
+],
+"Stoic Morning": [
+156,
+"Uplifting"
+],
+"Stringed Disco": [
+175,
+"Driving, Bright"
+],
+"Style Funk": [
+307,
+"Grooving, Bright"
+],
+"Super Circus": [
+38,
+"Bright, Bouncy, Humorous"
+],
+"Super Polka": [
+49,
+"Bright, Driving, Bouncy"
+],
+"Tectonic": [
+83,
+"Epic, Driving, Unnerving, Dark"
+],
+"Temple of the Manes": [
+156,
+"Dark, Mystical"
+],
+"That's a Wrap": [
+112,
+"Dark, Grooving"
+],
+"Thaxted (Holst)": [
+153,
+"Uplifting, Epic"
+],
+"The Bandit": [
+46,
+"Dark, Mysterious, Humorous"
+],
+"The Chase": [
+37,
+"Bright, Bouncy, Humorous"
+],
+"The Dread": [
+198,
+"Dark, Eerie, Mysterious"
+],
+"The Reveal": [
+58,
+"Dark, Somber, Calming"
+],
+"The Voices": [
+255,
+"Dark, Unnerving, Eerie"
+],
+"The Way Out": [
+173,
+"Driving, Action, Eerie, Dark"
+],
+"There is Romance": [
+198,
+"Calming, Relaxed, Uplifting"
+],
+"Thinking Out Loud": [
+285,
+"Grooving, Driving, Dark"
+],
+"Time Passes": [
+71,
+"Dark, Somber, Calming, Mysterious"
+],
+"Touching Moments Five - Circle": [
+204,
+"Relaxed"
+],
+"Touching Moments Four - Melody": [
+109,
+"Relaxed, Somber, Uplifting"
+],
+"Touching Moments One - Pulse": [
+102,
+"Relaxed, Somber"
+],
+"Touching Moments Three - Deeper": [
+208,
+"Dark, Somber"
+],
+"Touching Moments Two - Higher": [
+174,
+"Relaxed, Somber"
+],
+"Touching Story": [
+66,
+"Relaxed, Uplifting"
+],
+"Transition One": [
+41,
+"Relaxed, Calming, Uplifting"
+],
+"Trepidation": [
+75,
+"Dark, Unnerving"
+],
+"Trio for Piano, Cello, and Clarinet": [
+159,
+"Relaxed, Calming, Somber"
+],
+"Trouble": [
+17,
+"Dark, Humorous, Mysterious"
+],
+"Two Together": [
+117,
+"Calming, Bright"
+],
+"Unease": [
+88,
+"Dark, Intense, Suspenseful"
+],
+"Variation on Egmont": [
+213,
+"Driving, Aggressive, Unnerving"
+],
+"Vegas Glitz": [
+52,
+"Bouncy, Grooving, Humorous"
+],
+"Village Dawn": [
+87,
+"Mystical, Relaxed"
+],
+"Vision of Persistence": [
+224,
+"Bright, Uplifting"
+],
+"Vortex": [
+58,
+"Driving, Epic, Dark, Action, Intense"
+],
+"Wagner Bridal Chorus - piano": [
+102,
+"Calming, Uplifting"
+],
+"Wagner Bridal Chorus": [
+139,
+"Epic, Uplifting"
+],
+"Walking Along": [
+143,
+"Relaxed, Dark, Mysterious"
+],
+"Waltz (Tschikovsky Op. 40)": [
+340,
+"Dark, Unnerving"
+],
+"Waltz of Treachery": [
+41,
+"Dark, Humorous, Mysterious"
+],
+"Water Prelude": [
+325,
+"Calming, Mysterious, Eerie, Mystical"
+],
+"Waunobe March": [
+93,
+"Bouncy, Bright, Driving"
+],
+"We Got Trouble": [
+281,
+"Dark, Epic, Action"
+],
+"Weight of Responsibility": [
+135,
+""
+],
+"Welcome to the Show": [
+283,
+"Action, Driving"
+],
+"What Child is This": [
+140,
+"Relaxed, Mystical"
+],
+"Whimsy Groove": [
+261,
+"Bouncy, Driving, Bright"
+],
+"White": [
+185,
+"Relaxed, Calming"
+],
+"Winter Chimes": [
+158,
+"Calming, Bright"
+],
+"With the Sea": [
+163,
+"Relaxed, Somber"
+],
+"Wizardtorium": [
+208,
+"Eerie, Mystical"
+],
+"Work is Work": [
+50,
+"Bright, Bouncy, Humorous"
+],
+"Zombie Chase": [
+143,
+"Driving, Action, Unnerving, Dark, Mysterious, Suspenseful"
+],
+"Zombie Hoodoo": [
+87,
+"Unnerving, Eerie, Mystical, Mysterious, Suspenseful"
+],
+"Poofy Reel": [
+48,
+"Bouncy, Grooving, Humorous"
+],
+"C-Funk": [
+170,
+"Grooving"
+]
+}
+}

@@ -37,3 +37,9 @@ test('sharpness tells an enlarged picture from a sharp one, and flat pictures gi
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { sharp[y * w + x] = r(x >> 1, y >> 1); const X = Math.floor(x / 12), Y = Math.floor(y / 12), a = (x % 12) / 12, b = (y % 12) / 12; soft[y * w + x] = (r(X, Y) * (1 - a) + r(X + 1, Y) * a) * (1 - b) + (r(X, Y + 1) * (1 - a) + r(X + 1, Y + 1) * a) * b; }
   expect(sharpness(sharp, w, h)).toBeGreaterThan(0.45); expect(sharpness(soft, w, h)).toBeLessThan(0.296); expect(sharpness(new Uint8Array(w * h), w, h)).toBe(null); expect(gather([], 0.1, 1)).toEqual([]);
 });
+test('flags on each other, a name on a flag and a flag cut off by the edge are errors; a filled country may carry its own name', () => {
+  const fl = (name, x, y, o = {}) => ({ name, kind: 'pole', x, y, w: 0.12, h: 0.05, a: 1, ...o }), G = (flags, texts = []) => F(texts).map((f) => ({ ...f, flags }));
+  expect(kinds(placementProblems(G([fl('Denmark', 0.4, 0.4), fl('Sweden', 0.45, 0.41)]), O))).toEqual(['flags overlap']); expect(placementProblems(G([fl('Denmark', 0.4, 0.4), fl('Sweden', 0.6, 0.41)]), O)).toEqual([]);
+  expect(kinds(placementProblems(G([fl('Denmark', 0.4, 0.4)], [T('Oslo', 0.42, 0.41)]), O))).toEqual(['flags overlap']); expect(kinds(placementProblems(G([fl('Denmark', 0.95, 0.4)]), O))).toEqual(['cut off']);
+  expect(placementProblems(G([fl('Denmark', 0.3, 0.3, { kind: 'fill', w: 0.4, h: 0.3 })], [T('Denmark', 0.35, 0.4)]), O)).toEqual([]);
+});

@@ -46,10 +46,12 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
 | `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
+| `map.flight` | One flight without a stop from space to the ground (and on to the next place): points with place, width in metres across the picture, pitch, heading, t. "shot.ground" after it goes on in 3D | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
 | `map.values` | Colour countries or states by a number, with a legend | `{"use":"map.values","data":{"India":1451,"China":1419,"USA":345},"unit":"M","legend":"People, 2024"}` |
+| `map.flags` | Countries filled with their own flags, one after another; the camera shows all of them | `{"use":"map.flags","countries":["Switzerland","Denmark"]}` |
 | `map.world` | Flat world map with some countries filled in, one after another | `{"use":"map.world","places":["India","Brazil","Egypt"]}` |
 | `map.versus` | Two countries in two colours | `{"use":"map.versus","a":"India","b":"Pakistan"}` |
 | `map.tour` | The camera visits several places in turn, a pin at each | `{"use":"map.tour","places":["Paris","Rome","Athens"]}` |
@@ -91,14 +93,15 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.lake` | A lake (crater: true for a crater lake) cut in half, with depth marks. Blender; words on: water, bottom, shore | `{"use":"cut.lake","crater":true,"marks":[100,300],"parts":{"bottom":"Lake bed"}}` |
 | `cut.trench` | An ocean trench: the camera sinks past the depth marks. Blender; words on: surface, seabed, bottom | `{"use":"cut.trench","marks":[2000,6000,10000],"parts":{"bottom":"Deepest point"}}` |
 | `cut.volcano` | A volcano with its magma chamber, vent and smoke. Blender; words on: magma, vent, crater, lava | `{"use":"cut.volcano","parts":{"magma":"Magma chamber","vent":"Vent","crater":"Crater"}}` |
-| `cut.iceberg` | An iceberg: first only the tip above the water, then the camera sinks and shows the rest. Blender; words on: above, below, waterline | `{"use":"cut.iceberg","parts":{"above":"What you see","below":"What you do not"}}` |
+| `cut.iceberg` | An iceberg: first only the tip above the water, then the camera sinks and shows the rest. With cover: "dirt", size: [30, 60] and depth: 26 (metres) it is sliced: dirt, ice, sea floor, bedrock, a depth ruler that counts up; reveal = second when the dirt dissolves (false = never), grounded: false = it floats. Blender; words on: above, below, waterline, dirt, ice, seabed, bedrock, water | `{"use":"cut.iceberg","parts":{"above":"What you see","below":"What you do not"}}` |
 | `cut.tunnel` | A rail tunnel under the sea, a train runs through. Blender; words on: tunnel, sea, seabed | `{"use":"cut.tunnel","parts":{"tunnel":"Rail tunnel","sea":"Sea"}}` |
 | `cut.layers` | The Earth cut open: crust, mantle, core. Blender; words on: crust, mantle, lower, outer, inner | `{"use":"cut.layers","parts":{"crust":"Crust","mantle":"Upper mantle","lower":"Lower mantle","outer":"Outer core","inner":"Inner core"}}` |
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
+| `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
-| `shot.helicopter` | A helicopter flies to a small green island. Blender | `{"use":"shot.helicopter"}` |
+| `shot.helicopter` | A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island). Blender | `{"use":"shot.helicopter"}` |
 | `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
 | `shot.train` | A train on its track through the country. Blender | `{"use":"shot.train"}` |
 | `shot.trucks` | A row of trucks on a road (count 1 to 8). Blender | `{"use":"shot.trucks","ground":"desert"}` |
@@ -110,6 +113,8 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.person` | One person faces the camera (action: idle, talk, point, wave, shocked, sit, salute); with "talk" the lips follow the voice. Blender | `{"use":"shot.person","action":"wave"}` |
 | `shot.explosion` | A building blows up: flash, fire, smoke, flying pieces (at = second of the blast). Blender | `{"use":"shot.explosion","ground":"desert"}` |
 | `shot.storm` | A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore). Blender | `{"use":"shot.storm"}` |
+| `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
+| `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -126,7 +131,14 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `background` | Only a moving background | `{"use":"background","background":"waves"}` |
 <!-- /scenes -->
 
+Pins that change on a spoken word: `"pins":[{"at":[-30,83],"label":"1978","color":"brown"}, ...], "change":{"word":"ICE","color":"blue","label":"Ice"}` turns all pins of the scene, one after another. A pin may have its own `change`, and `"t"` (a second) works instead of `word`. Fields: word, t, color, label, sub.
+
 ## Things on a map
+Every `map.*` scene takes `"countries": ["Switzerland", {"name": "Denmark", "fill": "flag", "enter": "wipe", "t": 1}]`: the flag fills the shape of the
+country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`.
+Without a camera all of them are framed; `map.flags` is the ready-made scene for it. In hand-written `geo` specs: `countries: [{ "name": "Denmark", "fill": "flag" }]`.
+Flags on poles and round badges move apart by themselves; what still overlaps or is cut by the edge is an error in `qa` and `look`.
+
 Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of the scene.
 <!-- elements -->
 | Type | What it is | Example |
@@ -154,10 +166,15 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 
 ## Sound and music
 Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn and waves, a word a key click, a big camera move a big whoosh. Real recordings
-from your sound packs come first (folder names are the tags), our own pack is the stand-in, and one file never plays twice in a row.
+from your sound packs come first (folder names are the tags), our own pack is the stand-in, 
+`"sfx": {"density": "low" | "normal" | "high"}` on the story: `low` = cuts, big moves and hits; `normal` = every visible action; `high` (default for 9:16) = also every
+caption phrase, big moments in layers (riser, whoosh, hit + sub, tail) and soft details, at least 2 effects per second. Every scene gets a background (wind, sea, ice, city, engine ...)
+from its words; `"bed": "city"` on a scene chooses. Effects stay 5 to 8 dB under the voice, one file never comes twice within 5 s.
+Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6.42, "sound": "stamp"}, {"t": 28.7, "sound": "drill", "dur": 0.8}]` on the story (seconds of the
+video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
 <!-- /sounds -->
 
 Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and
@@ -166,7 +183,7 @@ Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [],
 
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
-music; `"music": false` switches that off. Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
 Only library tracks with a free licence are used; `credits.txt` lists them.
 
 ## Overlays
@@ -181,6 +198,15 @@ Only library tracks with a free licence are used; `credits.txt` lists them.
 - `news`: red newsroom: current events
 
 Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light`, `neon`, `political`. Backgrounds: `gradient`, `grid`, `particles`, `bokeh`, `paper`, `rays`, `waves`, `stars`, `dots`, `plain`.
+
+## One flight from space to the ground, and into 3D
+```json
+[{ "use": "map.flight", "say": "...", "keys": [{ "place": "Istanbul", "width": 14000000 }, { "place": "Istanbul", "width": 90000 }, { "place": "Istanbul", "width": 7000, "pitch": 55, "heading": 40 }] },
+ { "use": "shot.ground", "say": "...", "width": 3000, "pitch": 66 }]
+```
+`width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
+does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
+the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
 
 ## Themes: one style for the whole video
 `"theme": "ggt"` or `"theme": "knowledgia"` in story.json sets look, map style, transitions, captions, sound volume and music mood in one word. A scene that belongs

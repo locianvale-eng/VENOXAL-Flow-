@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { openJob } from './lib/renderer.mjs';
+import { emptyEnds, openJob } from './lib/renderer.mjs';
 import { SHORTS_ZONES } from './lib/safezone.mjs';
 
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
@@ -19,7 +19,8 @@ const dur = r.info.duration;
 const times = opt('at') ? opt('at').split(',').map(Number) : (() => { const n = Number(opt('grid') ?? 8); return Array.from({ length: n }, (_, i) => +(((i + 0.5) * dur) / n).toFixed(2)); })();
 const dir = opt('frames') ? path.resolve(opt('frames')) : fs.mkdtempSync(path.join(os.tmpdir(), 'prev-')); fs.mkdirSync(dir, { recursive: true });   // --frames dir: also keep the single pictures
 for (const [i, t] of times.entries()) fs.writeFileSync(path.join(dir, `f${String(i).padStart(3, '0')}.png`), await r.frame(Math.min(t, dur - 0.01)));
-await r.close();
+const empty = await emptyEnds(r); await r.close();
+for (const e of empty) console.warn(`WARNING: ${e}`);
 const guide = process.argv.includes('--safe-guide')
   ? SHORTS_ZONES.map((z) => `drawbox=x=iw*${z.x}:y=ih*${z.y}:w=iw*${z.w}:h=ih*${z.h}:color=${z.color}@0.28:t=fill,drawbox=x=iw*${z.x}:y=ih*${z.y}:w=iw*${z.w}:h=ih*${z.h}:color=${z.color}@0.9:t=3`).join(',') : '';
 if (guide) for (let i = 0; i < times.length; i++) { const f = path.join(dir, `f${String(i).padStart(3, '0')}.png`); execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', f, '-vf', guide, f + '.g.png']); fs.renameSync(f + '.g.png', f); }

@@ -7,6 +7,7 @@
  */
 import { prepareFx } from '../engine/fxRenderer';
 import { clipSourceTime, camMotionPx } from '../engine/clipFx';
+import { ClipFrames, frameMiddle, readFrameTimes, type FrameTimes } from '../engine/frameTimes';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
@@ -23,7 +24,7 @@ import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
-import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame, renderTextLayer } from '../engine/canvasCompositor';
+import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, renderCompositeFrame, renderTextLayer } from '../engine/canvasCompositor';
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
@@ -43,6 +44,12 @@ let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
 let scratch: HTMLCanvasElement;
 let sctx: CanvasRenderingContext2D;
+
+/** decoders of the clips on screen, by clip id; false = this browser cannot decode the file, the <video> element does it */
+const readers = new Map<string, ClipFrames | false>();
+let clipPictures = new Map<string, ExternalVideoFrame>();
+/** frame times of the video files in use, kept for the whole render */
+const frameTimes = new Map<string, FrameTimes | null>();
 
 const once = (el: EventTarget, ev: string) =>
   new Promise<void>((res) => el.addEventListener(ev, () => res(), { once: true }));
@@ -100,6 +107,7 @@ async function load(...spans: [number, number][]) {
     const v = cache.videos.get(id); if (v) { v.removeAttribute('src'); v.load(); cache.videos.delete(id); }
     cache.images.delete(id); assets[id] = original; prepared.delete(id);   // prepared data hangs on the copied spec and goes with it
   }
+  for (const track of project.tracks) for (const c of track.clips) if (c.assetId && !want.has(c.assetId)) { const r = readers.get(c.id); if (r) r.close(); readers.delete(c.id); }
   for (const id of want) {
     if (prepared.has(id)) continue;
     const original = assets[id], a = (assets[id] = original.spec ? { ...original, spec: structuredClone(original.spec) } : original);
@@ -121,7 +129,11 @@ async function prepare(a: MediaAsset, width: number, height: number) {
   if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
   const el = ensureMediaLoaded(a, cache);
   if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
-  else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
+  else if (el instanceof HTMLVideoElement) {
+    if (el.readyState < 2) await once(el, 'loadeddata');
+    // only for the element, see draw()
+    if (a.objectUrl && !frameTimes.has(a.objectUrl)) frameTimes.set(a.objectUrl, await readFrameTimes(a.objectUrl));
+  }
 }
 
 async function draw(t: number, withText = true) {
@@ -135,7 +147,8 @@ async function draw(t: number, withText = true) {
       if (asset?.kind === 'procedural-geo' && (asset.spec as { inserts?: unknown[] } | undefined)?.inserts?.length) await geoFrameReady(asset.spec as never, Math.max(0, t - clip.startTime));
     }
   }
-  // Seek every active video clip exactly, then draw.
+  // The exact frame of every active video clip, then draw.
+  clipPictures = new Map();
   for (const track of project.tracks) {
     if (!track.visible) continue;
     for (const clip of track.clips) {
@@ -143,19 +156,25 @@ async function draw(t: number, withText = true) {
       const asset = assets[clip.assetId];
       if (!asset || asset.kind !== 'video') continue;
       const v = ensureMediaLoaded(asset, cache) as HTMLVideoElement;
+      if (!readers.has(clip.id)) readers.set(clip.id, (asset.objectUrl && (await ClipFrames.open(asset.objectUrl, canvas.width, canvas.height))) || false);
       const rel = Math.max(0, t - clip.startTime);
       const speed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, clip.duration > 0 ? rel / clip.duration : 0);
       const src = clipSourceTime(clip, rel, () => clip.mediaOffset + rel * speed), vd = v.duration || clip.sourceDuration;
-      const target = clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
+      const reader = readers.get(clip.id);
+      if (reader) { const image = await reader.get(src, !clip.remap?.length); if (image) { clipPictures.set(clip.id, { image, width: image.width, height: image.height }); continue; } }
+      const ft = frameTimes.get(asset.objectUrl ?? '');
+      const target = ft ? frameMiddle(ft, src, !clip.remap?.length) : clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
       if (Math.abs(v.currentTime - target) > 0.001) {
         v.currentTime = target;
         await once(v, 'seeked');
+        await new Promise<void>((res) => { v.requestVideoFrameCallback?.(() => res()); setTimeout(res, 50); });   // "seeked" can come before the picture
       }
+      if (v.readyState >= 2) clipPictures.set(clip.id, { image: v, width: v.videoWidth, height: v.videoHeight });
     }
   }
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
-  renderCompositeFrame(sctx, project, assets, cache, t, false, false, undefined, false);
+  renderCompositeFrame(sctx, project, assets, cache, t, false, false, clipPictures, false);
   const grade = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
   ctx.filter = /^brightness\(1\.000\) contrast\(1\.000\) saturate\(1\.000\)$/.test(grade) ? 'none' : grade;   // no grade: a plain copy is 20x cheaper
   ctx.drawImage(scratch, 0, 0);
@@ -168,6 +187,14 @@ async function frame(t: number) {
   await load([t, t]);
   await draw(t);
   return canvas.toDataURL('image/png');
+}
+
+/** how much there is to see at second t: the share of the picture that differs from its surroundings (captions left out). Under 0.02 = one flat colour */
+async function detail(t: number): Promise<number> {
+  await load([t, t]); await draw(t, false); const w = 90, h = Math.max(8, Math.round((w * canvas.height) / canvas.width)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = (a: number, b: number) => { const i = (b * w + a) * 4; return d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; }; let n = 0, all = 0;
+  for (let b = 2; b < h - 2; b++) for (let a = 2; a < w - 2; a++) { all++; if (Math.abs(g(a, b) - (g(a - 2, b) + g(a + 2, b) + g(a, b - 2) + g(a, b + 2)) / 4) > 1.6) n++; }
+  return n / all;
 }
 
 /** texts and models of the frames at `times`, with their boxes (fractions of the frame): scripts/look.mjs */
@@ -196,9 +223,9 @@ function motion(t: number, fps: number): number {
 }
 
 /** motion blur: average `maxSamples` sub-frames across a `shutter` fraction of the frame time, only when the camera moves fast */
-async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5) {
+async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5, withText = true) {
   const n = Math.max(1, Math.min(maxSamples, Math.round(motion(t, fps) / pxPerSample)));
-  if (n < 2) { await draw(t); return 1; }
+  if (n < 2) { await draw(t, withText); return 1; }
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
   for (let k = 0; k < n; k++) {
@@ -207,16 +234,16 @@ async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, p
     actx.drawImage(canvas, 0, 0);
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
-  renderTextLayer(ctx, project, t);                // sharp captions at the frame time
+  if (withText) renderTextLayer(ctx, project, t);  // sharp captions at the frame time
   return n;
 }
 
 /** loop seam: pixel mix of the picture at tA and at tB (w = weight of tB) */
-async function drawMix(tA: number, tB: number, w: number) {
+async function drawMix(tA: number, tB: number, w: number, withText = true) {
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
-  await draw(tA); actx.drawImage(canvas, 0, 0);
-  await draw(tB); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
+  await draw(tA, withText); actx.drawImage(canvas, 0, 0);
+  await draw(tB, withText); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
 }
 
@@ -228,6 +255,8 @@ export interface RangeOptions {
   loop: number;
   /** length of the timeline before the loop cut */
   fullDuration: number;
+  /** 'picture' = everything but the texts, 'text' = only the texts on nothing (captions can then change without drawing the scenes again) */
+  layer?: 'picture' | 'text';
   /** address that takes the raw frames, one POST each, in order */
   post: string;
 }
@@ -238,12 +267,14 @@ export interface RangeOptions {
 async function renderRange(from: number, to: number, o: RangeOptions) {
   let sending: Promise<void> = Promise.resolve(), failed: Error | null = null, last: Uint32Array | null = null, blurred = 0, repeated = 0;
   const { width, height } = canvas, a = from / o.fps, b = to / o.fps, pad = o.blur ? 0.5 / o.fps : 0;
-  await load([a - pad, b + pad], ...(o.loop && a < o.loop ? [[o.fullDuration - o.loop + a, o.fullDuration] as [number, number]] : []));
+  if (o.layer !== 'text') await load([a - pad, b + pad], ...(o.loop && a < o.loop ? [[o.fullDuration - o.loop + a, o.fullDuration] as [number, number]] : []));
   for (let i = from; i < to; i++) {
     const t = i / o.fps;
-    if (o.loop && t < o.loop) await drawMix(Math.min(o.fullDuration - 0.01, o.fullDuration - o.loop + t), t, t / o.loop);
-    else if (o.blur) blurred += (await drawBlur(t, o.fps, o.blur, 0.5)) > 1 ? 1 : 0;
-    else await draw(t);
+    const texts = o.layer !== 'picture';
+    if (o.layer === 'text') { ctx.clearRect(0, 0, width, height); renderTextLayer(ctx, project, t); }
+    else if (o.loop && t < o.loop) await drawMix(Math.min(o.fullDuration - 0.01, o.fullDuration - o.loop + t), t, t / o.loop, texts);
+    else if (o.blur) blurred += (await drawBlur(t, o.fps, o.blur, 0.5, 5, texts)) > 1 ? 1 : 0;
+    else await draw(t, texts);
     const px = ctx.getImageData(0, 0, width, height).data, now = new Uint32Array(px.buffer);
     let same = last !== null;
     if (last) for (let k = 0; k < now.length; k++) if (now[k] !== last[k]) { same = false; break; }
@@ -258,4 +289,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, look, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, detail, look, plan, renderRange, modelCheck, vehicleGlb };

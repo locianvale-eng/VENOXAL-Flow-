@@ -4,7 +4,9 @@
  */
 export interface ProbeText { text: string; x: number; y: number; w: number; h: number; size: number; a: number; caption: boolean }
 export interface ProbeModel { name: string; x: number; y: number; w: number; h: number; a: number; /** what it stands on */ on: 'sea' | 'land' | 'coast'; needs: 'sea' | 'land' | 'any' }
-export const probe: { texts: ProbeText[] | null; models: ProbeModel[] | null; caption: boolean } = { texts: null, models: null, caption: false };
+/** a flag on a map: on a pole, in a round badge, or filling its country */
+export interface ProbeFlag { name: string; kind: 'pole' | 'badge' | 'fill'; x: number; y: number; w: number; h: number; a: number }
+export const probe: { texts: ProbeText[] | null; models: ProbeModel[] | null; flags: ProbeFlag[] | null; caption: boolean } = { texts: null, models: null, flags: null, caption: false };
 
 const SEA = ['ship', 'boat', 'submarine', 'tanker', 'carrier', 'whale'], AIR = ['plane', 'fighter', 'helicopter', 'rocket', 'dot', 'arrow', 'storm'];
 export const needsOf = (vehicle: string): ProbeModel['needs'] => (SEA.includes(vehicle) ? 'sea' : AIR.includes(vehicle) ? 'any' : 'land');
@@ -16,8 +18,8 @@ export function groundAt(g: Uint8Array, W: number, H: number, [lon, lat]: [numbe
 }
 
 /** while `run` draws, every fillText on a canvas of this size is noted */
-export function watchTexts(W: number, H: number, run: () => void): { texts: ProbeText[]; models: ProbeModel[] } {
-  const P = CanvasRenderingContext2D.prototype, old = P.fillText, texts: ProbeText[] = (probe.texts = []), models: ProbeModel[] = (probe.models = []);
+export function watchTexts(W: number, H: number, run: () => void): { texts: ProbeText[]; models: ProbeModel[]; flags: ProbeFlag[] } {
+  const P = CanvasRenderingContext2D.prototype, old = P.fillText, texts: ProbeText[] = (probe.texts = []), models: ProbeModel[] = (probe.models = []), flags: ProbeFlag[] = (probe.flags = []);
   P.fillText = function (this: CanvasRenderingContext2D, text: string, x: number, y: number, max?: number) {
     if (max === undefined) old.call(this, text, x, y); else old.call(this, text, x, y, max);
     if (this.canvas.width !== W || this.canvas.height !== H || !String(text).trim()) return;
@@ -26,6 +28,6 @@ export function watchTexts(W: number, H: number, run: () => void): { texts: Prob
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), size = (parseFloat(/([\d.]+)px/.exec(this.font)?.[1] ?? '20')) * Math.hypot(k.c, k.d);
     texts.push({ text: String(text), x: Math.min(...xs) / W, y: Math.min(...ys) / H, w: (Math.max(...xs) - Math.min(...xs)) / W, h: (Math.max(...ys) - Math.min(...ys)) / H, size: size / H, a: +a.toFixed(2), caption: probe.caption });
   };
-  try { run(); } finally { P.fillText = old; probe.texts = probe.models = null; }
-  return { texts, models: models.map((m) => ({ ...m, x: m.x / W, y: m.y / H, w: m.w / W, h: m.h / H })) };
+  try { run(); } finally { P.fillText = old; probe.texts = probe.models = probe.flags = null; }
+  const share = <T extends { x: number; y: number; w: number; h: number }>(m: T): T => ({ ...m, x: m.x / W, y: m.y / H, w: m.w / W, h: m.h / H }); return { texts, models: models.map(share), flags: flags.map(share) };
 }

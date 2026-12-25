@@ -3,12 +3,14 @@
 // next to the parts or inside them. Names match without the extension too (whoosh_0.wav is whoosh_0.ogg).
 // licenses.json: {"file.glb": {"name": "...", "author": "...", "license": "CC-BY-4.0", "url": "https://...", "credit": "full credit line"}}
 // Keys match the file name (or its path inside the zip, or its tail like "mood/file.opus"). Without --licenses, licenses.json /
-// credits.json inside the zip are used. Folder names become tags (see folderTags). Files without an entry, or with NC/ND/unknown licences, are skipped.
+// credits.json inside the zip are used. Folder names become tags (see folderTags). Files without an entry, or with NC/ND/unknown licences, are skipped:
+// a licence is never guessed. If you know that one licence covers all the rest, say so yourself: --licenses file.json with {"*": {"author": ..., "license": ...}}.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { TYPES, classifyLicense } from './library.mjs';
+import { pieceFor, macleodCredit, moodOf } from './licenseRepair.mjs';
 import { CONVERT_EXT, toGlb } from './convert.mjs';
 
 const TYPE_BY_EXT = { '.fbx': 'model3d', '.obj': 'model3d', '.stl': 'model3d', '.ply': 'model3d', '.hdr': 'hdri', '.exr': 'hdri', '.aac': 'audio', '.glb': 'model3d', '.gltf': 'model3d', '.ogg': 'audio', '.opus': 'audio', '.mp3': 'audio', '.wav': 'audio', '.m4a': 'audio', '.flac': 'audio',
@@ -37,7 +39,7 @@ export function folderTags(rel, type, dur, meta = {}) {
   if (type !== 'audio') { dirs.forEach((d) => tags.add(d)); return [...tags]; }
   // music only when the pack says so (a "music" folder or a mood); a long sound without that is a background sound
   const inMusic = dirs.some((d) => /(^|-)(music|songs?|bgm|soundtracks?)(-|$)/.test(d)) || meta.mood || (meta.tags ?? []).includes('music');
-  const role = dirs.includes('sfx') || dirs.some((d) => SFX_WORDS.has(d)) ? 'sfx' : inMusic ? 'music' : 'sfx';
+  const role = (meta.tags ?? []).includes('music') ? 'music' : dirs.includes('sfx') || dirs.some((d) => SFX_WORDS.has(d)) ? 'sfx' : inMusic ? 'music' : 'sfx';
   if (role === 'sfx' && ((dur ?? 0) > 6 || dirs.includes('ambience')) ) tags.add('ambience');
   tags.add(role);
   for (const d of dirs) if (d !== 'sfx' && d !== 'music' && d !== 'audio' && d !== 'sounds') tags.add(role === 'sfx' ? singular(d) : d);
@@ -81,11 +83,13 @@ function licenseEntries(d) {
   return list ? Object.fromEntries(list.filter((x) => x.file ?? x.filename ?? x.path).map((x) => [x.file ?? x.filename ?? x.path, x])) : d;
 }
 
-/** pack.part02of05.zip without a licence list: the list lies beside it (pack_licenses.json) or in one of the other parts */
-function siblingLists(zip, tmp) {
-  const base = path.basename(zip).replace(/([._-]?part\d+(of\d+)?)?\.zip$/i, ''), dir = path.dirname(zip), out = [], mine = fs.readdirSync(dir).filter((f) => f.startsWith(base) && f !== path.basename(zip));
+/** pack.part02of05.zip, pack_licenses.json, pack_credits.json -> pack */
+const setOf = (f) => path.basename(f).replace(/[._-]?part\d+(of\d+)?/i, '').replace(/([._-]?(licen[cs]es?|credits))?\.(zip|json|md|txt)$/i, '');
+/** pack.part02of05.zip: lists of the same pack beside it (pack_licenses.json); when neither it nor the folder has one, in one of the other parts */
+function siblingLists(zip, tmp, own) {
+  const base = setOf(zip), dir = path.dirname(zip), out = [], mine = fs.readdirSync(dir).filter((f) => setOf(f) === base && f !== path.basename(zip));
   for (const f of mine.filter((x) => LIC_JSON.test(x))) out.push({ f: path.join(dir, f), rel: f });
-  if (!out.length && /part\d+/i.test(path.basename(zip))) for (const [i, f] of mine.filter((x) => /part\d+(of\d+)?\.zip$/i.test(x)).sort().entries()) {
+  if (!own && !out.length && /part\d+/i.test(path.basename(zip))) for (const [i, f] of mine.filter((x) => /part\d+(of\d+)?\.zip$/i.test(x)).sort().entries()) {
     const d = path.join(tmp, `sibling${i}`); fs.mkdirSync(d); unzip(path.join(dir, f), d);
     out.push(...walk(d).filter((x) => LIC_JSON.test(x)).map((x) => ({ f: x, rel: path.basename(x) }))); if (out.length) break;
     fs.rmSync(d, { recursive: true });
@@ -100,40 +104,52 @@ export async function importZip(lib, input, licenses, { prefix, allowSa = false 
   try {
     const roots = [];   // folders to read
     if (fs.statSync(input).isDirectory()) {
-      roots.push(path.resolve(input));
-      walk(path.resolve(input)).filter((f) => /\.zip$/i.test(f)).sort().forEach((z, i) => { const d = path.join(tmp, String(i)); fs.mkdirSync(d); unzip(z, d); roots.push(d); });
-    } else { const d = path.join(tmp, '0'); fs.mkdirSync(d); unzip(path.resolve(input), d); roots.push(d); }
-    const files = roots.flatMap((r) => walk(r).map((f) => ({ f, rel: path.relative(r, f).replace(/\\/g, '/') }))).filter((x) => !/\.zip$/i.test(x.f));
+      roots.push({ dir: path.resolve(input), pack: '' });
+      walk(path.resolve(input)).filter((f) => /\.zip$/i.test(f)).sort().forEach((z, i) => { const d = path.join(tmp, String(i)); fs.mkdirSync(d); unzip(z, d); roots.push({ dir: d, pack: setOf(z) }); });
+    } else { const d = path.join(tmp, '0'); fs.mkdirSync(d); unzip(path.resolve(input), d); roots.push({ dir: d, pack: setOf(input) }); }
+    const files = roots.flatMap((r) => walk(r.dir).map((f) => ({ f, pack: r.pack || (LIC_JSON.test(f) || LIC_MD.test(f) ? setOf(f) : ''), rel: path.relative(r.dir, f).replace(/\\/g, '/') }))).filter((x) => !/\.zip$/i.test(x.f));
     const lists = files.filter((x) => LIC_JSON.test(x.f)), mds = files.filter((x) => LIC_MD.test(x.f));
-    if (!licenses && !lists.length && !mds.length && !fs.statSync(input).isDirectory()) lists.push(...siblingLists(path.resolve(input), tmp));
+    if (!fs.statSync(input).isDirectory()) lists.unshift(...siblingLists(path.resolve(input), tmp, licenses || lists.length));
     if (!licenses && !lists.length && !mds.length) throw new Error('no --licenses file given, and no *licenses.json, credits.json or LICENSES.md in it, beside it or in its other parts');
-    // later ones win: LICENSES.md < JSON in the pack < the file given by hand
-    const all = Object.assign({}, ...mds.map((x) => parseLicensesMd(fs.readFileSync(x.f, 'utf8'))), ...lists.map((x) => licenseEntries(JSON.parse(fs.readFileSync(x.f, 'utf8')))), licenseEntries(licenses ?? {}));
-    const byName = new Map(), byStem = new Map(), folders = [];
-    for (const [k0, v] of Object.entries(all)) {
-      if (!v || typeof v !== 'object') continue;
-      const k = k0.replace(/\\/g, '/').toLowerCase().replace(/^\.\//, ''), meta = { ...v, name: v.name ?? v.title, author: v.author ?? v.artist ?? v.creator, url: v.url ?? v.source_url ?? v.source, license: v.license ?? v.licence, credit: v.credit ?? v.attribution };
-      if (k.endsWith('/*')) { folders.push({ name: k.slice(0, -2), meta, used: false }); continue; }
-      byName.set(k, meta);
-      byStem.set(stem(k), byStem.has(stem(k)) && byStem.get(stem(k))?.license !== meta.license ? null : meta);   // null: two different licences, so do not guess
-    }
-    const find = (m, rel, base) => m.get(rel) ?? m.get(base) ?? [...m].find(([k, v]) => v && rel.endsWith('/' + k))?.[1] ?? [...m].find(([k, v]) => v && k.endsWith('/' + base))?.[1];
-    // folder lines: by folder name or name prefix ("polyhaven__axe.glb"); files without either belong to the one line that fits no other file
-    const inFolder = (rel) => folders.find((g) => rel.split('/').slice(0, -1).includes(g.name) || new RegExp(`^${g.name.replace(/[^\w]+/g, '[^a-z0-9]*')}(__|[_-])`).test(path.basename(rel)));
-    for (const x of files) { const g = inFolder(x.rel.toLowerCase()); if (g) g.used = true; }
-    const free = folders.filter((g) => !g.used), rest = free.length === 1 ? free[0].meta : null;
-    for (const { f, rel } of files) {
+    // One table per pack: its own LICENSES.md < its own JSON < the file given by hand. A list that lies loose beside the zips belongs to the pack of its name.
+    const table = (sources, strict = false) => {
+      const byName = new Map(), byStem = new Map(), folders = [], same = (a, b) => a && a.license === b.license && a.author === b.author;
+      for (const all of sources) for (const [k0, v] of Object.entries(all)) {
+        if (!v || typeof v !== 'object') continue;
+        const k = k0.replace(/\\/g, '/').toLowerCase().replace(/^\.\//, ''), meta = { ...v, name: v.name ?? v.title, author: v.author ?? v.artist ?? v.creator ?? v.user, url: v.url ?? v.source_url ?? v.source, license: v.license ?? v.licence, credit: v.credit ?? v.attribution };
+        if (k.endsWith('/*')) { folders.push({ name: k.slice(0, -2), meta }); continue; }
+        // null = two different makers for one name: do not guess
+        const replaces = byName.has(k) && !strict; byName.set(k, byName.has(k) && strict && !same(byName.get(k), meta) ? null : meta);
+        byStem.set(stem(k), byStem.has(stem(k)) && !replaces && !same(byStem.get(stem(k)), meta) ? null : meta);
+      }
+      return { byName, byStem, folders };
+    };
+    const read = (ms, ls) => [...ms.map((x) => parseLicensesMd(fs.readFileSync(x.f, 'utf8'))), ...ls.map((x) => licenseEntries(JSON.parse(fs.readFileSync(x.f, 'utf8'))))];
+    const single = !fs.statSync(input).isDirectory(), hand = table([licenseEntries(licenses ?? {})]), everything = table(read(mds, lists), !single), tables = new Map();
+    for (const p of new Set(files.map((x) => x.pack))) tables.set(p, single ? everything : table(read(mds.filter((x) => x.pack === p), lists.filter((x) => x.pack === p))));
+    /** the one entry for a name; entries of different makers that fit = none */
+    const one = (hits) => (hits.length && hits.every((h) => h && h.license === hits[0].license && h.author === hits[0].author) ? hits[0] : null);
+    const find = (m, rel, base) => (m.has(rel) ? m.get(rel) : m.has(base) ? m.get(base) : one([...m].filter(([k]) => rel.endsWith('/' + k)).map(([, v]) => v)) ?? one([...m].filter(([k]) => k.endsWith('/' + base)).map(([, v]) => v)));
+    // folder lines ("polyhaven/*"): by folder name or name prefix ("polyhaven__axe.glb")
+    const inFolder = (t, rel) => t.folders.find((g) => rel.split('/').slice(0, -1).includes(g.name) || new RegExp(`^${g.name.replace(/[^\w]+/g, '[^a-z0-9]*')}(__|[_-])`).test(path.basename(rel)))?.meta;
+    const metaOf = (t, relKey, base) => find(t.byName, relKey, base) ?? find(t.byStem, stem(relKey), stem(base)) ?? inFolder(t, relKey);
+    // A file without an entry is never given somebody else's licence: it is skipped and named. Only a "*" line that the person wrote in --licenses covers all.
+    const all = hand.byName.get('*');
+    for (const { f, rel, pack } of files) {
       const base = path.basename(f), ext = path.extname(f).toLowerCase();
       if (base.startsWith('.') || rel.startsWith('__MACOSX/') || LIC_JSON.test(base) || LIC_MD.test(base) || ['.mtl', '.bin', '.md', '.txt'].includes(ext)) continue;
       const type = TYPE_BY_EXT[ext]; if (!type || !TYPES.includes(type)) { skipped.push(`${rel}: unsupported type`); continue; }
-      const relKey = rel.toLowerCase(), meta = find(byName, relKey, base.toLowerCase()) ?? find(byStem, stem(relKey), stem(base.toLowerCase())) ?? inFolder(relKey)?.meta ?? rest;
-      if (!meta?.license) { skipped.push(`${rel}: no licence entry found for it`); continue; }
+      const relKey = rel.toLowerCase(), b = base.toLowerCase();
+      const meta = metaOf(hand, relKey, b) ?? metaOf(tables.get(pack), relKey, b) ?? metaOf(everything, relKey, b) ?? all;
+      if (!meta?.license) { skipped.push(`${rel}: no licence entry found for it${pack ? ` (needed: a line for it in ${pack}_licenses.json, ${pack}_credits.json or LICENSES.md beside or inside the pack)` : ''}`); continue; }
       const lic = classifyLicense(meta.license);
       if (lic.risk === 'blocked') { skipped.push(`${rel}: licence "${meta.license}" is NC/ND/unknown`); continue; }
       if (lic.risk === 'share-alike' && !allowSa) { skipped.push(`${rel}: share-alike licence (use --allow-sa)`); continue; }
       if (lic.attribution_required && !meta.credit && !meta.author) { skipped.push(`${rel}: ${meta.license} needs "credit" or "author"`); continue; }
       const dur = type === 'audio' || type === 'video' ? audioDuration(f) : undefined;
-      const tags = folderTags(rel, type, dur, meta);
+      const piece = type === 'audio' && (/^music/i.test(pack) || /incompetech|macleod/i.test(`${meta.author ?? ''} ${meta.credit ?? ''} ${meta.url ?? ''}`) || (dur ?? 0) > 30) ? pieceFor([meta.name, base], dur) : null, music = piece || (type === 'audio' && /^music/i.test(pack));
+      if (piece) { meta.author ??= 'Kevin MacLeod'; meta.credit ??= macleodCredit(piece.title); }
+      const tags = folderTags(rel, type, dur, music ? { ...meta, tags: [...(meta.tags ?? []), 'music'], mood: meta.mood ?? (piece && !rel.includes('/') ? moodOf(piece) : undefined) } : meta);
       const id = (prefix ? slug(prefix) + '-' : '') + (tags.includes('sfx') || tags.includes('music') ? `${tags.includes('sfx') ? 'sfx' : 'music'}-` : '') + slug(base);
       const convert = CONVERT_EXT.includes(ext), dest = `media/${type}/${id}${convert ? '.glb' : ext}`;
       fs.mkdirSync(path.dirname(path.join(lib.root, dest)), { recursive: true });

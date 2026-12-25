@@ -476,11 +476,14 @@ export function renderTextLayer(ctx: CanvasRenderingContext2D, project: StudioPr
   }
 }
 
-// one caption size per video (A4a): per fitGroup, the scale at which ~80 % of the phrases fit their maxWidth
+// one caption size per video (A4a, C1): per fitGroup, the scale at which every phrase fits its maxWidth. story.mjs splits the phrases so that this
+// is close to 1; in older jobs one very long phrase may not pull the rest below 70 % of what most of them need
 const groupFit = new Map<string, number>();
-function karaokeInk(ctx: CanvasRenderingContext2D, words: { text: string }[], fontSize: number) {
+type Words = NonNullable<NonNullable<TimelineClip['textStyle']>['words']>;
+const karaokeLines = (ws: Words) => ws.reduce<Words[]>((a, w, i) => { if (!i || w.br) a.push([]); a[a.length - 1].push(w); return a; }, []);
+function karaokeInk(ctx: CanvasRenderingContext2D, all: Words, fontSize: number) {
   const gap = fontSize * 0.34;
-  return words.reduce((a, w) => { const m = ctx.measureText(w.text); return a + Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); }, 0) + gap * Math.max(0, words.length - 1);
+  return Math.max(...karaokeLines(all).map((words) => words.reduce((a, w) => { const m = ctx.measureText(w.text); return a + Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); }, 0) + gap * Math.max(0, words.length - 1)));
 }
 function captionGroupFit(ctx: CanvasRenderingContext2D, project: StudioProject, group: string, width: number, height: number): number {
   const key = `${project.id}|${group}|${width}x${height}|${project.tracks.reduce((n, t) => n + t.clips.length, 0)}`;
@@ -496,7 +499,7 @@ function captionGroupFit(ctx: CanvasRenderingContext2D, project: StudioProject, 
   }
   ctx.restore();
   fits.sort((a, b) => a - b);
-  const v = fits.length ? fits[Math.floor(fits.length * 0.2)] : 1;          // 80 % of phrases fit at this size
+  const v = fits.length ? Math.max(fits[0], fits[Math.floor(fits.length * 0.2)] * 0.7) : 1;
   groupFit.set(key, v); return v;
 }
 
@@ -609,15 +612,17 @@ function renderTextClip(ctx: CanvasRenderingContext2D, clip: TimelineClip, time:
     // the active-word pop scales around the word's own centre and never changes the layout
     ctx.textAlign = 'left';
     const ink = ws.map((w) => { const m = ctx.measureText(w.text); const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight; return { l, w: Math.max(1, l + r) }; });
-    const total = ink.reduce((a, b) => a + b.w, 0) + gap * (ws.length - 1);
+    const rowOf: number[] = []; ws.forEach((w, i) => rowOf.push(i ? rowOf[i - 1] + (w.br ? 1 : 0) : 0)); const rows = rowOf[rowOf.length - 1] + 1;
+    const wide = Array.from({ length: rows }, (_, k) => ink.reduce((a, b, i) => (rowOf[i] === k ? a + b.w + gap : a), -gap)), total = Math.max(...wide);
     const own = Math.min(1, (width * Math.min(0.9, (style.maxWidth ?? 90) / 100) * 0.96) / Math.max(1, total + scaledFontSize * 0.12));
     const fit = style.fitGroup && project ? Math.min(own, captionGroupFit(ctx, project, style.fitGroup, width, height)) : own; ctx.scale(fit, fit);
-    let cx0 = -total / 2;
+    let cx0 = 0;
     ws.forEach((w, i) => {
+      if (!i || rowOf[i] !== rowOf[i - 1]) cx0 = -wide[rowOf[i]] / 2; const ly = (rowOf[i] - (rows - 1) / 2) * scaledFontSize * 1.16;
       const active = time >= w.start && time < w.end + 0.02;
       const k = active ? Math.sin(Math.min(1, (time - w.start) / 0.12) * Math.PI / 2) : 0;
       // pop is mostly vertical (+10 %) and only +2.5 % wide, so it never eats into the equal gaps between words
-      ctx.save(); ctx.translate(cx0 + ink[i].w / 2, -k * scaledFontSize * 0.04); ctx.scale(1 + 0.025 * k, 1 + 0.10 * k);
+      ctx.save(); ctx.translate(cx0 + ink[i].w / 2, ly - k * scaledFontSize * 0.04); ctx.scale(1 + 0.025 * k, 1 + 0.10 * k);
       const ox = -ink[i].w / 2 + ink[i].l;                       // origin so that the ink box is centred
       if (style.strokeWidth && style.strokeWidth > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, (style.strokeWidth / 1080) * Math.max(width, height) * 2.2); ctx.strokeStyle = style.strokeColor || '#090A0E'; ctx.textAlign = 'left'; ctx.strokeText(w.text, ox, 0); }
       ctx.textAlign = 'left'; ctx.fillStyle = active ? (style.highlightColor || '#FFD60A') : style.color; ctx.fillText(w.text, ox, 0);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C4: one command from a story to an upload-ready folder.
-//   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--verbose] [--json]
+//   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--audio-only] [--verbose] [--json]
+// --audio-only: the pictures of out/video.mp4 stay, only the sound is mixed again (after a change of music, voice volume or effects).
 // Steps: story (Blender scenes as drafts + background render) -> preview sheet -> render (scene cache) -> inspect --strict
 //        -> qa -> look (every frame, look.mjs) -> credits -> pack -> thumbnail. Only a failed story, preview or render stops it (nothing to go on with);
 // every later step always runs, and one summary at the end lists what needs fixing. Prints a short line per step; the full
@@ -68,11 +69,12 @@ const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(
 await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
-await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4'], { fatal: true });
+const soundOnly = argv.includes('--audio-only');
+if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4'], { fatal: true });
 if (argv.includes('--sheet-only')) { console.log(asJson ? JSON.stringify({ ok: true, sheet: out.sheet, job: out.job }) : `\nsheet: ${out.sheet}`); process.exit(0); }
-await step('render', 'render.mjs', [out.job, out.video, ...(argv.includes('--no-cache') ? [] : ['--cache']), ...(argv.includes('--best') ? ['--best'] : [])], { fatal: true });
+await step('render', 'render.mjs', [out.job, out.video, ...(soundOnly ? ['--audio-only'] : []), ...(argv.includes('--no-cache') ? [] : ['--cache']), ...(argv.includes('--best') ? ['--best'] : [])], { fatal: true });
 // from here on there is a video: always make everything that goes with it
-const ins = await step('inspect', 'inspect.mjs', [out.video, out.inspect, '--strict', '--job', out.job], { show: (t) => /loudness: (-?[\d.]+ LUFS)/.exec(t)?.[1] });
+const ins = await step('inspect', 'inspect.mjs', [out.video, out.inspect, '--strict', '--no-place', '--job', out.job], { show: (t) => /loudness: (-?[\d.]+ LUFS)/.exec(t)?.[1] });
 problems.push(...bullets(ins.txt, 'ERRORS \\(').map((m) => `video: ${m}`)); notes.push(...bullets(ins.txt, 'NOTES \\('));
 const qa = await step('qa', 'qa.mjs', [out.job, out.video]);
 problems.push(...marked(qa.txt, '✖').map((m) => `check: ${m}`)); notes.push(...marked(qa.txt, '⚠'));

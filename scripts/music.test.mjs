@@ -24,3 +24,9 @@ test('two tracks: cross-faded, and the drop of the second falls on the reveal', 
 test('clear words when a mood or a beginning is missing; automatic music stays quiet instead', () => {
   const l = lib(); expect(() => plan(l, [{ mood: 'happy' }])).toThrow(/tension-dark/); expect(plan(l, [{ mood: 'happy', auto: true }])).toEqual([]); expect(() => plan(l, [{ mood: 'tense' }, { mood: 'epic' }])).toThrow(/"at"/);
 });
+test('fix A3: by mood, the track a phone can play and that builds up wins; "from" chooses where it begins', () => {
+  const l = new Library(fs.mkdtempSync(path.join(os.tmpdir(), 'mus-'))), add = (id, src, vol) => { const file = `media/music/${id}.wav`; fs.mkdirSync(path.join(l.root, 'media/music'), { recursive: true }); spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', src, '-ar', '8000', '-af', `volume='${vol}':eval=frame`, path.join(l.root, file)]); l.add({ id, type: 'audio', title: id, file, license: 'cc0', source: 't', tags: ['music', 'epic'], duration: 60 }); };
+  add('bass', 'sine=60:duration=60', '0.8'); add('mid', 'sine=900:duration=60', '0.2+0.6*t/60'); add('flat', 'sine=180:duration=60', '0.5');
+  for (const seed of [0, 1, 2]) expect(plan(l, [{ mood: 'epic' }], { seed })[0].id).toBe('mid');
+  expect(plan(l, [{ library: 'bass', from: 12 }])[0]).toMatchObject({ id: 'bass', offset: 12, start: 0 }); expect(() => plan(l, [{ library: 'bass', from: 99 }])).toThrow(/60 s long/);
+});

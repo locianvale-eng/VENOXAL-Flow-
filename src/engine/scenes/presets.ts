@@ -7,6 +7,7 @@
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
+import { badFlight, flightCamera } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
 export { ELEMENTS } from './elementList';
@@ -16,16 +17,18 @@ export interface Order { use: string; look?: string; background?: unknown; capti
 export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
-const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx'];
-const MAP = ['elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow', 'labelHold'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
+const MAP = ['countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
   'map.place': { what: 'Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures', needs: ['place'], may: [...MAP, 'from', 'label', 'sub', 'image', 'zoom', 'close'], example: { place: 'Istanbul', sub: 'Turkey' } },
+  'map.flight': { what: 'One flight without a stop from space to the ground (and on to the next place): points with place, width in metres across the picture, pitch, heading, t. "shot.ground" after it goes on in 3D', needs: ['keys'], may: [...MAP, 'label', 'sub'], example: { keys: [{ place: 'Istanbul', width: 14000000 }, { place: 'Istanbul', width: 90000 }, { place: 'Istanbul', width: 7000, pitch: 55, heading: 40 }] } },
   'map.route': { what: 'A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama)', needs: ['from', 'to'], may: [...MAP, 'via', 'vehicle', 'model', 'size', 'label', 'line', 'color', 'pitch', 'canals'], example: { from: 'Mumbai', to: 'Dubai', vehicle: 'plane', label: '1,930 km' } },
   'map.states': { what: 'A country with all its states; some can glow', needs: ['country'], may: [...MAP, 'places', 'show', 'color', 'pitch'], example: { country: 'India', places: ['Kerala', 'Goa'] } },
   'map.state': { what: 'Zoom from a country into one of its states and lift it up', needs: ['country', 'state'], may: [...MAP, 'label', 'value', 'show', 'color'], example: { country: 'India', state: 'Kerala', value: '35 million people' } },
   'map.values': { what: 'Colour countries or states by a number, with a legend', needs: ['data'], may: [...MAP, 'country', 'unit', 'prefix', 'ramp', 'legend', 'showValues'], example: { data: { India: 1451, China: 1419, USA: 345 }, unit: 'M', legend: 'People, 2024' } },
+  'map.flags': { what: 'Countries filled with their own flags, one after another; the camera shows all of them', needs: ['countries'], may: [...MAP, 'show'], example: { countries: ['Switzerland', 'Denmark'] } },
   'map.world': { what: 'Flat world map with some countries filled in, one after another', needs: ['places'], may: [...MAP, 'color', 'show'], example: { places: ['India', 'Brazil', 'Egypt'] } },
   'map.versus': { what: 'Two countries in two colours', needs: ['a', 'b'], may: MAP, example: { a: 'India', b: 'Pakistan' } },
   'map.tour': { what: 'The camera visits several places in turn, a pin at each', needs: ['places'], may: [...MAP, 'zoom'], example: { places: ['Paris', 'Rome', 'Athens'] } },
@@ -85,6 +88,8 @@ export function checkOrder(o: Order): string {
   if (o.look && !LOOK_LIST[o.look]) return `Unknown look "${o.look}". Use one of: ${Object.keys(LOOK_LIST).join(', ')}.`; if (o.style && !MAP_STYLE_LIST.includes(o.style)) return `Unknown map style "${o.style}". Use one of: ${MAP_STYLE_LIST.join(', ')}.`;
   const bg = typeof o.background === 'string' ? o.background : (o.background as any)?.kind; if (bg && !BACKGROUND_LIST.includes(bg)) return `Unknown background "${bg}". Use one of: ${BACKGROUND_LIST.join(', ')}.`;
   for (const k of ['items', 'series'] as const) { const bad = o.use.startsWith('chart.') && Array.isArray(o[k]) && (o[k] as any[]).find((i) => (k === 'items' ? typeof i?.value !== 'number' : !Array.isArray(i?.values) || i.values.length !== (o.labels ?? o.frames)?.length)); if (bad) return k === 'items' ? `${o.use}: every item needs a label and a number as value, got ${JSON.stringify(bad)}.` : `${o.use}: "${bad.name}" must have one value for each of the ${(o.labels ?? o.frames)?.length} ${o.labels ? 'labels' : 'frames'}.`; }
+  for (const c of [o.change, ...((Array.isArray(o.pins) ? o.pins : []) as any[]).map((p) => p?.change)]) if (c !== undefined) { const e = badChange(c); if (e) return `${o.use}: ${e}.`; } if (o.change && !(o.pins as any[])?.length) return `${o.use}: change turns the pins of the scene, and there are no "pins".`;
+  if (o.use === 'map.flight') { const e = badFlight(o.keys); if (e) return e; }
   if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
   if (Number(o.zoom) > SHARP && o.source !== 'usgs') return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
@@ -97,17 +102,16 @@ export const CLOSE: Record<string, number> = { region: 8.8, city: 11, district: 
 const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export { THEMES, checkTheme } from './themes';
-export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string } = {}): any {
-  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
+export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
+  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
-  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
-  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
+  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
+  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return withCountries({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
-      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8, far = deep && Array.isArray(place) && Math.abs(Number(place[1])) > 82.7; delete rest.close; // the globe cannot come this close
-      // past 82.7 degrees only Landsat (30 m) has pictures: stop where those are still sharp
-      if (deep) return out({ view: 'flat', ...(far && rest.source === undefined ? { source: 'landsat' } : {}), camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: far ? Math.min(z, 10.4) : z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
+      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8; delete rest.close; // the globe cannot come this close
+      if (deep) return out({ view: 'flat', camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
       return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, at: place, zoom: z, ...arrive }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
     }
     case 'map.border': case 'map.river': case 'map.coast': {
@@ -122,6 +126,10 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
       const z = zoom ?? 13, down = use === 'map.skydive', g = Math.max(1.8, Math.min(5.5, dur * 0.72)), far = { at: place, spin: down ? -40 : 30 }, near = { at: place, zoom: z, pitch: pitch ?? 40 };
       return out({ view: 'dive', labels: 'none', camera: down ? [{ t: 0, ...far }, { t: g, ...near, ease: 'inOut', dur: g - 0.2 }] : [{ t: 0, ...near }, { t: Math.max(g, dur - 0.7), ...far, ease: 'inOut', dur: g - 0.4 }], pins: [{ at: place, t: down ? g - 0.5 : 0.3, label, sub }] });
     }
+    case 'map.flight': {
+      const c = flightCamera(f.keys as any, dur, { wide: base.wide, source: f.source }), end = c.keys.at(-1)!; delete rest.keys;
+      return { ...out({ view: 'dive', style: 'satellite', labels: 'none', flight: true, motion: 'still', camera: c.keys, source: c.source, pins: label || sub ? [{ at: c.end, t: Math.max(0.2, end.t - 0.6), label, sub }] : undefined }), ...(c.notes.length ? { note: c.notes.join('; ') } : {}) };
+    }
     case 'map.orbit': { const turn = f.turn ?? 70; delete rest.turn; return out({ relief: 2.6, camera: [{ t: 0, at: place, zoom: zoom ?? 11.6, pitch: pitch ?? 60, bearing: -turn / 2 }, { t: dur, at: place, zoom: (zoom ?? 11.6) + 0.35, pitch: pitch ?? 60, bearing: turn / 2, ease: 'linear' }], motion: 'still', pins: [{ at: place, t: 0.5, label, sub }] }); }
     case 'map.truesize': return out({ relief: 0, camera: [{ t: 0, fit: place, closer: -0.4 }, { t: Math.max(1.6, dur * 0.5), fit: f.over, closer: -0.55, ease: 'inOut', dur: Math.max(1.1, dur * 0.36) }], elements: [{ type: 'shape', place, over: f.over, t: 0.3, dur: Math.max(1.2, dur * 0.42), color, label }, ...(rest.elements ?? [])].map(clean) });
     case 'map.loop': return out({ view: 'dive', motion: 'calm', camera: [{ t: 0, fit: 'world' }] });
@@ -130,11 +138,49 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
     case 'map.state': return out({ camera: [{ t: 0, fit: country }, { t: go, fit: state, closer: -0.7, ...arrive }], states: [country], highlights: [{ place: state, t: Math.max(0.4, go - 0.9), look: show ?? 'lift', label, value, color }] });
     case 'map.values': { const keys = Object.keys(data); return out({ view: country || keys.length < 6 ? 'flat' : 'world', camera: [{ t: 0, fit: country ?? (keys.length < 6 ? keys : 'world') }], states: country ? [country] : undefined, labels: country ? 'states' : 'none', values: { data, unit, prefix, ramp, title: legend, showValues: showValues ?? keys.length <= 40, t: t ?? 0.4, dur: fd } }); }
     case 'map.world': return out({ view: 'world', camera: [{ t: 0, fit: 'world' }], highlights: list.map((p, i) => ({ place: p, t: 0.5 + i * Math.min(0.8, (dur * 0.6) / list.length), look: show ?? 'fill', color, label: list.length <= 8 ? undefined : false })) });
+    case 'map.flags': { const c = countryFills(o.countries).map((x) => x.place); return out({ camera: [{ t: 0, fit: c, closer: -0.6 }, { t: Math.min(1.8, go), fit: c, closer: 0.05 }] }); }
     case 'map.versus': return out({ camera: [{ t: 0, fit: [a, b], closer: -0.4 }, { t: Math.min(1.8, go), fit: [a, b] }], focus: 0.5, highlights: [{ place: a, t: 0.5, look: 'fill', color: '#ffb020' }, { place: b, t: 1.1, look: 'fill', color: '#3fb6ff' }] });
     case 'map.tour': { const each = dur / list.length; return out({ view: 'globe', camera: list.flatMap((p, i) => (i ? [{ t: i * each + Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5, ease: 'inOut', dur: Math.min(1.8, each * 0.8) }] : [{ t: 0, at: p, zoom: (zoom ?? 5) - 0.6 }, { t: Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5 }])), pins: list.map((p, i) => ({ at: p, t: i * each + (i ? Math.min(1, each * 0.4) : 0.3) })) }); }
     default: return out({ view: 'globe', camera: [{ t: 0, fit: 'world', drift: { lon: 7 } }], highlights: list.map((p, i) => ({ place: p, t: 0.6 + i * 0.5 })) });
   }
 }
+/** closest zoom at which Landsat (30 m per dot) is sharp: one dot covers at most two screen dots */
+const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180) * 2) / 30) * 10) / 10;
+/**
+ * Scenes that come close to the ground need satellite pictures: the drawn styles have nothing to show there. Far north and south
+ * (no Sentinel-2) take Landsat, stop where it is still sharp and are seen on the globe, not on the stretched flat map.
+ */
+function nearGround(s: any): any {
+  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), notes: string[] = [];
+  let o = s; const flat = s.view === undefined || s.view === 'flat' || s.view === 'dive';
+  if (flat && top > 8.6 && s.style === undefined && s.source !== false) o = { ...o, style: 'satellite' };
+  if (lat > 74 && flat && !s.flight && cam.length && cam.every((k) => k.at !== undefined)) o = { ...o, view: top > 8 ? 'dive' : 'globe' };
+  if (flat && top > 8.6 && lat > 82.7 && (s.source === undefined || s.source === 's2')) {
+    const z = landsatZoom(lat); o = { ...o, source: 'landsat', camera: cam.map((k) => (k.zoom > z ? { ...k, zoom: z, pitch: Math.min(k.pitch ?? 0, 34) } : k)) };
+    notes.push(`Sentinel-2 has no pictures at ${lat.toFixed(1)} degrees: using Landsat (30 m per dot)${top > z ? `, the camera stops at zoom ${z}, the closest that is still sharp` : ''}`);
+  }
+  return notes.length ? { ...o, note: notes.join('; ') } : o;
+}
+const FILLS = ['flag', 'glow', 'fill', 'lift', 'outline'];
+/** countries: ["Denmark"] or [{ name, fill: "flag", enter: "pop" | "wipe", t, until, label, value, color }] -> highlights; plain names get their flag */
+function countryFills(list: unknown): any[] {
+  return (Array.isArray(list) ? list : [list]).map((c: any) => (typeof c === 'string' ? { name: c } : c)).map(({ name, place, fill, ...x }: any) => { if (!(name ?? place)) throw new Error(`countries: every entry needs a name, got ${JSON.stringify(x)}. Example: {"name":"Denmark","fill":"flag"}`); if (fill && !FILLS.includes(fill) && !/^#/.test(fill)) throw new Error(`countries: "${name ?? place}" has the fill "${fill}". Use one of: ${FILLS.join(', ')}, or a colour like "#ff8800".`); if (x.enter && !['pop', 'wipe'].includes(x.enter)) throw new Error(`countries: enter is "pop" or "wipe", not "${x.enter}".`); return { place: name ?? place, look: /^#/.test(fill ?? '') ? 'fill' : fill ?? 'flag', ...(/^#/.test(fill ?? '') ? { color: fill } : {}), ...x }; });
+}
+/** puts `countries` among the highlights (the same country counts once) and shows them all when no camera is given */
+function withCountries({ countries, ...s }: any): any {
+  if (s.pins) s.pins = s.pins.map((p: any) => ({ ...p })); if (s.change && !s.change.word) turnPins(s);
+  if (!countries) return nearGround(clean(s)); const add: any[] = countryFills(countries).map((c, i) => ({ ...c, ...(c.t === undefined ? { onName: true } : {}), t: c.t ?? (s.highlights?.find((h: any) => h.place === c.place)?.t ?? 0.6 + i * 0.6) }));
+  const highlights = [...(s.highlights ?? []).filter((h: any) => !add.some((c) => c.place === h.place)), ...add]; return nearGround(clean({ ...s, highlights, camera: s.camera ?? [{ t: 0, fit: add.map((c) => c.place) }] }));
+}
+/** `change` of the scene goes to every pin without its own, one after the other; a word becomes its second */
+function turnPins(spec: any, when: (n: unknown, from?: number) => number | undefined = () => undefined): void {
+  const all = spec.change; delete spec.change; let n = 0;
+  for (const p of spec.pins ?? []) {
+    const own = p.change, c = own ?? all; if (!c) continue; let t = c.t; if (c.word) { t = when(c.word); if (t === undefined) throw new Error(`change: the word "${c.word}" is not spoken in this scene. Write it into "say", or give the second as "t".`); }
+    const { word, ...rest } = c; p.change = { ...rest, t: +((t ?? 0) + (own ? 0 : 0.09 * n++)).toFixed(3) };
+  }
+}
+const badChange = (c: any): string => (typeof c !== 'object' || !c ? 'change is an object such as {"word":"ice","color":"blue"}' : Object.keys(c).find((k) => !['word', 't', 'color', 'label', 'sub'].includes(k)) ? `change does not know ${Object.keys(c).find((k) => !['word', 't', 'color', 'label', 'sub'].includes(k))}. It takes: word, t, color, label, sub` : c.word === undefined && c.t === undefined ? 'change needs "word" (a spoken word) or "t" (a second)' : c.color === undefined && c.label === undefined && c.sub === undefined ? 'change needs a color, label or sub to turn into' : '');
 const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
 
 /**
@@ -143,9 +189,11 @@ const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) =>
 export function syncLabels(spec: any, words: { text: string; start: number }[]): void {
   const cut = spec?.objects?.find((o: any) => o.kind === 'cut'); if (spec?.scene !== 'map' && !cut) return; const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), w = words.map((x) => norm(x.text));
   const when = (name: unknown, from = 0) => { if (typeof name !== 'string') return undefined; const n = name.split(/\s+/).map(norm).filter(Boolean); if (!n.length) return undefined; const hits = w.flatMap((_, i) => (n.every((y, j) => w[i + j] === y || (j === n.length - 1 && w[i + j]?.replace(/s$/, '') === y)) ? [words[i].start] : [])); return hits.find((x) => x >= from - 0.3) ?? hits.at(-1); };
-  if (cut) { for (const p of Object.values(cut.parts ?? {}) as any[]) { if (p.auto) p.t = +(when(p.label) ?? p.t).toFixed(2); delete p.auto; } return; }
+  if (cut) { for (const p of Object.values(cut.parts ?? {}) as any[]) { if (p.auto) p.t = +(when(p.label) ?? p.t).toFixed(2); delete p.auto; } if (cut._revealAuto) { cut.reveal = cut.parts?.ice?.t ?? cut.reveal; delete cut._revealAuto; } return; }
   for (const h of spec.highlights ?? []) h.said ??= when(typeof h.label === 'string' ? h.label : h.place) ?? when(h.place);
+  for (const h of spec.highlights ?? []) { if (h.onName && h.said !== undefined) h.t = +Math.max(0.2, h.said - 0.25).toFixed(3); delete h.onName; }   // a flag comes in with its name
   for (const p of spec.pins ?? []) p.said ??= when(typeof p.label === 'string' ? p.label : p.at) ?? when(p.at);
+  turnPins(spec, when);
   for (const x of [...(spec.highlights ?? []), ...(spec.pins ?? [])]) { if (x.said === undefined) delete x.said; else x.said = +x.said.toFixed(3); }
 }
 /** scenes the camera can fly through without a cut */
@@ -158,7 +206,8 @@ export function chainMaps(list: { spec?: any; dur: number; /** its order, when i
   // the way back to the first picture: same place, same style as the first map of the video
   const top = list.find((s) => s.spec?.scene === 'map'); for (const s of list) if (['map.loop', 'end.loop'].includes(s.order?.use) && top && top !== s) { const f = top.spec, k = { ...(f.camera?.[0] ?? { fit: 'world' }) }; Object.assign(s.spec, clean({ look: f.look, style: f.style, view: f.view === 'globe' ? 'dive' : f.view, title: f.title, subtitle: f.subtitle }), { camera: [{ ...k, t: Math.max(0.6, s.dur - 0.25), ease: 'inOut' }], motion: 'still' }); }
   return list.map((s, i) => {
-    const p = list[i - 1]; if (!p || !flies(p.spec) || !flies(s.spec) || (s.transition !== undefined && s.transition !== 'fly')) return false;
+    const p = list[i - 1], end = p?.spec?.camera?.at?.(-1); if (end && Array.isArray(end.at) && Math.abs(end.at[1]) > 78 && end.zoom > 7) return false;   // from the ground near a pole there is no way out on the flat map: it would tear
+    if (!p || !flies(p.spec) || !flies(s.spec) || (s.transition !== undefined && s.transition !== 'fly')) return false;
     if (s.spec.view === 'globe' && p.spec.view !== 'globe' && s.order && !s.order.view && s.order.use !== 'map.globe') s.spec.view = 'flat';
     const { after, ...before } = p.spec; s.spec.after = { spec: after ? { ...before, after: { spec: null, dur: 0 } } : before, dur: p.dur }; return true;
   });
@@ -210,16 +259,17 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { name: 'key', year: 'stamp', ruler: 'draw', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'move:m', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'draw', point: 'pop', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
-export interface SceneSound { t: number; kind: string; gain?: number; dur?: number }
+const ELEMENT_SOUND: Record<string, string> = { name: 'key', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));
   const ride = (name: unknown, t: number, len: number) => { at(t, `vehicle:${name}`, undefined, Math.max(1.5, len)); if (/ship|boat|ferry|sail|tanker/.test(String(name))) at(t, 'bed:sea', undefined, Math.min(len + 0.5, dur - t)); };
   if (s === 'map') {
-    (spec.camera ?? []).forEach((k: any, i: number) => { if (!i) return; const p = spec.camera[i - 1], z = Math.abs((k.zoom ?? 0) - (p.zoom ?? 0)), size = k.fit === p.fit && z < 1 ? 's' : typeof k.zoom === 'number' && typeof p.zoom === 'number' ? (z > 3 ? 'l' : z > 1 ? 'm' : 's') : 'l'; at(k.t - (k.dur ?? Math.min(2, k.t)) * 0.95, `move:${size}`, 0.8); });
-    for (const h of (spec.highlights ?? []).slice(0, 8)) at(h.t ?? 0, spec.highlights.length > 3 ? 'pop' : 'ding');
-    for (const p of spec.pins ?? []) at(p.t ?? 0, 'pop'); for (const l of spec.labels ?? []) if (typeof l === 'object' && l.t !== undefined) at(l.t, 'key');
+    (spec.camera ?? []).forEach((k: any, i: number) => { if (!i) return; const p = spec.camera[i - 1], z = Math.abs((k.zoom ?? 0) - (p.zoom ?? 0)), size = k.fit === p.fit && z < 1 ? 's' : typeof k.zoom === 'number' && typeof p.zoom === 'number' ? (z > 3 ? 'l' : z > 1 ? 'm' : 's') : 'l'; const from = out.length; at(k.t - (k.dur ?? Math.min(2, k.t)) * 0.95, `move:${size}`, 0.8); if (size === 'l' && out.length > from) out[from].land = k.t; });
+    for (const h of (spec.highlights ?? []).slice(0, 8)) at(h.t ?? 0, h.look === 'flag' ? 'flag' : spec.highlights.length > 3 ? 'pop' : 'ding');
+    const pins = spec.pins ?? []; for (const p of pins) at(p.t ?? 0, 'pin'); if (pins.some((p: any) => p.change?.t !== undefined)) { const ts = pins.flatMap((p: any) => (p.change?.t === undefined ? [] : [p.change.t])).sort((a: number, b: number) => a - b); ts.forEach((x: number, i: number) => (!i || x - ts[i - 1] > 0.05) && at(x, 'pop', 0.9)); if (ts.at(-1) - ts[0] < 1) at(ts.at(-1), 'ding'); } for (const [i, l] of (Array.isArray(spec.labels) ? spec.labels : []).entries()) if (typeof l === 'object' && l.t !== undefined) at(l.t, 'key'); else if (i < 6) at(0.3 + i * 0.2, 'key', 0.8);
     for (const r of spec.routes ?? []) { const t = r.t ?? 0; if (r.vehicle && r.vehicle !== 'none') ride(r.vehicle, t, r.dur ?? dur - t); else at(t, 'move:m', 0.7); }
+    if (spec.ride && !spec.ride.vehicle) at(spec.ride.t ?? 0, 'draw');
     if (spec.ride?.vehicle) ride(spec.ride.vehicle, spec.ride.t ?? 0, dur); if (spec.values) at(spec.values.t ?? 0.3, 'riser', 0.35);
     for (const e of spec.elements ?? []) { const t = e.t ?? 0.4;
       if (e.type === 'count') { for (let i = 0; i < 10; i++) at(t + (e.dur ?? 1.6) * (i / 10) ** 1.6, 'tick'); at(t + (e.dur ?? 1.6), 'ding'); }
@@ -227,7 +277,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }
   }
-  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'pop'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
+  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'number'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
   else if (s === 'chart.counter' || s === 'chart.stats') { const d = s === 'chart.stats' ? 1.3 : spec.dur ?? 2; for (let i = 0; i < 12; i++) at(0.3 + d * (i / 12) ** 1.6, 'tick'); at(0.3 + d, 'ding'); }
   else if (s === 'chart.bars' || s === 'chart.columns') for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.13, 'pop', 0.7);
   else if (s === 'chart.ranking') { for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.32, 'pop', 0.8); at((spec.t ?? 0.45) + n * 0.32, 'ding'); }

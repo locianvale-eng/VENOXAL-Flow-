@@ -7,6 +7,8 @@
 //   add <file> --type T --title "..." --license cc0 --source "where from" [--creator X] [--tags a,b] [--url U]   add your own file
 //   import-zip <zip | folder> [--licenses licenses.json] [--prefix p]   unpack GLB/OGG/Opus/WebP/... and record each file's licence + credit (folder names -> tags)
 //        licenses.json: {"file.glb": {"name","author","license","url","credit"}}; files without an entry or with NC/ND licences are skipped
+//   repair-licenses [--dry] [--lists folder|file.json]   sounds that an old import gave a wrong author: music by its title (incompetech.com), Freesound
+//        effects by the number in their name (licence lists in --lists, else freesound.org with your key). Not found = "unknown", refused by qa and pack
 //   verify                                  fail if any item has missing/blocked licence, missing or changed file
 //   credits <job.json>                      attribution lines needed for a job
 import 'dotenv/config';
@@ -55,6 +57,15 @@ else if (cmd === 'credits') {
   if (convert) await toGlb(path.resolve(file), path.join(lib.root, rel)); else fs.copyFileSync(file, path.join(lib.root, rel));
   const rec = lib.add({ id, type: flags.type, title: flags.title || id, file: rel, license: flags.license, source: flags.source, source_url: flags.url, creator: flags.creator, tags: String(flags.tags || '').split(',').filter(Boolean) });
   console.log('added', row(rec)); await poses([rec]);
+} else if (cmd === 'repair-licenses') {
+  const R = await import('./lib/licenseRepair.mjs'), { FOUND } = await import('./lib/keys.mjs'), P = path.join(root, 'library/packs.json');
+  const pieces = await R.livePieces(), sounds = R.freesoundFromLists([].concat(flags.lists && flags.lists !== true ? String(flags.lists).split(',') : [])), packs = fs.existsSync(P) ? JSON.parse(fs.readFileSync(P, 'utf8')) : undefined;
+  const ids = [...new Set(lib.items.filter((i) => i.type === 'audio' && /^import-zip:/.test(i.source ?? '')).map((i) => R.freesoundId(i.title) ?? R.freesoundId(i.file)).filter((n) => n && !sounds[n]))];
+  if (ids.length) { if (!FOUND.freesound) console.error(`${ids.length} Freesound numbers cannot be looked up without a freesound key or --lists`); else try { Object.assign(sounds, await R.freesoundFromApi(ids, process.env.FREESOUND_API_KEY)); } catch (e) { console.error(`${e.message}: ${ids.length} Freesound effects not looked up`); if (!flags.dry) die('Nothing was changed. Try again later, or give the licence lists with --lists.'); } }
+  const done = R.repairItems(lib, { pieces, sounds, packs }), n = (k) => done.filter((d) => d.kind === k);
+  for (const d of done.filter((x) => x.kind !== 'freesound')) console.log(`${d.kind.padEnd(9)} ${d.id}: ${d.was} -> ${d.now}`);
+  if (!flags.dry && done.length) { fs.copyFileSync(lib.indexFile, `${lib.indexFile}.before-repair`); lib.save(); }
+  console.log(`${flags.dry ? 'would correct' : 'corrected'} ${done.length} of ${lib.items.length} entries: ${n('music').length} music tracks (Kevin MacLeod, CC BY 4.0), ${n('freesound').length} Freesound effects, ${n('unknown').length} unknown (refused by qa and pack)`);
 } else if (cmd === 'import-zip') {
   const { importZip } = await import('./lib/importZip.mjs');
   const [zip] = pos; if (!zip) die('usage: import-zip <file.zip | folder> [--licenses licenses.json|credits.json] [--prefix name] [--allow-sa]');

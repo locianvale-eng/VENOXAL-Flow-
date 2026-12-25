@@ -353,7 +353,8 @@ export function drawAtmosphere(ctx: CanvasRenderingContext2D, at: Atmosphere, t:
 
 // ---------------------------------------------------------------- image sequences as clips (PNG with alpha from Blender, or converted ProRes 4444)
 export interface SeqSpec { urls: string[]; fps: number; loop?: boolean }
-export const seqFrame = (sp: SeqSpec, t: number) => { const f = Math.floor(Math.max(0, t) * sp.fps); return sp.loop === false ? Math.min(sp.urls.length - 1, f) : f % sp.urls.length; };
+// + 0.4137: the frame nearest to t; a plain floor shows every third frame twice, because n / 30 * 30 is often a hair under n (see frameTimes.ts)
+export const seqFrame = (sp: SeqSpec, t: number) => { const f = Math.floor(Math.max(0, t) * sp.fps + 0.4137); return sp.loop === false ? Math.min(sp.urls.length - 1, f) : f % sp.urls.length; };
 /** decode the frame needed at source time t (called before the synchronous draw); keeps a small window in memory */
 const seqKeep: string[] = [];
 export async function seqFrameReady(sp: SeqSpec, t: number): Promise<void> {

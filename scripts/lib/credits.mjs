@@ -10,6 +10,7 @@ export function usedLibraryIds(job, lib) {
   const ids = resolveJobAssets(structuredClone(job), lib);
   const byFile = new Map(lib.items.map((i) => [path.resolve(lib.filePath(i)), i.id]));
   for (const a of job.audio ?? []) { if (a.id) ids.push(a.id); else if (a.file && byFile.has(path.resolve(a.file))) ids.push(byFile.get(path.resolve(a.file))); }
+  ids.push(...(job.creditIds ?? []));   // named by the story, for clips finished outside the app
   if (job.project?.music?.library) ids.push(job.project.music.library);
   for (const a of Object.values(job.assets ?? {})) {
     for (const x of [...(a.spec?.sprites ?? []), ...(a.spec?.models ?? []), ...(a.spec?.objects ?? []), ...(a.spec?.routes ?? []).map((r) => r.model ?? {})]) if (x.library) ids.push(x.library);
@@ -35,6 +36,7 @@ const incompetech = (i) => `Music: "${i.title}" by Kevin MacLeod (incompetech.co
 
 export function jobCredits(job, lib) {
   const lines = new Set(), notes = [];
+  for (const l of job.credits ?? []) if (String(l).trim()) lines.add(String(l).trim());
   const ids = usedLibraryIds(job, lib);
   for (const id of ids) {
     const i = lib.get(id); if (!i?.attribution_required) continue;

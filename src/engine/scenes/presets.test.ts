@@ -56,3 +56,26 @@ test('close: city and district fly down onto satellite pictures, street is refus
   assert.ok(zoom('region') < zoom('city') && zoom('city') < zoom('district')); assert.ok(zoom('city') >= 10);
   assert.match(checkOrder({ use: 'map.place', place: 'Delhi', close: 'street' }) || '', /10 m per pixel/); assert.match(checkOrder({ use: 'map.place', place: 'Delhi', zoom: 17 }) || '', /closer than/);
 });
+
+test('B2: near the poles a dive takes Landsat, the globe, and stops where it is still sharp', () => {
+  const s: any = expandScene({ use: 'map.skydive', place: [-30.63, 83.665] }, 5), end = s.camera.at(-1);
+  assert.equal(s.source, 'landsat'); assert.equal(s.view, 'dive'); assert.equal(s.style, 'satellite'); assert.ok(end.zoom <= 10.2 && end.zoom > 9.5, String(end.zoom)); assert.match(s.note, /Landsat/);
+  const south: any = expandScene({ use: 'map.skydive', place: [0, -84] }, 5); assert.equal(south.source, 'landsat');
+  const p: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5); assert.notEqual(p.source, 'landsat'); assert.equal(p.note, undefined);
+});
+
+test('pins turn into another colour and label on a spoken word', () => {
+  const pins = [1978, 1995, 2003, 2008, 2021].map((y, i) => ({ at: [-30 - i, 83] as [number, number], label: String(y), color: 'brown' })), o = { use: 'map.country', place: 'Greenland', pins, change: { word: 'ICE', color: 'blue', label: 'ice' } };
+  assert.equal(checkOrder(o), ''); const spec = expandScene(o, 6); syncLabels(spec, [{ text: 'All', start: 1 }, { text: 'were', start: 1.4 }, { text: 'ice.', start: 2 }]);
+  assert.deepEqual(spec.pins.map((p: any) => p.change.t), [2, 2.09, 2.18, 2.27, 2.36]); assert.equal(spec.pins[0].change.color, 'blue'); assert.equal(spec.change, undefined); assert.equal(sceneSounds(spec, 6).filter((e) => e.kind === 'pop' && e.t >= 2 && e.t < 2.4).length, 5);
+  assert.throws(() => syncLabels(expandScene(o, 6), [{ text: 'rock', start: 1 }]), /"ICE" is not spoken/); assert.match(checkOrder({ ...o, change: { colour: 'blue', t: 1 } }), /does not know colour/); assert.match(checkOrder({ ...o, pins: undefined }), /no "pins"/);
+  assert.equal(expandScene({ ...o, change: { t: 3, color: 'blue' } }, 6).pins[1].change.t, 3.09);
+});
+test('B1: a flag without its own time comes in when its country is named', () => {
+  const s: any = expandScene({ use: 'map.flags', countries: ['Switzerland', { name: 'Denmark', t: 0.9 }] } as any, 5); syncLabels(s, [{ text: 'A', start: 0 }, { text: 'Switzerland', start: 2 }, { text: 'Denmark', start: 3 }]);
+  assert.equal(s.highlights[0].t, 1.75); assert.equal(s.highlights[1].t, 0.9); assert.ok(s.highlights.every((h: any) => !('onName' in h)));
+});
+test('B2: a scene on the ground near a pole is not melted into the next map', () => {
+  const pole: any = expandScene({ use: 'map.skydive', place: [-30.63, 83.665] }, 5), eu = (): any => expandScene({ use: 'map.country', place: 'Denmark' }, 4), low: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5);
+  assert.deepEqual(chainMaps([{ spec: pole, dur: 5 }, { spec: eu(), dur: 4 }]), [false, false]); assert.deepEqual(chainMaps([{ spec: low, dur: 5 }, { spec: eu(), dur: 4 }]), [false, true]);
+});

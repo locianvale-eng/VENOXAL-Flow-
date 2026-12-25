@@ -1273,13 +1273,15 @@ def add_simple(o):
     prim(); ob = bpy.context.active_object; ob.data.materials.append(mat(col or '#cccccc', o.get('rough', 0.5), o.get('metal', 0))); ob.scale = (sc_,) * 3; ob.location = P(pos); return ob
 
 # ------------------------------------------------------------------ build the scene (grounds first, then things that snap to them)
+def words_font():
+    try: return bpy.data.fonts.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../node_modules/@fontsource/montserrat/files/montserrat-latin-800-normal.woff'))
+    except Exception as e: log('font:', e); return None
 objs = spec.get('objects', [])
 for o in objs:   # C5: sliced-open models
     if o.get('kind') != 'cut': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cutaway
     R_ = {'lin': lin, 'fps': a.fps, 'seconds': a.seconds or 5}
-    try: R_['font'] = bpy.data.fonts.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../node_modules/@fontsource/montserrat/files/montserrat-latin-800-normal.woff'))
-    except Exception as e: log('font:', e)
+    R_['font'] = words_font()
     if o.get('model') == 'layers':
         im_ = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp')); im_.scale(2048, 1024); px_ = np.empty(2048 * 1024 * 4, np.float32); im_.pixels.foreach_get(px_); px_ = px_.reshape(1024, 2048, 4)[::-1, :, :3]
         R_['earth'] = np.where(px_ <= 0.04045, px_ / 12.92, ((px_ + 0.055) / 1.055) ** 2.4) * 2.6; R_['earth'][px_.max(-1) < .02] = lin('#0f3f6e')[:3]
@@ -1287,7 +1289,7 @@ for o in objs:   # C5: sliced-open models
 for o in objs:   # C4: ready shots
     if o.get('kind') != 'shot': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shots
-    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW})
+    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'font': words_font() if o.get('model') == 'size' else None})
 for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()
@@ -1471,7 +1473,7 @@ def key_pose(k, f=None):
         cx, cy = ll2xy(*c); unit = CIRC / (256 * 2 ** zoom) * K0      # local metres per map pixel
         f_px = MAP_H / 2 * 3.0                                          # tan(36.87/2) = 1/3
         right = Vector((math.cos(br), -math.sin(br), 0)); down = Vector((-math.sin(br), -math.cos(br), 0))   # screen axes on the ground
-        gz = m.get('groundZ', 0.0)
+        gz = m.get('groundZ', 0.0); gz = ground_z(cx, cy) if gz == 'auto' else gz   # auto: the map picture lies on the ground of the place, not at sea level
         pos = Vector((cx, cy, gz)) + down * (f_px * math.sin(pitch) * unit) + Vector((0, 0, f_px * math.cos(pitch) * unit))
         return pos, Vector((cx, cy, gz)), 36.87, right
     if 'orbit' in k:
@@ -1558,6 +1560,8 @@ EXTRA = set()
 if FLIST and a.fast_between > 0:
     fl = sorted(set(FLIST)); EXTRA = {g for f0_, f1_ in zip(fl, fl[1:]) for g in range(f0_ + 1, f1_) if shift_px(f0_, f1_) / (f1_ - f0_) > a.fast_between}
     FLIST = sorted(set(fl) | EXTRA); log(f'{len(EXTRA)} of the frames between are rendered too: the camera is fast there')
+ALL = list(FLIST or range(fa, fb + 1)); TODO = [f for f in ALL if not (a.resume and os.path.exists(os.path.join(a.out, f'f{f:04d}.png')) and os.path.getsize(os.path.join(a.out, f'f{f:04d}.png')) > 1000)]
+print(f'TOTAL {len(TODO)} {len(ALL)}', flush=True)   # read by blenderwatch.mjs: how far, how long
 times = []
 for f in (FLIST or range(fa, fb + 1)):
     fn = os.path.join(a.out, f'f{f:04d}.png')

@@ -5,6 +5,8 @@
  */
 import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
 import { flagImage } from '../flags';
+import { poleFlag, poleFlagBox, type FlagWay } from '../flagShapes';
+import { probe } from './probe';
 import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
@@ -13,7 +15,7 @@ import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement }
+export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number] }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -86,15 +88,6 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
 export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
 
 // ---------------------------------------------------------------- standing on the map or fixed to the picture
-/** a flag moving in the wind; (x, y) = its top left corner */
-export function wavingFlag(ctx: C, im: HTMLImageElement, x: number, y: number, w: number, h: number, t: number) {
-  const n = 28, sw = im.naturalWidth / n; for (let i = 0; i < n; i++) { const k = i / n, ph = t * 5.2 - k * 6.4, dy = Math.sin(ph) * h * 0.075 * (0.25 + k), sh = Math.cos(ph) * (0.25 + 0.75 * k); ctx.drawImage(im, i * sw, 0, sw, im.naturalHeight, x + k * w, y + dy, w / n + 0.8, h); ctx.fillStyle = sh > 0 ? `rgba(255,255,255,${0.2 * sh})` : `rgba(0,0,0,${-0.3 * sh})`; ctx.fillRect(x + k * w, y + dy, w / n + 0.4, h); }
-}
-function plantFlag(ctx: C, im: HTMLImageElement | null, x: number, y: number, s: number, k: number, t: number) {
-  if (k <= 0) return; const H = s * 1.9 * k, w = s * 1.25, h = s * 0.84; ctx.save(); ctx.translate(x, y); ctx.beginPath(); ctx.ellipse(s * 0.1, 0, s * 0.26, s * 0.08, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fill();
-  const g = ctx.createLinearGradient(-s * 0.05, 0, s * 0.05, 0); g.addColorStop(0, '#fafafa'); g.addColorStop(1, '#8d949c'); ctx.fillStyle = g; ctx.fillRect(-s * 0.035, -H, s * 0.07, H); ctx.beginPath(); ctx.arc(0, -H, s * 0.065, 0, 7); ctx.fillStyle = '#ffcf4a'; ctx.fill();
-  if (im) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = s * 0.12; ctx.fillStyle = 'rgba(0,0,0,0.01)'; ctx.shadowBlur = 0; ctx.beginPath(); wavingFlag(ctx, im, s * 0.035, -H + s * 0.06, w * c01(k), h, t); } ctx.restore();
-}
 /** text on a rounded plate, centred at (x, y); returns its box */
 function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: number, c: string, sub?: string): Box {
   const { look, u, st } = env; ctx.save(); ctx.font = font(s, 800, look.display); let w = ctx.measureText(text).width; if (sub) { ctx.font = font(s * 0.55, 600, look.body); w = Math.max(w, ctx.measureText(sub).width); } const b = { x: x - w / 2 - s * 0.5, y: y - s * (sub ? 1.05 : 0.72), w: w + s, h: s * (sub ? 2.1 : 1.44) };
@@ -122,12 +115,12 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     ctx.strokeStyle = c; for (const [i, w] of [...Array(11).keys()].map((i): [number, number] => [i / 10, i % 5 ? 13 : 24])) { if (i > k + 1e-6) break; const q = v.at(it(i) as LL), r = v.at(it(Math.min(1, i + 0.01)) as LL), r0 = v.at(it(Math.max(0, i - 0.01)) as LL); if (!q || !r || !r0) continue; const l = Math.hypot(r[0] - r0[0], r[1] - r0[1]) || 1, nx = -(r[1] - r0[1]) / l, ny = (r[0] - r0[0]) / l; ctx.beginPath(); ctx.moveTo(q[0] - nx * w * u, q[1] - ny * w * u); ctx.lineTo(q[0] + nx * w * u, q[1] + ny * w * u); ctx.lineWidth = 6 * u; ctx.stroke(); }
     const m = v.at(it(k / 2) as LL); if (seen(m)) put(`${(Math.round((d * k) / step) * step).toLocaleString('en-US')} ${miles ? 'mi' : 'km'}`, m[0], m[1] - 66 * u, 42 * u * size, e.label);
   } else if (e.type === 'flag') {
-    const q = at(e.at ?? e.country); if (seen(q)) { const s = 92 * u * size; plantFlag(ctx, flagImage(env.area(e.country ?? e.at).a2), q[0], q[1], s, outBack(t0 / 0.6), t); env.placed.push({ x: q[0] - s * 0.2, y: q[1] - s * 1.95, w: s * 1.6, h: s * 2 }); }
+    const q = at(e.at ?? e.country); if (seen(q)) { const p = env.area(e.country ?? e.at), s = 110 * u * size, way = env.way(e, 0); poleFlag(ctx, flagImage(p.a2), q[0], q[1], s, outBack(t0 / 0.6), t, way); probe.flags?.push({ name: p.name, kind: 'pole', ...poleFlagBox(q[0], q[1], s, way), a }); }
   } else if (e.type === 'flags') {
-    const over = e.over ? env.area(e.over) : null, names: string[] = over ? [] : e.places, own: string[] = Array.isArray(e.country) ? e.country : [e.country ?? e.over], n = over ? Math.min(60, e.n ?? 14) : names.length, pts = over ? pointsIn(over.feature!, n) : names.map((x) => env.area(x).lonLat), im = (i: number) => flagImage(env.area(over ? own[i % own.length] : names[i]).a2), d = e.dur ?? 1.8, s = 58 * u * size;
-    pts.map((p, i) => ({ q: v.at(p), i })).filter((x) => seen(x.q)).sort((x, y) => x.q![1] - y.q![1]).forEach(({ q, i }) => plantFlag(ctx, im(i), q![0], q![1], s, outBack((t0 - (i / n) * d) / 0.45), t + i * 0.7));
+    const over = e.over ? env.area(e.over) : null, names: string[] = over ? [] : e.places, own: string[] = Array.isArray(e.country) ? e.country : [e.country ?? e.over], n = over ? Math.min(60, e.n ?? 14) : names.length, pts = over ? pointsIn(over.feature!, n) : names.map((x) => env.area(x).lonLat), im = (i: number) => flagImage(env.area(over ? own[i % own.length] : names[i]).a2), d = e.dur ?? 1.8, s = (over ? 58 : 84) * u * size;
+    pts.map((p, i) => ({ q: over ? v.at(p) : at(p), i })).filter((x) => seen(x.q)).sort((x, y) => x.q![1] - y.q![1]).forEach(({ q, i }) => { const way = over ? undefined : env.way(e, i), k = outBack((t0 - (i / n) * d) / 0.45); poleFlag(ctx, im(i), q![0], q![1], s, k, t + i * 0.7, way); if (!over && k > 0.6) probe.flags?.push({ name: names[i], kind: 'pole', ...poleFlagBox(q![0], q![1], s, way), a }); });
   } else if (e.type === 'badge') {
-    const q = at(e.at ?? e.country); if (seen(q)) { const R = 62 * u * size * outBack(t0 / 0.5), im = flagImage(env.area(e.country ?? e.at).a2), y = q[1] - R * 0.2; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 22 * u; ctx.shadowOffsetY = 8 * u; ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R * 1.1), 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.save(); ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R), 0, 7); ctx.clip(); if (im) cover(ctx, im, { x: q[0] - R, y: y - R, w: R * 2, h: R * 2 }); const g = ctx.createRadialGradient(q[0] - R * 0.3, y - R * 0.4, 0, q[0], y, R); g.addColorStop(0, 'rgba(255,255,255,0.28)'); g.addColorStop(0.6, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.28)'); ctx.fillStyle = g; ctx.fillRect(q[0] - R, y - R, R * 2, R * 2); ctx.restore(); env.placed.push({ x: q[0] - R * 1.1, y: y - R * 1.1, w: R * 2.2, h: R * 2.2 }); if (e.label) put(e.label, q[0], y + R * 1.1 + 40 * u, 36 * u); }
+    const q0 = at(e.at ?? e.country); if (seen(q0)) { const d = env.shift(e), R = 62 * u * size * outBack(t0 / 0.5), q: [number, number] = [q0[0] + d[0] * R, q0[1] + d[1] * R]; if (d[0] || d[1]) { ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q[0], q[1]); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.beginPath(); ctx.arc(q0[0], q0[1], 7 * u, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); } const im = flagImage(env.area(e.country ?? e.at).a2), y = q[1] - R * 0.2; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 22 * u; ctx.shadowOffsetY = 8 * u; ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R * 1.1), 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.save(); ctx.beginPath(); ctx.arc(q[0], y, Math.max(0.1, R), 0, 7); ctx.clip(); if (im) cover(ctx, im, { x: q[0] - R, y: y - R, w: R * 2, h: R * 2 }); const g = ctx.createRadialGradient(q[0] - R * 0.3, y - R * 0.4, 0, q[0], y, R); g.addColorStop(0, 'rgba(255,255,255,0.28)'); g.addColorStop(0.6, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.28)'); ctx.fillStyle = g; ctx.fillRect(q[0] - R, y - R, R * 2, R * 2); ctx.restore(); probe.flags?.push({ name: String(e.country ?? e.at), kind: 'badge', x: q[0] - R * 1.1, y: y - R * 1.1, w: R * 2.2, h: R * 2.2, a }); env.placed.push({ x: q[0] - R * 1.1, y: y - R * 1.1, w: R * 2.2, h: R * 2.2 }); if (e.label) put(e.label, q[0], y + R * 1.1 + 40 * u, 36 * u); }
   } else if (e.type === 'arrow') {
     const A = at(e.from), B = at(e.to); if (A && B) {
       const k = smooth(t0 / (e.dur ?? 1.3)), L = Math.hypot(B[0] - A[0], B[1] - A[1]), bend = (e.bend ?? 0.28) * L, nx = (B[1] - A[1]) / (L || 1), ny = -(B[0] - A[0]) / (L || 1), M: [number, number] = [(A[0] + B[0]) / 2 + nx * bend * (nx * 0 + 1), (A[1] + B[1]) / 2 + ny * bend], P = (s: number): [number, number] => [(1 - s) ** 2 * A[0] + 2 * s * (1 - s) * M[0] + s * s * B[0], (1 - s) ** 2 * A[1] + 2 * s * (1 - s) * M[1] + s * s * B[1]];

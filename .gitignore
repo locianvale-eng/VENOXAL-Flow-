@@ -24,3 +24,5 @@ cleaned-audio/
 /series/
 /brand/
 __pycache__/
+
+library/index.json.before-repair

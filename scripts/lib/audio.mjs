@@ -25,16 +25,18 @@ export function collectAudio(job) {
 
 export const TARGET_LUFS = -14;
 /** music sits this many dB (loudness) under the voice while someone speaks; story `music.level` overrides it */
-export const MUSIC_UNDER_VOICE_DB = 22;
+export const MUSIC_UNDER_VOICE_DB = 15, MUSIC_RANGE = [10, 22];
+/** a phone speaker plays about 300 Hz to 8 kHz: music further than this under the voice in that band cannot be heard on a phone */
+export const PHONE_LIMIT_DB = 20, PHONE = 'highpass=f=300,highpass=f=300,lowpass=f=8000,lowpass=f=8000';
 /** and rises by this much in the pauses and after the last word */
-export const MUSIC_LIFT_DB = 11;
+export const MUSIC_LIFT_DB = 8;
 /** quiet passages of a track come up, so it stays audible all the way (many tracks start very softly) */
 const LEVEL = 'dynaudnorm=f=400:g=15:m=30:p=0.5:r=0.12:t=0.0005';
 const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
-/** wanted distance voice - music (dB) under speech. A `volume` other than the default 0.25 nudges it inside 20..26. */
+/** wanted distance voice - music (dB) under speech. A `volume` other than the default 0.25 nudges it inside MUSIC_RANGE. */
 export function musicLevelFor(e) {
   if (Number.isFinite(e.level)) return e.level;
-  return clampN(MUSIC_UNDER_VOICE_DB - 20 * Math.log10(Math.max(0.01, e.volume ?? 0.25) / 0.25), 20, 26);
+  return clampN(MUSIC_UNDER_VOICE_DB - 20 * Math.log10(Math.max(0.01, e.volume ?? 0.25) / 0.25), ...MUSIC_RANGE);
 }
 /**
  * `levels` = { voice, music: {<entry index>: LUFS} } measured by buildAudioTwoPass. With them the music level is exact
@@ -109,6 +111,8 @@ export function measureLevels(entries, duration, run) {
     if (e.role !== 'music' || music[i] == null) return;
     const a = (e.start ?? 0) + (e.start ? 1.3 : 0), z = Math.min(duration, (e.start ?? 0) + (e.duration ?? Infinity)) - (e.duration ? 1.3 : 0), own = speech.map((s) => ({ start: Math.max(a, s.start), end: Math.min(z, s.end) })).filter((s) => s.end - s.start > 0.3); if (!own.length) return;
     for (let k = 0; k < 4; k++) { const m = musicUnderSpeech(entries, duration, own, run, levels); if (!m) break; const d = m.music <= -90 ? 12 : m.under - musicLevelFor(e); if (Math.abs(d) < 0.6) break; levels.trim[i] = clampN((levels.trim[i] ?? 0) + d, -15, 24); }
+    // mostly low notes: a phone plays little of it, so it may come closer to the voice (never nearer than the allowed range)
+    if (!Number.isFinite(e.level)) { const p = musicUnderSpeech(entries, duration, own, run, levels, { phone: true }); if (p && p.phoneUnder > PHONE_LIMIT_DB - 2) levels.trim[i] = (levels.trim[i] ?? 0) + Math.min(p.phoneUnder - PHONE_LIMIT_DB + 2, Math.max(0, musicLevelFor(e) - MUSIC_RANGE[0])); }
   });
   return levels;
 }
@@ -130,21 +134,21 @@ function loudnormFilter(gainDb, print) {
 }
 
 /** How loud the (ducked) music is under speech and in the pauses, from the real mix graph. null without voice + music. */
-export function musicUnderSpeech(entries, duration, speech, run, levels = undefined) {
+export function musicUnderSpeech(entries, duration, speech, run, levels = undefined, { phone = false } = {}) {
   if (!entries.some((e) => e.role === 'voice') || !entries.some((e) => e.role === 'music')) return null;
   levels ??= measureLevels(entries, duration, run); if (!levels) return null;
   const longest = Math.max(...speech.map((s) => s.end - s.start)), inSpeech = speech.filter((s) => s.end - s.start >= Math.min(0.8, longest)).map((s) => [s.start + Math.min(0.3, (s.end - s.start) / 3), s.end]);
   const quiet = []; let cur = 0; for (const s of [...speech, { start: duration, end: duration }]) { if (s.start - cur > 1.5) quiet.push([cur + 1.2, s.start]); cur = s.end; }
-  const level = (stem, spans) => {
+  const level = (stem, spans, pre = '') => {
     if (!spans.length) return null;
     const a = buildAudio(entries, duration, { loudnorm: false, levels, stem }), n = spans.length;
     // cut with atrim, not aselect: aselect keeps everything in the ffmpeg 8.0.1 of Ubuntu 26.04, and the music came out 10 dB too quiet
-    const cut = `[aout]asplit=${n}${spans.map((_, k) => `[c${k}]`).join('')};${spans.map(([x, y], k) => `[c${k}]atrim=${x.toFixed(2)}:${y.toFixed(2)},asetpts=PTS-STARTPTS[d${k}]`).join(';')};${spans.map((_, k) => `[d${k}]`).join('')}concat=n=${n}:v=0:a=1,volumedetect[z]`;
+    const cut = `[aout]${pre}asplit=${n}${spans.map((_, k) => `[c${k}]`).join('')};${spans.map(([x, y], k) => `[c${k}]atrim=${x.toFixed(2)}:${y.toFixed(2)},asetpts=PTS-STARTPTS[d${k}]`).join(';')};${spans.map((_, k) => `[d${k}]`).join('')}concat=n=${n}:v=0:a=1,volumedetect[z]`;
     const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', `${a.filter};${cut}`, '-map', '[z]', '-f', 'null', '-']);
     const v = Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(out)?.[1]); return Number.isFinite(v) ? v : -91;
   };
   const voice = level('voice', inSpeech), music = level('music', inSpeech), pause = level('music', quiet);
-  return { voice, music, under: +(voice - music).toFixed(1), pauseLift: pause == null ? null : +(pause - music).toFixed(1) };
+  return { voice, music, ...(phone ? { phoneUnder: +(level('voice', inSpeech, `${PHONE},`) - level('music', inSpeech, `${PHONE},`)).toFixed(1) } : {}), under: +(voice - music).toFixed(1), pauseLift: pause == null ? null : +(pause - music).toFixed(1) };
 }
 
 /** Loudness-matched mix: measure, apply gain+limiter, re-measure and correct once (limiter eats loudness). */
