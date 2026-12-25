@@ -2,7 +2,7 @@
 export interface ElementEntry { what: string; needs: string[]; may: string[]; example: Record<string, unknown> }
 const T = ['t', 'until', 'dur', 'color', 'size'];
 export const ELEMENTS: Record<string, ElementEntry> = {
-  name: { what: 'big letters lying on the land or sea', needs: ['at'], may: ['text'], example: { at: 'Arabian Sea' } },
+  name: { what: 'big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains', needs: [], may: ['at', 'text', 'river', 'coast', 'border', 'points', 'side', 'reverse', 'stand', 'sink', 'angle', 'km'], example: { at: 'Arabian Sea' } },
   year: { what: 'a big year at the top; from and to = it runs', needs: ['to'], may: ['from'], example: { from: 1900, to: 1947 } },
   years: { what: 'borders that change by year: each frame has year and places', needs: ['frames'], may: [], example: { frames: [{ year: 1914, places: ['Austria', 'Hungary'] }, { year: 1920, places: ['Austria'] }] } },
   count: { what: 'a number that counts up, on a place or at the bottom', needs: ['to'], may: ['from', 'at', 'unit', 'prefix', 'label', 'decimals'], example: { to: 1450, unit: 'M', label: 'people', at: 'India' } },
@@ -31,6 +31,7 @@ export function checkElements(use: string, els: any): string {
     const gone = d.needs.filter((k) => e[k] === undefined && !(k === 'place' && e.places) && !(k === 'places' && e.place)); if (gone.length) return `${use}: element "${e.type}" needs ${gone.join(' and ')}. Example: ${ex}`;
     const odd = Object.keys(e).filter((k) => k !== 'type' && ![...T, ...d.needs, ...d.may].includes(k)); if (odd.length) return `${use}: element "${e.type}" does not know ${odd.join(', ')}. It takes: ${[...d.needs, ...d.may, ...T].join(', ')}.`;
     if (e.type === 'line' && !['border', 'river', 'coast', 'points'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast or points. Example: ${ex}`;
+    if (e.type === 'name') { const ways = ['at', 'river', 'coast', 'border', 'points'].filter((k) => e[k]); if (ways.length !== 1) return `${use}: element "name" needs one of at, river, coast, border or points. Example: ${ex}`; if ((Array.isArray(e.at) || e.points) && !e.text) return `${use}: element "name" on coordinates needs text. Example: {"type":"name","at":[60,15],"text":"Arabian Sea"}`; if (e.stand && !e.at) return `${use}: standing letters need a place: "at".`; if (e.side && !['over', 'under', 'on'].includes(e.side)) return `${use}: element "name": side is over, under or on.`; }
     if (e.type === 'flags' && !e.over && !e.places) return `${use}: element "flags" needs places, or over and country. Example: ${ex}`;
     if (e.type === 'years' && !(Array.isArray(e.frames) && e.frames.length && e.frames.every((f: any) => f?.year !== undefined && f?.places))) return `${use}: every frame of "years" needs year and places. Example: ${ex}`;
   }

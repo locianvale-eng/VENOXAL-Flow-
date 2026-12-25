@@ -76,13 +76,16 @@ export function liftPoint(c: Pick<GroundCam, 'ox' | 'oy' | 'f' | 'sinP' | 'cosP'
   const u = dx * c.cosB + dy * c.sinB, w = -dx * c.sinB + dy * c.cosB, z = c.f - w * c.sinP - h * c.cosP, q = Math.max(0.05 * c.f, z); return [c.ox + (c.f * u) / q, c.oy + (c.f * (w * c.cosP - h * c.sinP)) / q, z];
 }
 
+/** GLSL: height above the resting level (metres) at a ground point; q = right and towards the viewer, in world pixels */
+export const GROUND_GLSL = `float metres(vec2 q){ vec2 m=uM+vec2(q.x*uB.y-q.y*uB.x,q.x*uB.x+q.y*uB.y)/uWorld; float g=textureLod(uGlobal,m,0.).r; g*=g*${HMAX}.;
+  if(hasFine){ vec2 t=vec2(fract(m.x-uFineBox.x),m.y-uFineBox.y)/uFineBox.z; vec2 e=min(t,1.-t); float a=smoothstep(0.,.08,min(e.x,e.y)); if(a>0.) g=mix(g,textureLod(uFine,t,0.).r,a); } return g-uH0; }`;
+
 const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float; uniform sampler2D uFlat,uPaint,uGlobal,uFine; uniform vec2 uRes,uC,uP,uB,uM; uniform vec3 uFineBox; uniform float uF,uWorld,uK,uHm,uH0,uHaze,uShade; uniform bool hasFine,hasPaint,onlyPaint; uniform vec3 cTop,cHor,cHaze; out vec4 o;
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
-float metres(vec2 q){ vec2 m=uM+vec2(q.x*uB.y-q.y*uB.x,q.x*uB.x+q.y*uB.y)/uWorld; float g=textureLod(uGlobal,m,0.).r; g*=g*${HMAX}.;
-  if(hasFine){ vec2 t=vec2(fract(m.x-uFineBox.x),m.y-uFineBox.y)/uFineBox.z; vec2 e=min(t,1.-t); float a=smoothstep(0.,.08,min(e.x,e.y)); if(a>0.) g=mix(g,textureLod(uFine,t,0.).r,a); } return g-uH0; }
+${GROUND_GLSL}
 void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), d=s-uC; float k=1.+d.y/uF*uP.x/uP.y; bool sky=k<.012; vec2 sp=s; float light=1., far=sky?1.:clamp(1./k,1.,90.);
   if(uK>0.){ // follow the view ray: h(z) falls or rises along it, ground point (u,w) at depth z
     float a=uP.y+d.y/uF*uP.x, hm=max(1.,uHm-uH0)*uK, z0=max(uF*.02,(uF*uP.y-hm)/max(a,1e-4)), z1=sky?uF*80.:min(uF*120.,(uF*uP.y+uH0*uK)/a); if(a<=0.) z0=uF*uP.y>hm?uF*81.:uF*.05;
@@ -121,6 +124,14 @@ class Post {
     if (fi) { const n = 2 ** fi.z; gl.uniform3f(this.u('uFineBox'), (((fi.x0 / n) % 1) + 1) % 1, fi.y0 / n, N / n); } gl.uniform1i(this.u('hasFine'), fi ? 1 : 0); gl.uniform1i(this.u('hasPaint'), o.paint ? 1 : 0); gl.uniform1i(this.u('onlyPaint'), o.flatOnly ? 1 : 0);
     const s = o.sky ?? DAY_SKY; col('cTop', s.top); col('cHor', s.horizon); col('cHaze', s.haze); gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
   }
+}
+/** the same heights for another WebGL context: world on texture unit 2, fine tiles on unit 3. Returns the box of the fine ones */
+export function bindHeights(gl: WebGL2RenderingContext, mem: Record<string, any>, c: GroundCam, on: boolean): [number, number, number] | null {
+  const make = (n: number, wrap: number) => { const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
+  if (!mem.world) { mem.world = make(2, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1)); } if (!mem.fine) { mem.fine = make(3, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1)); }
+  if (!on) return null; if (globalPic && !mem.has) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, mem.world); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, globalPic); mem.has = true; }
+  const fi = fineFor(c); if (!fi) return null; if (mem.key !== fi.key) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, mem.fine); gl.texImage2D(gl.TEXTURE_2D, 0, gl.getExtension('OES_texture_float_linear') ? gl.R32F : gl.R16F, fi.size, fi.size, 0, gl.RED, gl.FLOAT, fi.data); mem.key = fi.key; }
+  const n = 2 ** fi.z; return [(((fi.x0 / n) % 1) + 1) % 1, fi.y0 / n, N / n];
 }
 export interface PostOptions { /** country colours, transparent elsewhere */ paint?: HTMLCanvasElement | null; relief?: number; /** 0..1, 1 = default band near the horizon */ haze?: number; /** only mix in the colours */ flatOnly?: boolean; sky?: GroundSky }
 let post: Post | null = null;

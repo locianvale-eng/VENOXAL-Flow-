@@ -10,13 +10,15 @@ import { probe } from './probe';
 import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
+import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
+import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
 import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
 import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined }
+export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -81,10 +83,19 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const p = env.area(e.place), to = env.point(e.over), go = smooth((t0 - 0.5) / (e.dur ?? 1.8)), at = geoInterpolate(p.lonLat, to)(go) as LL, f = movedTo(p.feature!, p.lonLat, at); ctx.globalAlpha = a;
     trace([p.feature!]); ctx.setLineDash([12 * u, 10 * u]); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(c, 0.8); ctx.stroke(); ctx.setLineDash([]); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 34 * u; ctx.shadowOffsetY = 14 * u; trace([f]); ctx.fillStyle = alpha(c, 0.72); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
   } else if (e.type === 'name') {
-    const q = v.at(env.point(e.at)); if (q) { const s = (e.size ?? 1) * 64 * u, txt = String(e.text ?? e.at).toUpperCase(), serif = look.display; ctx.font = `italic ${font(s, 800, serif)}`; const gap = s * 0.22, W = [...txt].reduce((x, ch) => x + ctx.measureText(ch).width + gap, -gap), k = Math.min(1, (v.W * 0.9) / W); let x = q[0] - (W * k) / 2; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.font = `italic ${font(s * k, 800, serif)}`;
-      [...txt].forEach((ch, i) => { const p = outCubic((t0 - i * 0.04) / 0.4) * (e.until !== undefined ? a : 1); ctx.globalAlpha = p; ctx.lineWidth = s * k * 0.16; ctx.strokeStyle = st.halo; ctx.strokeText(ch, x, q[1] + (1 - p) * 18 * u); ctx.fillStyle = e.color ?? st.label; ctx.fillText(ch, x, q[1] + (1 - p) * 18 * u); x += (ctx.measureText(ch).width) + gap * k; }); }
+    const x = env.text(e), ink = { color: e.color ?? st.label, rim: st.halo, a: e.until !== undefined ? 1 - smooth((t - e.until) / 0.4) : 1, t0 }; if (!x) { ctx.restore(); return; }
+    if (x.stand) lieOnGround(ctx, x, v, ink, { lean: leanOf(v.cam.pitch) }); else { const b = lieOnGround(ctx, x, v, ink); if (b) { env.placed.push(b); noteText(e, b, env, ink.a); } }
   }
   ctx.restore();
+}
+/** for the automatic look check: map text is not drawn with fillText */
+const noteText = (e: MapElement, b: Box, env: ElementEnv, a: number) => probe.texts?.push({ text: nameOf(e), x: b.x / env.v.W, y: b.y / env.v.H, w: b.w / env.v.W, h: b.h / env.v.H, size: Math.min(b.h, b.w) / env.v.H, a, caption: false });
+/** the words of a map text */
+export const nameOf = (e: MapElement): string => String(e.text ?? (Array.isArray(e.at) ? '' : e.at) ?? e.river ?? e.coast ?? e.border?.join(' / ') ?? '').toUpperCase();
+/** letters that stand on the finished ground */
+export function standingText(ctx: C, e: MapElement, env: ElementEnv, c: GroundCam, o: { relief: number; haze: string }): void {
+  const x = e.type === 'name' ? env.text(e) : null, t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x?.stand || a <= 0) return;
+  const b = standOnGround(ctx, x, env.v, c, { color: e.color ?? '#ffffff', rim: env.st.halo, a: e.until !== undefined ? 1 - smooth((env.t - e.until) / 0.4) : 1, t0 }, o); if (b) { env.placed.push(b); noteText(e, b, env, a); }
 }
 export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
 

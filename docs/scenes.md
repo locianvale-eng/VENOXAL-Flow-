@@ -143,7 +143,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters lying on the land or sea | `{"type":"name","at":"Arabian Sea"}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
 | `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
 | `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
@@ -223,6 +223,15 @@ A whole Short can be one single flight: one scene `map.flight` with all the word
 - `follow`: the camera goes along with route number n or with the tip of the first `line` element, as long as it moves; the next point pulls back.
 - `style`: the map changes into this style in a circle around the target. Element `object`: a 3D vehicle or model that stands on the map.
 - Before and after `cut.*` or `shot.*` the flight dives in and comes out again by itself (transition `dive`); after `shot.ground` it goes on from the same camera.
+
+### Text that belongs to the map
+The element `name` puts words on the ground of any map. Their size is fixed in map units, so they grow, turn and tilt with the land; light, haze and mountains go over them.
+```json
+"elements": [{ "type": "name", "at": "Arabian Sea" }, { "type": "name", "river": "Ganges", "t": { "word": "Ganges" } }, { "type": "name", "border": ["India", "Nepal"], "side": "under" },
+             { "type": "name", "at": "Italy", "stand": true, "color": "#ffd23f" }, { "type": "name", "at": [7.95, 46.33], "text": "Alps", "stand": true, "sink": 0.4 }]
+```
+Along a `river`, `coast`, `border` or `points` the letters follow the line in a soft curve on its calmest part in the picture. `stand` = 3D letters with a shadow; `sink` lets
+them rise from behind the mountains. The size is chosen for the moment of `t`; `size` multiplies it, `km` sets the length on the ground, `angle` turns it.
 
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle
