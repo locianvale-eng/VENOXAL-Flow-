@@ -16,7 +16,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { emptyEnds, openJob } from './lib/renderer.mjs';
 import { collectAudio } from './lib/audio.mjs';
 import { startMixdown } from './lib/mixdown.mjs';
-import { onlyTexts, planParts, segmentHash, segmentRanges, withoutTexts, workerCount } from './lib/segcache.mjs';
+import { onlyTexts, planParts, shareParts, segmentHash, segmentRanges, withoutTexts, workerCount } from './lib/segcache.mjs';
 
 const argv = process.argv.slice(2), has = (n) => argv.includes('--' + n);
 const flagWithValue = new Set(['fps', 'max-seconds', 'scale', 'segment-seconds', 'workers']);
@@ -63,12 +63,13 @@ fs.mkdirSync(dir, { recursive: true });
 const look = { fps, blur, scale, w: info.width, h: info.height, loop: L, best: has('best') };
 // with the cache the parts hold the pictures without texts; captions are drawn over them at the end, so changing a caption draws no scene again
 const layers = useCache && job.project.tracks.some((t) => t.type === 'text' && t.visible !== false && t.clips.length), pics = layers ? withoutTexts(job) : job; if (layers) look.layer = 'picture';
-const parts = planParts(segmentRanges(job, duration), fps, total, opt('segment-seconds') || 5).map(([from, to], k) => {
+const browsers = opt('workers') || workerCount(os.cpus().length, os.freemem(), info.width * info.height), plan = planParts(segmentRanges(job, duration), fps, total, opt('segment-seconds') || 5);
+const parts = (opt('segment-seconds') || useCache ? plan : shareParts(plan, browsers, fps)).map(([from, to], k) => {
   const a = from / fps, b = to / fps, h = segmentHash(pics, a, b, L && a < L ? { ...look, tail: segmentHash(pics, fullDur - L, fullDur, look) } : look);
   return { k, from, to, file: path.join(dir, `${h}_${from}-${to}.mp4`) };
 });
 const todo = parts.filter((p) => !(fs.existsSync(p.file) && fs.statSync(p.file).size > 1000));
-const workers = Math.min(opt('workers') || workerCount(os.cpus().length, os.freemem(), info.width * info.height), Math.max(1, todo.length));
+const workers = Math.min(browsers, Math.max(1, todo.length));
 console.log(`rendering ${total} frames${L ? ` (seamless loop, ${L}s crossfade)` : ''} ${info.width}x${info.height} @ ${fps}fps -> ${outFile}${blur ? ` (motion blur ≤${blur} samples)` : ''}, ${workers} at once${r.gpu ? ' on the graphics card' : ''}${todo.length < parts.length ? `, ${parts.length - todo.length} of ${parts.length} parts already done` : ''}`);
 const sound = startMixdown({ entries: collectAudio(job), duration: fullDur, loop: L }, dir).then((file) => ({ file }), (error) => ({ error }));
 

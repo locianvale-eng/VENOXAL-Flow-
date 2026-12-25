@@ -18,7 +18,7 @@ import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { type ModelPose } from '../modelPose';
 import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
-import { BASE_ZOOM, bbox, landPicture, visible } from './baseMap';
+import { BASE_ZOOM, bbox, landPicture, shapeOf, visible } from './baseMap';
 import { planTiles, renderTiles } from '../tileRenderer';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
 import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
@@ -121,7 +121,7 @@ const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
   for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
   return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
 };
-const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === LANDSAT_ZOOM ? 6 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
+const tileCfg = (source: string, near: [number, number]) => ({ source, noMask: true, minZoom: near === LANDSAT_ZOOM ? 6 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
 const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
 /** far north and south a dive stays a globe until it is close: the same tiles, laid on that globe */
 const onGlobe = (v: View, g: MapView): View => ({ ...v, bend: { to: (lon, lat) => g.at([lon, lat]), from: (x, y) => { const p = groundAtView(g, x, y); return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? (p as LL) : null; } } });
@@ -325,7 +325,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const many = new Set((spec.highlights ?? []).map((h) => String(h.place))).size > 1, his = (spec.highlights ?? []).map((h, hi) => { const p = r.places.get(areaKey(h.place, 'area'))!, a = smooth((t - (h.t ?? 0)) / 0.6) * (h.until !== undefined ? 1 - smooth((t - h.until) / 0.5) : 1); return { h, p, a, f: shape(p), color: h.color && !(st.fills && SIDES.includes(h.color)) ? h.color : (many && st.fills ? st.fills[hi % st.fills.length] : st.hi), look: h.look ?? 'glow' }; }).filter((x) => x.f && x.a > 0);
 
   // land mask (red) and what stays bright when the rest is darkened (green)
-  const m = landPicture('sm-mask', v, seen, u), mp = v.path(m), w = waterFeatures();
+  const outlines = shapeOf(v, seen), m = landPicture('sm-mask', v, seen, u, outlines), mp = v.path(m), w = waterFeatures();
   const dim = (spec.focus ?? 0) * Math.max(0, ...his.map((x) => x.a));
   if (dim > 0) { m.globalCompositeOperation = 'lighter'; m.beginPath(); for (const x of his) mp(x.f as never); m.fillStyle = '#0f0'; m.fill(); m.globalCompositeOperation = 'source-over'; }
 
@@ -349,7 +349,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if ((spec.rivers ?? v.ppd > 30) && w && st.id !== 'neon') { ctx.beginPath(); for (const f of w.rivers) if (f.properties.rank <= (v.ppd > 60 ? 6 : 4)) path(f as never); ctx.strokeStyle = alpha(st.seaShallow, 0.55 * c01((v.ppd - 9) / 12)); ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
   // close to the ground these lines (drawn for whole countries) lie beside the real coast in the satellite picture
   const lineA = nearK > 0 ? (src === 'landsat' ? 1 - nearK : 1 - smooth((v.cam.zoom - 9) / 1.3)) : 1;
-  if (lineA > 0 && (kind === 'globe' ? v.ppd > 4 : true)) { ctx.globalAlpha = lineA; ctx.beginPath(); for (const f of seen) path(f as never); ctx.strokeStyle = st.border; ctx.lineWidth = 1.15 * u * zoomK; ctx.stroke(); ctx.globalAlpha = 1; }
+  if (lineA > 0 && (kind === 'globe' ? v.ppd > 4 : true)) { ctx.globalAlpha = lineA; ctx.strokeStyle = st.border; ctx.lineWidth = 1.15 * u * zoomK; ctx.stroke(outlines); ctx.globalAlpha = 1; }
   for (const a2 of r.homes) { ctx.beginPath(); for (const f of statesOf(a2)) path(f as never); ctx.strokeStyle = st.stateBorder; ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
   if (vals) { ctx.beginPath(); for (const x of r.valueAreas) path(x.f as never); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4 * u; ctx.stroke(); }
 

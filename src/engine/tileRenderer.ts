@@ -13,7 +13,7 @@
 import { TILE, layersFor, tilesFor, worldToLonLat, type View, type TileKey } from './mapCamera';
 import { seaMask, type SeaMaskOpts } from './seaMask';
 
-export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
+export interface TileCfg { source: string; /** nobody asks for getLandMask() afterwards: saves a full pass and a read-back */ noMask?: boolean; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
   /** with `under`: how far the tiles have come in, 0..1; they appear in soft patches with a ragged edge, never as a square */ enter?: number; /** zoom at which those patches are a sixth of the picture wide */ grainZoom?: number; /** with `under`: show the pictures as they are (polar ice: white sea, no recolouring, nothing taken away) */ asIs?: boolean;
   /** shallow-sea band width in px at 1080 (default 24); sea-region rule, see seaMask.ts */ seaBand?: number; sea?: SeaMaskOpts }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
@@ -116,54 +116,61 @@ void main(){
   // mip levels are tuned for 1080 px; shift them with the output size so previews at other scales grade the sea the same
   float lodK = log2(max(min(u_res.x, u_res.y), 1.0) / 1080.0);
   #define LO(x) max(0.0, (x) + lodK)
-  vec3 c = texture(u_t, v_p).rgb;
+  if (u_under > 0.0 && texture(u_t, v_p).a < 0.002) { o = vec4(0.0); return; }   // no picture here: nothing to work out
+  vec4 c4 = texture(u_t, v_p); vec3 c = c4.rgb;
   float wp = waterW(c);
-  vec4 s4 = textureLod(u_w, v_p, LO(4.0));  float frac4 = s4.a;                       // ~16 px neighbourhood
+  // Texture reads are what costs time without a graphics card: every value is read only where it changes the picture
   vec4 s6 = textureLod(u_w, v_p, LO(6.5));  float big = smoothstep(0.12, 0.5, s6.a);   // large water body only (lakes stay natural)
-  vec4 s1 = textureLod(u_w, v_p, LO(1.5));  float fine = s1.a;
-  float med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, LO(4.5)).a);                // straits / bays > ~20 px wide (ponds stay land)
   // open-sea mask (CPU flood fill on the 1/4-res water weights, seaMask.ts): inland ponds / bluish roofs are NOT sea
   // u_sea is 1/4 of the output size, so its mip level = full-res level - 2
   #define LS(x) max(0.0, (x) + lodK - 2.0)
   float seaF = smoothstep(0.35, 0.75, texture(u_sea, v_p).r);
-  if (u_mode > 0.5) { float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med) * seaF); o = vec4(vec3(1.0 - water), 1.0); return; }
-  vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
-  float lb = dot(seaC, vec3(0.299,0.587,0.114)), l = dot(c, vec3(0.299,0.587,0.114));
-  // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
-  // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
+  if (u_mode > 0.5) {
+    float fine = textureLod(u_w, v_p, LO(1.5)).a, med = smoothstep(0.25, 0.45, textureLod(u_w, v_p, LO(4.5)).a);   // straits / bays > ~20 px wide (ponds stay land)
+    float water = step(0.5, smoothstep(0.35, 0.8, fine) * max(big, med) * seaF); o = vec4(vec3(1.0 - water), 1.0); return; }
+  float l = dot(c, vec3(0.299,0.587,0.114)), keep = 1.0;
   // land = everything that is not open sea (ponds count as land); band width u_band px at 1080
-  float landNear = 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(log2(max(u_band, 2.0)))).r);
-  float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(7.5)).r);          // open ocean (no land within ~180 px) -> deep
-  float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
-  // natural Sentinel-2 sea colours (muted teal shallows, not neon)
-  vec3 deep = vec3(0.03,0.12,0.22), mid = vec3(0.06,0.21,0.31), shallow = vec3(0.12,0.31,0.35);
-  vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
-  sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
-  // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
-  sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
+  float landNear = big > 0.0 ? 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(log2(max(u_band, 2.0)))).r) : 1.0;
+  if (u_asis < 0.5) {
+    // open sea belongs to the ready-made map below: one even sea, no dark squares, no loose clouds or edges of pictures
+    float open = u_under * big * (1.0 - smoothstep(0.02, 0.4, landNear)), grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
+    float gone = max(u_under * big * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
+    // where the coarse map below has land by mistake (a fjord, a harbour) the picture is right: keep its water
+    if (u_far >= 0.0 && gone > 0.0) gone *= 1.0 - texture(u_land, vec2(v_p.x, 1.0 - v_p.y)).r;
+    // more than about 10 km from any land: sun glint, cloud banks and picture edges go, green islands and reefs stay
+    float lost = u_far < 0.0 || grey >= 0.24 ? 0.0 : (1.0 - smoothstep(0.004, 0.05, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), max(0.0, u_far + lodK)).r)) * (1.0 - smoothstep(0.14, 0.24, grey));
+    keep = 1.0 - max(gone, lost);
+  }
+  if (u_under > 0.0 && keep > 0.0) {   // where pictures end, and while they come in: a soft ragged edge
+    float all = textureLod(u_t, v_p, LO(7.4)).a, n = all >= 0.97 && u_enter >= 1.0 ? 0.0 : patches(v_p); keep *= smoothstep(0.2 + 0.5 * n, 0.55 + 0.42 * n, all);
+    keep *= smoothstep(0.0, 1.0, clamp(u_enter * 1.6 - (1.0 - smoothstep(0.2, 0.8, n)) * 0.6, 0.0, 1.0));
+  }
+  if (keep * c4.a < 0.002) { o = vec4(0.0); return; }
   // never tint grey/dark urban pixels: the pixel itself must be clearly blue (b > r)
-  float blueish = smoothstep(0.05, 0.10, c.b - c.r);
-  float k = (u_water > 0.5 ? 1.0 : 0.0) * smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * seaF * blueish;
-  vec3 g = u_asis > 0.5 ? c : mix(c, sea, k * 0.88);
+  float blueish = smoothstep(0.05, 0.10, c.b - c.r), k = 0.0; vec3 g = c;
+  if (u_asis < 0.5 && u_water > 0.5 && big * smoothstep(0.08, 0.4, wp) * seaF * blueish > 0.0) {
+    vec4 s4 = textureLod(u_w, v_p, LO(4.0));  float frac4 = s4.a;                       // ~16 px neighbourhood
+    vec3 seaC = s4.rgb / max(s4.a, 1e-3);                                            // normalised convolution
+    float lb = dot(seaC, vec3(0.299,0.587,0.114));
+    // sea colour = smooth function of distance-to-land (land fraction nearby, coarse mip) + a little real texture:
+    // light turquoise shallows hugging the coast -> deep blue offshore, no dark ring
+    float landFar = 1.0 - smoothstep(0.0, 1.0, textureLod(u_sea, v_p, LS(7.5)).r);          // open ocean (no land within ~180 px) -> deep
+    float shore = clamp(landNear * 2.0 - 0.15, 0.0, 1.0);
+    // natural Sentinel-2 sea colours (muted teal shallows, not neon)
+    vec3 deep = vec3(0.03,0.12,0.22), mid = vec3(0.06,0.21,0.31), shallow = vec3(0.12,0.31,0.35);
+    vec3 sea = mix(mix(deep, mid, smoothstep(0.0, 0.35, shore)), shallow, smoothstep(0.4, 1.0, shore));
+    sea = mix(sea, deep * 0.9, (1.0 - smoothstep(0.0, 0.25, landFar)) * 0.35);
+    // A6: keep the picture's own depth/wave texture (local contrast vs a ~16 px mean); the smoothing only kills tile seams
+    sea += (l - lb) * 0.55 + (lb - 0.17) * 0.08;
+    k = smoothstep(0.08, 0.4, frac4) * big * smoothstep(0.08, 0.4, wp) * seaF * blueish; g = mix(c, sea, k * 0.88);
+  }
   // the wide-area colour of the land comes from the ready-made map, all detail from the picture: no colour jump when flying in
   if (u_match > 0.0) { vec4 lo = textureLod(u_t, v_p, LO(7.0)); vec3 gl = textureLod(u_gnd, vec2(v_p.x, 1.0 - v_p.y), LO(7.0)).rgb; g *= mix(vec3(1.0), clamp((gl + 0.02) / (lo.rgb / max(lo.a, 0.05) + 0.02), 0.5, 1.7), u_match * (1.0 - s6.a) * (1.0 - k)); }
   // deep narrow water (canals, rivers) stays blue, not black; bright sand gets a soft shoulder, not burnt-out white (ready-made scenes only)
   if (u_under > 0.0 && u_asis < 0.5) { g += vec3(0.012, 0.06, 0.085) * (1.0 - smoothstep(0.0, 0.14, max(g.r, max(g.g, g.b)))); float top = max(g.r, max(g.g, g.b)); if (top > 0.6) g *= (0.6 + 0.24 * (1.0 - exp((0.6 - top) / 0.24))) / top; }
   g *= (1.0 - u_dim);
-  // open sea belongs to the ready-made map below: one even sea, no dark squares, no loose clouds or edges of pictures
-  float open = u_under * big * (1.0 - smoothstep(0.02, 0.4, landNear)), grey = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
-  float gone = max(u_under * big * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
-  // where the coarse map below has land by mistake (a fjord, a harbour) the picture is right: keep its water
-  if (u_far >= 0.0) gone *= 1.0 - texture(u_land, vec2(v_p.x, 1.0 - v_p.y)).r;
-  // more than about 10 km from any land: sun glint, cloud banks and picture edges go, green islands and reefs stay
-  float lost = u_far < 0.0 ? 0.0 : (1.0 - smoothstep(0.004, 0.05, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), max(0.0, u_far + lodK)).r)) * (1.0 - smoothstep(0.14, 0.24, grey));
-  float keep = u_asis > 0.5 ? 1.0 : 1.0 - max(gone, lost);
-  if (u_under > 0.0) {   // where pictures end, and while they come in: a soft ragged edge
-    float n = patches(v_p), all = textureLod(u_t, v_p, LO(7.4)).a; keep *= smoothstep(0.2 + 0.5 * n, 0.55 + 0.42 * n, all);
-    keep *= smoothstep(0.0, 1.0, clamp(u_enter * 1.6 - (1.0 - smoothstep(0.2, 0.8, n)) * 0.6, 0.0, 1.0));
-  }
-  o = vec4(g, texture(u_t, v_p).a * keep);
+  o = vec4(g, c4.a * keep);
 }`;
 
 class GL {
@@ -294,11 +301,13 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   if (cfg.under) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
   gl.uniform1f(U(g.p3, 'u_water'), cfg.water === false ? 0 : 1); gl.uniform1f(U(g.p3, 'u_dim'), cfg.dim ?? 0); gl.uniform2f(U(g.p3, 'u_res'), v.W, v.H);
   gl.viewport(0, 0, v.W, v.H);
+  if (!cfg.noMask) {
   gl.uniform1f(U(g.p3, 'u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6);
   if (!landMask || landMask.width !== v.W || landMask.height !== v.H) { landMask = document.createElement('canvas'); landMask.width = v.W; landMask.height = v.H; }
   const mctx = landMask.getContext('2d')!; mctx.globalCompositeOperation = 'copy'; mctx.drawImage(g.c, 0, 0); mctx.globalCompositeOperation = 'source-over';
   // red channel (1 = land) -> alpha so the canvas can be used with destination-in / destination-out
   const id = mctx.getImageData(0, 0, v.W, v.H), d = id.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; } mctx.putImageData(id, 0, 0);
+  }
   gl.uniform1f(U(g.p3, 'u_mode'), 0); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 6);
   gl.disableVertexAttribArray(a2); gl.disableVertexAttribArray(a3);
   gl.activeTexture(gl.TEXTURE0);
