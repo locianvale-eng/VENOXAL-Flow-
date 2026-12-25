@@ -56,7 +56,8 @@ try {
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -183,7 +184,7 @@ function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
   if (order.use === 'shot.ground') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
-    if (start) { order = { ...order, start }; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
+    if (start) { order = { ...order, start }; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
     return expandShot(order, len);
   }
   const v = expandShot({ seed: seedOf(i), ...order }, len), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
@@ -208,6 +209,12 @@ scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) re
 const lib3d = new Library(path.join(root, 'library'));
 scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? s.visual.spec.routes ?? [] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; const file = r.model && fs.existsSync(r.model) && r.model, it = file ? null : lib3d.model(r.model ?? r.vehicle ?? 'plane', { auto: !r.model && story.theme !== 'knowledgia' && story.look !== 'vintage' }); if (r.model && !file && !it) throw new Error(`No 3D model "${r.model}" in the library. Models: ${lib3d.items.filter((i) => i.type === 'model3d').map((i) => i.id).slice(0, 20).join(', ') || 'none yet'}. Without "model" the built-in ${r.vehicle ?? 'plane'} is used.`); if (file) r.model = { file: path.resolve(file) }; else if (it) r.model = { library: it.id }; } });
 const joined = chainMaps(scenes.map((s, i) => ({ spec: ['scene', 'geo'].includes(s.visual?.type) ? s.visual.spec : undefined, dur: +(ends[i] - starts[i]).toFixed(3), order: s.visual?.order, transition: s.transition })));
+// the rhythm of the camera: words and the time since the last move go into every map scene, then a short report
+{ const { beatsOf, kickReport, planOfSpec } = await (await import('tsx/esm/api')).tsImport('../src/engine/kick.ts', import.meta.url), done = []; let last = null;
+  scenes.forEach((s, i) => { const spec = s.visual?.type === 'scene' && s.visual.spec, len = +(ends[i] - starts[i]).toFixed(3); if (!spec || spec.scene !== 'map' || spec.cameraRhythm !== 'kick') { last = null; return; }
+    spec.beats = beatsOf(allWords.filter((w) => w.start >= starts[i] - 0.02 && w.start < ends[i]).map((w) => ({ text: w.text, start: Math.max(0, w.start - starts[i]) })), last !== null ? Math.max(joined[i] ? 0 : 2.1, starts[i] - last) : undefined);
+    const moves = planOfSpec(spec, len); done.push({ start: starts[i], dur: len, moves }); const m = moves.filter((x) => x.t < len).at(-1); last = m ? starts[i] + m.t : last; });
+  if (done.length) { const r = kickReport(done); j.cameraRhythm = { ...r, starts: done.flatMap((d) => d.moves.filter((m) => m.t < d.dur).map((m) => +(d.start + m.t).toFixed(2))) }; console.log(`camera: ${r.moves} moves, ${r.perMinute} per minute, longest time without a new move ${r.longest.toFixed(1)} s (at ${r.at.toFixed(1)} s)${r.longest > 3.05 ? ' - more than the 3 s that were wanted' : ''}`); } }
 const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
 const transOf = (i, s) => { const t = i && !joined[i] ? (s.transition ?? story.transition) : undefined; if (!t || t === 'none') return null; const o = typeof t === 'string' ? { type: t } : t; return NEW_TRANS.includes(o.type) ? o : null; };
 const legacyTrans = (i, s) => { if (transOf(i, s)) return 'none'; const t = i && !joined[i] ? (s.transition ?? story.transition ?? 'none') : 'none'; return typeof t === 'string' ? t : 'none'; };

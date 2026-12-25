@@ -26,6 +26,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`. `look.mjs job.json` finds overlaps and cut-off text.
 - Finished video: `look.mjs out.mp4 --risky` = the frames most likely to be wrong on one picture. `style.mjs mine.mp4 reference.mp4` compares rhythm and sound.
 - Only the sound changed: `make.mjs story.json out/ --audio-only`. Only captions: `render.mjs job.json out.mp4 --captions-only` (seconds instead of minutes).
+- Camera rhythm of the maps: `"cameraRhythm": "kick"` (on in `ggt`) = a new fast move on a spoken word every 1.5 to 3 s; `node scripts/rhythm.mjs job.json sheet.jpg` measures it.
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.

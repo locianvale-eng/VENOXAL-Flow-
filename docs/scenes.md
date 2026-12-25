@@ -209,6 +209,13 @@ does not stop between points and rises between far places. Works anywhere; it st
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
 
 ## Themes: one style for the whole video
+### Camera rhythm: kick and settle
+`"cameraRhythm": "kick"` in story.json (or in one scene; `"off"` switches it off; the theme `ggt` has it on) moves the camera of every `map.*` scene in
+kicks: half speed after 0.27 s, one peak, a soft landing (0.9 s wide), then a slow creep at a tenth of the peak speed until the next one. Every move starts
+on a spoken word (names, numbers and long words first), 1.5 to 3 s after the one before. Push in, pull back, pan, turn (up to 10 degrees) and a low side
+angle are mixed, never the same twice in a row; a move that would push the spoken place out of the safe area is not taken. Your own `motion` in a scene wins.
+`story.mjs` prints moves per minute and the longest time without a move; `node scripts/rhythm.mjs job.json sheet.jpg` measures the real picture.
+
 `"theme": "ggt"` or `"theme": "knowledgia"` in story.json sets look, map style, transitions, captions, sound volume and music mood in one word. A scene that belongs
 to the other style is refused with the scene to use instead, so the two never mix.
 - `ggt`: satellite Earth, bright yellow and red, playful and fast.

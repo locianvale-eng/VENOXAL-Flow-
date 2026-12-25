@@ -28,7 +28,7 @@ import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, re
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
-import { closeSource, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
+import { closeSource, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
 import { hydrateProject } from '../engine/projectStorage';
 
 export interface RenderJob {
@@ -207,6 +207,11 @@ async function look(times: number[]) {
   return out;
 }
 
+/** camera of the ready-made maps at `times`: speed, moves, and whether the spoken object is in the safe area (scripts/rhythm.mjs) */
+async function camera(times: number[]) {
+  const out = []; for (const t of times) { await load([t, t]); const c = project.tracks.flatMap((x) => x.clips).filter((x) => t >= x.startTime && t < x.startTime + x.duration && (assets[x.assetId ?? '']?.spec as any)?.scene === 'map').at(-1); const m = c && mapMotion(assets[c.assetId!].spec as any, canvas.width, canvas.height, t - c.startTime); out.push(m ? { t, clip: c!.id, start: c!.startTime, ...m } : null); } return out;
+}
+
 /** screen-space camera motion (px per frame) of the busiest map clip at time t */
 function motion(t: number, fps: number): number {
   let m = 0;
@@ -289,4 +294,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, detail, look, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, detail, look, camera, plan, renderRange, modelCheck, vehicleGlb };
