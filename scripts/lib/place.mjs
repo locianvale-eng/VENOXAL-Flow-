@@ -1,5 +1,6 @@
 // Real-place terrain for Blender scenes (kind "place"): resolves the bbox, picks DEM + drape zooms and downloads the tiles
 // (AWS Terrarium elevation + the same satellite tiles as the 2D map), so render3d.py can build the mesh offline.
+import { cityProblem, streetKeys } from './cityview.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchOSM } from './osm.mjs';
@@ -67,9 +68,14 @@ export function preparePlaces(spec, log = console.log, opts = {}) {
     }
     o.drapeSource = src;
     if (o.osm === true || o.osm?.auto) {   // buildings and roads of this box, fetched once
-      const f = path.join(osmDir, `auto-${o.bbox.map((v) => v.toFixed(4)).join('_')}.geojson`);
-      if (!fs.existsSync(f)) { log('place: reading buildings and roads...'); try { const gj = (opts.fetchOSM ?? fetchOSM)(o.bbox, ['buildings', 'roads', 'water', 'parks'], { log }); fs.mkdirSync(osmDir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(gj)); } catch (e) { log(`place: WARNING no buildings. ${e.message}`); } }
+      const box = o.osm.sizeM ? placeBBox({ center: o.center, sizeM: o.osm.sizeM }) : o.bbox, f = path.join(osmDir, `auto-${box.map((v) => v.toFixed(4)).join('_')}.geojson`);
+      if (!fs.existsSync(f)) { log('place: reading buildings and roads...'); try { const gj = (opts.fetchOSM ?? fetchOSM)(box, ['buildings', 'roads', 'water', 'parks'], { log }); fs.mkdirSync(osmDir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(gj)); } catch (e) { log(`place: WARNING no buildings. ${e.message}`); } }
       o.osm = fs.existsSync(f) ? f : undefined;
+      if (o.city) {
+        if (!o.osm) throw new Error('shot.city: the buildings could not be downloaded (see the warning above). Try again later.');
+        const gj = JSON.parse(fs.readFileSync(f, 'utf8')), bad = cityProblem(gj); if (bad) throw new Error(bad);
+        streetKeys(spec, gj, o.center, log);
+      }
     }
     o.demTiles = dem.map((k) => tilePath(k)).filter((f) => fs.existsSync(f)).length;
     if (o.surround !== false) {

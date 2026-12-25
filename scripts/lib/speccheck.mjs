@@ -21,7 +21,7 @@ const geoKeys = memo(() => {
   return new Set([...src.matchAll(/(?<![\w$])([A-Za-z_]\w*)\??\s*:/g), ...src.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 const blenderKeys = memo(() => {
-  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py') + read('scripts/blender/shots.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs') + read('scripts/lib/library.mjs');
+  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py') + read('scripts/blender/shots.py') + read('scripts/blender/city.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs') + read('scripts/lib/cityview.mjs') + read('scripts/lib/library.mjs');
   return new Set([...py.matchAll(/(?:\.get\(|\[|\bin \(?|, )\s*['"]([A-Za-z_]\w*)['"]/g), ...py.matchAll(/['"]([A-Za-z_]\w*)['"]\s+(?:not )?in\b/g), ...js.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 function distance(a, b) {

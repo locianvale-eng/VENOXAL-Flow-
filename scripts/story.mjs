@@ -188,13 +188,13 @@ const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => 
 // per-scene camera / time / transition fields -> clip fields
 // cut-outs that stand in the 3D scene: real shadow, real light
 function standIn(v, order) {
-  for (const c of order.stand ?? []) { const k = cutOut(path.resolve(c.src ?? c.file), c), { src: _s, file: _f, what: _w, from: _a, seconds: _b, at, h, ...r } = c, ll = typeof at === 'string' ? placeOf(at) : at === undefined && order.use === 'shot.ground' ? (typeof order.place === 'string' ? placeOf(order.place) : order.place) : null; v.spec.objects.push({ ...r, kind: 'cutout', snap: true, files: k.files.length > 1 ? k.files : [k.files[0]], fps: k.fps, w: k.w, hpx: k.h, h: h ?? (order.use === 'shot.ground' ? Math.round((order.width ?? 2000) / 6) : 1.7), ...(ll ? { at: ll } : { pos: [at?.[0] ?? 1.4, 0, at?.[1] ?? 0.6] }) }); }
+  for (const c of order.stand ?? []) { const k = cutOut(path.resolve(c.src ?? c.file), c), { src: _s, file: _f, what: _w, from: _a, seconds: _b, at, h, ...r } = c, ll = typeof at === 'string' ? placeOf(at) : at === undefined && /^shot\.(ground|city)$/.test(order.use) ? (typeof order.place === 'string' ? placeOf(order.place) : order.place) : null; v.spec.objects.push({ ...r, kind: 'cutout', snap: true, files: k.files.length > 1 ? k.files : [k.files[0]], fps: k.fps, w: k.w, hpx: k.h, h: h ?? (order.use === 'shot.ground' ? Math.round((order.width ?? 2000) / 6) : 1.7), ...(ll ? { at: ll } : { pos: [at?.[0] ?? 1.4, 0, at?.[1] ?? 0.6] }) }); }
   return v;
 }
 // 3D shots: the models come from the library when one fits; two people who talk get their lips from the voice (sentence by sentence, in turns)
 function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
-  if (order.use === 'shot.ground') {   // goes on from the last camera of the flight, picture on picture
+  if (order.use === 'shot.ground' || order.use === 'shot.city') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
     if (start) { order = { ...order, start }; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
     return standIn(expandShot(order, len), order);
@@ -227,7 +227,7 @@ scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? [...(s
 // a flight goes into a 3D scene or cut-away and out again as one move: no cut to be seen
 scenes.forEach((s, i) => {
   const use = (k) => String(scenes[k]?.use ?? scenes[k]?.visual?.order?.use ?? ''), solid = (k) => /^(cut|shot)\./.test(use(k)), map = (k) => use(k).startsWith('map'), t = typeof s.transition === 'string' ? s.transition : s.transition?.type; if (!i || (t !== undefined && t !== 'dive')) return;
-  if (solid(i) && map(i - 1) && (t === 'dive' || use(i - 1) === 'map.flight') && use(i) !== 'shot.ground') s.transition = { type: 'dive', dir: 'in', ...(typeof s.transition === 'object' ? s.transition : {}) };
+  if (solid(i) && map(i - 1) && (t === 'dive' || use(i - 1) === 'map.flight') && !/^shot\.(ground|city)$/.test(use(i))) s.transition = { type: 'dive', dir: 'in', ...(typeof s.transition === 'object' ? s.transition : {}) };
   if (map(i) && solid(i - 1) && (t === 'dive' || use(i) === 'map.flight' || use(i - 2) === 'map.flight')) s.transition = use(i - 1) === 'shot.ground' ? { type: 'dissolve', dur: 0.4 } : { type: 'dive', dir: 'out', ...(typeof s.transition === 'object' ? s.transition : {}) };
 });
 const joined = chainMaps(scenes.map((s, i) => ({ spec: ['scene', 'geo'].includes(s.visual?.type) ? s.visual.spec : undefined, shot: s.visual?.type === 'blender' ? s.visual.spec : undefined, dur: +(ends[i] - starts[i]).toFixed(3), order: s.visual?.order ?? (s.use ? { use: s.use } : undefined), transition: s.transition })));

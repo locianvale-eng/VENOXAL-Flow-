@@ -7,7 +7,7 @@ import { SHOTS, sizeOf } from './shots';
 test('every 3D shot has a catalogue line, an example that works, and a builder on the Blender side', () => {
   const py = readFileSync('scripts/blender/shots.py', 'utf8');
   for (const [use, s] of Object.entries(SHOTS)) {
-    if (use === 'shot.ground') continue;   // real ground, not a model: tested in flightPath.test.ts
+    if (use === 'shot.ground' || use === 'shot.city') continue;   // a real place, not a model: tested in flightPath.test.ts and below
     const kind = use.slice(5); assert.ok(SCENES[use].what.length > 20); assert.equal(checkOrder({ use, ...s.example }), '', use); assert.match(py, new RegExp(`def ${kind}_?\\(self`)); assert.match(py, new RegExp(`KINDS = .*'${kind}'`));
     const v = expandShot({ use, ...s.example }, 5), o = v.spec.objects[0]; assert.equal(o.kind, 'shot'); assert.equal(o.model, kind); assert.deepEqual(o.cast.map((c: any) => c.word), s.example.model ? [s.example.model] : s.models);
     assert.equal(v.spec.camera.at(-1).t, 5); assert.ok(v.spec.camera.every((k: any) => k.orbit.target.follow === 'hero')); assert.ok(v.spec.camera.at(-1).orbit.radius > v.spec.camera[0].orbit.radius, `${use}: the camera ends farther away`);
@@ -33,4 +33,9 @@ test('the new shots take a place, an object to scan and real sizes', () => {
 
 test('D2: calm shots may use made-up frames, rotors, lasers and words may not', () => {
   assert.equal(expandShot({ use: 'shot.ship' }, 5).spec.interpolate, undefined); for (const use of ['shot.helicopter', 'shot.scan']) assert.equal(expandShot({ use }, 5).spec.interpolate, false, use);
+});
+test('shot.city: comes down into a street, stays up with end: "air", windows are lit at night', () => {
+  const at = (x: object) => expandShot({ use: 'shot.city', place: 'New York', ...x }, 6).spec, v = at({ time: 'night' }), up = at({ end: 'air' });
+  assert.equal(checkOrder({ use: 'shot.city', place: 'New York', time: 'night' }), ''); assert.deepEqual(v.camera.map((k: any) => k.street).filter(Boolean), ['over', 'in']); assert.equal(v.camera.at(-1).t, 6);
+  assert.ok(up.camera.every((k: any) => !k.street)); assert.equal(v.objects[0].city.lit, 1); assert.equal(up.objects[0].city.lit, 0); assert.match(checkOrder({ use: 'shot.city', place: 'New York', end: 'roof' }), /street, air/);
 });

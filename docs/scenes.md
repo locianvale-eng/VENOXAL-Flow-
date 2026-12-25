@@ -100,6 +100,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
+| `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
 | `shot.helicopter` | A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island). Blender | `{"use":"shot.helicopter"}` |
 | `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
@@ -210,6 +211,16 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
 `width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
 does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
+
+### A real city in 3D (`shot.city`)
+```json
+{ "use": "shot.city", "place": "New York", "time": "night", "width": 900, "say": "..." }
+```
+The buildings of OpenStreetMap with their heights (where nobody entered one, a likely height for that kind of house), windows that light up at `sunset` and `night`, streets with
+lines and pavements, trees, lamps, parked cars, on the satellite ground. The camera starts in the air, or on the last picture of a `map.flight` before it, and comes down into a
+free street with houses on both sides, found in the map data. `end: "air"` stays above, `place` may be `[lon, lat]`, `width` = metres across, `heading` = direction of the view,
+`stand` works too. Facades, trees and cars are invented, only shape, place and height are real: do not call it a photo. Credit line for OpenStreetMap is added by itself.
+About 7 s per rendered frame at 540x960 on 4 cores, every second frame is rendered. Google 3D tiles are not used: their terms allow only videos of up to 30 s that promote an own app.
 
 ### One camera for the whole video
 A whole Short can be one single flight: one scene `map.flight` with all the words, and everything else happens inside it, each on its word.

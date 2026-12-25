@@ -1347,7 +1347,10 @@ for o in objs:
             if o.get('horizonSpec') and o is places[0]:
                 try: GROUND.remove(build_place(dict(o, **o['horizonSpec'], drapeSource='base', detail=0, bathymetry=False), 'horizon', lower=6.0, segs=220))
                 except Exception as e: log('horizon skipped:', e)
-        build_osm(o, o)
+        if o.get('city') and _osm_file(o):
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
+            city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
+        else: build_osm(o, o)
     elif o.get('kind') == 'terrain': build_terrain(o)
 water_noise = None
 wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
@@ -1565,6 +1568,7 @@ for f in range(1, nframes + 1):
     d0, d1 = o0.length, o1.length; dirv = o0.normalized().slerp(o1.normalized(), u) if d0 > 1e-6 and d1 > 1e-6 and o0.normalized().dot(o1.normalized()) > -0.99 else o0.normalized().lerp(o1.normalized(), u).normalized()
     dist = math.exp(math.log(max(d0, 1e-3)) * (1 - u) + math.log(max(d1, 1e-3)) * u)
     pos = look + dirv * dist
+    if spec.get('clear'): pos.z = max(pos.z, ground_z(pos.x, pos.y) + spec['clear'])   # never into a hill
     right = r0.lerp(r1, u)
     zc = (pos - look).normalized()            # camera +Z points back toward the viewer
     xr = (right - zc * right.dot(zc)); xr = xr.normalized() if xr.length > 1e-6 else Vector((1, 0, 0))
