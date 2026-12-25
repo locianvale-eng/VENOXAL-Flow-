@@ -210,7 +210,7 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
  { "use": "shot.ground", "say": "...", "width": 3000, "pitch": 66 }]
 ```
 `width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
-does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
+does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, used from about 440 km across on, because the ready-made map is coarse there; about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
 
 ### A real city in 3D (`shot.city`)

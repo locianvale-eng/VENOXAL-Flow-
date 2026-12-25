@@ -36,7 +36,7 @@ export const metresPerPixel = (zoom: number, lat: number) => (40075016.686 * Mat
 export const FOV_TAN = Math.tan((36.87 / 2) * D2R); // = 1/3
 export const focal = (H: number) => H / 2 / FOV_TAN;
 
-export interface View { cam: Cam; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number }
+export interface View { cam: Cam; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number; /** the ground is a globe seen from straight above: screen place of a point and back (screen pixels) */ bend?: { to(lon: number, lat: number): [number, number] | null; from(x: number, y: number): LonLat | null } }
 /** Framing is resolution-independent: `zoom` is the real mercator zoom at a 1080 px short side (1080x1920 / 1920x1080),
  *  so a 0.35x preview or a 720p export shows the same area as the final 1080p frame (and the Blender `map` key). */
 export const zoomForRes = (zoom: number, W: number, H: number) => zoom + Math.log2(Math.max(1, Math.min(W, H)) / 1080);
@@ -87,7 +87,7 @@ export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const n = 10, k = Math.pow(2, z - v.cam.zoom);
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
-    const p = unprojectScreen(v, (i / n) * v.W, (j / n) * v.H); if (!p) continue;
+    const g = v.bend?.from((i / n) * v.W, (j / n) * v.H), p = v.bend ? g && lonLatToWorld(v.cam.lon + clamp(nearLon(g[0], v.cam.lon) - v.cam.lon, -70, 70), g[1], v.cam.zoom) : unprojectScreen(v, (i / n) * v.W, (j / n) * v.H); if (!p) continue;
     x0 = Math.min(x0, p[0] * k); x1 = Math.max(x1, p[0] * k); y0 = Math.min(y0, p[1] * k); y1 = Math.max(y1, p[1] * k);
   }
   if (!isFinite(x0)) return [];

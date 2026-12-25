@@ -10,7 +10,7 @@
  *      the edge is feathered. Mountains, haze and sky come later (mapTerrain.ts).
  *   4. a land mask (1 = land) is exposed so 2D overlays (country fills) can be clipped to the real coast.
  */
-import { TILE, layersFor, tilesFor, type View, type TileKey } from './mapCamera';
+import { TILE, layersFor, tilesFor, worldToLonLat, type View, type TileKey } from './mapCamera';
 import { seaMask, type SeaMaskOpts } from './seaMask';
 
 export interface TileCfg { source: string; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
@@ -244,15 +244,19 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
         im = an.im; u0 = an.u0; v0 = an.v0; s = an.s; gn = [1, 1, 1]; texKey = `${key}#anc`;
         texKey = keyOfImage(im);
       }
-      const corners: number[][] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => {
-        const wx = ((t.wx ?? t.x) + i) * TILE * k, wy = (t.y + j) * TILE * k, dx = wx - v.cx, dy = wy - v.cy;
+      const corner = ([i, j]: number[]) => {
+        const wx = ((t.wx ?? t.x) + i) * TILE * k, wy = (t.y + j) * TILE * k;
+        if (v.bend) { const g = worldToLonLat(wx, wy, v.cam.zoom), q = v.bend.to(g[0], g[1]); return q ? [q[0] - v.W / 2, q[1] - v.H / 2, u0 + i * s, v0 + j * s] : [0, 0, NaN, NaN]; }
+        const dx = wx - v.cx, dy = wy - v.cy;
         return [dx * v.cosB + dy * v.sinB, -dx * v.sinB + dy * v.cosB, u0 + i * s, v0 + j * s];
-      });
-      if (corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
+      }, corners: number[][] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(corner);
+      if (!v.bend && corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
       gl.uniform3f(U(g.p1, 'u_gain'), gn[0], gn[1], gn[2]);
       gl.bindTexture(gl.TEXTURE_2D, g.texture(texKey, im));
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...corners[0], ...corners[1], ...corners[2], ...corners[0], ...corners[2], ...corners[3]]), gl.STREAM_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      const two = (c: number[][]) => [...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], N = 6;   // on a globe a tile is bent: drawn in small pieces
+      const pts = v.bend ? Array.from({ length: N * N }, (_, n) => { const i = n % N, j = Math.floor(n / N), c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => corner([a / N, b / N])); return c.some((x) => Number.isNaN(x[2])) ? [] : two(c); }).flat() : two(corners);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, pts.length / 4);
     }
   });
   gl.disable(gl.BLEND);

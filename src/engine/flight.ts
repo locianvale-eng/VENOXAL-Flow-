@@ -7,7 +7,7 @@ import type { Cam } from './mapCamera';
 import { groundAt, mapView, type ViewKind } from './scenes/mapView';
 
 /** a camera and the screen point it looks at */
-export interface Pose { cam: Cam; kind: ViewKind; ox: number; oy: number; /** 0..1: how far the title of the scene before has gone, so two titles never lie on each other */ gone?: number }
+export interface Pose { cam: Cam; /** a dive far away: a globe is drawn; this is the zoom of the flat map it stands for */ flatZoom?: number; kind: ViewKind; ox: number; oy: number; /** 0..1: how far the title of the scene before has gone, so two titles never lie on each other */ gone?: number }
 export interface After { /** the scene before this one */ spec: any; /** its length in seconds */ dur: number }
 interface Flyer {
   prepare(spec: any, W: number, H: number, dur: number): Promise<void>;

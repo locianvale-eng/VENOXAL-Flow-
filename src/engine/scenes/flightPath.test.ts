@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { checkOrder, expandScene } from './presets';
 import { diveZoom, flightAt, flightEnd, globeExtra, kmBetween, widthAt, zoomOfWidth } from './flightPath';
 import { expandShot } from './shots';
+import { closeSource } from './mapScene';
 import { metresPerPixel, type CamKey } from '../mapCamera';
 
 const path = (keys: unknown[], dur = 6) => { const s: any = expandScene({ use: 'map.flight', keys } as any, dur); return { s, keys: s.camera.map((k: any) => ({ t: k.t, center: k.at, zoom: k.zoom, pitch: k.pitch, bearing: k.bearing })) as CamKey[] }; };
@@ -22,6 +23,11 @@ test('D3: between far places the camera rises, over the date line it takes the s
 test('D3: works at the ends of the Earth and says what it did', () => {
   const g = path([{ place: [-30.63, 83.665], width: 14e6 }, { place: [-30.63, 83.665], width: 3000 }]).s; assert.equal(g.source, 'landsat'); assert.match(g.note, /Landsat/); assert.match(g.note, /camera stops/);
   const p = path([{ place: [0, -90], width: 14e6 }, { place: [0, -90], width: 3000 }]); assert.match(p.s.note, /pole/); for (let t = 0; t < 6; t += 0.2) { const c = flightAt(p.keys, t); assert.ok([c.lon, c.lat, c.zoom].every(Number.isFinite) && Math.abs(c.lat + 90) < 0.01); }
+});
+test('far north at middle height: Landsat as soon as the ready-made map is too coarse', () => {
+  const at: [number, number] = [-30.63, 83.665], go = (width: number, a = at) => path([{ place: a, width: 9e6 }, { place: a, width }]).s;
+  for (const w of [40000, 60000, 90000, 200000]) { const s = go(w); assert.equal(s.source, 'landsat', String(w)); assert.equal(closeSource(s), 'landsat', String(w)); }
+  assert.equal(closeSource(go(900000)), null); assert.notEqual(go(60000, [2.35, 48.86]).source, 'landsat');
 });
 test('D3: the 3D ground starts from the last camera of the flight; mistakes are named', () => {
   const { s } = path([{ place: 'Istanbul', width: 14e6 }, { place: 'Istanbul', width: 8000, pitch: 50, heading: 30 }]), e = flightEnd(s, 1080, 1920)!; assert.ok(e && e.pitch === 50 && Math.abs(widthAt(e.zoom, e.center[1]) / 8000 - 1) < 0.35);

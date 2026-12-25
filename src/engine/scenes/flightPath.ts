@@ -26,6 +26,10 @@ function around(fit: string | string[]): { at: LL; width: number } {
 const C = 40075016.686, D = Math.PI / 180, c01 = (x: number) => Math.max(0, Math.min(1, x)), smooth = (x: number) => { x = c01(x); return x * x * (3 - 2 * x); };
 /** far away a dive draws a globe, which has the same scale at every latitude: how much its zoom differs from the flat map (mapScene.ts uses the same rule) */
 export const globeExtra = (zoom: number, lat: number) => Math.log2(Math.max(0.01, Math.cos(lat * D))) * smooth((zoom - 2) / 1.6);
+/** north and south of this Sentinel-2 has no pictures */
+export const NO_S2 = 82.7;
+/** zooms between which Landsat fades in over the ready-made map: there a Mercator picture is stretched so much that it is soft long before zoom 8.6 (about 440 to 250 km across at 83.7 degrees) */
+export const LANDSAT_ZOOM: [number, number] = [5.4, 6.2];
 /** from here on a flat (Mercator) map cannot show the ground: the globe stays until the end */
 export const POLE = 84.6;
 /** width of the picture in pixels when its short side is 1080 */
@@ -57,8 +61,8 @@ export function flightCamera(given: FlightKey[], dur: number, o: { wide?: number
   type Pt = FlightKey & { at: LL; stay?: boolean }; const pts: Pt[] = given.flatMap((k, n0): Pt[] => {
     if (k.follow !== undefined) { const line = k.follow === 'line', n = line ? o.elements!.findIndex((e) => e.type === 'line') : k.follow === true ? 0 : Number(k.follow), x = line ? o.elements![n] : o.routes![n], t = Number(x.t ?? (line ? 0.4 : 0.6)), len = Number(x.dur ?? (line ? 2.4 : 2.6)), l = line ? lineOf(x) : null, a = l ? l[0] : ll(x.points[0]), b = l ? l.at(-1)! : ll(x.points.at(-1)); width = k.width ?? Math.max(20000, Math.min(2.5e6, (l ? l.slice(1).reduce((s, p, i) => s + kmBetween(l[i], p), 0) : kmBetween(a, b)) * 450)); last = b; const go = given[n0 + 1]?.on?.t, early = go !== undefined && go > t && go < t + len; track.push({ t, dur: len, ...(early ? { until: go } : {}), ...(line ? { line: n } : { route: n }) }); const first: Pt = { ...k, place: a, at: a, width, on: { t: Math.max(0, t - 0.9) } }; return early ? [first] : [first, { ...k, place: b, at: b, width, style: undefined, on: undefined, t: t + len, stay: true }]; }
     if (k.fit !== undefined) { const f = around(k.fit); last = f.at; width = k.width ?? f.width; return [{ ...k, at: f.at, width }]; }
-    last = k.place ?? last; width = k.width ?? width; return [{ ...k, width, at: ll(last) }]; }), top = Math.max(...pts.filter((p) => p.width < 60000).map((p) => Math.abs(p.at[1])), 0);
-  if (!source && top > 82.7 && top <= POLE) { source = 'landsat'; notes.push(`Sentinel-2 has no pictures at ${top.toFixed(1)} degrees: using Landsat (30 m per dot)`); }
+    last = k.place ?? last; width = k.width ?? width; return [{ ...k, width, at: ll(last) }]; }), top = Math.max(...pts.filter((p) => zoomOfWidth(p.width, p.at[1], wide) > LANDSAT_ZOOM[0]).map((p) => Math.abs(p.at[1])), 0);
+  if (!source && top > NO_S2 && top <= POLE) { source = 'landsat'; notes.push(`Sentinel-2 has no pictures at ${top.toFixed(1)} degrees: using Landsat (30 m per dot)`); }
   const dot = ({ landsat: 30, usgs: 1.2, gibs: 250 } as Record<string, number>)[source ?? 's2'] ?? 10, least = (lat: number) => (Math.abs(lat) > POLE ? 900000 : (dot * 1080) / 2.2);
   const list = pts.map((p, i) => { const w = Math.max(p.width, least(p.at[1])); if (w > p.width * 1.02) notes.push(`point ${i + 1}: the camera stops at ${w >= 1e4 ? `${Math.round(w / 1000)} km` : `${Math.round(w)} m`} across, closer the ${Math.abs(p.at[1]) > POLE ? 'pictures of the pole' : `pictures (${dot} m per dot)`} are not sharp${Math.abs(p.at[1]) > POLE || source === 'landsat' ? '' : '. For the ground itself let "shot.ground" follow'}`); return { ...p, width: w }; });
   // a point with a word: the camera leaves on the word and takes 1.5 to 3.2 s, less when the next word comes sooner

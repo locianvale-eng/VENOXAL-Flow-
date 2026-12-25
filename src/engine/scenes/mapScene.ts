@@ -8,7 +8,7 @@ import { aliveMap, clouds, snowfall, waves } from './alive';
 import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, blendCams, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
-import { diveZoom, flightAt, globeExtra, POLE, type Track } from './flightPath';
+import { diveZoom, flightAt, globeExtra, LANDSAT_ZOOM, POLE, type Track } from './flightPath';
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
@@ -112,23 +112,25 @@ function styleAt(spec: MapSpec, base: MapStyle, t: number): { st: MapStyle; next
 const hiAt = (r: Ready, t: number) => (r.hi.length < 2 ? r.hi[0]?.pic ?? null : r.hi.reduce((a, b) => (Math.max(b.from - t, t - b.to) < Math.max(a.from - t, t - a.to) ? b : a)).pic);
 const kindOf = (spec: MapSpec): ViewKind => (spec.view === 'dive' ? 'flat' : spec.view ?? 'flat');
 /** satellite pictures for close views: only the photo look, only where the camera comes nearer than the ready-made map is sharp */
-export const closeSource = (spec: MapSpec): string | null => (spec.source === false || kindOf(spec) !== 'flat' || !((spec.ride?.zoom ?? 0) > BASE_ZOOM[0] || (spec.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > BASE_ZOOM[0])) || ![spec.style ?? lookOf(spec.look).map, ...(spec.styles ?? []).map((s) => s.style)].includes('satellite') ? null : spec.source ?? 's2');
+const softFrom = (spec: MapSpec) => (spec.source === 'landsat' ? LANDSAT_ZOOM : BASE_ZOOM)[0];   // Landsat: far north and south only, where the ready-made map is coarse
+export const closeSource = (spec: MapSpec): string | null => (spec.source === false || kindOf(spec) !== 'flat' || !((spec.ride?.zoom ?? 0) > softFrom(spec) || (spec.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > softFrom(spec))) || ![spec.style ?? lookOf(spec.look).map, ...(spec.styles ?? []).map((s) => s.style)].includes('satellite') ? null : spec.source ?? 's2');
 /** between which zooms the tiles fade in over the ready-made map. A quick dive starts later: the wide tiles would show for a few frames only, but cost pictures of a whole region */
-/** Landsat is only used far north and south, where the ready-made map is coarse and the camera stops early */
-const LANDSAT_ZOOM: [number, number] = [6.7, 7.5];
 const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
   if (r.near) return r.near; if (closeSource(spec) === 'landsat') return (r.near = LANDSAT_ZOOM); const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs' || !!spec.flight;
   for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
   return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
 };
-const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === LANDSAT_ZOOM ? 7 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
+const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === LANDSAT_ZOOM ? 6 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
 const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
+/** far north and south a dive stays a globe until it is close: the same tiles, laid on that globe */
+const onGlobe = (v: View, g: MapView): View => ({ ...v, bend: { to: (lon, lat) => g.at([lon, lat]), from: (x, y) => { const p = groundAtView(g, x, y); return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? (p as LL) : null; } } });
 /** the tiles a prepared map scene needs ("source/z/x/y") */
 export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: number): string[] {
   const r = ready.get(spec)?.get(`${W}x${H}`), src = closeSource(spec); if (!r || !src) return [];
   // while the camera dives, one level coarser is enough: nobody sees single pixels then, and it saves most of the reading
   const near = nearOf(spec, r), cfg = tileCfg(src, near), still: View[] = [], fast = new Map<number, View[]>(), zoomAt = (t: number) => r.cam(Math.max(0, Math.min(duration, t))).zoom;
-  for (let t = 0; t <= duration + 1e-6; t += Math.abs(zoomAt(t + 0.05) - zoomAt(t)) > 0.1 ? 1 / 30 : 0.1) { const v = tileView(r, W, H, t); if (v.zoom0 <= near[0]) continue; if (Math.abs(zoomAt(t + 0.1) - zoomAt(t - 0.1)) < 0.24) still.push(v); else { const top = Math.max(cfg.minZoom, Math.ceil(v.cam.zoom) - 1); fast.set(top, [...(fast.get(top) ?? []), v]); } }
+  for (let t = 0; t <= duration + 1e-6; t += Math.abs(zoomAt(t + 0.05) - zoomAt(t)) > 0.1 ? 1 / 30 : 0.1) { const v = tileView(r, W, H, t); if (v.zoom0 <= near[0]) continue; const c = r.cam(t), [d0, d1] = diveOf(c.lat), dive = spec.view === 'dive', vs = [...(dive && c.zoom < d1 ? [onGlobe(v, mapView('globe', { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) }, W, H, r.box))] : []), ...(dive && c.zoom <= d0 ? [] : [v])];
+    if (Math.abs(zoomAt(t + 0.1) - zoomAt(t - 0.1)) < 0.24) still.push(...vs); else { const top = Math.max(cfg.minZoom, Math.ceil(v.cam.zoom) - 1); fast.set(top, [...(fast.get(top) ?? []), ...vs]); } }
   return [...new Set([...planTiles(cfg, still), ...[...fast].flatMap(([top, vs]) => planTiles({ ...cfg, maxZoom: Math.min(cfg.maxZoom, top) }, vs))])];
 }
 /** the 3D vehicle of a route; null = the flat icon is drawn instead */
@@ -299,9 +301,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'destination-in'; c.fillStyle = g; c.fillRect(0, 0, W, H); c.restore(); ctx.drawImage(c.canvas, 0, 0); return true;
   }
   if (!pose && spec.view === 'dive') { // far away a globe; near the ground the flat map with its mountains; both have the same scale where they change
-    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } };
+    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, flatZoom: c.zoom, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } };
     if (k <= 0) return renderMap(ctx, W, H, spec, t, far, only);
-    if (k < 1) { const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far, only); renderMap(ctx, W, H, spec, t, { ...far, cam: c, kind: 'flat' }, only); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true; }
+    if (k < 1) { const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far, only); renderMap(ctx, W, H, spec, t, { ...far, cam: c, kind: 'flat', flatZoom: undefined }, only); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true; }
   }
   const st = only ?? r.style, look = r.look, kind = pose?.kind ?? r.kind, u = Math.min(W, H) / 1080, eye: Box = pose ? { x: pose.ox, y: pose.oy, w: 0, h: 0 } : r.box; let v = mapView(kind, pose?.cam ?? r.cam(t), W, H, eye);
   const detail = v.ppd > 30 ? 'hd' : v.ppd > 7 ? 'mid' : 'low', all = countriesAt(detail), byId = new Map(all.map((f) => [f.properties.a2 ?? f.properties.name, f] as const));
@@ -324,8 +326,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c] of fills) { p.beginPath(); pp(f as never); p.fillStyle = c; p.fill(); } paint = p.canvas; }
 
   let ground = drawGround(v, st, m.canvas, paint, hiAt(r, t), { dim: dim * 0.95, stars: st.stars });
-  const src = closeSource(spec), nearK = src && st.id === 'satellite' && !r.record && kind === 'flat' ? smooth((v.cam.zoom - nearOf(spec, r)[0]) / (nearOf(spec, r)[1] - nearOf(spec, r)[0])) : 0;
-  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = 1 - dim * 0.6; c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!, nearOf(spec, r)), enter: nearK, land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
+  const src = closeSource(spec), nearK = src && st.id === 'satellite' && !r.record && (kind === 'flat' || pose?.flatZoom !== undefined) ? smooth(((pose?.flatZoom ?? v.cam.zoom) - nearOf(spec, r)[0]) / (nearOf(spec, r)[1] - nearOf(spec, r)[0])) : 0;
+  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = 1 - dim * 0.6; const tv = tileView(r, W, H, t, { cam: { ...v.cam, zoom: pose?.flatZoom ?? v.cam.zoom }, kind: 'flat', ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }); c.drawImage(renderTiles(kind === 'globe' ? onGlobe(tv, v) : tv, { ...tileCfg(src!, nearOf(spec, r)), enter: nearK, land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
   // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them
   const tilted = kind === 'flat' && v.sinP > 0.02, screen = ctx; if (tilted) ctx = poolC('sm-flat', W, H);
   ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
