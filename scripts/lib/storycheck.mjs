@@ -18,10 +18,11 @@ const wrong = (k, known, where) => { const r = right(k, known); return `${where}
 export function storyProblems(story, { exists = fs.existsSync } = {}) {
   const out = [];
   if (!Array.isArray(story.scenes)) return out;
+  const list = (x, at) => { for (const k of ['credits', 'creditIds']) if (x[k] !== undefined && !(Array.isArray(x[k]) && x[k].every((y) => typeof y === 'string'))) out.push(`${at}: "${k}" is a list of ${k === 'credits' ? 'lines' : 'library ids'}, such as ["..."].`); }; list(story, 'Story');
   story.scenes.forEach((s, i) => {
     const at = `Scene ${i + 1}`; if (!s || typeof s !== 'object') { out.push(`${at}: a scene is an object such as {"use":"map.country","place":"Japan","say":"..."}.`); return; }
     if (s.duration !== undefined && !(Number(s.duration) > 0)) out.push(`${at}: "duration" is a number of seconds above 0, got ${JSON.stringify(s.duration)}.`);
-    for (const k of ['credits', 'creditIds']) if (s[k] !== undefined && !(Array.isArray(s[k]) && s[k].every((x) => typeof x === 'string'))) out.push(`${at}: "${k}" is a list of ${k === 'credits' ? 'lines' : 'library ids'}, such as ["..."].`);
+    list(s, at);
     if (s.use) return;
     for (const k of Object.keys(s)) if (!k.startsWith('_') && !SCENE_FIELDS.includes(k)) out.push(`${at}: ${wrong(k, k === 'template' || k === 'scene' ? [...SCENE_FIELDS, 'use'] : SCENE_FIELDS, 'a scene')}${k === 'template' || k === 'scene' ? ' For a ready-made scene write "use" (node scripts/scenes.mjs lists them).' : ''}`);
     const v = s.visual; if (v === undefined) { if (!String(s.narration ?? s.say ?? '').trim()) out.push(`${at}: needs "use" (a ready-made scene) or "visual" (your own picture, clip or spec).`); return; }
