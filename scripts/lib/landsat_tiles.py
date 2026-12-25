@@ -177,6 +177,16 @@ def tone(a):
     t = np.where(lum < .25, (lum / .25) ** .62 * .42, .42 + .5 * np.tanh((lum - .25) / .58)); c = r * (t / lum); grey = c.mean(0); return np.clip(grey + (c - grey) * (.3 + .42 * np.clip((lum - .04) / .14, 0, 1)), 0, 1)   # shadows are only lit by the blue sky: less colour there
 
 
+def plug(out, wt):
+    """small holes inside a picture get the colours around them: the blue of the wide map would shine through as a dark crack"""
+    hole = wt <= 0
+    if not hole.any() or hole.all(): return out, wt
+    w = (~hole).astype(np.float32); near = np.asarray(Image.fromarray((w * 255).astype(np.uint8)).resize((max(1, w.shape[1] // 32), max(1, w.shape[0] // 32)), Image.BOX).resize(w.shape[::-1], Image.BILINEAR)) / 255.
+    small = hole & (near > .4); rim = ~shrink(~small, 5); far = blur(out, w * ~rim, 16); fill = blur(out, w * ~rim, 5); k = blur(np.stack([w * ~rim]), np.ones_like(w), 5)[0]; k = np.clip(k * 8, 0, 1)   # the rim is dark: it goes too
+    fill = np.where(np.isfinite(fill), fill, 0) * k + far * (1 - k); out = out.copy(); wt = wt.copy(); out[:, rim] = fill[:, rim]; wt[small] = .02
+    return out, wt
+
+
 def block(root, z, bx, by, n, want):
     s = 2 * E / 2 ** z; x0, y1 = -E + bx * s, E - by * s; pad = 64; size = 256 * n + 2 * pad; q = s * pad / 256; box = (x0 - q, y1 - s * n - q, x0 + s * n + q, y1 + q); cs = 2 * E / 2 ** CELL   # read a little more than needed: neighbouring blocks then agree at their border
     lim = lambda v: max(0, min(2 ** CELL - 1, v)); m = MARGIN; cells = {}
@@ -187,7 +197,7 @@ def block(root, z, bx, by, n, want):
         for i in cells[k][0]:
             if i['id'] not in seen and footprint(i, box, 16).any(): seen.add(i['id']); items.append(i)
     items.sort(key=lambda i: (i.get('rank', 0), str(i['id'])))   # the same order everywhere: at the border of two blocks both show the same picture
-    ref, known = wanted(root, box, size, cells); out = np.zeros((3, size, size), np.float32); wt = np.zeros((size, size), np.float32); cloudy = []; soft = max(8, size // 24)
+    ref, known = wanted(root, box, size, cells); out = np.zeros((3, size, size), np.float32); wt = np.zeros((size, size), np.float32); rest = np.zeros_like(out); spare = np.zeros((size, size), bool); soft = max(8, size // 24)
     def match(c, m):
         """light and colour over a wide area come from the region, all detail from the picture: pictures of different days meet without a line"""
         w = (m & known).astype(np.float32)
@@ -204,9 +214,9 @@ def block(root, z, bx, by, n, want):
         with ThreadPoolExecutor(3) as ex:
             for r in ex.map(lambda i: tried(i, box, size, size), [i for i in items[k:k + 3] if (footprint(i, box) & few).any()]):
                 if r is None or not r[1].any(): continue
-                c = tone(r[0]); add(match(c, r[2]), r[2]); cloudy = (cloudy + [(c, r[1])])[:3]
-    for c, m in cloudy:   # nothing clear there in any year: better a thin cloud than a hole
-        if (wt > .5).mean() < .9995: add(match(c, m), m)
+                c = tone(r[0]); add(match(c, r[2]), r[2]); late = r[1] & ~spare; rest[:, late] = match(c, r[1])[:, late] if late.any() else 0; spare |= r[1]
+    if ((wt < .5) & spare).any(): add(rest, spare)   # nothing clear there in any year (a dark crack in the ice counts as shadow): better a thin cloud than a hole
+    out, wt = plug(out, wt)
     done = wt > 0; full = np.mean([done[pad:-pad, pad:-pad][(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].mean() for x, y in want])
     if full < .97: print(f'landsat: only {full * 100:.0f}% of {len(want)} tile(s) at zoom {z} have a picture ({len(items)} pictures found); the rest shows the wide map', file=sys.stderr)
     out, done = out[:, pad:-pad, pad:-pad], done[pad:-pad, pad:-pad]; im = Image.fromarray(np.moveaxis(np.concatenate([out * 255 + .5, done[None] * 255.]).clip(0, 255).astype(np.uint8), 0, 2))

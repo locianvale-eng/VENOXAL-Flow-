@@ -23,7 +23,7 @@ export const isCut = (use: unknown): boolean => typeof use === 'string' && use.s
 const markOf = (m: any, unit: string) => { const value = Number(typeof m === 'object' && m ? m.value : m); return { value, label: String((typeof m === 'object' && m?.label) || `${value.toLocaleString('en-US')} ${unit}`), t: typeof m === 'object' ? m?.t : undefined }; };
 
 /** the sliced iceberg: a look from above at the dirt, then down along the cut */
-const DIRT_CAMERA: Key[] = [[0, -2, 86, -14, 36], [0.28, -3, 82, -8, 24], [0.6, -7, 90, 0, 6], [0.72, -7, 88, 1, 7], [1, -4, 84, 5, 17]];
+const DIRT_CAMERA: Key[] = [[0, -11, 86, -14, 36], [0.28, -14, 82, -8, 24], [0.6, -21, 90, 0, 6], [0.72, -21, 88, 1, 7], [1, -18, 84, 5, 14]];   // the berg stands above the middle: captions lie on the dark rock
 const sliced = (o: any) => o.use === 'cut.iceberg' && (o.cover === 'dirt' || o.size !== undefined || o.depth !== undefined);
 
 /** what is wrong with the fields of a cut-away ('' = fine) */

@@ -115,20 +115,23 @@ class Cut:
     def pop(self, ob, t):
         if t <= 0: return
         f = max(1, int(t * self.R['fps']) + 1); ob.scale = (.001,) * 3; ob.keyframe_insert('scale', frame=f); ob.scale = (1.12,) * 3; ob.keyframe_insert('scale', frame=f + 7); ob.scale = (1, 1, 1); ob.keyframe_insert('scale', frame=f + 11)
+        if self.until and self.until * self.R['fps'] > f + 14: g = int(self.until * self.R['fps']) + 1; ob.keyframe_insert('scale', frame=g); ob.scale = (.001,) * 3; ob.keyframe_insert('scale', frame=g + 7)
+    until = None   # a word whose part is gone goes too
 
     def ruler(self, marks, full, z0, z1, x=-24.5):
         """depth or height marks: [{"value": 4000, "label": "4,000 m"}], full = value at z1 (z0 = 0)"""
         for i, m in enumerate(marks):
             z = z0 + (z1 - z0) * float(m['value']) / full; t = float(m.get('t', .5 + i * .35)); self.pop(self.box(x, x + 5, -1.1, -.9, z - .12, z + .12, '#ffffff', emit=1), t); self.text(m.get('label', m['value']), x + 6, z, m.get('size', self.o.get('textSize', 3.4) * .94), t=t)
 
-    def parts(self, spots):
+    def parts(self, spots, gone=None):
         """words for parts of the model: "parts": {"magma": "Magma chamber"}; spots = {name: (x, z of the part, x, z of the words)}"""
         given = self.o.get('parts') or {}
         for i, (k, s) in enumerate(given.items()):
             if k not in spots: raise SystemExit(f'cut "{self.o["model"]}" has no part "{k}". It has: {", ".join(spots)}')
-            px, pz, tx, tz = spots[k]; t = .5 + i * .45 if not isinstance(s, dict) else float(s.get('t', .5)); s = s if not isinstance(s, dict) else s['label']; left = tx < px
+            px, pz, tx, tz = spots[k]; t = .5 + i * .45 if not isinstance(s, dict) else float(s.get('t', .5)); self.until = float(s['until']) if isinstance(s, dict) and s.get('until') else (gone or {}).get(k); s = s if not isinstance(s, dict) else s['label']; left = tx < px
             if (px, pz) != (tx, tz): self.pop(self.tube([(px, -1, pz), (tx + (.6 if left else -.6), -1, tz)], .13, self.col('#ffffff'), emit=1), t); self.pop(self.ball(px, -1, pz, .5, '#ffffff', emit=1), t)
             self.text(s, tx, tz, self.o.get('textSize', 3.6), 'CENTER' if tx == px else 'RIGHT' if left else 'LEFT', t=t)
+        self.until = None
 
     def ball(self, x, y, z, r, colour, emit=0.0, sub=3, alpha=None):
         bpy.ops.mesh.primitive_ico_sphere_add(radius=1, subdivisions=sub); ob = bpy.context.active_object; me = ob.data; V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); F = [tuple(p.vertices) for p in me.polygons]; bpy.data.objects.remove(ob)
@@ -262,7 +265,7 @@ class Cut:
         c0, c1 = [float(q) for q in (o.get('count') or [self.R['seconds'] * .32, self.R['seconds'] * .62])]; x0 = -W - 2.2; full = float(o.get('depth', 26))
         if o.get('ruler', True) is not False: self.counter(x0, 0, -D, full, c0, c1, o.get('unit', 'm'))
         self.ruler(o.get('marks') or [], o.get('deepest') or full, 0, -D, x=x0 - 1)
-        self.parts({'dirt': (W * .35, float(top(np.array(W * .35), np.array(0.))) - thick * .5, 1, H + 12), 'ice': (3, -D * .45, 3, -D * .45), 'seabed': (W * .75, bed0 - 1.5, 3, bed0 - 10), 'bedrock': (0, bed0 - 19, 0, bed0 - 19), 'water': (W + 3.4, -D * .3, W + 3.4, -D * .3), 'above': (0, H, 0, H + 8), 'below': (0, -D * .45, 0, -D * .45), 'waterline': (W + 2, 0, W * .6, 7)}); return 0
+        self.parts({'dirt': (W * .35, float(top(np.array(W * .35), np.array(0.))) - thick * .5, 1, H + 12), 'ice': (3, -D * .45, 3, -D * .45), 'seabed': (W * .75, bed0 - 1.5, 3, bed0 - 10), 'bedrock': (0, bed0 - 19, 0, bed0 - 19), 'water': (W + 3.4, -D * .3, W + 3.4, -D * .3), 'above': (0, H, 0, H + 8), 'below': (0, -D * .45, 0, -D * .45), 'waterline': (W + 2, 0, W * .6, 7)}, {'dirt': float(gone) + float(o.get('revealTime', 1.2)) * .6} if b_ else None); return 0
 
     def counter(self, x, z0, z1, full, t0, t1, unit='m', y=-1.3):
         """a ruler from z0 to z1; a line runs along it and the number counts up to `full`"""

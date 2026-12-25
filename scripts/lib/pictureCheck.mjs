@@ -16,7 +16,8 @@ export class RepeatMeter {
 /** d[n] = change into frame n. Frames that show the one before again while the picture around them moves. */
 export function repeatedFrames(d, fps) {
   const R = Math.max(4, Math.round(fps * 0.25)), rep = [], moving = [];
-  for (let n = 1; n < d.length; n++) { const near = d.slice(Math.max(1, n - R), n + R + 1).filter(Number.isFinite).sort((a, b) => a - b), top = near[Math.floor(near.length * 0.75)]; if (!(top > 0.35)) continue; moving.push(n); if (d[n] < 0.15 * top) rep.push(n); }
+  for (let n = 1; n < d.length; n++) { const top = Math.min(...[d.slice(Math.max(1, n - R), n), d.slice(n + 1, n + R + 1)].map((x) => x.filter(Number.isFinite).sort((a, b) => a - b)).filter((x) => x.length > 2).map((x) => x[Math.floor(x.length * 0.75)]));   // moving before AND after: a calm end of a scene next to a fast cut is no stutter
+    if (!(top > 0.35 && top < Infinity)) continue; moving.push(n); if (d[n] < 0.15 * top) rep.push(n); }
   // one still moment (the end of a move) is no stutter: at least 3 repeats in a second, with moving frames between them
   const bad = rep.filter((n) => { const near = rep.filter((m) => Math.abs(m - n) <= fps / 2); return near.length >= 3 && near.filter((m) => rep.includes(m + 1)).length <= near.length * 0.7; }), spans = [];
   for (const n of bad) { const s = spans.at(-1); if (s && n - s[1] <= fps / 2) { s[1] = n; s[2]++; } else spans.push([n, n, 1]); }

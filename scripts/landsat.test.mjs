@@ -66,3 +66,12 @@ print(np.abs(np.diff(m,axis=0)).max())`, ...tiles.map((t) => path.join(d, 'lands
   expect(Number(out)).toBeLessThan(6);   // the two pictures are about 40 apart
   fs.rmSync(d, { recursive: true, force: true });
 }, 60000);
+
+test('a dark crack without a picture is closed with the colours around it, a real edge stays open', () => {
+  const py = geoPython();
+  const code = `import sys; sys.path.insert(0, ${JSON.stringify(path.join(here, 'lib'))})
+import numpy as np, landsat_tiles as t
+o = np.full((3, 256, 256), .8, np.float32); w = np.ones((256, 256), np.float32); w[100:110, 20:200] = 0; w[:, 226:] = 0; o[:, w == 0] = 0
+a, b = t.plug(o, w); print(round(float(a[0, 105, 100]), 2), bool(b[105, 100] > 0), bool(b[128, 254] > 0))`;
+  const r = spawnSync(py, ['-c', code], { encoding: 'utf8' }); expect(r.stdout.trim()).toBe('0.8 True False');
+});
