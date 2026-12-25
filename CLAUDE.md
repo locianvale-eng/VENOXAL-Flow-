@@ -35,6 +35,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Photo or video without its background: scene field `cutout` (words can pass `behind` it), map element `cutout`, `stand` in 3D shots.
 - One look over everything: `"finish": "cinematic" | "clean" | "documentary"`, colour table `"lut": "x.cube"`. Texts stay sharp and uncoloured.
 - Living map: `"alive": true` (story, scene or object) = sway, clouds with shadows, waves, dust, splash; `snow` and element `smoke` on request.
+- Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Covered words are repaired by itself before the render (`fixsound.mjs`).
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.

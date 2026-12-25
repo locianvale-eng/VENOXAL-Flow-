@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C4: one command from a story to an upload-ready folder.
-//   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--audio-only] [--verbose] [--json]
+//   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--audio-only] [--drive] [--verbose] [--json]
+// --drive: also out/video-drive.mp4, a copy under 7 MB to look at on the phone. The full video.mp4 stays the one for YouTube.
 // --audio-only: the pictures of out/video.mp4 stay, only the sound is mixed again (after a change of music, voice volume or effects).
 // Steps: story (Blender scenes as drafts + background render) -> preview sheet -> render (scene cache) -> inspect --strict
 //        -> qa -> look (every frame, look.mjs) -> credits -> pack -> thumbnail. Only a failed story, preview or render stops it (nothing to go on with);
@@ -21,7 +22,7 @@ const argv = process.argv.slice(2), VAL = new Set(['--thumb-at', '--thumb-title'
 const pos = argv.filter((a, i) => !a.startsWith('--') && !VAL.has(argv[i - 1]));
 const flag = (n) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : undefined; };
 const [storyFile, outDir] = pos;
-if (!storyFile || !outDir) { console.error('usage: make.mjs story.json out/ [--best] [--no-cache] [--thumb-at S] [--thumb-title "TEXT"] [--sheet-only] [--background]'); process.exit(2); }
+if (!storyFile || !outDir) { console.error('usage: make.mjs story.json out/ [--best] [--no-cache] [--thumb-at S] [--thumb-title "TEXT"] [--sheet-only] [--drive] [--background]'); process.exit(2); }
 fs.mkdirSync(path.join(outDir, 'logs'), { recursive: true });
 { const r = readRun(outDir); if (r?.running && r.pid !== process.pid) { console.error(`This video is already being made (${r.step ?? 'starting'}${r.percent != null ? `, ${r.percent}%` : ''}). See: node scripts/status.mjs`); process.exit(3); } }
 const story = readStory(storyFile);
@@ -31,7 +32,7 @@ if (argv.includes('--background')) {
   noteRun(outDir, { pid: c.pid, title: story.title, start: Date.now(), step: 'starting' }); c.unref();
   console.log(`started in the background. Look with: node scripts/status.mjs   (summary at the end: ${log})`); process.exit(0);
 }
-const out = { job: P('job.json'), sheet: P('sheet.png'), video: P('video.mp4'), inspect: P('inspect'), credits: P('credits.txt'), upload: P('upload.txt'), thumb: P('thumbnail.png') };
+const out = { job: P('job.json'), sheet: P('sheet.png'), video: P('video.mp4'), inspect: P('inspect'), credits: P('credits.txt'), upload: P('upload.txt'), drive: P('video-drive.mp4'), thumb: P('thumbnail.png') };
 const times = [];
 const t00 = Date.now();
 
@@ -93,7 +94,9 @@ const at = Number(flag('thumb-at') ?? plan.at), title = flag('thumb-title') ?? p
 const tb = await step('thumbnail', 'thumb.mjs', [out.job, '--at', String(at), out.thumb, ...(title ? ['--title', title] : []), ...(th.size ? ['--size', th.size] : [])]);
 if (tb.code) problems.push(`thumbnail was not made, see ${tb.log}`);
 
-const minutes = (Date.now() - t00) / 60000, files = Object.fromEntries(Object.entries({ video: out.video, sheet: out.sheet, upload: out.upload, thumbnail: out.thumb, credits: out.credits, 'problem frames': P('look/problems.jpg'), report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
+if (argv.includes('--drive')) { const d = await step('drive copy', 'drive.mjs', [out.video, out.drive], { show: (t) => /\(([\d.]+ MB, [\dx]+)/.exec(t)?.[1] }); if (d.code) problems.push(`small copy for Drive: ${d.txt.trim().split('\n').at(-1)}`); }
+
+const minutes = (Date.now() - t00) / 60000, files = Object.fromEntries(Object.entries({ video: out.video, ...(argv.includes('--drive') ? { 'drive copy': out.drive } : {}), sheet: out.sheet, upload: out.upload, thumbnail: out.thumb, credits: out.credits, 'problem frames': P('look/problems.jpg'), report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
 const uniq = (a) => [...new Set(a)];
 const summary = { ok: !problems.length, minutes: +minutes.toFixed(1), seconds: +dur.toFixed(1), problems: uniq(problems), notes: uniq(notes), steps: Object.fromEntries(times.map(([n, s]) => [n, Math.round(s)])), files };
 if (asJson) console.log(JSON.stringify(summary));
