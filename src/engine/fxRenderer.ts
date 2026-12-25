@@ -4,6 +4,7 @@
  */
 import { imageFor } from './mapSprites';
 import { drawCutout, type FxCutout } from './cutouts';
+import { drawPin3d, type FxPin3d } from './pin3d';
 import { drawTrack, type FxTrack, type TrackVideo } from './trackFx';
 
 type P = [number, number];
@@ -22,7 +23,7 @@ export interface FxBanner extends Timed { type: 'banner'; text: string; sub?: st
 /** outline of a title: up to 1 = part of the letter height, more = pixels on a 1080 px wide picture */
 export const strokePx = (w: number | undefined, fontPx: number, k: number) => (w === undefined ? 0.14 * fontPx : w <= 1 ? w * fontPx : w * k);
 export interface FxTitle extends Timed { type: 'title'; text: string; at?: P; size?: number; color?: string; stroke?: string; strokeWidth?: number; glow?: string; font?: string; align?: 'left' | 'center' | 'right'; maxWidth?: number; lineHeight?: number; bg?: string }
-export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle | FxTrack | FxCutout;
+export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle | FxTrack | FxCutout | FxPin3d;
 export interface FxSpec { items: FxItem[]; /** the video that "track" items hold on to */ video?: TrackVideo }
 
 const imgs = new Map<string, HTMLImageElement>();
@@ -126,6 +127,7 @@ export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, sp
     const { p, a: a0 } = lf, a = it.type === 'banner' ? 1 : a0;
     if (it.type === 'cutout') { drawCutout(ctx, it, p, a, W, H); continue; }
     if (it.type === 'track') { if (spec.video) drawTrack(ctx, it, spec.video, t, p, a, W, H); continue; }
+    if (it.type === 'pin3d') { drawPin3d(ctx, it, t, p, a, W, H); continue; }
     if (it.type === 'card') { drawCard(ctx, it, p, W, H, a); continue; }
     if (it.type === 'logo') {
       const im = imageFor(((it as FxLogo).url ?? (it as FxLogo).src) as string); if (!im) continue;

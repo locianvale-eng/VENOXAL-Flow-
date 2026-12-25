@@ -17,7 +17,7 @@ export const CUTS: Record<string, Cut> = {
   'cut.fence': { what: 'A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25)', parts: ['fence', 'foundation', 'left', 'right'], may: ['left', 'right', 'depth', 'color'], camera: [[0, 5, 96, 30, 17], [1, 4, 91, 17, 11]], example: { parts: { fence: 'Border fence', foundation: 'Goes underground' } } },
   'cut.island': { what: 'A small island is the top of a mountain on the seabed: the camera sinks along it', parts: ['island', 'mountain', 'seabed'], may: ['marks', 'deepest'], camera: [[0, 25, 74, 0, 3], [0.25, 24, 71, 0, 3], [0.8, -22, 124, 0, 5], [1, -23, 121, 0, 5]], size: 4.6, example: { parts: { island: 'The island', mountain: 'A whole mountain' } } },
 };
-export const CUT_FIELDS = ['parts', 'unit', 'seed', 'res', 'samples', 'textSize'];
+export const CUT_FIELDS = ['parts', 'unit', 'seed', 'res', 'samples', 'textSize', 'labels'];
 export const isCut = (use: unknown): boolean => typeof use === 'string' && use.startsWith('cut.');
 
 const markOf = (m: any, unit: string) => { const value = Number(typeof m === 'object' && m ? m.value : m); return { value, label: String((typeof m === 'object' && m?.label) || `${value.toLocaleString('en-US')} ${unit}`), t: typeof m === 'object' ? m?.t : undefined }; };
@@ -46,7 +46,7 @@ export function checkCut(o: any): string {
 
 /** order -> visual for story.mjs: {type:"blender", spec} for a scene of `dur` seconds */
 export function expandCut(o: any, dur: number): { type: 'blender'; spec: any; res?: string; samples?: number } {
-  const c = sliced(o) ? { ...CUTS[o.use], camera: DIRT_CAMERA } : CUTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, unit = 'm', parts, marks, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
+  const c = sliced(o) ? { ...CUTS[o.use], camera: DIRT_CAMERA } : CUTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, unit = 'm', parts, marks, labels: _l, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
   const side = Number(rest.seed ?? 0) % 2 ? -1 : 1, first = c.camera.length > 2 ? c.camera[c.camera.length - 2][0] * 0.6 : 0.15;   // a sinking camera reaches the lower parts late
   const words = Object.entries(parts ?? {}).map(([k, v]: any, i) => { const p = typeof v === 'string' ? { label: v } : { ...v }, early = i === 0 && c.camera.length > 2 && k === c.parts[0]; if (p.t === undefined) { p.t = r2(Math.min(dur * 0.85, early ? 0.4 : dur * first + i * 0.45)); p.auto = true; } return [k, p]; });
   const lines = (marks ?? []).map((m: any, i: number) => { const x: any = markOf(m, unit); if (x.t === undefined) x.t = r2(Math.min(dur * 0.85, dur * first + i * 0.4)); return x; });
