@@ -40,10 +40,11 @@ function builtSig() {
 
 /** hash of everything that can influence frames in [a,b): clips overlapping the range, their assets, project-level settings, renderer build */
 export function segmentHash(job, a, b, extra = {}) {
-  const p = job.project, { tracks, duration: _d, segments: _s, ...globals } = p;
+  // what only the sound or the bookkeeping uses does not change a picture
+  const p = job.project, { tracks, duration: _d, segments: _s, title: _t, updatedAt: _u, music: _m, sfxDensity: _x, plannedSilence: _q, ...globals } = p;
   const eps = 1e-6, clipsSig = [], used = new Set();
   for (const t of tracks) {
-    const { clips, ...meta } = t;
+    const { clips, ...meta } = t; if (t.type === 'audio') continue;
     const hit = clips.filter((c) => c.startTime < b - eps && c.startTime + c.duration > a + eps);
     if (t.type === 'camera') clipsSig.push([meta, t.cameraNodes]);
     else if (hit.length) clipsSig.push([meta, hit]);
@@ -53,5 +54,8 @@ export function segmentHash(job, a, b, extra = {}) {
     const as = job.assets?.[id] ?? {}; const files = [as.src, ...(as.spec?.sprites ?? []).map((s) => s.src ?? s.file), ...(as.spec?.inserts ?? []).map((s) => s.src), ...(as.spec?.models ?? []).map((s) => s.file), ...(as.kind === 'procedural-scene' ? [...JSON.stringify(as.spec ?? {}).matchAll(/"image":"([^"]+)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(f)) : [])].filter((f) => f && !/^https?:/.test(f)).map(fileSig);
     return [id, as, files];
   });
-  return sha(stable({ globals, clipsSig, assets, build: builtSig(), extra }));
+  return sha(stable({ globals, clipsSig, assets, build: extra.anyBuild ? undefined : builtSig(), extra }));
 }
+/** the same job without its texts, and with nothing but its texts (render.mjs draws the two layers one after the other) */
+export const withoutTexts = (job) => ({ ...job, project: { ...job.project, tracks: job.project.tracks.map((t) => (t.type === 'text' ? { ...t, clips: [] } : t)) } });
+export const onlyTexts = (job) => ({ ...job, audio: [], assets: {}, project: { ...job.project, tracks: job.project.tracks.map((t) => (t.type === 'text' ? t : { ...t, clips: [] })) } });

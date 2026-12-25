@@ -223,9 +223,9 @@ function motion(t: number, fps: number): number {
 }
 
 /** motion blur: average `maxSamples` sub-frames across a `shutter` fraction of the frame time, only when the camera moves fast */
-async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5) {
+async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, pxPerSample = 5, withText = true) {
   const n = Math.max(1, Math.min(maxSamples, Math.round(motion(t, fps) / pxPerSample)));
-  if (n < 2) { await draw(t); return 1; }
+  if (n < 2) { await draw(t, withText); return 1; }
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
   for (let k = 0; k < n; k++) {
@@ -234,16 +234,16 @@ async function drawBlur(t: number, fps: number, maxSamples = 8, shutter = 0.5, p
     actx.drawImage(canvas, 0, 0);
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
-  renderTextLayer(ctx, project, t);                // sharp captions at the frame time
+  if (withText) renderTextLayer(ctx, project, t);  // sharp captions at the frame time
   return n;
 }
 
 /** loop seam: pixel mix of the picture at tA and at tB (w = weight of tB) */
-async function drawMix(tA: number, tB: number, w: number) {
+async function drawMix(tA: number, tB: number, w: number, withText = true) {
   const acc = document.createElement('canvas'); acc.width = canvas.width; acc.height = canvas.height;
   const actx = acc.getContext('2d')!;
-  await draw(tA); actx.drawImage(canvas, 0, 0);
-  await draw(tB); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
+  await draw(tA, withText); actx.drawImage(canvas, 0, 0);
+  await draw(tB, withText); actx.globalAlpha = w; actx.drawImage(canvas, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(acc, 0, 0);
 }
 
@@ -255,6 +255,8 @@ export interface RangeOptions {
   loop: number;
   /** length of the timeline before the loop cut */
   fullDuration: number;
+  /** 'picture' = everything but the texts, 'text' = only the texts on nothing (captions can then change without drawing the scenes again) */
+  layer?: 'picture' | 'text';
   /** address that takes the raw frames, one POST each, in order */
   post: string;
 }
@@ -265,12 +267,14 @@ export interface RangeOptions {
 async function renderRange(from: number, to: number, o: RangeOptions) {
   let sending: Promise<void> = Promise.resolve(), failed: Error | null = null, last: Uint32Array | null = null, blurred = 0, repeated = 0;
   const { width, height } = canvas, a = from / o.fps, b = to / o.fps, pad = o.blur ? 0.5 / o.fps : 0;
-  await load([a - pad, b + pad], ...(o.loop && a < o.loop ? [[o.fullDuration - o.loop + a, o.fullDuration] as [number, number]] : []));
+  if (o.layer !== 'text') await load([a - pad, b + pad], ...(o.loop && a < o.loop ? [[o.fullDuration - o.loop + a, o.fullDuration] as [number, number]] : []));
   for (let i = from; i < to; i++) {
     const t = i / o.fps;
-    if (o.loop && t < o.loop) await drawMix(Math.min(o.fullDuration - 0.01, o.fullDuration - o.loop + t), t, t / o.loop);
-    else if (o.blur) blurred += (await drawBlur(t, o.fps, o.blur, 0.5)) > 1 ? 1 : 0;
-    else await draw(t);
+    const texts = o.layer !== 'picture';
+    if (o.layer === 'text') { ctx.clearRect(0, 0, width, height); renderTextLayer(ctx, project, t); }
+    else if (o.loop && t < o.loop) await drawMix(Math.min(o.fullDuration - 0.01, o.fullDuration - o.loop + t), t, t / o.loop, texts);
+    else if (o.blur) blurred += (await drawBlur(t, o.fps, o.blur, 0.5, 5, texts)) > 1 ? 1 : 0;
+    else await draw(t, texts);
     const px = ctx.getImageData(0, 0, width, height).data, now = new Uint32Array(px.buffer);
     let same = last !== null;
     if (last) for (let k = 0; k < now.length; k++) if (now[k] !== last[k]) { same = false; break; }
