@@ -70,7 +70,7 @@ export function ensureSynthPack(lib, { force = false } = {}) {
 const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-');
 /** REAL recordings (the person's sound packs, Freesound ...) for a list of tags, best tag first; synth sounds are left out. */
 export function poolSfx(lib, tags) {
-  const items = lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('sfx') && i.risk !== 'share-alike' && !String(i.id).startsWith('sfx-synth-')), out = [];
+  const items = lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('sfx') && !['share-alike', 'blocked'].includes(i.risk) && !String(i.id).startsWith('sfx-synth-')), out = [];
   for (const tag of [].concat(tags).map(norm)) { for (const i of items) if (!out.includes(i) && i.tags.some((t) => norm(t) === tag) && fs.existsSync(lib.filePath(i))) out.push(i); if (out.length >= 3) break; }   // three to choose from are enough
   return out;
 }

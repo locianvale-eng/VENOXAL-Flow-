@@ -12,7 +12,7 @@ export const MOODS = {
   asia: ['world-asia'], india: ['world-india'], africa: ['world-latin-africa'], latin: ['world-latin-africa'], 'middle east': ['world-middle-east'],
 };
 const norm = (t) => String(t).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
-const tracks = (lib) => lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && i.risk !== 'share-alike' && fs.existsSync(lib.filePath(i)));
+const tracks = (lib) => lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && !['share-alike', 'blocked'].includes(i.risk) && fs.existsSync(lib.filePath(i)));
 export const moodsOf = (lib) => [...new Set(tracks(lib).flatMap((i) => i.tags).filter((t) => t !== 'music').map(norm))];
 export function moodPool(lib, mood) {
   const all = tracks(lib), has = (m) => all.filter((i) => i.tags.some((t) => norm(t) === m) || norm(path.dirname(i.file)).endsWith(`-${m}`));

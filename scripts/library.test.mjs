@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { test, expect } from 'bun:test';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Library, classifyLicense, resolveJobAssets } from './lib/library.mjs';
@@ -167,17 +168,50 @@ test('B7/B8: a 3D model is found by word, and Blender gets its front', async () 
   expect(blenderForward(lib.model('plane').pose)).toBe('+Y'); expect(blenderForward({ front: '+z' })).toBe('-Y');
 });
 
-test('a LICENSES.md with one line per folder covers files by prefix, and the rest by the line that is left', async () => {
+test('a LICENSES.md with one line per folder covers files by prefix or folder; a file without a line is skipped, not guessed', async () => {
   const { importZip } = await import('./lib/importZip.mjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-')), lib = new Library(path.join(d, 'lib')), src = path.join(d, 'pack'); fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'LICENSES.md'), '# 3D asset licences\n- quaternius/* : Quaternius (quaternius.com), CC0 1.0 public domain. Credit optional.\n- polyhaven/*  : Poly Haven (polyhaven.com), CC0 1.0 public domain.\n- badones/* : Someone, CC BY-NC 4.0\n');
   for (const f of ['TreeStump.png', 'polyhaven__axe__axe.png', 'badones__x.png']) fs.writeFileSync(path.join(src, f), 'x');
   const { added, skipped } = await importZip(lib, src);
-  expect(added.map((a) => [a.creator, a.license]).sort()).toEqual([['Poly Haven', 'CC0 1.0'], ['Quaternius', 'CC0 1.0']]);
-  expect(skipped.join()).toContain('badones__x.png');
+  expect(added.map((a) => [a.creator, a.license]).sort()).toEqual([['Poly Haven', 'CC0 1.0']]);
+  expect(skipped.join()).toContain('badones__x.png'); expect(skipped.join()).toMatch(/TreeStump\.png: no licence entry/);
+  // unless the person says it themselves
+  expect((await importZip(new Library(path.join(d, 'lib2')), src, { '*': { author: 'Quaternius', license: 'CC0 1.0' } })).added.map((a) => a.creator).sort()).toEqual(['Poly Haven', 'Quaternius']);
 });
 
 test('a ship nobody named is never a caravel; asked for by name it is', () => {
   const lib = Object.assign(Object.create(Library.prototype), { items: [{ id: 'caravel-ship', type: 'model3d', risk: 'none', tags: [] }], get(id) { return this.items.find((i) => i.id === id); }, filePath: () => '/' });
   expect(lib.model('ship', { auto: true })).toBeUndefined(); expect(lib.model('ship').id).toBe('caravel-ship'); expect(lib.model('caravel-ship', { auto: true }).id).toBe('caravel-ship');
+});
+
+const sound = (f, s, hz = 440) => { fs.mkdirSync(path.dirname(f), { recursive: true }); spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=${s}`, '-ar', '8000', '-ac', '1', f]); };
+test('fix A2/A4: packs side by side keep their own authors; music is music; nothing gets the 3D maker\'s licence', async () => {
+  const { importZip } = await import('./lib/importZip.mjs'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'lic-')), src = path.join(d, 'src'), pack = path.join(d, 'pack'); fs.mkdirSync(pack);
+  sound(path.join(src, 'epic/Minima.ogg'), 169); sound(path.join(src, 'whoosh/494789_Jacket_Cloth.ogg'), 1); sound(path.join(src, 'whoosh/no_entry.ogg'), 1); sound(path.join(src, 'epic/Unlisted Song.ogg'), 40);
+  const zip = (n, files) => spawnSync('python3', ['-I', '-c', 'import sys,zipfile,os; z=zipfile.ZipFile(sys.argv[1],"w"); [z.write(os.path.join(sys.argv[2],f),f) for f in sys.argv[3:]]; z.close()', path.join(pack, n), src, ...files]);
+  zip('music_x_CCBY.part01of02.zip', ['epic/Minima.ogg', 'epic/Unlisted Song.ogg']); zip('sfx_y_CC0.part01of01.zip', ['whoosh/494789_Jacket_Cloth.ogg', 'whoosh/no_entry.ogg']);
+  fs.writeFileSync(path.join(pack, 'LICENSES.md'), '- quaternius/* : Quaternius (quaternius.com), CC0 1.0 public domain.\n');
+  fs.writeFileSync(path.join(pack, 'music_x_CCBY_credits.json'), JSON.stringify({ 'epic/Minima.opus': { title: 'Minima', license: 'CC BY 4.0', credit: '"Minima" Kevin MacLeod (incompetech.com) CC BY 4.0', artist: 'Kevin MacLeod' } }));
+  fs.writeFileSync(path.join(pack, 'sfx_y_CC0_licenses.json'), JSON.stringify({ 'whoosh/494789_Jacket_Cloth.ogg': { id: 494789, name: 'Jacket Cloth', user: 'someone', license: 'http://creativecommons.org/publicdomain/zero/1.0/', url: 'https://freesound.org/s/494789/' } }));
+  for (const input of [pack, path.join(pack, 'music_x_CCBY.part01of02.zip'), path.join(pack, 'sfx_y_CC0.part01of01.zip')]) {
+    const lib = tmp(), r = await importZip(lib, input); expect(lib.items.some((i) => /quaternius/i.test(i.creator ?? ''))).toBe(false);
+    if (!input.includes('sfx_y')) { const m = lib.get('music-minima'); expect(m).toMatchObject({ creator: 'Kevin MacLeod', license: 'CC BY 4.0', attribution_required: true }); expect(m.tags).toEqual(expect.arrayContaining(['music', 'epic'])); expect(m.tags).not.toContain('sfx'); expect(r.skipped.join()).toMatch(/Unlisted Song\.ogg: no licence entry/); }
+    if (!input.includes('music_x')) { expect(lib.items.find((i) => /494789/.test(i.id))).toMatchObject({ creator: 'someone' }); expect(r.skipped.join()).toMatch(/no_entry\.ogg: no licence entry/); }
+  }
+}, 60000);
+
+test('fix A2: repair-licenses finds the real authors, the rest is unknown and refused', async () => {
+  const { repairItems } = await import('./lib/licenseRepair.mjs'), { jobCredits, creditProblems } = await import('./lib/credits.mjs'), { poolSfx } = await import('./lib/sfx.mjs');
+  const lib = tmp(), bad = { type: 'audio', license: 'CC0 1.0', creator: 'Quaternius', source: 'import-zip:packs', source_url: 'https://quaternius.com' }, put = (id, title, duration, tags) => lib.add({ ...bad, id, title, duration, tags, file: `media/audio/${id}.ogg` }, Buffer.from('x'));
+  const lengths = { 'Tempting Secrets': 0, 'The Chamber': 0, 'The Pyre': 0, Minima: 0, 'Night Break': 0, 'Oppressive Gloom': 0, 'Unanswered Questions': 0, Vanes: 0, 'Zap Beat': 0, 'Agnus Dei X': 0 }, { savedPieces, pieceFor } = await import('./lib/licenseRepair.mjs');
+  for (const t of Object.keys(lengths)) put(`sfx-${t.toLowerCase().replace(/ /g, '-')}`, `${t}.opus`, pieceFor(t).seconds, ['sfx', 'ambience', 'epic']);
+  put('sfx-494789-jacket', '494789_Jacket_Cloth.ogg', 1, ['sfx', 'whoosh']); put('sfx-777-drum', '777777_Drum.ogg', 1, ['sfx']); put('sfx-minima2', 'Minima.ogg', 3, ['sfx']);
+  expect(savedPieces().size).toBeGreaterThan(1400);
+  const done = repairItems(lib, { sounds: { 494789: { name: 'Jacket Cloth Rustle', user: 'someone', license: 'http://creativecommons.org/licenses/by/3.0/', url: 'https://freesound.org/s/494789/' }, 777777: { name: 'Rain', user: 'other', license: 'cc0' } } });
+  expect(done.length).toBe(13);
+  for (const t of Object.keys(lengths)) { const i = lib.get(`sfx-${t.toLowerCase().replace(/ /g, '-')}`); expect(i).toMatchObject({ creator: 'Kevin MacLeod', license: 'CC BY 4.0', attribution_required: true, tags: ['music', 'epic'] }); expect(jobCredits({ project: {}, audio: [{ id: i.id }] }, lib).lines.join()).toContain(`"${t}" Kevin MacLeod (incompetech.com)`); }
+  expect(lib.get('sfx-494789-jacket')).toMatchObject({ creator: 'someone', attribution_required: true });
+  for (const id of ['sfx-777-drum', 'sfx-minima2']) { expect(lib.get(id)).toMatchObject({ license: 'unknown', risk: 'blocked' }); expect(creditProblems({ project: {}, audio: [{ id }] }, lib).join()).toMatch(/unknown/); }
+  expect(repairItems(lib, {}).length).toBe(0);
 });

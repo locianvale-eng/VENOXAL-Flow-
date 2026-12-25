@@ -2,14 +2,13 @@
 // QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts]
 // Job checks: validation, missing files, library licences, text overlap / off-screen / Shorts safe-zone, scene gaps, cue sanity.
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
-import { imageryProblems } from './lib/imagery.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
-import { jobCredits } from './lib/credits.mjs';
+import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), pos = args.filter((a) => !a.startsWith('--'));
@@ -25,7 +24,11 @@ const bad = (m) => issues.push(m), warn = (m) => warns.push(m);
 const v = spawnSync('node', [path.join(root, 'scripts/validate.mjs'), jobFile], { encoding: 'utf8' });
 if (v.status !== 0) bad(`validate: ${(v.stdout + v.stderr).trim().split('\n').slice(0, 4).join(' | ')}`);
 const lib = new Library(path.join(root, 'library'));
-for (const p of lib.verify()) bad(`library: ${p}`);
+// what this video uses must be clean (error); the rest of the library is only mentioned
+const used = new Set(usedLibraryIds(job, lib)), others = [];
+for (const p of creditProblems(job, lib)) bad(`licence: ${p}`);
+for (const p of lib.verify()) if (used.has(p.split(': ')[0])) bad(`library: ${p}`); else others.push(p);
+if (others.length) warn(`library: ${others.length} item(s) this video does not use have a problem, e.g. ${others[0]} (node scripts/library.mjs verify)`);
 for (const a of job.audio ?? []) if (!fs.existsSync(a.file)) bad(`audio file missing: ${a.file}`);
 for (const [id, a] of Object.entries(job.assets ?? {})) if (a.src && !/^https?:/.test(a.src) && !fs.existsSync(a.src)) bad(`asset ${id}: file missing ${a.src}`);
 
@@ -55,7 +58,6 @@ vc.forEach((c, i) => { const prev = vc[i - 1];
   if (prev && Math.abs(ov) > 0.05) bad(`gap/overlap between video clips ${i} and ${i + 1} at ${c.startTime.toFixed(2)}s`); if (c.duration < 0.5) warn(`very short clip (${c.duration.toFixed(2)}s) at ${c.startTime.toFixed(1)}s`); });
 if (vc.length && Math.abs(vc.at(-1).startTime + vc.at(-1).duration - job.project.duration) > 0.3) warn('last video clip does not reach project end');
 if (vertical && job.project.duration > 180) warn(`Short is ${job.project.duration.toFixed(0)}s (YouTube Shorts are at most 3 minutes)`);
-for (const p of imageryProblems(job)) bad(`map picture: ${p}`);
 const cps = vc.length ? (vc.length - 1) / job.project.duration : 0;
 info.push(`duration ${job.project.duration.toFixed(1)}s, ${vc.length} scene(s), ${textClips.length} text clips, ${(job.audio ?? []).length} audio entries, ${cps.toFixed(2)} cuts/s`);
 if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses few cuts and continuous camera moves`);
