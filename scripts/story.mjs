@@ -113,21 +113,25 @@ if (story.voice && story.words !== false) {
 const allSentences = scenes.map((s) => splitSentences(s.narration ?? ''));
 let sentenceTimes; // per scene: [{text,start,end}]
 let total;
+// scenes with a fixed "duration" (and loops) end with their last frame: no held extra time unless "tail" asks for it
+const allFixed = scenes.every((s) => s.duration > 0), fixedSum = scenes.reduce((a, s) => a + (Number(s.duration) || 0), 0), tail = Number(story.tail ?? (allFixed || story.loop || scenes.at(-1).duration ? 0 : story.voice ? 0.8 : 0.5));
 if (story.voice) {
   const flat = allSentences.flat();
   const { segs, duration } = detectSpeech(story.voice);
   const al = spoken ? sentencesFromWords(flat, spoken) : alignSentences(flat, segs);
   let k = 0;
   sentenceTimes = allSentences.map((ss) => ss.map(() => al[k++]));
-  total = duration + (story.tail ?? 0.8);
+  total = duration + tail;
+  if (allFixed) { const end = spoken?.at(-1)?.end ?? segs.at(-1)?.end ?? duration; total = fixedSum + tail; if (end > total + 0.05) { console.log(`The voice ends at ${end.toFixed(2)} s, the scenes at ${total.toFixed(2)} s: the last scene is held until the voice is over. Give the scenes a longer "duration".`); total = end + 0.1; } }
 } else {
   let t = 0;
   sentenceTimes = allSentences.map((ss, i) => {
-    const out = ss.map((text) => { const d = Math.max(1.2, weightOf(text) / 14); const r = { text, start: t, end: t + d }; t += d; return r; });
-    if (scenes[i].duration && out.length) { const need = scenes[i].duration - (out.at(-1).end - out[0].start); if (need > 0) t += need; }
+    const out = ss.map((text) => { const d = Math.max(1.2, weightOf(text) / 14); const r = { text, start: t, end: t + d }; t += d; return r; }), from = out[0]?.start ?? t, long = t - from, want = Number(scenes[i].duration) || (out.length ? long : 3);
+    if (want < long) for (const x of out) { x.start = from + ((x.start - from) * want) / long; x.end = from + ((x.end - from) * want) / long; }   // no real voice: the text keeps to the scene
+    t = from + want;
     return out;
   });
-  total = t + (story.tail ?? 0.5);
+  total = t + tail;
 }
 // ---- word timeline (real ASR words if story.words points to a Whisper JSON, else script words placed on the voice) ----
 let allWords = [];
@@ -142,12 +146,12 @@ const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sen
 for (let i = 1; i < starts.length; i++) {
   const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0], fixed = scenes[i - 1].duration ? starts[i - 1] + scenes[i - 1].duration : null;
   if (!next) starts[i] = Math.max(prev?.end ?? starts[i - 1] + 3, fixed ?? 0);
-  else if (prev) starts[i] = +(fixed != null && fixed >= prev.end && fixed <= next.start ? fixed : (prev.end + next.start) / 2).toFixed(3);
+  else if (prev) starts[i] = +(fixed != null && fixed >= prev.end - 1e-6 && fixed <= next.start + 1e-6 ? fixed : (prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
 { const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
-if (scenes.at(-1).duration) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
+if (scenes.at(-1).duration && !(allFixed && !story.voice)) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 // ---- job ----
@@ -159,7 +163,7 @@ for (const t of j.project.tracks) t.clips = [];
 j.assets = {}; j.audio = [];
 j.project.title = story.title ?? 'Story';
 if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
-j.project.duration = +total.toFixed(3);
+j.project.duration = +total.toFixed(4);
 j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title', ...(sc.use ? { use: sc.use } : {}) }));   // for review.mjs / pack.mjs
 j.about = { recipe: story.recipe, places: placesOf(scenes), sources: sourcesOf(story) };
 if (story.loop) j.project.loop = story.loop;   // true | seconds | {xfade}: last part crossfades into the first (render.mjs)
