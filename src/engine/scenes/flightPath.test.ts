@@ -55,6 +55,15 @@ test('one flight: "follow" is there when the thing starts and stops where it sto
 test('one flight: the next word pulls the camera away from what it follows; words too close together are said', () => {
   const s = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 0, width: 9e5 }, { place: 'Suez', width: 1e5, on: { t: 16 } }, { fit: 'Egypt', on: { t: 16.5 } }] }); assert.equal(s.track[0].until, 16); assert.match(s.note, /only 0.5 s apart/); assert.ok(!s.camera.some((k: any) => Math.abs(k.t - 18) < 0.01));
 });
+test('one flight: a point whose "t" comes before the followed line has ended never sends the camera back', () => {
+  const go = (t: number, more: any[] = []) => long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 'line', width: 400000 }, { place: 'Suez', width: 60000, t }, ...more] }, 12);   // the line runs from 3 to 7 s
+  for (const t of [5.2, 6, 6.9]) {
+    const s = go(t), keys = s.camera.map((x: any) => ({ t: x.t, center: x.at, zoom: x.zoom, pitch: x.pitch, bearing: x.bearing })) as CamKey[]; assert.ok(s.track[0].until < t && s.track[0].until > 3, JSON.stringify(s.track)); assert.match(s.note, /leaves the line at/);
+    const end = flightAt(keys, t); assert.ok(kmBetween([end.lon, end.lat], [32.55, 29.97]) < 20); for (let q = t; q < 12; q += 0.2) { const c = flightAt(keys, q); assert.ok(kmBetween([c.lon, c.lat], [end.lon, end.lat]) < 5 && Math.abs(c.zoom - end.zoom) < 0.3, `wide again at ${q.toFixed(1)}`); }
+  }
+  assert.equal(go(8.5).track[0].until, undefined); assert.throws(() => go(3.4), /point 3 is to be reached at 3.4 s.*follows the line.*3.0 to 7.0 s/); assert.throws(() => go(8.5, [{ place: 'Cairo', width: 9e5, t: 7.5 }]), /times must rise/);
+  const later = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 'line', width: 400000 }, { place: 'Suez', width: 60000 }, { fit: 'Egypt', t: 6 }] }, 12); assert.ok(later.track[0].until < 6); for (let i = 1; i < later.camera.length; i++) assert.ok(later.camera[i].t > later.camera[i - 1].t);
+});
 test('one flight: mistakes name the point', () => {
   const bad = (k: any, more = {}) => checkOrder({ use: 'map.flight', keys: [{ place: 'Paris', width: 5e6 }, k], ...more } as any);
   assert.match(bad({ follow: 0 }), /point 2: follow 0 needs route number 0/); assert.match(bad({ follow: 'line' }), /element of type "line"/); assert.match(bad({ place: 'Rome', width: 9000, style: 'crayon' }), /unknown map style "crayon"/); assert.match(bad({ fit: 'Qwxz' }), /point 2.*Qwxz/);
