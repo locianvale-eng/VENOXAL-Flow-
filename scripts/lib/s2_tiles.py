@@ -2,7 +2,7 @@
 usage: s2_tiles.py <tiles dir> z/x/y [z/x/y ...]      -> <tiles dir>/s2/z/x/y.webp, scenes used in <tiles dir>/s2/scenes/<square>.json
 For every 100 km square the least cloudy pictures are chosen: STAC search first; where that host is not reachable the public
 bucket is listed instead. Only the needed parts of the pictures are read."""
-import datetime, io, json, math, os, sys, urllib.request
+import datetime, io, json, math, os, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, rasterio
 from rasterio.enums import Resampling
@@ -20,7 +20,16 @@ if os.environ.get('SSL_CERT_FILE'): os.environ.setdefault('CURL_CA_BUNDLE', os.e
 
 def get(url, data=None, timeout=25):
     req = urllib.request.Request(url, data=data and json.dumps(data).encode(), headers={'Content-Type': 'application/json'} if data else {})
-    return urllib.request.urlopen(req, timeout=timeout).read()
+    return again(lambda: urllib.request.urlopen(req, timeout=timeout).read())
+
+
+def again(f, tries=3):
+    """a broken connection is not an answer: ask up to three times"""
+    for i in range(tries):
+        try: return f()
+        except Exception as e:
+            if i == tries - 1 or isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429: raise
+            time.sleep(.6 * 3 ** i)
 
 
 def lonlat(z, x, y):
@@ -80,8 +89,7 @@ def by_bucket(sq, years, lat):
     years = [y for y in years if str(y) in have]   # open sea has no pictures at all: one question is enough
     def month(ym):
         y, m = ym
-        try: xml = get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/').decode()
-        except Exception: return []
+        xml = get(f'{BUCKET}/?list-type=2&delimiter=/&prefix=sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/').decode()   # fails: do not store half a list
         ids = [p.rstrip('/').split('/')[-1] for p in re.findall(r'<CommonPrefixes><Prefix>([^<]+)<', xml)]
         def one(i):
             try: return info(json.loads(get(f'{BUCKET}/sentinel-s2-l2a-cogs/{zone}/{band}/{rest}/{y}/{m}/{i}/{i}.json')))
@@ -95,6 +103,7 @@ def by_bucket(sq, years, lat):
 
 
 _stac = os.environ.get('VENOXAL_STAC') != '0'
+_lost = set()   # squares whose list of pictures could not be read
 
 
 def scenes(root, sq, lat):
@@ -110,7 +119,7 @@ def scenes(root, sq, lat):
     except Exception:
         _stac = False
         try: found = by_bucket(sq, years, lat)
-        except Exception as e: print('s2:', sq, str(e)[:120], file=sys.stderr); return []
+        except Exception as e: _lost.add(sq); print('s2:', sq, str(e)[:120], file=sys.stderr); return []
     # one clear full picture first, then others to fill what it does not cover
     best_month = 7 if lat > 23 else 1 if lat < -23 else 2 if lat > 0 else 7
     off = lambda i: min((int(i['date'][5:7]) - best_month) % 12, (best_month - int(i['date'][5:7])) % 12)
@@ -211,10 +220,11 @@ def block(root, z, bx, by, n, want):
                 if -80 < la < 84: sqs.setdefault(square(lo, la), la)
     lon = np.array([lonlat(z, bx + (i + .5) / 256, 0)[0] for i in range(size)]); lat_ = np.array([lonlat(z, 0, by + (j + .5) / 256)[1] for j in range(size)])
     box = (x0, y1 - s * n, x0 + s * n, y1)
+    lost = []
     def rd(j):
         try:
-            a, w = warp(j['url'], box, size, size); return (np.maximum(1, tint(a, colour(root, j), lon, lat_)), w) if w.any() else None
-        except Exception as e: print('s2:', j['id'], str(e)[:120], file=sys.stderr); return None
+            a, w = again(lambda: warp(j['url'], box, size, size)); return (np.maximum(1, tint(a, colour(root, j), lon, lat_)), w) if w.any() else None
+        except Exception as e: lost.append(j['id']); print('s2:', j['id'], str(e)[:120], file=sys.stderr); return None
     with ThreadPoolExecutor(12) as ex: list(ex.map(lambda q: scenes(root, *q), sqs.items()))
     for rank in range(6):
         hole = wt <= 0
@@ -231,7 +241,10 @@ def block(root, z, bx, by, n, want):
     im = Image.fromarray(np.moveaxis(out, 0, 2))
     for x, y in want:
         t = out[:, (y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256]
-        if not seen[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256].any(): continue
+        got = seen[(y - by) * 256:(y - by + 1) * 256, (x - bx) * 256:(x - bx + 1) * 256]
+        if not got.any(): continue
+        # a hole left by a broken connection is not open sea: do not store the tile, the next run asks again
+        if (lost or _lost & sqs.keys()) and got.mean() < .9995: print(f's2: {z}/{x}/{y} not complete, not stored', file=sys.stderr); continue
         f = os.path.join(root, 's2', str(z), str(x), f'{y}.webp'); os.makedirs(os.path.dirname(f), exist_ok=True)
         im.crop(((x - bx) * 256, (y - by) * 256, (x - bx + 1) * 256, (y - by + 1) * 256)).save(f + '.part', 'WEBP', quality=90, exact=True); os.replace(f + '.part', f)
 
