@@ -56,3 +56,10 @@ test('close: city and district fly down onto satellite pictures, street is refus
   assert.ok(zoom('region') < zoom('city') && zoom('city') < zoom('district')); assert.ok(zoom('city') >= 10);
   assert.match(checkOrder({ use: 'map.place', place: 'Delhi', close: 'street' }) || '', /10 m per pixel/); assert.match(checkOrder({ use: 'map.place', place: 'Delhi', zoom: 17 }) || '', /closer than/);
 });
+
+test('B2: near the poles a dive takes Landsat, the globe, and stops where it is still sharp', () => {
+  const s: any = expandScene({ use: 'map.skydive', place: [-30.63, 83.665] }, 5), end = s.camera.at(-1);
+  assert.equal(s.source, 'landsat'); assert.equal(s.view, 'dive'); assert.equal(s.style, 'satellite'); assert.ok(end.zoom <= 10.2 && end.zoom > 9.5, String(end.zoom)); assert.match(s.note, /Landsat/);
+  const south: any = expandScene({ use: 'map.skydive', place: [0, -84] }, 5); assert.equal(south.source, 'landsat');
+  const p: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5); assert.notEqual(p.source, 'landsat'); assert.equal(p.note, undefined);
+});

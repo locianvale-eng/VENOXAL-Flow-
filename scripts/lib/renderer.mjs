@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { validateJob } from '../validate.mjs';
+import { sharpZoom } from './imagery.mjs';
 import { Library, resolveJobAssets } from './library.mjs';
 const NO_PICTURES = {
   s2: 'No close satellite picture could be loaded for this place ("s2"). Either sentinel-cogs.s3.us-west-2.amazonaws.com is blocked in the network settings, or there is only open sea here. Use a wider zoom (8 or less, no "close"), or set VENOXAL_ALLOW_BLURRY=1 to go on without it.',
@@ -51,6 +52,22 @@ function cardVideoFrames(file, fps) {
   const st = fs.statSync(file), key = `card-${path.basename(file)}-${st.size}-${Math.round(st.mtimeMs)}-${fps}`.replace(/[^\w.-]/g, '_'), dir = path.join(root, 'library/media/seq', key);
   if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) { fs.mkdirSync(dir, { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-vf', `fps=${fps},scale='min(640,iw)':-2`, path.join(dir, 'f_%05d.png')], { stdio: 'inherit' }); }
   return fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f));
+}
+
+/** switches a satellite scene from Sentinel-2 to Landsat, in place; returns what changed, in words */
+export function toLandsat(spec) {
+  if (!spec) return []; const map = spec.scene === 'map' && spec.source !== false && (spec.source ?? 's2') === 's2', bm = spec.basemap?.source === 's2'; if (!map && !bm) return [];
+  const cam = spec.camera ?? [], lat = Math.max(0, ...cam.map((k) => { const p = k.at ?? k.center; return Array.isArray(p) ? Math.abs(p[1]) : 0; })), z = sharpZoom('landsat', lat), top = Math.max(0, ...cam.map((k) => k.zoom ?? 0)); if (map && top <= 8.6 && !(spec.ride?.zoom > 8.6)) return [];
+  if (map) spec.source = 'landsat'; else { spec.basemap.source = 'landsat'; spec.basemap.maxZoom = Math.min(spec.basemap.maxZoom ?? 11, 11); } for (const k of cam) if (k.zoom > z) k.zoom = z; if (spec.ride?.zoom > z) spec.ride.zoom = z;
+  return [`no Sentinel-2 picture here, using Landsat (30 m per dot)${top > z ? `; the camera stops at zoom ${z}, the closest that is still sharp` : ''}`];
+}
+
+/** maps must not end on nothing: the last picture of every map clip is looked at. Returns the problems, in words */
+export async function emptyEnds(r) {
+  if (process.env.VENOXAL_ALLOW_BLURRY) return [];
+  const clips = r.job.project.tracks.filter((t) => t.type === 'video').flatMap((t) => t.clips).filter((c) => { const s = r.job.assets?.[c.assetId]?.spec; return s && (s.scene === 'map' || s.basemap || r.job.assets[c.assetId].kind === 'procedural-geo') && !s.emptyOk; });
+  const out = []; for (const c of clips) { const t = Math.min(c.startTime + c.duration, r.info.duration) - 0.05, d = await r.page.evaluate((x) => window.venoxal.detail(x), t); if (d < 0.02) out.push(`The map at ${t.toFixed(1)} s is almost one flat colour (${c.assetId}): there is no picture of this place at this zoom. Use a wider zoom, another "source", or "emptyOk": true when the empty sea is meant. "node scripts/imagery.mjs check <lat,lon>" shows what a place has.`); }
+  return out;
 }
 
 /** serves the built app and `files` (as /__files/<index>.<ext>); `sinks` take the frames that a page posts */
@@ -196,8 +213,13 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   let gpu = useGpu(), first;
   try { first = await open(gpu); } catch (e) { if (!gpu) throw e; gpu = false; first = await open(false); }
   const { page } = first;
-  const need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
-  if (need.length) { const r = ensureTiles(need), lost = new Set(r.failed);
+  let need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
+  if (need.length) { let r = ensureTiles(need), lost = new Set(r.failed);
+    // no Sentinel-2 picture for a scene: Landsat instead (30 m per dot), stopping where that is still sharp
+    const s2 = need.filter((k) => k.startsWith('s2/')); if (s2.length && s2.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) {
+      const said = Object.entries(assets).flatMap(([id, a]) => toLandsat(a.spec).map((t) => `${id}: ${t}`));
+      if (said.length) { said.forEach((t) => console.log(t)); need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg); r = ensureTiles(need); lost = new Set(r.failed); const ls = need.filter((k) => k.startsWith('landsat/')); if (ls.length && ls.every((k) => lost.has(k))) throw new Error(NO_PICTURES.s2); }
+    }
     // no picture at all would show an empty sea or a blurred blob: say so instead
     for (const src of ['s2', 'landsat']) { const all = need.filter((k) => k.startsWith(src + '/')); if (all.length && all.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) throw new Error(NO_PICTURES[src]); }
     if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);

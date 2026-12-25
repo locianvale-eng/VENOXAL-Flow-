@@ -181,6 +181,7 @@ function shotOf(order, i, len) {
 }
 // a scene order becomes a full spec once its length is known
 scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
+scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`Scene ${i + 1}: ${n}`); });
 { // names the maps do not know, all of them at once and before anything is rendered
   const { unknownPlaces } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
   const bad = scenes.flatMap((s, i) => (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' ? unknownPlaces(s.visual.spec).map((m) => `Scene ${i + 1}: ${m}`) : [])); if (bad.length) { console.error(bad.join('\n')); process.exit(1); }

@@ -41,6 +41,7 @@ export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicl
 export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
 export interface MapSpec {
+  /** said once when the job is made, e.g. why the camera stops earlier */ note?: string;
   scene: 'map'; look?: string; style?: string; /** dive = a globe from far away that turns into the flat, tilted map when the camera comes near */ view?: ViewKind | 'dive'; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
@@ -54,6 +55,8 @@ export interface MapSpec {
 interface Ready { near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 /** zooms between which a dive changes from the globe to the flat map */
 const DIVE = [4.1, 4.9];
+/** near the poles the flat map is stretched (Mercator) and ends at 85 degrees: there the globe, seen from straight above, is kept until the picture is about 200 km high */
+const diveOf = (lat: number) => { const k = smooth((Math.abs(lat) - 66) / 10); return [lerp(DIVE[0], 6.6, k), lerp(DIVE[1], 7.2, k)]; };
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
@@ -88,12 +91,14 @@ const kindOf = (spec: MapSpec): ViewKind => (spec.view === 'dive' ? 'flat' : spe
 /** satellite pictures for close views: only the photo look, only where the camera comes nearer than the ready-made map is sharp */
 export const closeSource = (spec: MapSpec): string | null => (spec.source === false || kindOf(spec) !== 'flat' || !((spec.ride?.zoom ?? 0) > BASE_ZOOM[0] || (spec.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > BASE_ZOOM[0])) || (spec.style ?? lookOf(spec.look).map) !== 'satellite' ? null : spec.source ?? 's2');
 /** between which zooms the tiles fade in over the ready-made map. A quick dive starts later: the wide tiles would show for a few frames only, but cost pictures of a whole region */
+/** Landsat is only used far north and south, where the ready-made map is coarse and the camera stops early */
+const LANDSAT_ZOOM: [number, number] = [6.7, 7.5];
 const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
-  if (r.near) return r.near; const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs';
+  if (r.near) return r.near; if (closeSource(spec) === 'landsat') return (r.near = LANDSAT_ZOOM); const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs';
   for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
   return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
 };
-const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true });
+const tileCfg = (source: string, near: [number, number]) => ({ source, minZoom: near === LANDSAT_ZOOM ? 7 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
 const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
 /** the tiles a prepared map scene needs ("source/z/x/y") */
 export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: number): string[] {
@@ -215,7 +220,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
     if (drawBefore(ctx, W, H, spec.after, t, now)) { const c = poolC('sm-next', W, H); renderMap(c, W, H, spec, t, now); ctx.save(); ctx.globalAlpha = smooth(t / MELT); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return true; }
   }
   if (!pose && spec.view === 'dive') { // far away a globe; near the ground the flat map with its mountains; both have the same scale where they change
-    const c = r.cam(t), k = smooth((c.zoom - DIVE[0]) / (DIVE[1] - DIVE[0])), far = { kind: 'globe' as const, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - Math.log2(Math.max(0.1, Math.cos((c.lat * Math.PI) / 180))) * smooth((c.zoom - 2) / 1.6) } };
+    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - Math.log2(Math.max(0.01, Math.cos((c.lat * Math.PI) / 180))) * smooth((c.zoom - 2) / 1.6) } };
     if (k <= 0) return renderMap(ctx, W, H, spec, t, far);
     if (k < 1) { const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far); renderMap(ctx, W, H, spec, t, { ...far, cam: c, kind: 'flat' }); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true; }
   }
@@ -241,7 +246,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
 
   let ground = drawGround(v, st, m.canvas, paint, r.hi, { dim: dim * 0.95, stars: st.stars });
   const src = closeSource(spec), nearK = src && kind === 'flat' ? smooth((v.cam.zoom - nearOf(spec, r)[0]) / (nearOf(spec, r)[1] - nearOf(spec, r)[0])) : 0;
-  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = nearK * (1 - dim * 0.6); c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!, nearOf(spec, r)), land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
+  if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = 1 - dim * 0.6; c.drawImage(renderTiles(tileView(r, W, H, t, { cam: v.cam, kind, ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }), { ...tileCfg(src!, nearOf(spec, r)), enter: nearK, land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
   // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them
   const tilted = kind === 'flat' && v.sinP > 0.02, screen = ctx; if (tilted) ctx = poolC('sm-flat', W, H);
   ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
@@ -249,7 +254,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   // rivers, borders
   if ((spec.rivers ?? v.ppd > 30) && w && st.id !== 'neon') { ctx.beginPath(); for (const f of w.rivers) if (f.properties.rank <= (v.ppd > 60 ? 6 : 4)) path(f as never); ctx.strokeStyle = alpha(st.seaShallow, 0.55 * c01((v.ppd - 9) / 12)); ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
   // close to the ground these lines (drawn for whole countries) lie beside the real coast in the satellite picture
-  const lineA = nearK > 0 ? 1 - smooth((v.cam.zoom - 9) / 1.3) : 1;
+  const lineA = nearK > 0 ? (src === 'landsat' ? 1 - nearK : 1 - smooth((v.cam.zoom - 9) / 1.3)) : 1;
   if (lineA > 0 && (kind === 'globe' ? v.ppd > 4 : true)) { ctx.globalAlpha = lineA; ctx.beginPath(); for (const f of seen) path(f as never); ctx.strokeStyle = st.border; ctx.lineWidth = 1.15 * u * zoomK; ctx.stroke(); ctx.globalAlpha = 1; }
   for (const a2 of r.homes) { ctx.beginPath(); for (const f of statesOf(a2)) path(f as never); ctx.strokeStyle = st.stateBorder; ctx.lineWidth = 1.5 * u * zoomK; ctx.stroke(); }
   if (vals) { ctx.beginPath(); for (const x of r.valueAreas) path(x.f as never); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4 * u; ctx.stroke(); }

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { openJob } from './lib/renderer.mjs';
+import { emptyEnds, openJob } from './lib/renderer.mjs';
 import { collectAudio } from './lib/audio.mjs';
 import { startMixdown } from './lib/mixdown.mjs';
 import { planParts, segmentHash, segmentRanges, workerCount } from './lib/segcache.mjs';
@@ -32,6 +32,7 @@ const JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8')), scale = opt('scale') ?
 let r;
 try { r = await openJob(JOB, { scale }); } catch (e) { console.error(e.message); process.exit(1); }
 const { info, job } = r;
+{ const empty = await emptyEnds(r); if (empty.length) { console.error(empty.join('\n')); await r.close(); process.exit(1); } }
 const fps = opt('fps') ?? (has('draft') ? 15 : info.fps);
 const fullDur = Math.min(info.duration, opt('max-seconds') ?? Infinity);
 // seamless loop: project.loop (true | seconds | {xfade}) or --loop: the last L s crossfade into the first L s, output is fullDur - L long

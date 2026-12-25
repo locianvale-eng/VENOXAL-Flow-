@@ -106,9 +106,8 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
-      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8, far = deep && Array.isArray(place) && Math.abs(Number(place[1])) > 82.7; delete rest.close; // the globe cannot come this close
-      // past 82.7 degrees only Landsat (30 m) has pictures: stop where those are still sharp
-      if (deep) return out({ view: 'flat', ...(far && rest.source === undefined ? { source: 'landsat' } : {}), camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: far ? Math.min(z, 10.4) : z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
+      const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8; delete rest.close; // the globe cannot come this close
+      if (deep) return out({ view: 'flat', camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
       return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, at: place, zoom: z, ...arrive }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
     }
     case 'map.border': case 'map.river': case 'map.coast': {
@@ -137,6 +136,23 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
     default: return out({ view: 'globe', camera: [{ t: 0, fit: 'world', drift: { lon: 7 } }], highlights: list.map((p, i) => ({ place: p, t: 0.6 + i * 0.5 })) });
   }
 }
+/** closest zoom at which Landsat (30 m per dot) is sharp: one dot covers at most two screen dots */
+const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180) * 2) / 30) * 10) / 10;
+/**
+ * Scenes that come close to the ground need satellite pictures: the drawn styles have nothing to show there. Far north and south
+ * (no Sentinel-2) take Landsat, stop where it is still sharp and are seen on the globe, not on the stretched flat map.
+ */
+function nearGround(s: any): any {
+  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), notes: string[] = [];
+  let o = s; const flat = s.view === undefined || s.view === 'flat' || s.view === 'dive';
+  if (flat && top > 8.6 && s.style === undefined && s.source !== false) o = { ...o, style: 'satellite' };
+  if (lat > 74 && flat && cam.length && cam.every((k) => k.at !== undefined)) o = { ...o, view: top > 8 ? 'dive' : 'globe' };
+  if (flat && top > 8.6 && lat > 82.7 && (s.source === undefined || s.source === 's2')) {
+    const z = landsatZoom(lat); o = { ...o, source: 'landsat', camera: cam.map((k) => (k.zoom > z ? { ...k, zoom: z, pitch: Math.min(k.pitch ?? 0, 34) } : k)) };
+    notes.push(`Sentinel-2 has no pictures at ${lat.toFixed(1)} degrees: using Landsat (30 m per dot)${top > z ? `, the camera stops at zoom ${z}, the closest that is still sharp` : ''}`);
+  }
+  return notes.length ? { ...o, note: notes.join('; ') } : o;
+}
 const FILLS = ['flag', 'glow', 'fill', 'lift', 'outline'];
 /** countries: ["Denmark"] or [{ name, fill: "flag", enter: "pop" | "wipe", t, until, label, value, color }] -> highlights; plain names get their flag */
 function countryFills(list: unknown): any[] {
@@ -144,8 +160,8 @@ function countryFills(list: unknown): any[] {
 }
 /** puts `countries` among the highlights (the same country counts once) and shows them all when no camera is given */
 function withCountries({ countries, ...s }: any): any {
-  if (!countries) return clean(s); const add = countryFills(countries).map((c, i) => ({ ...c, t: c.t ?? (s.highlights?.find((h: any) => h.place === c.place)?.t ?? 0.6 + i * 0.6) }));
-  const highlights = [...(s.highlights ?? []).filter((h: any) => !add.some((c) => c.place === h.place)), ...add]; return clean({ ...s, highlights, camera: s.camera ?? [{ t: 0, fit: add.map((c) => c.place) }] });
+  if (!countries) return nearGround(clean(s)); const add = countryFills(countries).map((c, i) => ({ ...c, t: c.t ?? (s.highlights?.find((h: any) => h.place === c.place)?.t ?? 0.6 + i * 0.6) }));
+  const highlights = [...(s.highlights ?? []).filter((h: any) => !add.some((c) => c.place === h.place)), ...add]; return nearGround(clean({ ...s, highlights, camera: s.camera ?? [{ t: 0, fit: add.map((c) => c.place) }] }));
 }
 const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
 
@@ -155,7 +171,7 @@ const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) =>
 export function syncLabels(spec: any, words: { text: string; start: number }[]): void {
   const cut = spec?.objects?.find((o: any) => o.kind === 'cut'); if (spec?.scene !== 'map' && !cut) return; const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), w = words.map((x) => norm(x.text));
   const when = (name: unknown, from = 0) => { if (typeof name !== 'string') return undefined; const n = name.split(/\s+/).map(norm).filter(Boolean); if (!n.length) return undefined; const hits = w.flatMap((_, i) => (n.every((y, j) => w[i + j] === y || (j === n.length - 1 && w[i + j]?.replace(/s$/, '') === y)) ? [words[i].start] : [])); return hits.find((x) => x >= from - 0.3) ?? hits.at(-1); };
-  if (cut) { for (const p of Object.values(cut.parts ?? {}) as any[]) { if (p.auto) p.t = +(when(p.label) ?? p.t).toFixed(2); delete p.auto; } return; }
+  if (cut) { for (const p of Object.values(cut.parts ?? {}) as any[]) { if (p.auto) p.t = +(when(p.label) ?? p.t).toFixed(2); delete p.auto; } if (cut._revealAuto) { cut.reveal = cut.parts?.ice?.t ?? cut.reveal; delete cut._revealAuto; } return; }
   for (const h of spec.highlights ?? []) h.said ??= when(typeof h.label === 'string' ? h.label : h.place) ?? when(h.place);
   for (const p of spec.pins ?? []) p.said ??= when(typeof p.label === 'string' ? p.label : p.at) ?? when(p.at);
   for (const x of [...(spec.highlights ?? []), ...(spec.pins ?? [])]) { if (x.said === undefined) delete x.said; else x.said = +x.said.toFixed(3); }

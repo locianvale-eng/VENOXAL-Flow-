@@ -189,6 +189,14 @@ async function frame(t: number) {
   return canvas.toDataURL('image/png');
 }
 
+/** how much there is to see at second t: the share of the picture that differs from its surroundings (captions left out). Under 0.02 = one flat colour */
+async function detail(t: number): Promise<number> {
+  await load([t, t]); await draw(t, false); const w = 90, h = Math.max(8, Math.round((w * canvas.height) / canvas.width)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = (a: number, b: number) => { const i = (b * w + a) * 4; return d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; }; let n = 0, all = 0;
+  for (let b = 2; b < h - 2; b++) for (let a = 2; a < w - 2; a++) { all++; if (Math.abs(g(a, b) - (g(a - 2, b) + g(a + 2, b) + g(a, b - 2) + g(a, b + 2)) / 4) > 1.6) n++; }
+  return n / all;
+}
+
 /** texts and models of the frames at `times`, with their boxes (fractions of the frame): scripts/look.mjs */
 async function look(times: number[]) {
   const out = [];
@@ -277,4 +285,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, look, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, detail, look, plan, renderRange, modelCheck, vehicleGlb };
