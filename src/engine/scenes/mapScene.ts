@@ -9,6 +9,7 @@ import { autoMoves, makeView, nearLon, type Cam, type CamKey, type Motion, type 
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
+import { badgesApart, fillWithFlag, FLAG_WAYS, poleFlagBox, standApart, type FlagWay } from '../flagShapes';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { type ModelPose } from '../modelPose';
@@ -35,7 +36,7 @@ export function nearPart(lists: LL[][]): LL[] {
 /** the two standard side colours of map.versus: a style with its own country colours replaces them */
 const SIDES = ['#ffb020', '#3fb6ff'];
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** degrees east of the place the camera looks at: the globe turns while it comes nearer */ spin?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
-export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** second in which the name is spoken: the label waits for it */ said?: number }
+export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** look "flag": how it comes in (default pop) */ enter?: 'pop' | 'wipe'; /** second in which the name is spoken: the label waits for it */ said?: number }
 export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { name?: string; url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
 export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
@@ -50,7 +51,7 @@ export interface MapSpec {
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean;
   /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After;
 }
-interface Ready { near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
+interface Ready { near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 /** zooms between which a dive changes from the globe to the flat map */
 const DIVE = [4.1, 4.9];
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
@@ -79,6 +80,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
     const b = seenBox(v); if (!box) { box = b; continue; } const sh: number = Math.round((box[0] - b[0]) / 360) * 360; box = [Math.min(box[0], b[0] + sh), Math.min(box[1], b[1]), Math.max(box[2], b[2] + sh), Math.max(box[3], b[3])];
   }
   if (box) r.hi = await loadHiRelief(box);
+  flagWays(spec, r, duration);
   r.riders = await Promise.all((spec.routes ?? []).map((x) => riderOf(x, x.color ?? style.hi)));
   let m = ready.get(spec); if (!m) ready.set(spec, (m = new Map())); m.set(`${W}x${H}`, r);
 }
@@ -158,9 +160,21 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   };
   const last = given[given.length - 1], end = Math.max(duration, last.t), v = mapView(kind, camAt(given, Math.min(end, last.t + 0.01)), W, H, box);
   const valueAreas = Object.entries(spec.values?.data ?? {}).sort((a, b) => sizeOf(places.get(areaKey(b[0], 'area'))!) - sizeOf(places.get(areaKey(a[0], 'area'))!)).map(([n, val]) => { const p = places.get(areaKey(n, 'area'))!; if (!p.feature) throw new Error(`Map values need countries or states, but "${n}" is a ${p.kind}.`); return { f: p.feature, v: val, at: p.lonLat }; });
-  return { style, look, places, keys: given, cam, riders: [], kind, hi: null, W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, lines, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)) };
+  return { ways: new Map(), shifts: new Map(), style, look, places, keys: given, cam, riders: [], kind, hi: null, W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, lines, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)) };
 }
 
+/** every flag on a pole of this scene, in the order in which they are drawn; s = size at 1080 px */
+function polesOf(spec: MapSpec, r: Ready) {
+  return (spec.elements ?? []).flatMap((e, n) => { const pt = (p: string | LL) => (Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))?.lonLat ?? r.places.get(areaKey(p, 'area'))!.lonLat), t = e.t ?? 0.4;
+    return e.type === 'flag' ? [{ key: `${n}/0`, at: pt(e.at ?? e.country), s: 110 * (e.size ?? 1), t }] : e.type === 'flags' && !e.over ? (e.places as string[]).map((p, i) => ({ key: `${n}/${i}`, at: r.places.get(areaKey(p, 'area'))!.lonLat, s: 84 * (e.size ?? 1), t })) : []; });
+}
+/** the side and the height of every pole, chosen once for the whole scene */
+function flagWays(spec: MapSpec, r: Ready, duration: number) {
+  const all = polesOf(spec, r), badges = (spec.elements ?? []).filter((e) => e.type === 'badge'); if (all.length + badges.length < 1) return; const u = Math.min(r.W, r.H) / 1080, from = Math.min(...[...all, ...badges].map((p) => p.t ?? 0.4)), times = Array.from({ length: 9 }, (_, i) => lerp(Math.min(from, duration), duration, i / 8)), views = times.map((t) => mapView(r.kind, r.cam(t), r.W, r.H, r.box));
+  const big = Math.max(0, ...all.map((p) => p.s)), feet = all.map((p) => views.map((v) => v.at(p.at) ?? null)); standApart(feet, big * u, r.W, r.H).forEach((w, i) => r.ways.set(all[i].key, w));
+  const spot = (e: MapElement) => { const p = e.at ?? e.country; return Array.isArray(p) ? (p as LL) : (r.places.get(areaKey(p, 'point')) ?? r.places.get(areaKey(p, 'area'))!).lonLat; };
+  badgesApart(badges.map((e) => views.map((v) => v.at(spot(e)) ?? null)), badges.map((e) => 62 * u * (e.size ?? 1)), views.map((_, m) => all.flatMap((p, i) => { const q = feet[i][m]; return q ? [poleFlagBox(q[0], q[1], p.s * u, r.ways.get(p.key))] : []; }))).forEach((d, i) => r.shifts.set(badges[i], d));
+}
 const sizeOf = (p: Place) => { if (!p.feature) return 0; const b = bbox(p.feature); return (b[2] - b[0]) * (b[3] - b[1]); };
 let meas: CanvasRenderingContext2D | null = null;
 /** names that fit into the final picture without touching each other, biggest places first */
@@ -242,7 +256,8 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
 
   // elements: `lying` ones on the land, the others later, over everything that stands on it
   const placed: Box[] = [], moving: Box[] = [], els = spec.elements ?? [];
-  const env: ElementEnv = { v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement };
+  const poles = polesOf(spec, r).flatMap(({ key, at, s, t: t0 }) => { const q = t > t0 ? v.at(at) : null; return q ? [{ key, ...poleFlagBox(q[0], q[1] - liftOf(spec, r, at, t, 26 * u), s * u, r.ways.get(key)) }] : []; });
+  const env: ElementEnv = { v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0] };
   if (spec.ride) { const g = { type: 'line', t: spec.ride.t ?? 0.8, dur: (spec.ride.dur ?? Math.max(1.5, r.end - (spec.ride.t ?? 0.8) - 1.6)) * 1.02, color: spec.ride.color }; groundElement(ctx, g, { ...env, line: () => r.lines.get(spec.ride!)! }); }
   for (const e of els) if (ON_GROUND.includes(e.type)) groundElement(ctx, e, env);
 
@@ -255,6 +270,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const liftH = 26 * u;
   for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
 
+  placed.push(...poles);
   env.v = v; env.ground = ground as HTMLCanvasElement;
   // where a vehicle starts and stops, names keep their distance
   (spec.routes ?? []).forEach((x, i) => { if (!r.riders[i]) return; for (const p of x.points) { const q = v.at(Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))!.lonLat); if (q) placed.push({ x: q[0] - 85 * u, y: q[1] - 85 * u, w: 170 * u, h: 150 * u }); } });
@@ -318,9 +334,11 @@ function highlight(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, ground: HTM
   const path = v.path(ctx), f = (x.look === 'lift' ? bigParts(x.f!, (26 * u) / v.ppd) : x.f) as never, t0 = t - (x.h.t ?? 0);
   const outline = (w: number, c: string) => { ctx.beginPath(); path(f); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke(); };
   ctx.save(); ctx.globalAlpha = x.a;
-  if (x.look === 'flag') { const im = flagImage(x.p.a2); const b = path.bounds(f), bx = { x: b[0][0], y: b[0][1], w: b[1][0] - b[0][0], h: b[1][1] - b[0][1] };
-    ctx.save(); ctx.beginPath(); path(f); ctx.clip(); if (im) { ctx.globalAlpha = x.a * 0.86; const s = Math.max(bx.w / im.naturalWidth, bx.h / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s; ctx.drawImage(im, bx.x + (bx.w - w) / 2, bx.y + (bx.h - h) / 2, w, h); ctx.globalAlpha = x.a * 0.45; ctx.globalCompositeOperation = 'soft-light'; ctx.drawImage(ground, 0, 0); } ctx.restore();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 24 * u; outline(3.5 * u, '#ffffff'); ctx.restore(); return; }
+  if (x.look === 'flag') {   // the box of the country without islands far away, so the flag is not blown up by them
+    const pts = framePoints(x.p).map((l) => v.at(l)).filter((q): q is [number, number] => !!q); if (!pts.length) { ctx.restore(); return; } const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    const mb = path.bounds(mainPart(x.f!) as never), aim = { x: mb[0][0], y: mb[0][1], w: mb[1][0] - mb[0][0], h: mb[1][1] - mb[0][1] };
+    fillWithFlag(ctx, () => path(f), flagImage(x.p.a2), { a2: x.p.a2, box, aim: Number.isFinite(aim.w) ? aim : box, k: t0 / 0.75, enter: x.h.enter, alpha: x.h.until !== undefined ? 1 - smooth((t - x.h.until) / 0.5) : 1, u, ground, raise: Math.min(13, Math.max(5, (Math.min(box.w, box.h) / u) * 0.05)) });
+    if (probe.flags) probe.flags.push({ name: x.p.name, kind: 'fill', ...box, a: x.a }); ctx.restore(); return; }
   if (x.look === 'lift') {
     const h = liftH * outBack(t0 / 0.7), n = Math.max(1, Math.ceil(h / (1.5 * u))), side = mix(x.color, '#000000', 0.62);
     ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 44 * u; ctx.shadowOffsetY = 26 * u; ctx.beginPath(); path(f); ctx.fillStyle = side; ctx.fill(); ctx.restore();

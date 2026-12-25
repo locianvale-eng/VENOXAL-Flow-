@@ -50,6 +50,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
 | `map.values` | Colour countries or states by a number, with a legend | `{"use":"map.values","data":{"India":1451,"China":1419,"USA":345},"unit":"M","legend":"People, 2024"}` |
+| `map.flags` | Countries filled with their own flags, one after another; the camera shows all of them | `{"use":"map.flags","countries":["Switzerland","Denmark"]}` |
 | `map.world` | Flat world map with some countries filled in, one after another | `{"use":"map.world","places":["India","Brazil","Egypt"]}` |
 | `map.versus` | Two countries in two colours | `{"use":"map.versus","a":"India","b":"Pakistan"}` |
 | `map.tour` | The camera visits several places in turn, a pin at each | `{"use":"map.tour","places":["Paris","Rome","Athens"]}` |
@@ -127,6 +128,11 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 <!-- /scenes -->
 
 ## Things on a map
+Every `map.*` scene takes `"countries": ["Switzerland", {"name": "Denmark", "fill": "flag", "enter": "wipe", "t": 1}]`: the flag fills the shape of the
+country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`.
+Without a camera all of them are framed; `map.flags` is the ready-made scene for it. In hand-written `geo` specs: `countries: [{ "name": "Denmark", "fill": "flag" }]`.
+Flags on poles and round badges move apart by themselves; what still overlaps or is cut by the edge is an error in `qa` and `look`.
+
 Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of the scene.
 <!-- elements -->
 | Type | What it is | Example |

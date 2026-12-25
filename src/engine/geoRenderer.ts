@@ -16,6 +16,7 @@ import {
 } from 'd3-geo';
 import { drawOsm, drawClouds, drawDecals, drawGlowLines, drawProps, drawTints, metresPerPixel, type OverlaySpec, type LL as OLL } from './mapOverlays';
 import { flagImage, flagReady } from './flags';
+import { fillWithFlag } from './flagShapes';
 export { flagImage };
 import { prepareModels, renderModels, type MapModel, type Sun } from './mapModels';
 import { prepareSprites, drawSprites, drawCallouts, drawAreas, drawInserts, drawAtmosphere, type SpriteSpec } from './mapSprites';
@@ -25,6 +26,8 @@ export type GeoEase = 'linear' | 'inOut' | 'out' | 'kick';
 export interface GeoCameraKey { t: number; center: LonLat | string; zoom?: number; ease?: GeoEase; pitch?: number; bearing?: number; dur?: number; drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number } }
 export interface GeoCountry {
   name: string; color?: string; t?: number; dur?: number; label?: string | boolean; flag?: boolean; lang?: 'en' | 'hi';
+  /** "flag" = the flag of the country fills its shape (raised edge, white outline); without it: a colour */
+  fill?: 'flag' | 'color'; /** how the flag comes in (default pop) */ enter?: 'pop' | 'wipe';
   /** fill opacity (default 0.55 on photo/satellite maps; the colour stays clean, light and shade of the ground show through) */
   alpha?: number;
   /** soft LIGHT glow along the edge, px (default 14; 0 = off) */
@@ -301,8 +304,9 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // highlighted countries
   const placed: Rect[] = [];
   if (height > width) { const [b0, b1] = spec.captionBand ?? [0.6, 0.74]; placed.push({ x: 0, y: height * b0, w: width, h: height * (b1 - b0) }); } // keep pills out of the caption zone
-  const labels: { text: string; polys: number[][][][]; a: number; flag: HTMLImageElement | null; accent: string }[] = [];
+  const labels: { text: string; polys: number[][][][]; a: number; flag: HTMLImageElement | null; accent: string; onFlag?: unknown }[] = [];
   const edges = tiled ? poolC('geo-edges', width, height) : null; // outlines go over the colours
+  const flagged: { polys: number[][][][]; c: GeoCountry; a2: string; feature: unknown; a: number; top?: [number, number] }[] = [];
   for (const c of spec.countries ?? []) {
     const at = c.t ?? 0, dur = c.dur ?? 0.6, fz = c.fadeZoom ?? [9.5, 11];
     // Natural Earth 50m polygons do not follow the real coast at city zoom: they fade out only once the satellite is very detailed;
@@ -314,6 +318,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const col = c.color ?? theme.highlight;
     const geom = hit.feature.geometry as { type: string; coordinates: any };
     const polys = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates) as number[][][][];
+    const name = (): string => (typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? spec.lang ?? 'en', hit.feature.properties.name));
+    if (c.fill === 'flag') { flagged.push({ polys, c, a2: hit.alpha2 ?? '', feature: hit.feature, a: tiled ? clamp01((fz[1] - view!.zoom0) / Math.max(0.1, fz[1] - fz[0])) : 1 }); if (c.label) labels.push({ text: name(), polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col, onFlag: hit.feature }); continue; }
     const photo = !!(bm || tiled);
     const fillA = c.alpha ?? (photo ? (spec.basemap!.highlightAlpha ?? 0.55) : 0.9);
     const glow = (c.glow ?? (photo ? 14 : 0)) * px;
@@ -365,8 +371,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     if (paint) paint.drawImage(fc.canvas, 0, 0);
     (edges ?? ctx).drawImage(L, 0, 0);
     if (c.label) {
-      const text = typeof c.label === 'string' ? c.label : countryName(hit.alpha2, c.lang ?? spec.lang ?? 'en', hit.feature.properties.name);
-      labels.push({ text, polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
+      labels.push({ text: name(), polys, a, flag: c.flag ? flagImage(hit.alpha2) : null, accent: col });
     }
   }
 
@@ -403,6 +408,14 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     proj = tiledProjection(view!, h ? heightScale(gc, relief) : 0); path = geoPath(proj, ctx);
     if (spec.inserts?.length) drawInserts(ctx, proj, spec.inserts, t, view!.zoom0, width, height);
   }
+  if (flagged.length) { // flags in the shape of their countries stand on the finished ground
+    const land = poolC('geo-flagland', width, height); land.drawImage(ctx.canvas, 0, 0);
+    for (const x of flagged) {
+      const size = (p: number[][][]) => { const xs = p[0].map((q) => q[0]), ys = p[0].map((q) => q[1]); return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)); }, big = Math.max(...x.polys.map(size)), pts = x.polys.filter((p) => size(p) > big * 0.05).flatMap((p) => p[0]).map((q) => proj(q as [number, number])).filter((q): q is [number, number] => !!q); if (!pts.length) continue;
+      const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const q of xs) { x0 = Math.min(x0, q); x1 = Math.max(x1, q); } for (const q of ys) { y0 = Math.min(y0, q); y1 = Math.max(y1, q); }
+      x.top = [(x0 + x1) / 2, y0]; const draw = geoPath(proj, ctx), mb = draw.bounds({ type: 'Polygon', coordinates: x.polys.reduce((p, q) => (size(q) > size(p) ? q : p)) } as never), aim = { x: mb[0][0], y: mb[0][1], w: mb[1][0] - mb[0][0], h: mb[1][1] - mb[0][1] }; fillWithFlag(ctx, () => draw(x.feature as never), flagImage(x.a2), { a2: x.a2, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, aim, k: (t - (x.c.t ?? 0)) / (x.c.dur ?? 0.75), enter: x.c.enter, alpha: x.a, u: px, ground: land.canvas, raise: Math.min(13, Math.max(5, (Math.min(x1 - x0, y1 - y0) / px) * 0.05)) });
+    }
+  }
   if (spec.osm?.length) drawOsm(ctx, proj, spec.osm, t, px, view ? view.sinP : 0.5);
   if (spec.clouds) drawClouds(ctx, width, height, spec.clouds, t);
 
@@ -420,6 +433,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     for (const r of spec.routes ?? []) { const scr: [number, number][] = []; for (const q of r.points) { const s2 = proj(resolvePoint(q)); if (s2) scr.push([s2[0], s2[1]]); } keepOut.push(...polylineBoxes(scr, 14 * px)); }
   }
   for (const lb of labels) {
+    const top = !lb.onFlag ? undefined : flagged.find((x) => x.feature === lb.onFlag)?.top as [number, number] | undefined; if (top) { if (top[0] > 0 && top[0] < width && top[1] > 60 * px && top[1] < height) { pill(ctx, placed, lb.text, top[0], top[1] - 24 * px, 28 * px, theme, lb.flag, lb.a, lb.accent); keepOut.push(placed[placed.length - 1]); } continue; }   // over its flag, not on it
     const an = visibleAnchor(lb.polys, (p) => proj(p), width, height, 6 * px);
     if (!an) continue;
     const vis = Math.max(an.fracOfPoly, an.fracOfView * 1.4);          // big countries: judge against the screen

@@ -37,6 +37,11 @@ export function placementProblems(frames, { step, portrait = true, skip = () => 
       for (const m of M) { const core = { x: m.x + m.w * 0.18, y: m.y + m.h * 0.18, w: m.w * 0.64, h: m.h * 0.64 }; if (over(a, core) > 0.12 * Math.min(area(a), area(core))) add('text on model', `${a.text}|${m.name}`, `"${short(a.text)}" lies on the ${m.name}`, join(a, m)); }
     });
     for (const m of M) if ((m.needs === 'sea' && m.on === 'land') || (m.needs === 'land' && m.on === 'sea')) add('wrong ground', m.name, `the ${m.name} moves over ${m.on === 'sea' ? 'water' : 'land'}`, m);
+    // flags: never on each other, never under a name that is not their own, never cut by the edge
+    const F = (f.flags ?? []).filter((q) => q.a > 0.5), solid = F.filter((q) => q.kind !== 'fill');
+    solid.forEach((a, i) => { for (const b of solid.slice(i + 1)) if (over(a, b) > 0.08 * Math.min(area(a), area(b))) add('flags overlap', `${a.name}|${b.name}`, `the flags of ${a.name} and ${b.name} lie on each other`, join(a, b));
+      for (const x of L) if (x.a >= 0.6 && over(a, x) > 0.15 * Math.min(area(a), area(x))) add('flags overlap', `${a.name}|${x.text}`, `"${short(x.text)}" lies on the flag of ${a.name}`, join(a, x)); });
+    for (const a of F) { const w = seen.get(`flag ${a.name}`), still = w && f.t - w.t <= step * 1.6 && Math.abs(w.x - a.x) < 0.012 && Math.abs(w.y - a.y) < 0.012; seen.set(`flag ${a.name}`, { t: f.t, x: a.x, y: a.y }); const part = over(a, { x: 0, y: 0, w: 1, h: 1 }) / Math.max(1e-9, area(a)); if (still && part > 0.05 && part < (a.kind === 'fill' ? 0.6 : 0.93)) add('cut off', `flag ${a.name}`, `the flag of ${a.name} is cut off by the edge of the picture`, a, a.kind === 'fill' ? 'note' : 'bad'); }
     M.forEach((a, i) => { for (const b of M.slice(i + 1)) if (over(a, b) > 0.45 * Math.min(area(a), area(b))) add('overlap', `${a.name}|${b.name}`, `the ${a.name} and the ${b.name} lie on each other`, join(a, b), 'note'); });
   }
   return gather(hits, step, Math.min(0.4, seconds));

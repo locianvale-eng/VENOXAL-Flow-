@@ -17,7 +17,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow', 'labelHold'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow', 'labelHold'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -26,6 +26,7 @@ export const SCENES: Record<string, Entry> = {
   'map.states': { what: 'A country with all its states; some can glow', needs: ['country'], may: [...MAP, 'places', 'show', 'color', 'pitch'], example: { country: 'India', places: ['Kerala', 'Goa'] } },
   'map.state': { what: 'Zoom from a country into one of its states and lift it up', needs: ['country', 'state'], may: [...MAP, 'label', 'value', 'show', 'color'], example: { country: 'India', state: 'Kerala', value: '35 million people' } },
   'map.values': { what: 'Colour countries or states by a number, with a legend', needs: ['data'], may: [...MAP, 'country', 'unit', 'prefix', 'ramp', 'legend', 'showValues'], example: { data: { India: 1451, China: 1419, USA: 345 }, unit: 'M', legend: 'People, 2024' } },
+  'map.flags': { what: 'Countries filled with their own flags, one after another; the camera shows all of them', needs: ['countries'], may: [...MAP, 'show'], example: { countries: ['Switzerland', 'Denmark'] } },
   'map.world': { what: 'Flat world map with some countries filled in, one after another', needs: ['places'], may: [...MAP, 'color', 'show'], example: { places: ['India', 'Brazil', 'Egypt'] } },
   'map.versus': { what: 'Two countries in two colours', needs: ['a', 'b'], may: MAP, example: { a: 'India', b: 'Pakistan' } },
   'map.tour': { what: 'The camera visits several places in turn, a pin at each', needs: ['places'], may: [...MAP, 'zoom'], example: { places: ['Paris', 'Rome', 'Athens'] } },
@@ -100,8 +101,8 @@ export { THEMES, checkTheme } from './themes';
 export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
-  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
-  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
+  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
+  const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return withCountries({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
@@ -130,10 +131,21 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
     case 'map.state': return out({ camera: [{ t: 0, fit: country }, { t: go, fit: state, closer: -0.7, ...arrive }], states: [country], highlights: [{ place: state, t: Math.max(0.4, go - 0.9), look: show ?? 'lift', label, value, color }] });
     case 'map.values': { const keys = Object.keys(data); return out({ view: country || keys.length < 6 ? 'flat' : 'world', camera: [{ t: 0, fit: country ?? (keys.length < 6 ? keys : 'world') }], states: country ? [country] : undefined, labels: country ? 'states' : 'none', values: { data, unit, prefix, ramp, title: legend, showValues: showValues ?? keys.length <= 40, t: t ?? 0.4, dur: fd } }); }
     case 'map.world': return out({ view: 'world', camera: [{ t: 0, fit: 'world' }], highlights: list.map((p, i) => ({ place: p, t: 0.5 + i * Math.min(0.8, (dur * 0.6) / list.length), look: show ?? 'fill', color, label: list.length <= 8 ? undefined : false })) });
+    case 'map.flags': { const c = countryFills(o.countries).map((x) => x.place); return out({ camera: [{ t: 0, fit: c, closer: -0.6 }, { t: Math.min(1.8, go), fit: c, closer: 0.05 }] }); }
     case 'map.versus': return out({ camera: [{ t: 0, fit: [a, b], closer: -0.4 }, { t: Math.min(1.8, go), fit: [a, b] }], focus: 0.5, highlights: [{ place: a, t: 0.5, look: 'fill', color: '#ffb020' }, { place: b, t: 1.1, look: 'fill', color: '#3fb6ff' }] });
     case 'map.tour': { const each = dur / list.length; return out({ view: 'globe', camera: list.flatMap((p, i) => (i ? [{ t: i * each + Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5, ease: 'inOut', dur: Math.min(1.8, each * 0.8) }] : [{ t: 0, at: p, zoom: (zoom ?? 5) - 0.6 }, { t: Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5 }])), pins: list.map((p, i) => ({ at: p, t: i * each + (i ? Math.min(1, each * 0.4) : 0.3) })) }); }
     default: return out({ view: 'globe', camera: [{ t: 0, fit: 'world', drift: { lon: 7 } }], highlights: list.map((p, i) => ({ place: p, t: 0.6 + i * 0.5 })) });
   }
+}
+const FILLS = ['flag', 'glow', 'fill', 'lift', 'outline'];
+/** countries: ["Denmark"] or [{ name, fill: "flag", enter: "pop" | "wipe", t, until, label, value, color }] -> highlights; plain names get their flag */
+function countryFills(list: unknown): any[] {
+  return (Array.isArray(list) ? list : [list]).map((c: any) => (typeof c === 'string' ? { name: c } : c)).map(({ name, place, fill, ...x }: any) => { if (!(name ?? place)) throw new Error(`countries: every entry needs a name, got ${JSON.stringify(x)}. Example: {"name":"Denmark","fill":"flag"}`); if (fill && !FILLS.includes(fill) && !/^#/.test(fill)) throw new Error(`countries: "${name ?? place}" has the fill "${fill}". Use one of: ${FILLS.join(', ')}, or a colour like "#ff8800".`); if (x.enter && !['pop', 'wipe'].includes(x.enter)) throw new Error(`countries: enter is "pop" or "wipe", not "${x.enter}".`); return { place: name ?? place, look: /^#/.test(fill ?? '') ? 'fill' : fill ?? 'flag', ...(/^#/.test(fill ?? '') ? { color: fill } : {}), ...x }; });
+}
+/** puts `countries` among the highlights (the same country counts once) and shows them all when no camera is given */
+function withCountries({ countries, ...s }: any): any {
+  if (!countries) return clean(s); const add = countryFills(countries).map((c, i) => ({ ...c, t: c.t ?? (s.highlights?.find((h: any) => h.place === c.place)?.t ?? 0.6 + i * 0.6) }));
+  const highlights = [...(s.highlights ?? []).filter((h: any) => !add.some((c) => c.place === h.place)), ...add]; return clean({ ...s, highlights, camera: s.camera ?? [{ t: 0, fit: add.map((c) => c.place) }] });
 }
 const clean = (x: any) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
 
@@ -217,7 +229,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const ride = (name: unknown, t: number, len: number) => { at(t, `vehicle:${name}`, undefined, Math.max(1.5, len)); if (/ship|boat|ferry|sail|tanker/.test(String(name))) at(t, 'bed:sea', undefined, Math.min(len + 0.5, dur - t)); };
   if (s === 'map') {
     (spec.camera ?? []).forEach((k: any, i: number) => { if (!i) return; const p = spec.camera[i - 1], z = Math.abs((k.zoom ?? 0) - (p.zoom ?? 0)), size = k.fit === p.fit && z < 1 ? 's' : typeof k.zoom === 'number' && typeof p.zoom === 'number' ? (z > 3 ? 'l' : z > 1 ? 'm' : 's') : 'l'; const from = out.length; at(k.t - (k.dur ?? Math.min(2, k.t)) * 0.95, `move:${size}`, 0.8); if (size === 'l' && out.length > from) out[from].land = k.t; });
-    for (const h of (spec.highlights ?? []).slice(0, 8)) at(h.t ?? 0, spec.highlights.length > 3 ? 'pop' : 'ding');
+    for (const h of (spec.highlights ?? []).slice(0, 8)) at(h.t ?? 0, h.look === 'flag' ? 'flag' : spec.highlights.length > 3 ? 'pop' : 'ding');
     for (const p of spec.pins ?? []) at(p.t ?? 0, 'pin'); for (const [i, l] of (Array.isArray(spec.labels) ? spec.labels : []).entries()) if (typeof l === 'object' && l.t !== undefined) at(l.t, 'key'); else if (i < 6) at(0.3 + i * 0.2, 'key', 0.8);
     for (const r of spec.routes ?? []) { const t = r.t ?? 0; if (r.vehicle && r.vehicle !== 'none') ride(r.vehicle, t, r.dur ?? dur - t); else at(t, 'move:m', 0.7); }
     if (spec.ride && !spec.ride.vehicle) at(spec.ride.t ?? 0, 'draw');

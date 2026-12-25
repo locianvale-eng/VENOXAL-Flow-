@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts] [--words]
 // Job checks: validation, missing files, library licences, text overlap / off-screen / Shorts safe-zone, scene gaps, cue sanity.
+// Map and scene pictures: flags or names on each other, cut off by the edge = error (--no-place skips it).
 // --words: Whisper on the video must hear the same words as Whisper on the voice alone (needs scripts/setup-whisper.mjs).
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
 import fs from 'node:fs';
@@ -10,6 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { musicReport, sfxReport, speechCheck } from './lib/mixcheck.mjs';
+import { placementProblems } from './lib/look.mjs';
+import { openJob } from './lib/renderer.mjs';
 import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,6 +70,16 @@ const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed 
 cr.notes.forEach((n) => info.push(`note: ${n}`));
 
 { const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } const f = sfxReport(job); if (f) { info.push(f.info); f.warn.forEach(warn); } }
+
+// ---- what lies on what: flags and names on maps, texts cut off by the edge (twice a second, small pictures; look.mjs does it finer) ----
+if (!args.includes('--no-place') && v.status === 0 && Object.values(job.assets ?? {}).some((a) => String(a.kind).startsWith('procedural'))) {
+  try {
+    const J = await openJob(job, { scale: 0.25 }), dur = job.project.duration, step = dur > 180 ? 1 : 0.5, frames = [];
+    try { const times = Array.from({ length: Math.floor((dur - 0.02) / step) + 1 }, (_, k) => +(k * step).toFixed(3)); for (let k = 0; k < times.length; k += 20) frames.push(...(await J.page.evaluate((t) => window.venoxal.look(t), times.slice(k, k + 20)))); } finally { await J.close(); }
+    const skip = (t) => vc.some((c, n) => n && t > c.startTime - 0.12 && t < c.startTime + (c.trans && c.trans.type !== 'none' ? c.trans.dur ?? 0.6 : 0) + 0.12);
+    for (const p of placementProblems(frames, { step, portrait: H > W, skip })) (p.level === 'bad' ? bad : warn)(`${p.kind} at ${p.t.toFixed(1)}s: ${p.text}`);
+  } catch (e) { warn(`the picture could not be checked for overlaps: ${e.message.split('\n')[0]}`); }
+}
 
 // ---- video checks ----
 if (video) {
