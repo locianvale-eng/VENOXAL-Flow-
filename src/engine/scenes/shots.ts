@@ -38,6 +38,9 @@ const TIMES: Record<string, any> = {
   grey: { sun: { azimuth: 150, elevation: 55, energy: 1.2 }, haze: { color: '#b4bfc7', byPitch: false }, sky: ['#7f8f9b', '#b9c3ca'] },
 };
 
+/** rotors, a laser sheet change too much from picture to picture: made-up frames would not be used there, trying them only costs time (measured: 65 s became 73 s) */
+const EVERY_FRAME = new Set(['shot.helicopter', 'shot.scan']);
+
 /** what is wrong with the fields of a shot ('' = fine) */
 export function checkShot(o: any): string {
   const s = SHOTS[o.use]; if (!s) return '';
@@ -67,7 +70,7 @@ export function expandShot(o: any, dur: number): { type: 'blender'; spec: any; r
   if (use === 'shot.size') return sizeShot(rest, dur, res, samples, lit);
   const lumpy = use === 'shot.scan' && /^(iceberg|island)$/.test(words[0]) ? words[0] : null;
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: {
-    ...(use === 'shot.scan' ? { ...air, sun: { azimuth: 330, elevation: 40, energy: 2.2 }, sky: ['#03070d', '#0b1a28'] } : air), haze: false, view: 'Khronos PBR Neutral',
+    ...(use === 'shot.scan' ? { ...air, sun: { azimuth: 330, elevation: 40, energy: 2.2 }, sky: ['#03070d', '#0b1a28'] } : air), haze: false, view: 'Khronos PBR Neutral', ...(EVERY_FRAME.has(use) ? { interpolate: false } : {}),
     objects: [{ kind: 'shot', name: 'hero', air: air.haze.color, ...rest, model: use.slice(5), ...(lumpy ? { what: lumpy, size: Number(size ?? 60) } : {}), cast: lumpy ? [] : words.map((word) => ({ word, lengthM: people || sizeOf(word) === 1.75 ? 1.75 : Number(size ?? sizeOf(word, use)) })) }],
     camera: s.camera.map(([at, radius, azimuth, elevation, up, back = 0]) => ({ t: r2(at * dur), ease: 'inOut', orbit: { target: { follow: 'hero', offset: [0, r2(-back * unit), r2(up * unit + (s.models.length && !people && use !== 'shot.caravan' ? unit * 0.05 : 0))] }, radius: r2(radius * unit), azimuth: azimuth * side, elevation }, fov: s.fov ?? 50 })) } };
 }

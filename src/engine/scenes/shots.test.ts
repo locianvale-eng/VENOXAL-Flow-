@@ -30,3 +30,7 @@ test('the new shots take a place, an object to scan and real sizes', () => {
   assert.match(checkOrder({ use: 'shot.helicopter', place: 'moon' }), /arctic/); assert.equal(checkOrder({ use: 'shot.scan', model: 'iceberg' }), '');
   const v = expandShot({ use: 'shot.size', area: [30, 60], to: { name: 'B', distance: 700 } }, 5); assert.deepEqual(v.spec.objects[0].area, [30, 60]); assert.ok(v.spec.camera.at(-1).orbit.radius > 700, 'the pull-back shows both places'); assert.match(checkOrder({ use: 'shot.size', area: [30] }), /area/);
 });
+
+test('D2: calm shots may use made-up frames, rotors, lasers and words may not', () => {
+  assert.equal(expandShot({ use: 'shot.ship' }, 5).spec.interpolate, undefined); for (const use of ['shot.helicopter', 'shot.scan']) assert.equal(expandShot({ use }, 5).spec.interpolate, false, use);
+});
