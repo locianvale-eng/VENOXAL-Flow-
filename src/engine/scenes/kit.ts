@@ -46,8 +46,10 @@ export function rgb(c: string): [number, number, number] {
   let m = /^#([0-9a-f]{3})$/i.exec(c); if (m) c = '#' + [...m[1]].map((x) => x + x).join('');
   m = /^#([0-9a-f]{6})/i.exec(c); if (m) { const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   const r = /rgba?\(([^)]+)\)/.exec(c); if (r) return r[1].split(',').slice(0, 3).map(Number) as [number, number, number];
-  return [128, 128, 128];
+  const named = NAMED[c.trim().toLowerCase()]; return named ? rgb(named) : [128, 128, 128];
 }
+/** colours by their plain name, in the tones of the maps */
+export const NAMED: Record<string, string> = { brown: '#8b5a2b', blue: '#2f7fe0', red: '#e0393e', green: '#2fa65a', yellow: '#f5c542', orange: '#f08a24', white: '#ffffff', black: '#10161f', grey: '#8a93a0', gray: '#8a93a0', purple: '#8a4fd0', pink: '#ee5fa7', ice: '#bfe6ff', cyan: '#35c4e8', gold: '#f0b429' };
 export const alpha = (c: string, a: number) => { const [r, g, b] = rgb(c); return `rgba(${r},${g},${b},${a})`; };
 export function mix(a: string, b: string, u: number): string { const A = rgb(a), B = rgb(b); return `#${A.map((x, i) => Math.round(lerp(x, B[i], u)).toString(16).padStart(2, '0')).join('')}`; }
 export const luminance = (c: string) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

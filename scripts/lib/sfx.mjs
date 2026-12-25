@@ -195,7 +195,8 @@ export function sfxStats(entries, total) {
 /** cut-aways: [background, opening sound] */
 const CUT_SOUND = { mountain: ['bed:wind', 'rumble'], lake: ['bed:under', 'splash'], trench: ['bed:under', 'splash'], volcano: ['bed:lava', 'rumble'], iceberg: ['bed:ice', 'splash'], tunnel: ['bed:cave', 'train'], layers: ['bed:lava', 'rumble'], dam: ['bed:water', 'splash'], fence: ['bed:wind', 'thud'], island: ['bed:sea', 'splash'] };
 /** 3D shots: [background, sound of the model (again every `every` seconds), every] */
-const SHOT_SOUND = { plane: ['bed:engine', 'plane', 5], helicopter: ['bed:heli', null, 5], ship: ['bed:sea', 'horn', 9], train: ['bed:wind', 'train', 5], trucks: ['bed:wind', 'truck', 4], submarine: ['bed:under', 'submarine', 3.5], caravan: ['bed:desert', 'camel', 4], soldiers: ['bed:wind', 'march', 5], walk: ['bed:wind', 'steps', 3.5], talk: ['bed:wind', null, 9], person: ['bed:wind', null, 9], explosion: ['bed:wind', null, 9], storm: ['bed:sea', 'thunder', 3.5] };
+const SHOT_SOUND = { plane: ['bed:engine', 'plane', 5], helicopter: ['bed:heli', null, 5], ship: ['bed:sea', 'horn', 9], train: ['bed:wind', 'train', 5], trucks: ['bed:wind', 'truck', 4], submarine: ['bed:under', 'submarine', 3.5], caravan: ['bed:desert', 'camel', 4], soldiers: ['bed:wind', 'march', 5], walk: ['bed:wind', 'steps', 3.5], talk: ['bed:wind', null, 9], person: ['bed:wind', null, 9], explosion: ['bed:wind', null, 9], storm: ['bed:sea', 'thunder', 3.5], scan: ['bed:space', 'scan', 2.6], size: ['bed:sea', null, 9] };
+const PLACE_SOUND = { arctic: 'bed:ice', desert: 'bed:desert', sea: 'bed:sea', city: 'bed:city', mountain: 'bed:wind', island: 'bed:sea', land: 'bed:wind' };
 const num = (v) => (typeof v === 'number' ? v : null);
 /** Sound events for one scene's visual (times are scene-local; add sceneStart). */
 export function sceneEvents(visual, sceneStart = 0) {
@@ -239,10 +240,15 @@ export function sceneEvents(visual, sceneStart = 0) {
     for (const o of spec.objects ?? []) {
       if (o.kind === 'cut') {   // a cut-away: its own background, one opening sound, a key click for every word
         const [bed, hit] = CUT_SOUND[o.model] ?? []; if (bed) ev.push({ t: sceneStart, kind: bed, dur: until }); if (hit) at(0.15, hit, 0.7);
-        for (const p of [...Object.values(o.parts ?? {}), ...(o.marks ?? [])]) at(num(p?.t) ?? NaN, 'key'); continue;
+        for (const p of [...Object.values(o.parts ?? {}), ...(o.marks ?? [])]) at(num(p?.t) ?? NaN, 'key');
+        if (num(o.reveal) !== null) { at(o.reveal, 'eraser', 1); at(o.reveal + (num(o.revealTime) ?? 1.2), 'ding', 0.8); }   // the dirt goes, the ice is there
+        if (Array.isArray(o.count) && (o.ruler ?? true)) { const [a, b] = o.count; at(a, 'ruler'); for (let i = 1; i < 10; i++) at(a + (b - a) * (i / 10), 'tick'); at(b, 'number'); }
+        continue;
       }
       if (o.kind === 'shot') {
         const [bed, own, every] = SHOT_SOUND[o.model] ?? []; if (bed) ev.push({ t: sceneStart, kind: bed, dur: until }); if (o.model === 'storm') ev.push({ t: sceneStart, kind: 'bed:rain', dur: until });
+        if (o.model === 'helicopter' && PLACE_SOUND[o.place]) ev.push({ t: sceneStart, kind: PLACE_SOUND[o.place], dur: until, gain: 0.6 });
+        if (o.model === 'size') { const T = until * (o.to ? 0.42 : 0.62), run = (a, b) => { at(a, 'ruler'); for (let i = 1; i < 6; i++) at(a + (b - a) * (i / 6), 'tick'); at(b, 'number'); }; run(0.25, 0.25 + T * 0.4); run(0.25 + T * 0.45, 0.25 + T * 0.8); if (o.title) at(0.12, 'key'); if (o.to) { at(until * 0.46, 'move:m', 0.9); run(until * 0.56, until * 0.86); at(until * 0.88, 'ding', 0.8); } }
         if (own) for (let t = 0.1; t < until - 1; t += every) at(t, own, 0.8); if (o.model === 'explosion') { const t = num(o.at) ?? Math.min(1, until * 0.2); at(t, 'boom', 1); at(t + 1.2, 'rumble', 0.6); }
         continue;
       }

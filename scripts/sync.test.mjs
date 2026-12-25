@@ -58,6 +58,9 @@ test('sfx pack is generated, normalised, mixed into a loudnorm -14 LUFS track', 
   expect(r.status).toBe(0);
   const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   expect(Number(/max_volume: (-?[\d.]+)/.exec(m)[1])).toBeLessThan(0);
+  const berg = sceneEvents({ type: 'blender', dur: 7, spec: { objects: [{ kind: 'cut', model: 'iceberg', reveal: 5, revealTime: 1, count: [2, 4], parts: {} }] } }).map((x) => `${x.kind}@${x.t}`);
+  for (const k of ['eraser@5', 'ding@6', 'ruler@2', 'number@4']) expect(berg).toContain(k);
+  const shot = (o) => sceneEvents({ type: 'blender', dur: 6, spec: { objects: [{ kind: 'shot', ...o }] } }).map((x) => x.kind); expect(shot({ model: 'scan' })).toContain('scan'); expect(shot({ model: 'helicopter', place: 'arctic' })).toEqual(expect.arrayContaining(['bed:heli', 'bed:ice'])); expect(shot({ model: 'size', to: { distance: 700 } }).filter((k) => k === 'ruler').length).toBe(3);
 }, 30000);   // makes 31 sounds with ffmpeg
 
 import { segmentRanges, segmentHash } from './lib/segcache.mjs';
@@ -102,6 +105,9 @@ test('C8: sounds by meaning: recordings first, never one file twice in a row, qu
   expect(sea).toMatchObject({ duration: 6, loop: true });
   const cut = sceneEvents({ type: 'blender', dur: 5, spec: { objects: [{ kind: 'cut', model: 'trench', parts: { floor: { label: 'Floor', t: 2 } } }] } }, 10);
   expect(cut).toContainEqual({ t: 10, kind: 'bed:under', dur: 5 }); expect(cut).toContainEqual({ t: 12, kind: 'key' });
+  const berg = sceneEvents({ type: 'blender', dur: 7, spec: { objects: [{ kind: 'cut', model: 'iceberg', reveal: 5, revealTime: 1, count: [2, 4], parts: {} }] } }).map((x) => `${x.kind}@${x.t}`);
+  for (const k of ['eraser@5', 'ding@6', 'ruler@2', 'number@4']) expect(berg).toContain(k);
+  const shot = (o) => sceneEvents({ type: 'blender', dur: 6, spec: { objects: [{ kind: 'shot', ...o }] } }).map((x) => x.kind); expect(shot({ model: 'scan' })).toContain('scan'); expect(shot({ model: 'helicopter', place: 'arctic' })).toEqual(expect.arrayContaining(['bed:heli', 'bed:ice'])); expect(shot({ model: 'size', to: { distance: 700 } }).filter((k) => k === 'ruler').length).toBe(3);
 }, 30000);   // makes 31 sounds with ffmpeg
 
 test('fix A5: density high: two effects a second, no holes, no file twice in 5 s, big moments in layers, all of it 5 to 8 dB under the voice', async () => {

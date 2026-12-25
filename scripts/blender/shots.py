@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 import cutaway, poses
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'talk', 'person', 'explosion', 'storm')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'talk', 'person', 'explosion', 'storm', 'scan', 'size')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
@@ -243,10 +243,10 @@ class Shot(cutaway.Cut):
             for n in s.material.node_tree.nodes:
                 if n.type == 'MATH' and n.operation == 'MULTIPLY' and n.inputs[1].default_value < 0 and not n.inputs[1].is_linked and abs(n.inputs[1].default_value) < .01 and n.inputs[0].is_linked and n.outputs[0].links and n.outputs[0].links[0].to_node.type == 'MATH' and n.outputs[0].links[0].to_node.operation == 'EXPONENT': n.inputs[1].default_value = -self.far / dist
 
-    def isle(self, cx, cy, R, high, kinds=('palm', 'broad', 'palm'), trees=380):
+    def isle(self, cx, cy, R, high, kinds=('palm', 'broad', 'palm'), trees=380, colours=('#ecd9a6', '#4c7f38', '#2f5e2c', '#7c7364')):
         """a small island with a beach and woods; gives back the shallow-water function for the sea"""
         n = 300; a = np.linspace(-1.5, 1.5, n) * R; X, Y = np.meshgrid(a, a); d = np.hypot(X * .85, Y) / R + .34 * fbm(X / R * 1.7 + 5, Y / R * 1.7 + 5, self.seed + 2, 4); Z = np.where(d < 1, high * np.maximum(0, 1 - d) ** 1.35 * (.55 + 1.15 * ridge(X / R * 2.1 + 3, Y / R * 2.1, self.seed, 5)) + 2.2 * step(1.0, .93, d), -9 * (d - 1) * 3)
-        gx, gy = np.gradient(Z, a, axis=1), np.gradient(Z, a, axis=0); sl = np.hypot(gx, gy); k = lambda q: q[..., None]; sand, green, dark, rock = (self.col(h) for h in ('#ecd9a6', '#4c7f38', '#2f5e2c', '#7c7364')); g = k(step(-.12, .14, fbm(X / 26, Y / 26, 8, 4))); C = green * (1 - g) + dark * g; r = k(step(.75, 1.25, sl)); C = C * (1 - r) + rock * r; b = k(step(4.2, 2.6, Z)); C = C * (1 - b) + sand * b; C = C * k(.82 + .36 * (fbm(X / 9, Y / 9, 4) + .5))
+        gx, gy = np.gradient(Z, a, axis=1), np.gradient(Z, a, axis=0); sl = np.hypot(gx, gy); k = lambda q: q[..., None]; sand, green, dark, rock = (self.col(h) for h in colours); g = k(step(-.12, .14, fbm(X / 26, Y / 26, 8, 4))); C = green * (1 - g) + dark * g; r = k(step(.75, 1.25, sl)); C = C * (1 - r) + rock * r; b = k(step(4.2, 2.6, Z)); C = C * (1 - b) + sand * b; C = C * k(.82 + .36 * (fbm(X / 9, Y / 9, 4) + .5))
         ob = self.mesh('isle', np.stack([X + cx, Y + cy, Z], -1), self.quads(n, n), C, self.fog(self.material('isle', rough=.95, bump=.5, scale=.5, spec=.05))); self.G = (a + cx, a + cy, Z)
         ps = [self.R['tree'](f'i_{q}{i}', q, 21 + i, None, False) for i, q in enumerate(kinds)]; c = 0
         for _ in range(trees * 14):
@@ -259,8 +259,126 @@ class Shot(cutaway.Cut):
         return shore
 
     def helicopter(self):
-        v = 17.0; shore = self.isle(26, v * self.dur + 105, 105, 62); self.sea(6000, v * self.dur * .7, wave=.7, length=36, colours=('#0d5876', '#2a9bb0', '#eaf6f4'), shore=shore)
-        root, *_ = self.actor('hero', self.c(), self.size(14)); self.move(root, lambda t: (3 * math.sin(t * .7), v * t, 48 + 1.6 * math.sin(t * .9), .05 * math.sin(t * .6), -.13, .06 * math.sin(t * .7)), 'hero')
+        """over a green island, polar ice, dunes, the open sea, a city or mountains ("place")"""
+        v = 17.0; mid = v * self.dur / 2; where = self.o.get('place', 'island'); high = 48.0
+        if where == 'arctic':
+            shore = self.isle(26, v * self.dur + 105, 105, 74, ('conifer',), 0, ('#dfe9f0', '#f6fafc', '#e3edf4', '#5d626b')); self.sea(6000, v * self.dur * .7, wave=.35, length=30, colours=('#0b2f45', '#1d5a72', '#dfeaf0'), shore=lambda x, y: shore(x, y) * .55, foam=.3); self.floes(v * self.dur)
+        elif where == 'sea': self.sea(7000, mid, wave=2.2, length=70, colours=('#0b3a5c', '#1f7a94', '#e2eff2')); high = 30.0
+        elif where == 'desert': self.kind = 'desert'; self.land(7000, mid, road=1, hills=1.3)
+        elif where == 'mountain':
+            self.kind = 'grass'; peaks = lambda X, Y, Z: Z * .35 + 520 * ridge(X / 760, Y / 760, self.seed + 3, 6) ** 1.7 * step(55, 520, np.abs(X + 30 * np.sin(Y / 160))); self.land(7000, mid, road=14, hills=1, extra=peaks); self.trees(420, ['conifer', 'conifer', 'broad'], 16, 230, -160, v * self.dur + 620, 1.1); high = 62.0
+        elif where == 'city': self.city(v)
+        else: shore = self.isle(26, v * self.dur + 105, 105, 62); self.sea(6000, v * self.dur * .7, wave=.7, length=36, colours=('#0d5876', '#2a9bb0', '#eaf6f4'), shore=shore)
+        root, *_ = self.actor('hero', self.c(), self.size(14)); self.move(root, lambda t: (3 * math.sin(t * .7), v * t, high + 1.6 * math.sin(t * .9), .05 * math.sin(t * .6), -.13, .06 * math.sin(t * .7)), 'hero')
+
+    def floes(self, way):
+        """drifting ice: flat broken plates, large and small"""
+        V, F, C = [], [], []; white, side = self.col('#f2f7fa'), self.col('#8fc6dc')
+        for q in range(620):
+            R = float(2.2 + 26 * self.rnd.uniform(0, 1) ** 4); x, y = self.rnd.normal(0, 170), self.rnd.uniform(-260, way + 700); n = int(self.rnd.integers(6, 11)); a = (np.arange(n) + self.rnd.uniform(-.28, .28, n)) / n * 6.283; p = [(x + R * math.cos(w) * self.rnd.uniform(.85, 1.1), y + R * math.sin(w) * self.rnd.uniform(.85, 1.1)) for w in a]; b = len(V); h = .5 + R * .03
+            V += [(*u, h) for u in p] + [(*u, -.8) for u in p]; C += [white * self.rnd.uniform(.9, 1.0)] * n + [side] * n; F += [tuple(range(b, b + n))] + [(b + i, b + n + i, b + n + (i + 1) % n, b + (i + 1) % n) for i in range(n)]
+        self.mesh('floes', V, F, np.array(C), self.fog(self.material('floes', rough=.7, bump=.4, scale=.6)), smooth=False)
+
+    def city(self, v):
+        """blocks of houses along an avenue"""
+        self.kind = 'city'; mid, y0, y1 = self.way(v, 900); self.land(6000, mid, road=2000, hills=0); self.strip('road', 9, y0, y1, '#3f4246', .05); self.blocks('lines', [(0, y, .07, .25, 4, .012) for y in np.arange(-260, v * self.dur + 800, 11.0)], '#e9e9e2'); sets = {}
+        for ix in range(-13, 14):
+            for iy in range(int((v * self.dur + 1000) // 46) + 5):
+                x, y = ix * 46 + (23 if ix >= 0 else -23) * 1.0, iy * 46 - 180
+                if ix == 0 and iy % 9 == 8: continue
+                near = abs(x) < 60; h = float(self.rnd.uniform(9, 26) if near else self.rnd.uniform(10, 40) + 95 * max(0, self.rnd.uniform(-1.4, 1)) ** 2); w, d = self.rnd.uniform(22, 32), self.rnd.uniform(22, 32); c = int(self.rnd.integers(0, 5)); sets.setdefault(c, []).append((x, y, 0, w, d, h)); sets.setdefault(9, []).append((x + w * .15, y + d * .1, h, w * .3, d * .3, 3))
+        for c, b in sets.items():
+            ob = self.blocks(f'houses{c}', b, {0: '#b9b2a6', 1: '#9aa3ab', 2: '#c9bfae', 3: '#8e8279', 4: '#a9b4bd', 9: '#70767c'}[c])
+            if c != 9: self.windows(ob.data.materials[0])
+        self.trees(260, ['broad', 'broad'], 11, 17, -200, v * self.dur + 640, .7)
+
+    def windows(self, m):
+        """rows of dark windows on every wall"""
+        t = m.node_tree; N, L = t.nodes.new, t.links.new; b = t.nodes['Principled BSDF']; col = b.inputs['Base Color'].links[0].from_socket; g = N('ShaderNodeNewGeometry'); p, n = N('ShaderNodeSeparateXYZ'), N('ShaderNodeSeparateXYZ'); L(g.outputs['Position'], p.inputs[0]); L(g.outputs['Normal'], n.inputs[0])
+        def ma(op, a, c=0.0):
+            q = N('ShaderNodeMath'); q.operation = op
+            for i, v in enumerate((a, c)): (setattr(q.inputs[i], 'default_value', v) if isinstance(v, (int, float)) else L(v, q.inputs[i]))
+            return q.outputs[0]
+        up = ma('GREATER_THAN', ma('FRACT', ma('DIVIDE', p.outputs[2], 3.3)), .42); side = ma('GREATER_THAN', ma('FRACT', ma('DIVIDE', ma('ADD', p.outputs[0], p.outputs[1]), 2.7)), .38); k = ma('MULTIPLY', ma('MULTIPLY', up, side), ma('LESS_THAN', ma('ABSOLUTE', n.outputs[2]), .5))
+        x = N('ShaderNodeMix'); x.data_type = 'RGBA'; L(k, x.inputs['Factor']); a, c = [i for i in x.inputs if i.type == 'RGBA']; L(col, a); c.default_value = (.035, .06, .09, 1); L(next(o for o in x.outputs if o.type == 'RGBA'), b.inputs['Base Color'])
+
+    # ------------------------------------------------------------ a laser runs over a thing and leaves a hologram
+    def scan(self):
+        """a model (or "model": "iceberg", "island") in a dark room; a sheet of laser light climbs and turns it into a glowing net, then sweeps on"""
+        c = self.col(self.o.get('color', '#38e1ff')); what = self.o.get('what'); size = float(self.o.get('size') or 60) if what else self.size(60); old = set(bpy.data.materials)
+        if what: self.lump(0, 0, size * .5, size * .36, size * (.27 if what == 'iceberg' else .14), what)
+        else:
+            root, new, _ = self.actor('body', dict(self.c()), size); bpy.context.view_layer.update()
+        obs = [x for x in bpy.data.objects if x.type == 'MESH' and not x.hide_render and any(s_.material and s_.material not in old for s_ in x.material_slots)]; lo, hi = self.R['bbox'](obs); H = max(.1, hi.z - lo.z); wide = max(hi.x - lo.x, hi.y - lo.y); self.R['follow']['hero'] = {1: Vector((0, 0, lo.z + H * .42))}
+        val = bpy.data.objects.new('laser', None); bpy.context.scene.collection.objects.link(val); up = lo.z - H * .06; top = lo.z + H * 1.06; F = lambda k: 1 + int(k * (self.n - 1)); n = max(1, int(self.o.get('sweeps', 2)))
+        keys = [(0, up), (.10, up)] + [(.10 + .85 * (i + 1) / n, top if i % 2 == 0 else up) for i in range(n)]      # the light itself
+        for k, z in keys: val.location.z = z; val.keyframe_insert('location', frame=F(k))
+        first = [(0, up), (.10, up), (.10 + .85 / n, top + H)]; g = max(H, wide * .5) / 16
+        def holo(m):
+            t = m.node_tree; N, L = t.nodes.new, t.links.new; out = next(q for q in t.nodes if q.type == 'OUTPUT_MATERIAL'); src = out.inputs[0].links[0].from_socket; geo = N('ShaderNodeNewGeometry'); p, nn = N('ShaderNodeSeparateXYZ'), N('ShaderNodeSeparateXYZ'); L(geo.outputs['Position'], p.inputs[0]); L(geo.outputs['Normal'], nn.inputs[0])
+            def ma(op, a, b=0.0, clamp=False):
+                q = N('ShaderNodeMath'); q.operation = op; q.use_clamp = clamp
+                for i, v in enumerate((a, b)): (setattr(q.inputs[i], 'default_value', float(v)) if isinstance(v, (int, float)) else L(v, q.inputs[i]))
+                return q.outputs[0]
+            def level(K): q = N('ShaderNodeValue'); [(setattr(q.outputs[0], 'default_value', z), q.outputs[0].keyframe_insert('default_value', frame=F(k))) for k, z in K]; return q.outputs[0]
+            line = None
+            for i in range(3):
+                d = ma('ABSOLUTE', ma('SUBTRACT', ma('FRACT', ma('DIVIDE', p.outputs[i], g)), .5)); l = ma('MULTIPLY', ma('GREATER_THAN', d, .5 - .055), ma('LESS_THAN', ma('ABSOLUTE', nn.outputs[i]), .93)); line = l if line is None else ma('MAXIMUM', line, l)
+            band = ma('POWER', 2.718, ma('MULTIPLY', ma('ABSOLUTE', ma('SUBTRACT', p.outputs[2], level(keys))), -1 / (H * .022))); on = ma('LESS_THAN', p.outputs[2], level(first)); fr = N('ShaderNodeLayerWeight'); fr.inputs[0].default_value = .35
+            glow = ma('ADD', ma('MULTIPLY', line, 1.5), ma('MULTIPLY', fr.outputs['Facing'], .55)); em = N('ShaderNodeEmission'); em.inputs[0].default_value = (*c, 1); L(ma('ADD', glow, .05), em.inputs[1]); tr = N('ShaderNodeBsdfTransparent'); a = N('ShaderNodeMixShader'); L(ma('ADD', ma('MULTIPLY', line, .6), .38, True), a.inputs[0]); L(tr.outputs[0], a.inputs[1]); L(em.outputs[0], a.inputs[2])
+            x = N('ShaderNodeMixShader'); L(on, x.inputs[0]); L(src, x.inputs[1]); L(a.outputs[0], x.inputs[2]); hot = N('ShaderNodeEmission'); hot.inputs[0].default_value = (*(c * .5 + .5), 1); L(ma('MULTIPLY', band, 5), hot.inputs[1]); ad = N('ShaderNodeAddShader'); L(x.outputs[0], ad.inputs[0]); L(hot.outputs[0], ad.inputs[1]); L(ad.outputs[0], out.inputs[0]); linear(t)
+        for m in {s_.material for x in obs for s_ in x.material_slots if s_.material and s_.material not in old}: holo(m)
+        bpy.context.scene.cycles.transparent_max_bounces = 12
+        m = bpy.data.materials.new('sheet'); m.use_nodes = True; t = m.node_tree; N, L = t.nodes.new, t.links.new; e, tr, mx = N('ShaderNodeEmission'), N('ShaderNodeBsdfTransparent'), N('ShaderNodeMixShader'); e.inputs[0].default_value = (*c, 1); e.inputs[1].default_value = 1.1; mx.inputs[0].default_value = .13; L(tr.outputs[0], mx.inputs[1]); L(e.outputs[0], mx.inputs[2]); L(mx.outputs[0], t.nodes['Material Output'].inputs[0]); W = wide * .72
+        sheet = self.mesh('sheet', [(-W, -W, 0), (W, -W, 0), (W, W, 0), (-W, W, 0)], [(0, 1, 2, 3)], np.ones((4, 3)), m, smooth=False); sheet.parent = val; sheet.visible_shadow = False; edge = self.tube([(-W, -W, 0), (W, -W, 0), (W, W, 0), (-W, W, 0)], wide * .0022, c, closed=True, emit=4); edge.parent = val; linear(val)
+        z0 = lo.z - H * .10; q = wide * 4; k = np.arange(-24, 25) * (q / 24); dim = c * .30; [self.tube([(-q, y, z0), (q, y, z0)], wide * .0013, dim, emit=.9, sides=4) for y in k]; [self.tube([(x, -q, z0), (x, q, z0)], wide * .0013, dim, emit=.9, sides=4) for x in k]; self.mesh('floor', [(-q * 3, -q * 3, z0 - .02 * H), (q * 3, -q * 3, z0 - .02 * H), (q * 3, q * 3, z0 - .02 * H), (-q * 3, q * 3, z0 - .02 * H)], [(0, 1, 2, 3)], np.repeat(self.col('#071019')[None], 4, 0), self.material('floor', rough=.35), smooth=False)
+
+    def lump(self, cx, cy, A, B, high, what='island'):
+        """a small island of dirt, or a berg, from its real half sizes in metres; stands in the sea at z = 0"""
+        nx, ny = 260, 260; u = np.linspace(-1.35, 1.35, nx); X, Y = np.meshgrid(u, u); w = np.arctan2(Y, X); r = (np.abs(X) ** 2.4 + np.abs(Y) ** 2.4) ** (1 / 2.4) * (1 + .08 * np.sin(w * 3 + self.seed) + .06 * np.sin(w * 5 + 2) + .16 * fbm(X * 3 + 9, Y * 3, self.seed + 2)) / .97; berg = what == 'iceberg'
+        Z = high * (.55 + .9 * (fbm(X * 2.2 + 3, Y * 2.2, self.seed + 7) + .4) + (.7 * ridge(X * 1.6, Y * 1.6, 5) if berg else .15 * ridge(X * 4, Y * 4, 5))) * (1 - step(.55 if not berg else .74, 1.0, r)) - high * (.5 if not berg else 1.1) * step(.96, 1.3, r) + (high * .05 * fbm(X * 14, Y * 14, 9))
+        if berg: C = self.col('#dff0f8') * (1 - .35 * step(.80, .94, ridge(X * 2.4, Y * 2.4 + Z / high * .6, 17, 3))[..., None] * np.array([1, .5, .2])) * (.9 + .2 * fbm(X * 6, Y * 6, 4)[..., None])
+        else:
+            n = fbm(X * 5, Y * 5, 50)[..., None]; C = self.col('#6a4f36') * (1 + n) + (self.col('#94784f') - self.col('#6a4f36')) * step(.03, .2, n); st = step(.16, .22, fbm(X * 26, Y * 26, 51, 2))[..., None]; C = C * (1 - st) + self.col('#a89f92') * st * .9; e = step(.10, .02, Z / high)[..., None]; C = C * (1 - .45 * e)
+        return self.mesh('lump', np.stack([X * A + cx, Y * B + cy, Z], -1), self.quads(ny, nx, (r[:-1, :-1] < 1.32)), C, self.fog(self.material('lump', rough=.95 if not berg else .4, bump=.6, scale=30 / max(A, B), spec=.1)))
+
+    # ------------------------------------------------------------ real sizes from straight above
+    def flat(self, s, x, y, z, size, t=0.0, align='CENTER', colour='#ffffff', turn=0.0, until=None):
+        """words that lie on the ground and are read from above"""
+        out = []
+        for dz, col, grow in ((0, '#04101a', .055), (size * .03, colour, 0)):
+            cu = bpy.data.curves.new('words', 'FONT'); cu.body = str(s); cu.size = size; cu.align_x = align; cu.align_y = 'CENTER'; cu.offset = grow * size
+            if self.R.get('font'): cu.font = self.R['font']
+            m = bpy.data.materials.new('words'); m.use_nodes = True; n = m.node_tree; e = n.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = self.R['lin'](col); e.inputs[1].default_value = 1.2; n.links.new(e.outputs[0], n.nodes['Material Output'].inputs[0]); cu.materials.append(m)
+            ob = bpy.data.objects.new('words', cu); ob.location = (x, y, z + dz); ob.rotation_euler = (0, 0, turn); ob.visible_shadow = False; bpy.context.scene.collection.objects.link(ob); out.append(ob)
+            f0 = max(2, int(t * self.fps) + 1); f1 = None if until is None else max(f0 + 1, int(until * self.fps) + 1)
+            if t > 0 or f1:
+                for f, h in ((1, t > 0), (f0, False)) + (((f1, True),) if f1 else ()): ob.hide_render = h; ob.keyframe_insert('hide_render', frame=f)
+        return out
+
+    def measure(self, a, b, full, t0, t1, thick, z, size, side, colour='#ffd23f', turn=0.0, unit='m'):
+        """a ruler on the ground from a to b that grows while its number counts up"""
+        a, b = np.array(a, float), np.array(b, float); d = b - a; L = float(np.hypot(*d)); h = math.atan2(d[1], d[0]); hold = bpy.data.objects.new('ruler', None); bpy.context.scene.collection.objects.link(hold); hold.location = (*a, z); hold.rotation_euler = (0, 0, h); bar = self.box(0, 1, -thick / 2, thick / 2, 0, thick * .3, colour, emit=1.3); bar.parent = hold
+        for f, k in ((1, .0001), (max(2, int(t0 * self.fps) + 1), .0001), (max(3, int(t1 * self.fps) + 1), 1)): bar.scale = (L * k, 1, 1); bar.keyframe_insert('scale', frame=f); bar.hide_render = k < .01 and f == 1; bar.keyframe_insert('hide_render', frame=f)
+        linear(bar)
+        for q in range(11):
+            x = L * q / 10; e = self.box(x - thick * .28, x + thick * .28, -thick * (2.2 if q % 5 == 0 else 1.3), thick * (2.2 if q % 5 == 0 else 1.3), 0, thick * .35, '#ffffff', emit=1.2); e.parent = hold; f = max(2, int((t0 + (t1 - t0) * q / 10) * self.fps) + 1)
+            for g, hide in ((1, True), (f, False)): e.hide_render = hide; e.keyframe_insert('hide_render', frame=g)
+        m = (a + b) / 2 + np.array(side, float); n = int(max(5, min(30, round(full)))); 
+        for i in range(n + 1): ta, tb = t0 + (t1 - t0) * i / n, (t0 + (t1 - t0) * (i + 1) / n if i < n else None); self.flat(f'{full * i / n:,.0f} {unit}' if full >= 8 else f'{full * i / n:.1f} {unit}', m[0], m[1], z, size, max(.04, ta), turn=turn, until=tb)
+
+    def size_(self):
+        """from straight above: width and length of a place with rulers; then away to a second place, with the metres between them"""
+        w, l = [float(q) for q in (self.o.get('area') or [30, 60])]; w, l = min(w, l), max(w, l); high = max(1.5, w * .07); what = self.o.get('what', 'island'); ground = self.o.get('ground', 'sea'); to = self.o.get('to') or None; dist = float(to['distance']) if to else 0; far = max(dist * 3, l * 40, 900)
+        if ground == 'sea': self.sea(far, dist / 2, wave=min(.35, w * .008), length=max(14, w * .5), colours=('#0c4766', '#1f7d99', '#d9ecf2'), foam=.25)
+        else: self.kind = ground; self.land(far, dist / 2, road=max(w, l) * 1.4 + dist, hills=.6)
+        self.lump(0, 0, w / 2, l / 2, high, what); self.R['follow']['hero'] = {1: Vector((0, 0, 0))}; z = high * 1.9 + .5; th = max(w, l) * .011; u = w * .25; T = self.dur * (.42 if to else .62)
+        self.measure((-w / 2, -l * .57), (w / 2, -l * .57), w, .25, .25 + T * .4, th, z, u, (0, -u * .95)); self.measure((-w * .64, -l / 2), (-w * .64, l / 2), l, .25 + T * .3, .25 + T * .8, th, z, u, (-u * .8, 0), turn=math.pi / 2)
+        if self.o.get('title'): self.flat(self.o['title'], 0, l * .66, z, min(u, w * 1.8 / max(4, len(self.o['title'])) * 1.5), .1)
+        if to:
+            k = float(to.get('size') or l) / l; self.lump(0, dist, w / 2 * k, l / 2 * k, high * k, to.get('what', what)); t0 = self.dur * .56; b = dist * .085; g = dist * .075
+            self.measure((0, l * .62), (0, dist - l * k * .62), dist, t0, self.dur * .86, dist * .007, z, b, (g * 2.0, 0), turn=0)
+            if to.get('name'): self.flat(to['name'], 0, dist + l * k * .5 + b * .9, z, min(b, dist * .5 / max(5, len(to['name'])) * 1.6), t0)
 
     def ship(self, wave=2.6, sway=1.0, v=15.0):
         size = self.size(180); root, *_ = self.actor('hero', self.c(), size); mark = bpy.data.objects.new('wake', None); bpy.context.scene.collection.objects.link(mark)
@@ -406,4 +524,4 @@ def linear(x):
 def build(o, R):
     kind = o.get('model')
     if kind not in KINDS: raise SystemExit(f'shot: model is one of {", ".join(KINDS)}')
-    s = Shot(o, R); return s.person_() if kind == 'person' else getattr(s, kind)()
+    s = Shot(o, R); return s.person_() if kind == 'person' else s.size_() if kind == 'size' else getattr(s, kind)()

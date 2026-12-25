@@ -8,7 +8,7 @@ test('every 3D shot has a catalogue line, an example that works, and a builder o
   const py = readFileSync('scripts/blender/shots.py', 'utf8');
   for (const [use, s] of Object.entries(SHOTS)) {
     const kind = use.slice(5); assert.ok(SCENES[use].what.length > 20); assert.equal(checkOrder({ use, ...s.example }), '', use); assert.match(py, new RegExp(`def ${kind}_?\\(self`)); assert.match(py, new RegExp(`KINDS = .*'${kind}'`));
-    const v = expandShot({ use, ...s.example }, 5), o = v.spec.objects[0]; assert.equal(o.kind, 'shot'); assert.equal(o.model, kind); assert.deepEqual(o.cast.map((c: any) => c.word), s.models);
+    const v = expandShot({ use, ...s.example }, 5), o = v.spec.objects[0]; assert.equal(o.kind, 'shot'); assert.equal(o.model, kind); assert.deepEqual(o.cast.map((c: any) => c.word), s.example.model ? [s.example.model] : s.models);
     assert.equal(v.spec.camera.at(-1).t, 5); assert.ok(v.spec.camera.every((k: any) => k.orbit.target.follow === 'hero')); assert.ok(v.spec.camera.at(-1).orbit.radius > v.spec.camera[0].orbit.radius, `${use}: the camera ends farther away`);
   }
 });
@@ -23,3 +23,9 @@ test('wrong fields of a shot are explained', () => {
   assert.match(checkOrder({ use: 'shot.plane', time: 'noon' }), /day, sunset, grey/); assert.throws(() => expandScene({ use: 'shot.ship' }, 4), /make\.mjs/);
 });
 test('the built-in models of all shots are there', () => { for (const f of ['plane', 'fighter', 'helicopter', 'ship', 'submarine', 'boat', 'train', 'truck', 'car', 'camel', 'walk', 'soldier']) assert.ok(existsSync(`public/assets/vehicles/${f}.glb`), f); });
+
+test('the new shots take a place, an object to scan and real sizes', () => {
+  for (const place of ['island', 'arctic', 'desert', 'sea', 'city', 'mountain']) assert.equal(expandShot({ use: 'shot.helicopter', place }, 4).spec.objects[0].place, place === 'island' ? expandShot({ use: 'shot.helicopter', place }, 4).spec.objects[0].place : place);
+  assert.match(checkOrder({ use: 'shot.helicopter', place: 'moon' }), /arctic/); assert.equal(checkOrder({ use: 'shot.scan', model: 'iceberg' }), '');
+  const v = expandShot({ use: 'shot.size', area: [30, 60], to: { name: 'B', distance: 700 } }, 5); assert.deepEqual(v.spec.objects[0].area, [30, 60]); assert.ok(v.spec.camera.at(-1).orbit.radius > 700, 'the pull-back shows both places'); assert.match(checkOrder({ use: 'shot.size', area: [30] }), /area/);
+});

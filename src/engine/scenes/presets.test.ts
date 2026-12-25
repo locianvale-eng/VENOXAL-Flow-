@@ -63,3 +63,11 @@ test('B2: near the poles a dive takes Landsat, the globe, and stops where it is 
   const south: any = expandScene({ use: 'map.skydive', place: [0, -84] }, 5); assert.equal(south.source, 'landsat');
   const p: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5); assert.notEqual(p.source, 'landsat'); assert.equal(p.note, undefined);
 });
+
+test('pins turn into another colour and label on a spoken word', () => {
+  const pins = [1978, 1995, 2003, 2008, 2021].map((y, i) => ({ at: [-30 - i, 83] as [number, number], label: String(y), color: 'brown' })), o = { use: 'map.country', place: 'Greenland', pins, change: { word: 'ICE', color: 'blue', label: 'ice' } };
+  assert.equal(checkOrder(o), ''); const spec = expandScene(o, 6); syncLabels(spec, [{ text: 'All', start: 1 }, { text: 'were', start: 1.4 }, { text: 'ice.', start: 2 }]);
+  assert.deepEqual(spec.pins.map((p: any) => p.change.t), [2, 2.09, 2.18, 2.27, 2.36]); assert.equal(spec.pins[0].change.color, 'blue'); assert.equal(spec.change, undefined); assert.equal(sceneSounds(spec, 6).filter((e) => e.kind === 'pop' && e.t >= 2 && e.t < 2.4).length, 5);
+  assert.throws(() => syncLabels(expandScene(o, 6), [{ text: 'rock', start: 1 }]), /"ICE" is not spoken/); assert.match(checkOrder({ ...o, change: { colour: 'blue', t: 1 } }), /does not know colour/); assert.match(checkOrder({ ...o, pins: undefined }), /no "pins"/);
+  assert.equal(expandScene({ ...o, change: { t: 3, color: 'blue' } }, 6).pins[1].change.t, 3.09);
+});

@@ -38,7 +38,9 @@ const SIDES = ['#ffb020', '#3fb6ff'];
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** degrees east of the place the camera looks at: the globe turns while it comes nearer */ spin?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift'] }
 export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** look "flag": how it comes in (default pop) */ enter?: 'pop' | 'wipe'; /** second in which the name is spoken: the label waits for it */ said?: number }
 export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { name?: string; url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
-export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string }
+export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string; change?: MapChange }
+/** what a pin turns into when `word` is spoken (or at second `t`) */
+export interface MapChange { word?: string; t?: number; color?: string; label?: string; sub?: string }
 export interface MapValues { data: Record<string, number>; ramp?: string; title?: string; unit?: string; prefix?: string; t?: number; dur?: number; showValues?: boolean; min?: number; max?: number }
 export interface MapSpec {
   /** said once when the job is made, e.g. why the camera stops earlier */ note?: string;
@@ -405,14 +407,14 @@ function nameTag(ctx: CanvasRenderingContext2D, v: MapView, spec: MapSpec, x: Hi
 function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, p: MapPin, t: number, u: number, st: MapStyle, look: Look, placed: Box[], liftH: number, moving: Box[]) {
   const t0 = t - (p.t ?? 0.4); if (t0 <= 0) return; const pl = typeof p.at === 'string' ? r.places.get(areaKey(p.at, 'point'))! : null, ll = pl?.lonLat ?? (p.at as LL), q = v.at(ll); if (!q) return;
   const out = p.until !== undefined ? 1 - smooth((t - p.until) / 0.4) : 1; if (out <= 0) return;
-  const x = q[0], y = q[1] - liftOf(spec, r, ll, t, liftH), c = p.color ?? st.hi, style = p.style ?? 'pin', drop = outBack(t0 / 0.55, 1.2); let top = 0;
+  const x = q[0], y = q[1] - liftOf(spec, r, ll, t, liftH), ch = p.change?.t === undefined ? null : p.change, turn = ch ? smooth((t - ch.t!) / 0.3) : 0, c = mix(p.color ?? st.hi, ch?.color ?? p.color ?? st.hi, turn), style = p.style ?? 'pin', drop = outBack(t0 / 0.55, 1.2); let top = 0;
   ctx.save(); ctx.globalAlpha = out;
   const ph = (t0 % 1.8) / 1.8; ctx.save(); ctx.translate(x, y); ctx.scale(1, style === 'pin' || style === 'flag' ? 0.5 : 1); ctx.beginPath(); ctx.arc(0, 0, (12 + 52 * outCubic(ph)) * u, 0, 7); ctx.strokeStyle = alpha(c, (1 - ph) * 0.85); ctx.lineWidth = 4 * u; ctx.stroke(); ctx.restore();
   if (style === 'dot' || style === 'pulse') { ctx.shadowColor = c; ctx.shadowBlur = 18 * u; ctx.beginPath(); ctx.arc(x, y, 12 * u * Math.max(0, drop), 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); top = 24 * u; }
   else {
     const R = 30 * u, hh = 78 * u, dy = (1 - c01(t0 / 0.32)) ** 2 * -240 * u, sq = t0 > 0.32 ? 1 + 0.16 * Math.exp(-(t0 - 0.32) * 9) * Math.cos((t0 - 0.32) * 26) : 1;
     ctx.beginPath(); ctx.ellipse(x, y, 16 * u, 6 * u, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
-    ctx.translate(x, y + dy); ctx.scale(2 - sq, sq); ctx.globalAlpha = out * c01(t0 / 0.12); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 12 * u;
+    const hop = ch && t > ch.t! ? Math.exp(-(t - ch.t!) * 7) * Math.sin(Math.min(Math.PI * 3, (t - ch.t!) * 16)) * 0.3 : 0; ctx.translate(x, y + dy); ctx.scale((2 - sq) * (1 + hop), sq * (1 + hop)); ctx.globalAlpha = out * c01(t0 / 0.12); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 12 * u;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-8 * u, -22 * u, -R, -30 * u, -R, -hh + R); ctx.arc(0, -hh + R, R, Math.PI, 0); ctx.bezierCurveTo(R, -30 * u, 8 * u, -22 * u, 0, 0);
     const g = ctx.createLinearGradient(-R, 0, R, 0); g.addColorStop(0, mix(c, '#ffffff', 0.22)); g.addColorStop(1, mix(c, '#000000', 0.2)); ctx.fillStyle = g; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 2.5 * u; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
     const im = p.image ? imageOf(p.image) : style === 'flag' ? flagImage(pl?.a2) : null; ctx.beginPath(); ctx.arc(0, -hh + R, R * (im ? 0.74 : 0.42), 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
@@ -420,10 +422,10 @@ function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec,
     top = hh;
   }
   ctx.restore();
-  const label = p.label === false ? '' : typeof p.label === 'string' ? p.label : pl?.name ?? ''; if (!label) return;
-  let a = labelAlpha(spec, t, (p.t ?? 0.4) + 0.35, p.said) * out; if (a <= 0 || x < 0 || x > v.W || y < 0 || y > r.box.y + r.box.h + 60 * u) return; const m = tagBox(ctx, label, p.sub, null, look, u, 0.94);
+  const now = turn > 0.5, label = now && ch!.label !== undefined ? ch!.label : p.label === false ? '' : typeof p.label === 'string' ? p.label : pl?.name ?? '', sub = now && ch!.sub !== undefined ? ch!.sub : p.sub; if (!label) return;
+  let a = labelAlpha(spec, t, (p.t ?? 0.4) + 0.35, ch && t > ch.t! - 0.3 ? ch.t : p.said) * out; if (a <= 0 || x < 0 || x > v.W || y < 0 || y > r.box.y + r.box.h + 60 * u) return; const m = tagBox(ctx, label, sub, null, look, u, 0.94);
   placed.push({ x: x - 20 * u, y: y - top, w: 40 * u, h: top }); const b = spot(v, r, placed, x, y - top / 2, m.w, m.h, top / 2 + 10 * u); if (!b) return; placed.push(b); a *= clearOf(b, moving, u);
-  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(a)) * 14 * u); drawTag(ctx, b, label, p.sub, null, look, st, u, c, 0.94, m); ctx.restore();
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - outCubic(a)) * 14 * u); if (turn > 0 && turn < 1 && (ch!.label !== undefined || ch!.sub !== undefined)) { const k = Math.max(0.02, Math.abs(1 - 2 * turn)), my = b.y + b.h / 2; ctx.translate(0, my); ctx.scale(1, k); ctx.translate(0, -my); } drawTag(ctx, b, label, sub, null, look, st, u, c, 0.94, m); ctx.restore();
 }
 
 function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, rt: MapRoute, t: number, u: number, st: MapStyle, look: Look, placed: Box[], onTop: (() => void)[]) {

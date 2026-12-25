@@ -92,14 +92,14 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.lake` | A lake (crater: true for a crater lake) cut in half, with depth marks. Blender; words on: water, bottom, shore | `{"use":"cut.lake","crater":true,"marks":[100,300],"parts":{"bottom":"Lake bed"}}` |
 | `cut.trench` | An ocean trench: the camera sinks past the depth marks. Blender; words on: surface, seabed, bottom | `{"use":"cut.trench","marks":[2000,6000,10000],"parts":{"bottom":"Deepest point"}}` |
 | `cut.volcano` | A volcano with its magma chamber, vent and smoke. Blender; words on: magma, vent, crater, lava | `{"use":"cut.volcano","parts":{"magma":"Magma chamber","vent":"Vent","crater":"Crater"}}` |
-| `cut.iceberg` | An iceberg: first only the tip above the water, then the camera sinks and shows the rest. Blender; words on: above, below, waterline | `{"use":"cut.iceberg","parts":{"above":"What you see","below":"What you do not"}}` |
+| `cut.iceberg` | An iceberg: first only the tip above the water, then the camera sinks and shows the rest. With cover: "dirt", size: [30, 60] and depth: 26 (metres) it is sliced: dirt, ice, sea floor, bedrock, a depth ruler that counts up; reveal = second when the dirt dissolves (false = never), grounded: false = it floats. Blender; words on: above, below, waterline, dirt, ice, seabed, bedrock, water | `{"use":"cut.iceberg","parts":{"above":"What you see","below":"What you do not"}}` |
 | `cut.tunnel` | A rail tunnel under the sea, a train runs through. Blender; words on: tunnel, sea, seabed | `{"use":"cut.tunnel","parts":{"tunnel":"Rail tunnel","sea":"Sea"}}` |
 | `cut.layers` | The Earth cut open: crust, mantle, core. Blender; words on: crust, mantle, lower, outer, inner | `{"use":"cut.layers","parts":{"crust":"Crust","mantle":"Upper mantle","lower":"Lower mantle","outer":"Outer core","inner":"Inner core"}}` |
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
-| `shot.helicopter` | A helicopter flies to a small green island. Blender | `{"use":"shot.helicopter"}` |
+| `shot.helicopter` | A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island). Blender | `{"use":"shot.helicopter"}` |
 | `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
 | `shot.train` | A train on its track through the country. Blender | `{"use":"shot.train"}` |
 | `shot.trucks` | A row of trucks on a road (count 1 to 8). Blender | `{"use":"shot.trucks","ground":"desert"}` |
@@ -111,6 +111,8 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.person` | One person faces the camera (action: idle, talk, point, wave, shocked, sit, salute); with "talk" the lips follow the voice. Blender | `{"use":"shot.person","action":"wave"}` |
 | `shot.explosion` | A building blows up: flash, fire, smoke, flying pieces (at = second of the blast). Blender | `{"use":"shot.explosion","ground":"desert"}` |
 | `shot.storm` | A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore). Blender | `{"use":"shot.storm"}` |
+| `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
+| `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -126,6 +128,8 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `end.next` | Ending: a tease for the next video, its place stays a question mark | `{"use":"end.next","place":"Suriname","text":"Next: the country *nobody* knows"}` |
 | `background` | Only a moving background | `{"use":"background","background":"waves"}` |
 <!-- /scenes -->
+
+Pins that change on a spoken word: `"pins":[{"at":[-30,83],"label":"1978","color":"brown"}, ...], "change":{"word":"ICE","color":"blue","label":"Ice"}` turns all pins of the scene, one after another. A pin may have its own `change`, and `"t"` (a second) works instead of `word`. Fields: word, t, color, label, sub.
 
 ## Things on a map
 Every `map.*` scene takes `"countries": ["Switzerland", {"name": "Denmark", "fill": "flag", "enter": "wipe", "t": 1}]`: the flag fills the shape of the
