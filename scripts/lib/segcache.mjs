@@ -42,6 +42,7 @@ function builtSig() {
 export function segmentHash(job, a, b, extra = {}) {
   // what only the sound or the bookkeeping uses does not change a picture
   const p = job.project, { tracks, duration: _d, segments: _s, title: _t, updatedAt: _u, music: _m, sfxDensity: _x, plannedSilence: _q, ...globals } = p;
+  if (globals.finish?.lut) globals.finish = { ...globals.finish, lut: fileSig(globals.finish.lut) };
   const eps = 1e-6, clipsSig = [], used = new Set();
   for (const t of tracks) {
     const { clips, ...meta } = t; if (t.type === 'audio') continue;

@@ -3,6 +3,7 @@
  * Give it names ("India", "Kerala", "Mumbai"); framing, mountains, borders, labels and sizes are worked out here.
  * Pure function of (spec, time) after prepareMap(), so the app, the hidden browser and job files draw the same picture.
  */
+import { maskPlate } from '../finish';
 import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, blendCams, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
@@ -440,7 +441,7 @@ function tagBox(ctx: CanvasRenderingContext2D, text: string, sub: string | undef
   const fw = flag ? 50 * u * k : 0; return { s, s2, fw, w: w + 44 * u * k + (flag ? fw + 16 * u * k : 0), h: (sub ? 92 : 60) * u * k };
 }
 function drawTag(ctx: CanvasRenderingContext2D, b: Box, text: string, sub: string | undefined, flag: HTMLImageElement | null, look: Look, st: MapStyle, u: number, color: string, k: number, m: { s: number; s2: number; fw: number }) {
-  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, 14 * u * k); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.88)' : 'rgba(255,255,255,0.95)'; ctx.fill(); ctx.restore();
+  maskPlate(ctx, (x) => rr(x, b.x, b.y, b.w, b.h, 14 * u * k)); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, 14 * u * k); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.88)' : 'rgba(255,255,255,0.95)'; ctx.fill(); ctx.restore();
   rr(ctx, b.x, b.y + b.h * 0.2, 6 * u * k, b.h * 0.6, 3 * u); ctx.fillStyle = color; ctx.fill();
   let x = b.x + 24 * u * k; if (flag) { const fh = m.fw * 0.75; ctx.save(); rr(ctx, x, b.y + (b.h - fh) / 2, m.fw, fh, 5 * u); ctx.clip(); ctx.drawImage(flag, x, b.y + (b.h - fh) / 2, m.fw, fh); ctx.restore(); x += m.fw + 16 * u * k; }
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(m.s, 800, look.display); ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.fillText(text, x, b.y + (sub ? b.h * 0.36 : b.h * 0.53));

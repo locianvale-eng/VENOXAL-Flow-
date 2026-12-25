@@ -178,6 +178,9 @@ j.project.filterIntensity = 0;
 j.project.effects = { blur: 0, glow: 0, glitch: 0, vignette: 0, grain: 0 };
 j.project.exportSettings = { ...(j.project.exportSettings ?? {}), resolution: story.resolution ?? '1080p', aspectRatio: aspect, frameRate: story.fps ?? 30 };
 if (story.grade) Object.assign(j.project.adjustments, story.grade);
+// the finish of the whole picture (src/engine/finish.ts); `lut` alone = only a .cube colour table
+{ const { finishProblem } = await (await import('tsx/esm/api')).tsImport('../src/engine/finish.ts', import.meta.url), f = story.lut ? { ...(typeof story.finish === 'string' ? { name: story.finish } : story.finish), lut: story.lut } : story.finish, bad = finishProblem(f); if (bad) { console.error(bad); process.exit(1); }
+  if (f) { j.project.finish = typeof f === 'string' ? { name: f } : { ...f }; if (f.lut) { const file = path.resolve(f.lut); if (!fs.existsSync(file)) { console.error(`finish: colour table not found: ${f.lut}`); process.exit(1); } j.project.finish.lut = file; } } }
 
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
 const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };

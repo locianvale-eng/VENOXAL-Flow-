@@ -31,6 +31,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
 - Text on the map ground, along rivers, coasts, borders, or as 3D letters: element `name`. Text, arrow, circle or picture pinned to real footage: scene field `track` (grid: `track.mjs clip.mp4 grid.jpg`).
 - Photo or video without its background: scene field `cutout` (words can pass `behind` it), map element `cutout`, `stand` in 3D shots.
+- One look over everything: `"finish": "cinematic" | "clean" | "documentary"`, colour table `"lut": "x.cube"`. Texts stay sharp and uncoloured.
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.

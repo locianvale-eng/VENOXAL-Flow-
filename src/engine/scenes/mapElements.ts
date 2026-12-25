@@ -3,6 +3,7 @@
  * spreading colours, population dots, circles, pointers. `ground` elements lie on the land (mountains and haze go over them),
  * the others stand on it or are fixed to the picture. Pure functions of time.
  */
+import { maskPlate } from '../finish';
 import { cutoutFrame, standCutout } from '../cutouts';
 import { imageFor } from '../mapSprites';
 import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
@@ -106,7 +107,7 @@ export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape',
 /** text on a rounded plate, centred at (x, y); returns its box */
 function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: number, c: string, sub?: string): Box {
   const { look, u, st } = env; ctx.save(); ctx.font = font(s, 800, look.display); let w = ctx.measureText(text).width; if (sub) { ctx.font = font(s * 0.55, 600, look.body); w = Math.max(w, ctx.measureText(sub).width); } const b = { x: x - w / 2 - s * 0.5, y: y - s * (sub ? 1.05 : 0.72), w: w + s, h: s * (sub ? 2.1 : 1.44) };
-  b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
+  b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); maskPlate(ctx, (m) => rr(m, b.x, b.y, b.w, b.h, s * 0.36)); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.font = font(s, 800, look.display); ctx.fillText(text, b.x + b.w / 2, b.y + (sub ? s * 0.78 : b.h * 0.53)); if (sub) { ctx.font = font(s * 0.55, 600, look.body); ctx.globalAlpha *= 0.8; ctx.fillText(sub, b.x + b.w / 2, b.y + s * 1.55); } ctx.restore(); return b;
 }
 /** soft dark spot on the ground under something that stands there */

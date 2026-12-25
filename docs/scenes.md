@@ -261,6 +261,13 @@ Any photo or video is cut out by itself, on this computer, for free. Once: `node
 - In a 3D shot (`shot.*`): `"stand": [{ "src": "rocket.jpg", "h": 130 }]`, `h` in metres, `at` = `[right, towards the camera]` in metres, or a place in `shot.ground`. Blender gives it its real light and shadow.
 - Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). What they make may be used commercially. Check the licence of the photo itself.
 
+## Finish: one look over the whole picture (`finish`)
+`"finish": "cinematic"` (or `"clean"`, `"documentary"`) in story.json. Every scene (maps, footage, 3D) is brought to about the same light and white, then: one colour table, soft glow on bright parts, light vignette, a hair of lens colour edge, light grain, real motion blur in fast moves (up to 6 pictures for one frame, only while something moves fast).
+- Captions, labels and their plates are drawn on top from the source: sharp, not coloured, not blurred. Text that lies on the ground belongs to the map and gets the look.
+- `"lut": "teal.cube"` = a colour table from any program (3D or 1D), alone or on top of a finish. `lutStrength` 0 to 1.
+- Finer: `"finish": { "name": "cinematic", "strength": 0.7, "grain": 0, "blur": 1 }`. Values: strength, match (how much scenes are matched), level, warm, contrast, sat, lift, glow, vignette, grain, edge, blur.
+- The same frame always comes out the same; a scene has one light correction from start to end, so nothing flickers.
+
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle
 `"cameraRhythm": "kick"` in story.json (or in one scene; `"off"` switches it off; the theme `ggt` has it on) moves the camera of every `map.*` scene in

@@ -209,6 +209,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   const server = serve(files, sinks);
 
   const browsers = new Set(), pageErrors = [];
+  if (job.project.finish?.lut) job.project.finish = { ...job.project.finish, cube: fs.readFileSync(job.project.finish.lut, 'utf8') };
   const jobArg = { job: { project: job.project, assets }, scale };
   async function open(gpu) { const w = await launch(server, gpu, (e) => pageErrors.push(e.message)); browsers.add(w.browser); return w; }
   let gpu = useGpu(), first;
