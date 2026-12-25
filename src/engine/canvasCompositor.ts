@@ -466,12 +466,18 @@ function applyPostProcessVFX(
   }
 }
 
+/** a frame exactly on the end of a clip still shows it (the last frame of a video), but not when the next clip of the track starts there: never two captions at once */
+export const textShows = (clip: TimelineClip, clips: TimelineClip[], time: number) => {
+  const end = clip.startTime + clip.duration;
+  return time >= clip.startTime && time <= end && !(time >= end - 1e-6 && clips.some((c) => c !== clip && Math.abs(c.startTime - end) < 1e-3 && c.startTime <= time));
+};
+
 /** text / caption tracks only: drawn AFTER transitions, colour grade and motion blur so captions never fade, ghost or get graded */
 export function renderTextLayer(ctx: CanvasRenderingContext2D, project: StudioProject, time: number) {
   const textTracks = project.tracks.filter((t) => t.type === 'text' && t.visible);
   for (const track of textTracks) {
     for (const clip of track.clips) {
-      if (time >= clip.startTime && time <= clip.startTime + clip.duration) renderTextClip(ctx, clip, time, project);
+      if (textShows(clip, track.clips, time)) renderTextClip(ctx, clip, time, project);
     }
   }
 }

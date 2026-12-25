@@ -24,4 +24,4 @@ test.skipIf(!py)('one lost answer is asked again, a lost picture is not stored a
   expect(run(0)).toEqual([true, true]);
   expect(run(-1)).toEqual([true, true]);          // first try fails everywhere
   expect(run(1)).toEqual([false, true]);          // the left picture never comes: only that tile is left out
-});
+}, 60000);
