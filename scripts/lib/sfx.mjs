@@ -248,6 +248,11 @@ export function sceneEvents(visual, sceneStart = 0) {
       if (o.kind === 'shot') {
         const [bed, own, every] = SHOT_SOUND[o.model] ?? []; if (bed) ev.push({ t: sceneStart, kind: bed, dur: until }); if (o.model === 'storm') ev.push({ t: sceneStart, kind: 'bed:rain', dur: until });
         if (o.model === 'helicopter' && PLACE_SOUND[o.place]) ev.push({ t: sceneStart, kind: PLACE_SOUND[o.place], dur: until, gain: 0.6 });
+        if (o.model === 'build') {   // every action has its own sound
+          const b = o.build ?? {}; ev.push({ t: sceneStart, kind: PLACE_SOUND[b.place] ?? 'bed:wind', dur: until }); if ((o.cast ?? []).some((c) => /heli/i.test(c.word))) ev.push({ t: sceneStart, kind: 'bed:heli', dur: until, gain: 0.55 });
+          for (const q of b.things ?? []) { for (const s of q.path) { if (s.do === 'land') at(s.t1, 'hit', 0.7); else if (s.do === 'move' && !q.flies) at(s.t0, 'move:m', 0.6); } for (const [t, on] of q.show) if (t >= 0) at(t, on ? 'pop' : 'move:s', 0.8); if (q.dissolve) { at(q.dissolve[0], 'eraser', 1); at(q.dissolve[1], 'ding', 0.7); } for (const s of q.scans) at(s.t0, 'scan', 0.9); for (const d of q.drills) at(d.t0, 'rumble', 0.7); }
+          if (b.cut) at(b.cut.t0, 'move:l', 1);
+        }
         if (o.model === 'size') { const T = until * (o.to ? 0.42 : 0.62), run = (a, b) => { at(a, 'ruler'); for (let i = 1; i < 6; i++) at(a + (b - a) * (i / 6), 'tick'); at(b, 'number'); }; run(0.25, 0.25 + T * 0.4); run(0.25 + T * 0.45, 0.25 + T * 0.8); if (o.title) at(0.12, 'key'); if (o.to) { at(until * 0.46, 'move:m', 0.9); run(until * 0.56, until * 0.86); at(until * 0.88, 'ding', 0.8); } }
         if (own) for (let t = 0.1; t < until - 1; t += every) at(t, own, 0.8); if (o.model === 'explosion') { const t = num(o.at) ?? Math.min(1, until * 0.2); at(t, 'boom', 1); at(t + 1.2, 'rumble', 0.6); }
         continue;

@@ -27,7 +27,7 @@ export function startBackground(specFile, mp4, o) {
 }
 
 /** Draft stand-in: `keys` frames at 270x480 (4 spp), each held for dur/keys seconds. */
-export function makeDraft(specFile, draftMp4, o, keys = 3) {
+export function makeDraft(specFile, draftMp4, o, keys = o.keys ?? 3) {
   if (fs.existsSync(draftMp4)) return draftMp4;
   const n = Math.round(o.seconds * (o.fps ?? 30)), fr = Array.from({ length: keys }, (_, k) => Math.max(1, Math.round(1 + (n - 1) * (k + 0.5) / keys)));
   const t0 = Date.now();

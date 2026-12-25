@@ -25,8 +25,10 @@ export const SHOTS: Record<string, Shot> = {
   'shot.storm': { what: 'A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore)', models: ['ship'], may: ['over', 'ground'], choices: { over: ['sea', 'land'], ground: GROUND }, camera: [[0, 1.15, 145, 5, 0.04], [0.5, 1.5, 110, 7, 0.04], [1, 2.5, 66, 11, 0]], example: {} },
   'shot.scan': { what: 'A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often)', models: ['ship'], may: ['color', 'sweeps'], camera: [[0, 1.9, 150, 14, 0], [0.55, 2.35, 112, 17, 0], [1, 2.45, 62, 21, 0]], fov: 42, example: { model: 'submarine' } },
   'shot.size': { what: 'Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place', models: [], may: ['area', 'what', 'ground', 'name', 'to'], choices: { what: ['island', 'iceberg'], ground: ['sea', ...GROUND] }, camera: [[0, 1, 0, 87, 0], [1, 1, 0, 87, 0]], example: { area: [30, 60], name: 'The island', to: { name: 'Next island', distance: 700 } } },
+  'shot.build': { what: `One scene built from several things and actions, each on its spoken word. place: ${PLACES.join(', ')}. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: ${DOES.join(', ')}. camera: ${FROMS.join(', ')}`, models: [], may: ['place', 'objects', 'actions', 'camera'], choices: {}, camera: [], example: { place: 'arctic', objects: [{ name: 'island', model: 'island', size: [30, 60], cover: 'dirt' }, { name: 'heli', model: 'helicopter' }], actions: [{ who: 'heli', do: 'land', on: 'island', t: 2.6 }], camera: [{ look: 'heli', from: 'low' }, { look: 'island', from: 'top', t: 3.4 }] } },
 };
-export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples', 'stand'];
+export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples', 'stand', 'labels'];
+import { checkBuild, DOES, FROMS, PLACES, planBuild } from './build';
 import { zoomOfWidth } from './flightPath';
 import { resolvePlace } from './places';
 export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
@@ -45,7 +47,7 @@ const EVERY_FRAME = new Set(['shot.helicopter', 'shot.scan']);
 
 /** what is wrong with the fields of a shot ('' = fine) */
 export function checkShot(o: any): string {
-  const s = SHOTS[o.use]; if (!s) return '';
+  const s = SHOTS[o.use]; if (!s) return ''; if (o.use === 'shot.build') { const e = checkBuild(o); if (e) return e; return o.time !== undefined && !TIMES[o.time] ? `shot.build: time is one of ${Object.keys(TIMES).join(', ')}.` : ''; }
   if (o.overlay) return `${o.use} takes no overlay. Use "overlays" of the story scene for words.`;
   for (const [k, all] of Object.entries(s.choices ?? {})) if (o[k] !== undefined && !all.includes(o[k])) return `${o.use}: ${k} is one of ${all.join(', ')}.`;
   if (o.use === 'shot.ground' || o.use === 'shot.city') { if (typeof o.place === 'string') try { resolvePlace(o.place, 'point'); } catch (e) { return `${o.use}: ${(e as Error).message}`; } for (const [k, a, b] of [['width', 300, 40000], ['pitch', 0, 78]] as const) if (o[k] !== undefined && !(Number(o[k]) >= a && Number(o[k]) <= b)) return `${o.use}: "${k}" is ${a} to ${b}${k === 'width' ? ' (metres across the picture)' : ' (0 = straight down)'}.`; }
@@ -63,14 +65,15 @@ export function checkShot(o: any): string {
 }
 
 /** order -> visual for story.mjs: {type:"blender", spec} for a scene of `dur` seconds. `cast` holds words; scripts/blender.mjs finds the models */
-export function expandShot(o: any, dur: number): { type: 'blender'; spec: any; res?: string; samples?: number } {
-  const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, stand: _s, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
+export function expandShot(o: any, dur: number, /** width / height of the picture */ aspect = 9 / 16): { type: 'blender'; spec: any; res?: string; samples?: number } {
+  const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, stand: _s, labels: _l, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
   const words: string[] = models ?? (model ? [model, ...s.models.slice(1)] : s.models), side = Number(rest.seed ?? 0) % 2 ? -1 : 1, unit = s.models.length ? Number(size ?? (/^(iceberg|island)$/.test(words[0]) ? 60 : sizeOf(words[0], use))) : 1;
   const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine';
   const front = use === 'shot.person', lit = TIMES[time ?? 'day'];   // a face needs the sun in front of it
   const air = front ? { ...lit, sun: { ...lit.sun, azimuth: 330 } } : storm ? { sun: { azimuth: 150, elevation: 50, energy: 0.9 }, haze: { color: '#6f7f88', byPitch: false }, sky: ['#2f3b44', '#7d8b93'] } : wet ? { sun: { azimuth: 170, elevation: 74, energy: 2.2, color: '#9fe3ff' }, haze: { color: '#0b5570', byPitch: false }, sky: ['#2b93b0', '#0b5570'] } : TIMES[time ?? 'day'];
   if (use === 'shot.ground') return groundShot(rest, dur, res, samples, lit);
   if (use === 'shot.city') return cityShot(rest, dur, res, samples, time ?? 'day');
+  if (use === 'shot.build') { const { place, objects: _o, actions: _a, camera: _c, ...more } = rest, p = planBuild(rest, dur, (w) => sizeOf(w), aspect); return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: { ...lit, haze: false, view: 'Khronos PBR Neutral', ...(p.still ? {} : { interpolate: false }), objects: [{ kind: 'shot', name: 'build', air: lit.haze.color, ...more, model: 'build', build: p.build, cast: p.cast }], camera: p.camera } }; }
   if (use === 'shot.size') return sizeShot(rest, dur, res, samples, lit);
   const lumpy = use === 'shot.scan' && /^(iceberg|island)$/.test(words[0]) ? words[0] : null;
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: {
