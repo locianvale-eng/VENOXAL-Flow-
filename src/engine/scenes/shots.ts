@@ -25,7 +25,7 @@ export const SHOTS: Record<string, Shot> = {
   'shot.scan': { what: 'A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often)', models: ['ship'], may: ['color', 'sweeps'], camera: [[0, 1.9, 150, 14, 0], [0.55, 2.35, 112, 17, 0], [1, 2.45, 62, 21, 0]], fov: 42, example: { model: 'submarine' } },
   'shot.size': { what: 'Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place', models: [], may: ['area', 'what', 'ground', 'name', 'to'], choices: { what: ['island', 'iceberg'], ground: ['sea', ...GROUND] }, camera: [[0, 1, 0, 87, 0], [1, 1, 0, 87, 0]], example: { area: [30, 60], name: 'The island', to: { name: 'Next island', distance: 700 } } },
 };
-export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples'];
+export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples', 'stand'];
 import { zoomOfWidth } from './flightPath';
 import { resolvePlace } from './places';
 export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
@@ -47,6 +47,7 @@ export function checkShot(o: any): string {
   if (o.overlay) return `${o.use} takes no overlay. Use "overlays" of the story scene for words.`;
   for (const [k, all] of Object.entries(s.choices ?? {})) if (o[k] !== undefined && !all.includes(o[k])) return `${o.use}: ${k} is one of ${all.join(', ')}.`;
   if (o.use === 'shot.ground') { if (typeof o.place === 'string') try { resolvePlace(o.place, 'point'); } catch (e) { return `shot.ground: ${(e as Error).message}`; } for (const [k, a, b] of [['width', 300, 40000], ['pitch', 0, 78]] as const) if (o[k] !== undefined && !(Number(o[k]) >= a && Number(o[k]) <= b)) return `shot.ground: "${k}" is ${a} to ${b}${k === 'width' ? ' (metres across the picture)' : ' (0 = straight down)'}.`; }
+  if (o.stand !== undefined && !(Array.isArray(o.stand) && o.stand.every((c: any) => c && typeof (c.src ?? c.file) === 'string' && (c.h === undefined || Number(c.h) > 0) && (c.at === undefined || typeof c.at === 'string' || (Array.isArray(c.at) && c.at.length === 2))))) return `${o.use}: "stand" is a list of cut-outs in the scene, such as [{"src": "cat.jpg", "h": 1.2, "at": [2, 1]}] (h = height in metres, at = metres right and towards the camera${o.use === 'shot.ground' ? ', or a place' : ''}).`;
   if (o.time !== undefined && !TIMES[o.time]) return `${o.use}: time is one of ${Object.keys(TIMES).join(', ')}.`;
   if ((o.model !== undefined || o.models !== undefined) && !s.models.length) return `${o.use} has no model to choose.`;
   if (o.model !== undefined && (typeof o.model !== 'string' || !o.model)) return `${o.use}: "model" is a word, such as "${s.models[0]}".`;
@@ -61,7 +62,7 @@ export function checkShot(o: any): string {
 
 /** order -> visual for story.mjs: {type:"blender", spec} for a scene of `dur` seconds. `cast` holds words; scripts/blender.mjs finds the models */
 export function expandShot(o: any, dur: number): { type: 'blender'; spec: any; res?: string; samples?: number } {
-  const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
+  const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, stand: _s, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
   const words: string[] = models ?? (model ? [model, ...s.models.slice(1)] : s.models), side = Number(rest.seed ?? 0) % 2 ? -1 : 1, unit = s.models.length ? Number(size ?? (/^(iceberg|island)$/.test(words[0]) ? 60 : sizeOf(words[0], use))) : 1;
   const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine';
   const front = use === 'shot.person', lit = TIMES[time ?? 'day'];   // a face needs the sun in front of it

@@ -22,6 +22,7 @@ import { geoSpecProblems, blenderSpecProblems } from './lib/speccheck.mjs';
 import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
+import { buildCutouts, cutOut } from './lib/cutout.mjs';
 import { buildTracks } from './lib/track.mjs';
 import { videoSize } from './lib/vision.mjs';
 import { placeCaption } from './lib/safezone.mjs';
@@ -57,7 +58,7 @@ try {
   }
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
-for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
 const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
@@ -181,13 +182,18 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
 const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 // per-scene camera / time / transition fields -> clip fields
+// cut-outs that stand in the 3D scene: real shadow, real light
+function standIn(v, order) {
+  for (const c of order.stand ?? []) { const k = cutOut(path.resolve(c.src ?? c.file), c), { src: _s, file: _f, what: _w, from: _a, seconds: _b, at, h, ...r } = c, ll = typeof at === 'string' ? placeOf(at) : at === undefined && order.use === 'shot.ground' ? (typeof order.place === 'string' ? placeOf(order.place) : order.place) : null; v.spec.objects.push({ ...r, kind: 'cutout', snap: true, files: k.files.length > 1 ? k.files : [k.files[0]], fps: k.fps, w: k.w, hpx: k.h, h: h ?? (order.use === 'shot.ground' ? Math.round((order.width ?? 2000) / 6) : 1.7), ...(ll ? { at: ll } : { pos: [at?.[0] ?? 1.4, 0, at?.[1] ?? 0.6] }) }); }
+  return v;
+}
 // 3D shots: the models come from the library when one fits; two people who talk get their lips from the voice (sentence by sentence, in turns)
 function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
   if (order.use === 'shot.ground') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
     if (start) { order = { ...order, start }; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
-    return expandShot(order, len);
+    return standIn(expandShot(order, len), order);
   }
   const v = expandShot({ seed: seedOf(i), ...order }, len), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
   if (order.use === 'shot.talk' || (order.use === 'shot.person' && (order.action ?? 'talk') === 'talk')) {
@@ -195,8 +201,9 @@ function shotOf(order, i, len) {
     for (const w of near) { const from = w.start - starts[i], to = (w.end ?? w.start + 0.3) - starts[i], syl = Math.max(1, (w.text.match(/[aeiouy]+/gi) ?? []).length); for (let k = Math.max(0, Math.ceil(from / step)); k < n && k * step < to; k++) (turn % 2 && !alone ? b : a)[k] = +(voice ? voice[k] ?? 0 : 0.35 + 0.6 * Math.abs(Math.sin(((k * step - from) / Math.max(0.05, to - from)) * syl * Math.PI))).toFixed(2); if (/[.?!]["')]*$/.test(w.text)) turn++; }
     if (near.length) o.speech = { step, a, b };
   }
-  return v;
+  return standIn(v, order);
 }
+const { resolvePlace: findPlace } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/places.ts', import.meta.url), placeOf = (p) => findPlace(p, 'point').lonLat;
 const { flightEnd } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/flightPath.ts', import.meta.url);
 // a scene order becomes a full spec once its length is known
 await loadLines(scenes.map((s) => s.visual?.order), async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8')));
@@ -208,6 +215,8 @@ scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`S
 }
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
+// photos and videos that stand on a map as cut-outs
+for (const s of scenes) for (const e of s.visual?.spec?.scene === 'map' ? s.visual.spec.elements ?? [] : []) if (e.type === 'cutout' && !e.frames) try { const k = cutOut(path.resolve(e.image), { what: e.what }); e.frames = k.files.map((image) => ({ image })); e.fps = k.fps; delete e.image; } catch (x) { console.error(`CUTOUT: ${x.message}`); process.exit(1); }
 // vehicles: a model from the library when there is one that fits, else the built-in one
 const lib3d = new Library(path.join(root, 'library'));
 scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? [...(s.visual.spec.routes ?? []), ...(s.visual.spec.elements ?? []).filter((e) => e.type === 'object')] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; const file = r.model && fs.existsSync(r.model) && r.model, it = file ? null : lib3d.model(r.model ?? r.vehicle ?? 'plane', { auto: !r.model && story.theme !== 'knowledgia' && story.look !== 'vintage' }); if (r.model && !file && !it) throw new Error(`No 3D model "${r.model}" in the library. Models: ${lib3d.items.filter((i) => i.type === 'model3d').map((i) => i.id).slice(0, 20).join(', ') || 'none yet'}. Without "model" the built-in ${r.vehicle ?? 'plane'} is used.`); if (file) r.model = { file: path.resolve(file) }; else if (it) r.model = { library: it.id }; } });
@@ -286,6 +295,14 @@ scenes.forEach((s, i) => {
   try { const { width: vw, height: vh } = videoSize(file); j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: buildTracks(s.track, { file, vw, vh, offset: clip.mediaOffset, remap: clip.remap, cam: clip.cam, dur }, W, H, `Scene ${i + 1}`, (x) => console.log(x)) }; } catch (e) { console.error(`TRACK: ${e.message}`); process.exit(1); }
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const it of j.assets[id].spec.items) fxEvents.push({ t: starts[i] + it.t, kind: { arrow: 'arrow', circle: 'ring', picture: 'card' }[it.kind] ?? 'move:s' });
+});
+// scene `cutout`: photos and videos without their background, in front of the picture (words can pass behind them)
+scenes.forEach((s, i) => {
+  if (!s.cutout?.length) return;
+  const id = `cutout${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3); resolveCues(s.cutout, starts[i]);
+  try { j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items: buildCutouts(s.cutout) } }; } catch (e) { console.error(`CUTOUT: scene ${i + 1}: ${e.message}`); process.exit(1); }
+  otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  for (const c of s.cutout) fxEvents.push({ t: starts[i] + (c.t ?? 0), kind: 'card' });
 });
 scenes.forEach((s, i) => {
   if (!s.fx?.length) return;

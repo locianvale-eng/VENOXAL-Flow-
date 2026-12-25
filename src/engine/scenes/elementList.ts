@@ -18,6 +18,7 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   shape: { what: 'a country moved over another place, true size kept', needs: ['place', 'over'], may: ['label'], example: { place: 'Greenland', over: 'India' } },
   circle: { what: 'a hand-drawn circle around a place', needs: ['at'], may: [], example: { at: 'Malta' } },
   point: { what: 'a big bouncing arrow at a place', needs: ['at'], may: ['side', 'label'], example: { at: 'Singapore' } },
+  cutout: { what: 'a photo or video without its background (cut out by itself) that stands on the map with a shadow, in the colours of the place; what: thing, person or green', needs: ['image', 'at'], may: ['label', 'what', 'flip', 'match', 'shadow', 'loop'], example: { image: 'rocket.jpg', at: 'Florida' } },
   drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
   countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
   object: { what: 'a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second', needs: ['at'], may: ['vehicle', 'model', 'heading', 'spin', 'label'], example: { at: 'Suez', vehicle: 'ship', heading: 20 } },

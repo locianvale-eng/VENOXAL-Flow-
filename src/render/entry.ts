@@ -143,6 +143,9 @@ async function draw(t: number, withText = true) {
     for (const clip of track.clips) {
       if (t < clip.startTime || t > clip.startTime + clip.duration || !clip.assetId) continue;
       const asset = assets[clip.assetId];
+      // cut-outs: the frame that is on now, in an overlay or standing on a map
+      const cuts = asset?.kind === 'procedural-fx' ? (asset.spec as { items?: any[] }).items : asset?.kind === 'procedural-scene' ? (asset.spec as { elements?: any[] })?.elements : null;
+      for (const c of Array.isArray(cuts) ? cuts : []) if (c?.type === 'cutout') { const urls = c.urls ?? c.frames?.map((f: any) => f.image) ?? [], p = t - clip.startTime - (c.t ?? (c.frames ? 0.4 : 0)); if (urls.length && p > -0.1 && !(c.dur && p > c.dur + 0.5)) await seqFrameReady({ urls, fps: c.fps || 1, loop: c.loop !== false }, Math.max(0, p)); }
       if (asset?.kind === 'image-seq') await seqFrameReady(asset.spec as never, Math.max(0, t - clip.startTime) * (clip.speed || 1) + (clip.mediaOffset || 0));
       if (asset?.kind === 'procedural-geo' && (asset.spec as { inserts?: unknown[] } | undefined)?.inserts?.length) await geoFrameReady(asset.spec as never, Math.max(0, t - clip.startTime));
     }

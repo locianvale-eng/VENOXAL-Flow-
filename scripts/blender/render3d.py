@@ -1243,6 +1243,25 @@ def add_wake(root, info):
     return wk
 
 # ------------------------------------------------------------------ old simple kinds
+CUTOUTS = []
+def cutout_shade(o, ob):
+    """satellite ground lights itself for a good half, so a sun shadow on it stays pale: a dark copy of the picture on the ground, where the sun throws it"""
+    h_ = float(o['h']); w_ = h_ * o['w'] / o['hpx']; ln = min(2.2 * h_, h_ / max(0.05, math.tan(SUN_EL))); n = 60; vs, fs, uvs = [], [], []
+    dx, dy = -math.sin(SUN_AZ), -math.cos(SUN_AZ); rx, ry = math.cos(ob.rotation_euler.z), math.sin(ob.rotation_euler.z); s0, s1 = (1, 0) if o.get('flip') else (0, 1); x0, y0 = ob.location.x, ob.location.y
+    for i in range(n + 1):
+        for s_, u_ in ((c / 12 - 0.5, s0 + (s1 - s0) * c / 12) for c in range(13)):
+            x, y = x0 + dx * ln * i / n + rx * w_ * s_, y0 + dy * ln * i / n + ry * w_ * s_
+            vs.append((x, y, ground_z(x, y, ob.location.z) + max(0.05, h_ * 0.02))); uvs.append((u_, i / n))
+    fs = [(13 * i + c, 13 * i + c + 1, 13 * i + c + 14, 13 * i + c + 13) for i in range(n) for c in range(12)]
+    me = bpy.data.meshes.new('shade'); me.from_pydata(vs, [], fs); uv = me.uv_layers.new()
+    for lp in me.loops: uv.data[lp.index].uv = uvs[lp.vertex_index]
+    m_ = ob.data.materials[0].copy(); m_.name = 'shade'; t_ = m_.node_tree; b_ = t_.nodes['Principled BSDF']; im_ = next(n_ for n_ in t_.nodes if n_.type == 'TEX_IMAGE')
+    for k_ in ('Base Color', 'Emission Color'):
+        for l_ in list(b_.inputs[k_].links): t_.links.remove(l_)
+    b_.inputs['Base Color'].default_value = (0.004, 0.005, 0.008, 1); b_.inputs['Emission Strength'].default_value = 0; b_.inputs['Specular IOR Level'].default_value = 0
+    mu = t_.nodes.new('ShaderNodeMath'); mu.operation = 'MULTIPLY'; mu.inputs[1].default_value = o.get('shadow', 0.55) if o.get('shadow') is not True else 0.55
+    t_.links.new(im_.outputs['Alpha'], mu.inputs[0]); t_.links.new(mu.outputs[0], b_.inputs['Alpha']); me.materials.append(m_)
+    sh = bpy.data.objects.new('shade', me); sc.collection.objects.link(sh); sh.visible_shadow = False
 def add_simple(o):
     k = o.get('kind', 'box'); pos = o.get('pos', [0, 0, 0]); sc_ = o.get('scale', 1); col = o.get('color')
     if 'at' in o and is_ll(o['at']):
@@ -1250,6 +1269,25 @@ def add_simple(o):
     if k == 'ground':
         bpy.ops.mesh.primitive_plane_add(size=o.get('size', 30000)); ob = bpy.context.active_object
         ob.data.materials.append(mat(o.get('color', '#6a8f4a'), 0.9, 0, k)); ob.location = P(pos); GROUND.append(ob); return ob
+    if k == 'cutout':   # a photo or video without its background: a card that turns to the camera, lit by the scene, with a real shadow
+        h_ = float(o['h']); w_ = h_ * o['w'] / o['hpx']
+        me = bpy.data.meshes.new('cutout'); me.from_pydata([(-w_ / 2, 0, 0), (w_ / 2, 0, 0), (w_ / 2, 0, h_), (-w_ / 2, 0, h_)], [], [(0, 1, 2, 3)])
+        uv = me.uv_layers.new(); s0, s1 = (1, 0) if o.get('flip') else (0, 1)
+        for i_, c_ in enumerate(((s0, 0), (s1, 0), (s1, 1), (s0, 1))): uv.data[i_].uv = c_
+        m_ = bpy.data.materials.new('cutout'); m_.use_nodes = True; t_ = m_.node_tree; b_ = t_.nodes['Principled BSDF']; im_ = t_.nodes.new('ShaderNodeTexImage'); im_.extension = 'CLIP'
+        im_.image = bpy.data.images.load(o['files'][0])
+        if len(o['files']) > 1:
+            im_.image.source = 'SEQUENCE'; iu = im_.image_user; iu.use_auto_refresh = True; iu.frame_duration = len(o['files']); iu.frame_start = 1
+            for f_ in range(1, nframes + 1):   # its own frame rate, from the start again at the end
+                iu.frame_offset = int((f_ - 1) / a.fps * o['fps'] + 0.4) % len(o['files']) - (f_ - 1); iu.keyframe_insert('frame_offset', frame=f_)
+        b_.inputs['Roughness'].default_value = 0.9; b_.inputs['Specular IOR Level'].default_value = 0.1
+        t_.links.new(im_.outputs['Color'], b_.inputs['Base Color']); t_.links.new(im_.outputs['Alpha'], b_.inputs['Alpha'])
+        # half of its own light, so that a face in the shade of the sun can still be seen
+        t_.links.new(im_.outputs['Color'], b_.inputs['Emission Color']); b_.inputs['Emission Strength'].default_value = o.get('light', 0.35)
+        me.materials.append(m_); ob = bpy.data.objects.new('cutout', me); sc.collection.objects.link(ob); ob.location = P(pos); CUTOUTS.append((o, ob))
+        # a flat card gives a thin shadow when the sun comes from the side: a second one, seen by the sun only, faces it
+        sh_ = bpy.data.objects.new('cutout shadow', me); sc.collection.objects.link(sh_); sh_.visible_camera = False; sh_.visible_glossy = False; sh_.visible_diffuse = False; ob.visible_shadow = False; ob['caster'] = sh_.name
+        sh_.rotation_euler = (0, 0, math.pi - SUN_AZ); fo_ = sh_.constraints.new('COPY_LOCATION'); fo_.target = ob; return ob
     if k == 'tree':
         bpy.ops.mesh.primitive_cylinder_add(radius=0.07, depth=0.5, location=(0, 0, 0.25)); t1 = bpy.context.active_object; t1.data.materials.append(mat('#6b4a2b'))
         parts = [t1]
@@ -1448,6 +1486,8 @@ for mv in MOVERS:
 
 # ------------------------------------------------------------------ camera: map hand-off (B2), orbit, pos+look
 cam_d = bpy.data.cameras.new('cam'); cam = bpy.data.objects.new('cam', cam_d); sc.collection.objects.link(cam); sc.camera = cam
+for _o, ob_ in [] if places else CUTOUTS:
+    c_ = ob_.constraints.new('LOCKED_TRACK'); c_.target = cam; c_.track_axis = 'TRACK_NEGATIVE_Y'; c_.lock_axis = 'LOCK_Z'
 cam_d.lens_unit = 'FOV'; cam_d.sensor_fit = 'VERTICAL'; cam_d.clip_start = 0.5; cam_d.clip_end = 200000
 MAP_H = spec.get('mapH', 1920 if H > W else 1080)
 def ease(e, u):
@@ -1533,6 +1573,11 @@ for f in range(1, nframes + 1):
     CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
 for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
     for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+
+if places and CUTOUTS:   # over real ground they face the camera of the last part of the shot, so that their shadow stays at their feet
+    sc.frame_set(max(1, int(nframes * 0.8))); c_ = cam.matrix_world.translation.copy(); sc.frame_set(1)
+    for o_, ob_ in CUTOUTS:
+        ob_.rotation_euler = (0, 0, math.atan2(c_.x - ob_.location.x, -(c_.y - ob_.location.y))); bpy.data.objects[ob_['caster']].hide_render = True; cutout_shade(o_, ob_)
 
 # ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes

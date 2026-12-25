@@ -159,6 +159,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `shape` | a country moved over another place, true size kept | `{"type":"shape","place":"Greenland","over":"India"}` |
 | `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
 | `point` | a big bouncing arrow at a place | `{"type":"point","at":"Singapore"}` |
+| `cutout` | a photo or video without its background (cut out by itself) that stands on the map with a shadow, in the colours of the place; what: thing, person or green | `{"type":"cutout","image":"rocket.jpg","at":"Florida"}` |
 | `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
 | `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
 | `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
@@ -245,6 +246,20 @@ them rise from behind the mountains. The size is chosen for the moment of `t`; `
 `paint` = as if painted on the wall, `turn` = turns along, `grow: false` = keeps its size, `size` = how big the spot is that is followed (% of the width; about 6).
 Speed ramps, reverse and `cam` work with it. A hiding of up to 0.35 s is bridged. When the thing is lost, the story stops with the reason (hidden, out of the picture, a cut) and the time;
 `"lost": "hide"` lets it fade out there instead. Needs OpenCV: `node scripts/setup-vision.mjs` (part of `npm run setup:jobs`).
+
+## Cut-outs: photos and videos without their background (`cutout`)
+Any photo or video is cut out by itself, on this computer, for free. Once: `node scripts/setup-vision.mjs`; the model is fetched the first time.
+```json
+{ "say": "Nobody asked the cat.", "visual": { "type": "video", "file": "factory.mp4" },
+  "cutout": [{ "src": "cat.jpg", "h": 40, "behind": "THE CAT" }] }
+```
+- `src`; `what`: `thing` (default for photos), `person` (video), `green` (green or blue screen, also unevenly lit); without it the right one is chosen.
+- `at` = where the feet stand and `h` = height, both in % of the frame. A picture that is cut off at the bottom belongs at the bottom edge (that is the default).
+- `behind` = big words between the background and the cut-out (`behindColor`, `behindFont`, `behindAt`). `anim`: rise, pop, left, right, fade, none. `flip`, `opacity`, `t`, `dur`.
+- `shadow` 0 to 1 (ground shadow) and `match` 0 to 1 (colours and light of the place, 0.75 by itself). `from`, `seconds` = which part of a video; it starts again at the end unless `"loop": false`.
+- On a map: element `{ "type": "cutout", "image": "rocket.jpg", "at": "Pad 39A", "label": "..." }`. It stands on the ground and moves with the camera.
+- In a 3D shot (`shot.*`): `"stand": [{ "src": "rocket.jpg", "h": 130 }]`, `h` in metres, `at` = `[right, towards the camera]` in metres, or a place in `shot.ground`. Blender gives it its real light and shadow.
+- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). What they make may be used commercially. Check the licence of the photo itself.
 
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle

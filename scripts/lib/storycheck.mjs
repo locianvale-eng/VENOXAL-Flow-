@@ -1,9 +1,10 @@
 // Finds wrong fields in a story before anything is built: one message with the scene number, the wrong field and the right name.
 import fs from 'node:fs';
+import { cutoutProblems } from './cutout.mjs';
 import { trackProblems } from './track.mjs';
 
 /** fields of a scene that has a "visual" (scenes with "use" are checked by the catalogue, presets.ts) */
-export const SCENE_FIELDS = ['narration', 'say', 'visual', 'duration', 'cue', 'transition', 'cam', 'speedRamp', 'freeze', 'reverse', 'caption', 'avoid', 'fx', 'track', 'overlay', 'overlays', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
+export const SCENE_FIELDS = ['narration', 'say', 'visual', 'duration', 'cue', 'transition', 'cam', 'speedRamp', 'freeze', 'reverse', 'caption', 'avoid', 'fx', 'track', 'cutout', 'overlay', 'overlays', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
 const ANY = ['type', 'credits', 'blender'];
 export const VISUAL_FIELDS = {
   video: ['file', 'library', 'offset', 'assetDuration'], image: ['file', 'library', 'offset'], title: ['text', 'sub', 'theme'],
@@ -23,7 +24,7 @@ export function storyProblems(story, { exists = fs.existsSync } = {}) {
   story.scenes.forEach((s, i) => {
     const at = `Scene ${i + 1}`; if (!s || typeof s !== 'object') { out.push(`${at}: a scene is an object such as {"use":"map.country","place":"Japan","say":"..."}.`); return; }
     if (s.duration !== undefined && !(Number(s.duration) > 0)) out.push(`${at}: "duration" is a number of seconds above 0, got ${JSON.stringify(s.duration)}.`);
-    list(s, at); out.push(...trackProblems(s.track, s.use ? { type: 'map' } : s.visual, at, exists));
+    list(s, at); out.push(...cutoutProblems(s.cutout, at, exists)); out.push(...trackProblems(s.track, s.use ? { type: 'map' } : s.visual, at, exists));
     if (s.use) return;
     for (const k of Object.keys(s)) if (!k.startsWith('_') && !SCENE_FIELDS.includes(k)) out.push(`${at}: ${wrong(k, k === 'template' || k === 'scene' ? [...SCENE_FIELDS, 'use'] : SCENE_FIELDS, 'a scene')}${k === 'template' || k === 'scene' ? ' For a ready-made scene write "use" (node scripts/scenes.mjs lists them).' : ''}`);
     const v = s.visual; if (v === undefined) { if (!String(s.narration ?? s.say ?? '').trim()) out.push(`${at}: needs "use" (a ready-made scene) or "visual" (your own picture, clip or spec).`); return; }

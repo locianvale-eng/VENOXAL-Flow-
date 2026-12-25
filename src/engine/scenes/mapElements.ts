@@ -3,6 +3,8 @@
  * spreading colours, population dots, circles, pointers. `ground` elements lie on the land (mountains and haze go over them),
  * the others stand on it or are fixed to the picture. Pure functions of time.
  */
+import { cutoutFrame, standCutout } from '../cutouts';
+import { imageFor } from '../mapSprites';
 import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
 import { flagImage } from '../flags';
 import { poleFlag, poleFlagBox, type FlagWay } from '../flagShapes';
@@ -34,6 +36,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'shape': areas.push(e.place); points.push(e.over); break;
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
+    case 'cutout': points.push(e.at); break;
     case 'countdown': break;
     default: points.push(e.at);
   }
@@ -150,6 +153,9 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     }
   } else if (e.type === 'circle') {
     const q = at(e.at); if (seen(q)) { const R = 105 * u * size, k = smooth(t0 / 0.7); for (const j of [0, 1]) { ctx.beginPath(); const n = 70, to = c01(k * 1.25 - j * 0.25); for (let i = 0; i <= n * to; i++) { const w = -1.9 + (i / n) * 6.9, r = R * (1 + 0.035 * Math.sin(w * 2 + j * 2) + (j ? 0.05 : 0)); ctx.lineTo(q[0] + Math.cos(w) * r * 1.08, q[1] + Math.sin(w) * r * 0.94); } ctx.lineWidth = (j ? 5 : 10) * u; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); } env.placed.push({ x: q[0] - R, y: q[1] - R, w: R * 2, h: R * 2 }); if (e.text) { ctx.globalAlpha = a * k; put(e.text, q[0], q[1] - R - 48 * u, 40 * u); } }
+  } else if (e.type === 'cutout') {
+    const q = at(e.at), urls = (e.frames ?? []).map((f: any) => f.image), im = urls.length ? imageFor(cutoutFrame({ urls, fps: e.fps, loop: e.loop }, t0)!) : null; if (!seen(q) || !im) { ctx.restore(); return; }
+    const h = 420 * u * size * Math.max(0.02, outBack(t0 / 0.5)), w = (h * im.naturalWidth) / im.naturalHeight; standCutout(ctx, im, q[0], q[1], h, { key: urls[0], shadow: e.shadow, match: e.match, flip: e.flip, sun: [0.62, -0.3] }); env.placed.push({ x: q[0] - w / 2, y: q[1] - h, w, h }); if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u);
   } else if (e.type === 'drop') {
     const q0 = at(e.at); if (seen(q0)) { const q: [number, number] = [q0[0], q0[1]]; q[1] = Math.max(q[1], box.y + 150 * u * size); const k = c01(t0 / 0.42), hit = t0 - 0.42, im = e.image ? imageOf(e.image) : e.country ? flagImage(env.area(e.country).a2) : null, sq = hit > 0 ? Math.exp(-hit * 9) * Math.cos(hit * 26) * 0.22 : 0, y = q[1] - (1 - k * k) * v.H * 0.75, s = 104 * u * size;
       ctx.globalAlpha = a * k * 0.5 * (im ? 1 : 1 - c01(hit / 0.3)); ctx.beginPath(); ctx.ellipse(q[0], q[1] + 6 * u, s * (2.6 - 1.4 * k), s * (0.7 - 0.4 * k), 0, 0, 7); ctx.fillStyle = '#000'; ctx.fill();
