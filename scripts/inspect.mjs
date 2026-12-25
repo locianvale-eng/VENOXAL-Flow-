@@ -2,12 +2,18 @@
 // Quality report for a FINISHED video so Claude can check it: facts + contact sheets to look at.
 //   node scripts/inspect.mjs video.mp4 [outdir] [--every 5] [--cols 4] [--expect 1080x1920] [--strict] [--job job.json]
 // C5: also checks the delivery format (H.264 High, yuv420p, 30 fps, AAC 192k 48 kHz, +faststart, -14 LUFS +-1, true peak < -1 dBFS);
+// Repeated frames in moving scenes, music on a phone speaker; with --job also licences, effects per second, flags and names cut off (--no-place skips it).
 // problems are listed as ERRORS at the end; --strict exits 1 when there are any.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { PHONE_LIMIT_DB, collectAudio, musicUnderSpeech } from './lib/audio.mjs';
 import { detectSpeech } from './lib/sync.mjs';
+import { fileURLToPath } from 'node:url';
+import { creditProblems } from './lib/credits.mjs';
+import { Library } from './lib/library.mjs';
+import { sfxReport } from './lib/mixcheck.mjs';
+import { flatCells, isDrawn, placesOnPicture, stutter } from './lib/pictureCheck.mjs';
 
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(['--every', '--cols', '--expect', '--job'].includes(all[i - 1] ?? '')));
 const ERR = [], NOTE = [];
@@ -75,19 +81,10 @@ const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.4:pix_th=0.05', '-an'
 rep.push(`black frames: ${black.length ? '⚠ ' + black.join(', ') : 'none'}`);
 if (black.length) ERR.push(`black frames at ${black.join(', ')}`);
 {
-  // flat/empty patch detector: 1 frame/2s, 8x8 grid on a 256px-wide grayscale copy; flag cells with ~zero variance next to textured ones
-  const w = 256, h = Math.round(256 * v.height / v.width);
+  // flat/empty patches: 1 frame/2s, 8x8 grid on a 256px-wide grey copy (black space around a globe does not count, see lib/pictureCheck.mjs)
+  const w = 256, h = Math.round(256 * v.height / v.width), fsz = w * h, flats = [];
   const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', video, '-vf', `fps=0.5,scale=${w}:${h},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 29 }).stdout;
-  const fsz = w * h, flats = [];
-  for (let f = 0; f * fsz + fsz <= raw.length; f++) {
-    const cw = w / 8, ch = h / 8; let flat = 0, rich = 0;
-    for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 8; cx++) {
-      let sm = 0, sq = 0, n = 0;
-      for (let y = Math.floor(cy * ch); y < Math.floor((cy + 1) * ch); y++) for (let x = Math.floor(cx * cw); x < Math.floor((cx + 1) * cw); x++) { const p = raw[f * fsz + y * w + x]; sm += p; sq += p * p; n++; }
-      const vr = sq / n - (sm / n) ** 2; if (vr < 1.2) flat++; else if (vr > 40) rich++;
-    }
-    if (flat >= 6 && rich >= 12) flats.push(`${(f * 2).toFixed(0)}s(${flat} cells)`);
-  }
+  for (let f = 0; f * fsz + fsz <= raw.length; f++) { const n = flatCells(raw.subarray(f * fsz, (f + 1) * fsz), w, h); if (n) flats.push(`${(f * 2).toFixed(0)}s(${n} cells)`); }
   rep.push(`flat/empty patches (possible missing tiles): ${flats.length ? '⚠ ' + flats.join(', ') : 'none'}`);
 }
 {
@@ -101,6 +98,12 @@ if (black.length) ERR.push(`black frames at ${black.join(', ')}`);
     const seam = mad(fr(tail, nt - 1), fr(head, 0)), step = Math.max(0.15, (mad(fr(head, 0), fr(head, 1)) + mad(fr(head, 1), fr(head, 2)) + mad(fr(tail, nt - 2), fr(tail, nt - 1)) + mad(fr(tail, nt - 3), fr(tail, nt - 2))) / 4);
     rep.push(`loop seam score: ${(seam / step).toFixed(2)} (last→first diff ${seam.toFixed(2)} vs normal step ${step.toFixed(2)}; ≤2.5 plays without a visible jump)${seam / step > 2.5 ? '  ⚠ visible jump (render with "loop": true)' : ''}`);
   }
+}
+{ const st = await stutter(video); rep.push(`repeated frames in moving scenes: ${st.repeated ? `⚠ ${st.repeated} of ${st.moving}` : 'none'}`); ERR.push(...st.errors); }
+if (job) {
+  const lib = new Library(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'library')); for (const p of creditProblems(job, lib)) ERR.push(`licence: ${p}`);
+  const f = sfxReport(job); if (f) { rep.push(`sound effects: ${f.info}`); NOTE.push(...f.warn); }
+  if (!process.argv.includes('--no-place') && isDrawn(job)) try { for (const p of await placesOnPicture(job)) (p.level === 'bad' ? ERR : NOTE).push(p.text); } catch (e) { NOTE.push(`the picture could not be checked for overlaps: ${e.message.split('\n')[0]}`); }
 }
 const every = opt('every', Math.max(2, Math.ceil(dur / 48))), cols = opt('cols', 4), perSheet = cols * 3;
 const stamp = (n) => { const t = n * every; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };

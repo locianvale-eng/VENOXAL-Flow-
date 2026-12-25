@@ -72,7 +72,7 @@ await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', 
 if (argv.includes('--sheet-only')) { console.log(asJson ? JSON.stringify({ ok: true, sheet: out.sheet, job: out.job }) : `\nsheet: ${out.sheet}`); process.exit(0); }
 await step('render', 'render.mjs', [out.job, out.video, ...(argv.includes('--no-cache') ? [] : ['--cache']), ...(argv.includes('--best') ? ['--best'] : [])], { fatal: true });
 // from here on there is a video: always make everything that goes with it
-const ins = await step('inspect', 'inspect.mjs', [out.video, out.inspect, '--strict', '--job', out.job], { show: (t) => /loudness: (-?[\d.]+ LUFS)/.exec(t)?.[1] });
+const ins = await step('inspect', 'inspect.mjs', [out.video, out.inspect, '--strict', '--no-place', '--job', out.job], { show: (t) => /loudness: (-?[\d.]+ LUFS)/.exec(t)?.[1] });
 problems.push(...bullets(ins.txt, 'ERRORS \\(').map((m) => `video: ${m}`)); notes.push(...bullets(ins.txt, 'NOTES \\('));
 const qa = await step('qa', 'qa.mjs', [out.job, out.video]);
 problems.push(...marked(qa.txt, '✖').map((m) => `check: ${m}`)); notes.push(...marked(qa.txt, '⚠'));
