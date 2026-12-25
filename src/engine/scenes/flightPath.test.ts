@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { checkOrder, expandScene } from './presets';
 import { diveZoom, flightAt, flightEnd, globeExtra, kmBetween, widthAt, zoomOfWidth } from './flightPath';
 import { expandShot } from './shots';
+import { closeSource } from './mapScene';
 import { metresPerPixel, type CamKey } from '../mapCamera';
 
 const path = (keys: unknown[], dur = 6) => { const s: any = expandScene({ use: 'map.flight', keys } as any, dur); return { s, keys: s.camera.map((k: any) => ({ t: k.t, center: k.at, zoom: k.zoom, pitch: k.pitch, bearing: k.bearing })) as CamKey[] }; };
@@ -22,6 +23,11 @@ test('D3: between far places the camera rises, over the date line it takes the s
 test('D3: works at the ends of the Earth and says what it did', () => {
   const g = path([{ place: [-30.63, 83.665], width: 14e6 }, { place: [-30.63, 83.665], width: 3000 }]).s; assert.equal(g.source, 'landsat'); assert.match(g.note, /Landsat/); assert.match(g.note, /camera stops/);
   const p = path([{ place: [0, -90], width: 14e6 }, { place: [0, -90], width: 3000 }]); assert.match(p.s.note, /pole/); for (let t = 0; t < 6; t += 0.2) { const c = flightAt(p.keys, t); assert.ok([c.lon, c.lat, c.zoom].every(Number.isFinite) && Math.abs(c.lat + 90) < 0.01); }
+});
+test('far north at middle height: Landsat as soon as the ready-made map is too coarse', () => {
+  const at: [number, number] = [-30.63, 83.665], go = (width: number, a = at) => path([{ place: a, width: 9e6 }, { place: a, width }]).s;
+  for (const w of [40000, 60000, 90000, 200000]) { const s = go(w); assert.equal(s.source, 'landsat', String(w)); assert.equal(closeSource(s), 'landsat', String(w)); }
+  assert.equal(closeSource(go(900000)), null); assert.notEqual(go(60000, [2.35, 48.86]).source, 'landsat');
 });
 test('D3: the 3D ground starts from the last camera of the flight; mistakes are named', () => {
   const { s } = path([{ place: 'Istanbul', width: 14e6 }, { place: 'Istanbul', width: 8000, pitch: 50, heading: 30 }]), e = flightEnd(s, 1080, 1920)!; assert.ok(e && e.pitch === 50 && Math.abs(widthAt(e.zoom, e.center[1]) / 8000 - 1) < 0.35);
@@ -48,6 +54,15 @@ test('one flight: "follow" is there when the thing starts and stops where it sto
 });
 test('one flight: the next word pulls the camera away from what it follows; words too close together are said', () => {
   const s = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 0, width: 9e5 }, { place: 'Suez', width: 1e5, on: { t: 16 } }, { fit: 'Egypt', on: { t: 16.5 } }] }); assert.equal(s.track[0].until, 16); assert.match(s.note, /only 0.5 s apart/); assert.ok(!s.camera.some((k: any) => Math.abs(k.t - 18) < 0.01));
+});
+test('one flight: a point whose "t" comes before the followed line has ended never sends the camera back', () => {
+  const go = (t: number, more: any[] = []) => long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 'line', width: 400000 }, { place: 'Suez', width: 60000, t }, ...more] }, 12);   // the line runs from 3 to 7 s
+  for (const t of [5.2, 6, 6.9]) {
+    const s = go(t), keys = s.camera.map((x: any) => ({ t: x.t, center: x.at, zoom: x.zoom, pitch: x.pitch, bearing: x.bearing })) as CamKey[]; assert.ok(s.track[0].until < t && s.track[0].until > 3, JSON.stringify(s.track)); assert.match(s.note, /leaves the line at/);
+    const end = flightAt(keys, t); assert.ok(kmBetween([end.lon, end.lat], [32.55, 29.97]) < 20); for (let q = t; q < 12; q += 0.2) { const c = flightAt(keys, q); assert.ok(kmBetween([c.lon, c.lat], [end.lon, end.lat]) < 5 && Math.abs(c.zoom - end.zoom) < 0.3, `wide again at ${q.toFixed(1)}`); }
+  }
+  assert.equal(go(8.5).track[0].until, undefined); assert.throws(() => go(3.4), /point 3 is to be reached at 3.4 s.*follows the line.*3.0 to 7.0 s/); assert.throws(() => go(8.5, [{ place: 'Cairo', width: 9e5, t: 7.5 }]), /times must rise/);
+  const later = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 'line', width: 400000 }, { place: 'Suez', width: 60000 }, { fit: 'Egypt', t: 6 }] }, 12); assert.ok(later.track[0].until < 6); for (let i = 1; i < later.camera.length; i++) assert.ok(later.camera[i].t > later.camera[i - 1].t);
 });
 test('one flight: mistakes name the point', () => {
   const bad = (k: any, more = {}) => checkOrder({ use: 'map.flight', keys: [{ place: 'Paris', width: 5e6 }, k], ...more } as any);

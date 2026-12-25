@@ -21,7 +21,7 @@ const geoKeys = memo(() => {
   return new Set([...src.matchAll(/(?<![\w$])([A-Za-z_]\w*)\??\s*:/g), ...src.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 const blenderKeys = memo(() => {
-  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py') + read('scripts/blender/shots.py') + read('scripts/blender/city.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs') + read('scripts/lib/cityview.mjs') + read('scripts/lib/library.mjs');
+  const py = read('scripts/blender/render3d.py') + read('scripts/blender/cutaway.py') + read('scripts/blender/shots.py') + read('scripts/blender/build.py') + read('scripts/blender/city.py'), js = read('scripts/blender.mjs') + read('scripts/lib/place.mjs') + read('scripts/lib/cityview.mjs') + read('scripts/lib/library.mjs');
   return new Set([...py.matchAll(/(?:\.get\(|\[|\bin \(?|, )\s*['"]([A-Za-z_]\w*)['"]/g), ...py.matchAll(/['"]([A-Za-z_]\w*)['"]\s+(?:not )?in\b/g), ...js.matchAll(/\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 });
 function distance(a, b) {
@@ -77,7 +77,7 @@ export function geoSpecProblems(spec, where = 'spec') {
 }
 export function blenderSpecProblems(spec, where = 'spec') {
   if (!spec || typeof spec !== 'object') return [`${where}: needs an object`];
-  const out = keyProblems(spec, blenderKeys(), where), names = (Array.isArray(spec.objects) ? spec.objects : []).map((o) => o?.name).filter(Boolean);
+  const out = keyProblems(spec, blenderKeys(), where), names = (Array.isArray(spec.objects) ? spec.objects : []).flatMap((o) => [o?.name, ...(o?.build?.things ?? []).map((q) => q.name)]).filter(Boolean);
   const keys = Array.isArray(spec.camera) ? spec.camera : spec.camera?.keys ?? [];
   keys.forEach((k, i) => { const f = k?.orbit?.target?.follow; if (typeof f === 'string' && names.length && !names.includes(f)) { const near = closest(f, names); out.push(`${where}.camera[${i}]: follows "${f}", but no object has that "name" (${near.length ? `did you mean "${near[0]}"?` : `names: ${names.join(', ')}`})`); } });
   return out;

@@ -99,6 +99,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
+| `shot.build` | One 3D scene built from several things and actions, each on its spoken word: islands, helicopters, ships, drills, houses. Landing, cut-away, drilling, scan, top view, pull back. Full list: [Build a 3D scene](#build-a-3d-scene-shotbuild). Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","word":"landed"}],"camera":[{"look":"heli"},{"look":"island","from":"top","word":"30"}]}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
 | `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
@@ -188,6 +189,11 @@ Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [],
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
 music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+Music as a file: `"music": {"file": "The_Descent.mp3"}`. A piece of the Incompetech list gets its credit line by itself (title, maker and length are compared). Any other file needs `"credit": "Title by Name, licence, link"`, or credits, qa and the upload text warn that its licence is not known.
+The start of the track is chosen by itself: strong beats fall on the big moments (hits, landings, cuts), and the music is silent for half a second before the biggest one. `"music": {"file": "...", "big": {"word": "ice"}}`
+says which moment that is; `"breath": false` keeps the music on, `"fit": false` begins at the start of the track, `from` and `drop` always win.
+Sound check (`make.mjs`, before the render): Whisper hears the voice alone and the finished mix. Where a word is lost, exactly the sounds on it are moved a little or made quieter and it listens again, up to three times. The changes are listed;
+`"soundCheck": false` on the story switches it off, `node scripts/fixsound.mjs job.json --check` only listens.
 Only library tracks with a free licence are used; `credits.txt` lists them.
 
 ## Overlays
@@ -209,7 +215,7 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
  { "use": "shot.ground", "say": "...", "width": 3000, "pitch": 66 }]
 ```
 `width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
-does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
+does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, used from about 440 km across on, because the ready-made map is coarse there; about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
 
 ### A real city in 3D (`shot.city`)
@@ -221,6 +227,31 @@ lines and pavements, trees, lamps, parked cars, on the satellite ground. The cam
 free street with houses on both sides, found in the map data. `end: "air"` stays above, `place` may be `[lon, lat]`, `width` = metres across, `heading` = direction of the view,
 `stand` works too. Facades, trees and cars are invented, only shape, place and height are real: do not call it a photo. Credit line for OpenStreetMap is added by itself.
 About 7 s per rendered frame at 540x960 on 4 cores, every second frame is rendered. Google 3D tiles are not used: their terms allow only videos of up to 30 s that promote an own app.
+
+### Build a 3D scene (`shot.build`)
+Several things, several actions, each on its spoken word, one Blender scene without a cut:
+```json
+{ "use": "shot.build", "place": "arctic", "say": "A helicopter landed on a tiny island. It is 30 metres wide. But below the water it is only ice.",
+  "objects": [{ "name": "island", "model": "island", "size": [30, 60], "cover": "dirt", "depth": 26 }, { "name": "heli", "model": "helicopter" }],
+  "actions": [{ "who": "heli", "do": "land", "on": "island", "word": "landed" }, { "who": "island", "do": "cut", "word": "below" }],
+  "camera": [{ "look": "heli", "from": "low" }, { "look": "island", "from": "top", "word": "30" }],
+  "labels": [{ "type": "ruler", "from": "island.left", "to": "island.right", "text": "30 m", "word": "30" }] }
+```
+- `place`: arctic, sea, grass, desert, snow, steppe. `time`: as in the other shots. All lengths are metres; `at` = `[right, away from the camera]`, with a third number the height.
+- `objects`: `model` is `island` or `iceberg` (`size` [width, length, height], `cover` dirt, grass, forest, snow, sand, rock, ice; `inside` ice, rock, earth; `depth` under water; `layer` = thickness of the cover), `drill`, `house`, `flag`, or the word for any 3D model (`helicopter`, `ship`, `truck`; `size` = its length). Without `at` things stand side by side and a flyer comes from the left. `on` = stands on that island.
+- `actions` (`who`, `do`, and `word` or `t`; `dur` if you like): `move` (`to` a name or `[x, y]`), `land` (`on`; it touches down on the word), `takeoff`, `appear`, `disappear`, `dissolve` (the cover melts away, the inside shows), `cut` (opens the island down to the sea floor; its camera comes by itself), `drill` (down to `depth`), `scan`.
+- `camera` (`look` = a name, and `word` or `t` from the second one on): `from` low, side, top, orbit, follow, section, away (pulls back until the place in `with` is in the picture too). `distance` 1.3 = 30 % farther; `azimuth`, `elevation` in degrees if you must.
+- The preview sheet (`make.mjs --sheet-only`) shows small draft pictures of the scene in seconds. Look at them before the full render, which takes minutes.
+
+### Labels, arrows, rings and rulers on 3D things (`labels`)
+Every Blender scene writes down where its named things are in each picture. The field `labels` of any `shot.*` or `cut.*` scene pins text and drawings to them:
+```json
+"labels": [{ "type": "ruler", "from": "island.left", "to": "island.right", "text": "30 m", "word": "30" }, { "type": "label", "at": "heli.top", "text": "Helicopter", "word": "helicopter" },
+           { "type": "arrow", "at": "island.inside", "text": "Solid ice", "word": "ice" }, { "type": "ring", "at": "coast", "word": "coast" }]
+```
+- A point is a name (`heli`) or a name and a part: `left`, `right`, `front`, `back`, `top`, `bottom`, `center`; islands also `surface`, `waterline`, `inside`. A wrong name or part gives a message with the right ones. In `cut.*` scenes the names are their words (`ice`, `seabed` ...).
+- Rulers measure the scene and count up to the true length. Leave `text` out to get it written by itself; a `text` with another number stops with a message. `cut.*` pictures are not to scale, so there the length must be written.
+- They pick their side by themselves: clear of the thing, the captions, the picture edge and each other. `side` (left, right, front, back, none) decides it for them. A label stays until the camera leaves for its next view, or for `dur` seconds.
 
 ### One camera for the whole video
 A whole Short can be one single flight: one scene `map.flight` with all the words, and everything else happens inside it, each on its word.
@@ -271,7 +302,7 @@ Any photo or video is cut out by itself, on this computer, for free. Once: `node
 - `shadow` 0 to 1 (ground shadow) and `match` 0 to 1 (colours and light of the place, 0.75 by itself). `from`, `seconds` = which part of a video; it starts again at the end unless `"loop": false`.
 - On a map: element `{ "type": "cutout", "image": "rocket.jpg", "at": "Pad 39A", "label": "..." }`. It stands on the ground and moves with the camera.
 - In a 3D shot (`shot.*`): `"stand": [{ "src": "rocket.jpg", "h": 130 }]`, `h` in metres, `at` = `[right, towards the camera]` in metres, or a place in `shot.ground`. Blender gives it its real light and shadow.
-- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). What they make may be used commercially. Check the licence of the photo itself.
+- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). BiRefNet-lite needs about 7.5 GB of memory; with less than 8.4 GB free, U2-Net (Apache-2.0, 0.7 GB) is used by itself and the log says so. What they make may be used commercially. Check the licence of the photo itself.
 
 ## Finish: one look over the whole picture (`finish`)
 `"finish": "cinematic"` (or `"clean"`, `"documentary"`) in story.json. Every scene (maps, footage, 3D) is brought to about the same light and white, then: one colour table, soft glow on bright parts, light vignette, a hair of lens colour edge, light grain, real motion blur in fast moves (up to 6 pictures for one frame, only while something moves fast).
@@ -324,3 +355,5 @@ to the other style is refused with the scene to use instead, so the two never mi
 ## Where the code is
 `src/engine/scenes/`: `presets.ts` (catalogue, short orders, recipes), `mapScene.ts` with `mapGround.ts`, `charts.ts`, `explainers.ts`, `overlays.ts`,
 `backgrounds.ts`, `kit.ts` (looks). A new scene: draw it in its file, then add one line with a working example to `SCENES`; the tests run every example.
+
+**Captions stay readable.** While a highlighted country, a pin or a flag is spoken about, the camera is moved softly so that it stands above the caption strip. Names and flags that cross the strip when the camera leaves fade there. `qa.mjs` and `inspect.mjs` say "under captions" when a place still ends up behind them.

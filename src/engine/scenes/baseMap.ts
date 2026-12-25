@@ -13,10 +13,12 @@ const style: MapStyle = { ...MAP_STYLES.satellite, vignette: 0 };
 const boxes = new WeakMap<object, [number, number, number, number]>();
 export function bbox(f: { geometry: any }): [number, number, number, number] { let b = boxes.get(f); if (b) return b; b = [180, 90, -180, -90]; const walk = (c: any) => { if (typeof c[0] === 'number') { b![0] = Math.min(b![0], c[0]); b![1] = Math.min(b![1], c[1]); b![2] = Math.max(b![2], c[0]); b![3] = Math.max(b![3], c[1]); } else c.forEach(walk); }; walk(f.geometry.coordinates); boxes.set(f, b); return b; }
 export function visible<T extends { geometry: any }>(fs: T[], s: [number, number, number, number]): T[] { return fs.filter((f) => { const b = bbox(f); if (b[3] < s[1] || b[1] > s[3]) return false; return [-360, 0, 360].some((o) => b[2] + o >= s[0] && b[0] + o <= s[2]); }); }
+/** the outline of many areas as one path: finding the pixels of thousands of coast points is slow, so it is done once per frame */
+export function shapeOf(v: MapView, seen: AreaFeature[]): Path2D { const p = new Path2D(), d = v.path(p as unknown as CanvasRenderingContext2D); for (const f of seen) d(f as never); return p; }
 /** white-on-black (red channel) picture of the land seen by v; lakes are water */
-export function landPicture(name: string, v: MapView, seen: AreaFeature[], u: number): CanvasRenderingContext2D {
+export function landPicture(name: string, v: MapView, seen: AreaFeature[], u: number, /** the outline of `seen`, worked out once and used again for the borders */ shape: Path2D = shapeOf(v, seen)): CanvasRenderingContext2D {
   const m = poolC(name, v.W, v.H); m.fillStyle = '#000'; m.fillRect(0, 0, v.W, v.H); const mp = v.path(m);
-  m.beginPath(); for (const f of seen) mp(f as never); m.fillStyle = '#f00'; m.fill(); m.strokeStyle = '#f00'; m.lineWidth = 0.6 * u; m.stroke();
+  m.fillStyle = '#f00'; m.fill(shape); m.strokeStyle = '#f00'; m.lineWidth = 0.6 * u; m.stroke(shape);
   const w = waterFeatures(); if (w && v.ppd > 9) { m.beginPath(); for (const f of v.kind === 'world' ? w.lakes : visible(w.lakes, seenBox(v))) mp(f as never); m.fillStyle = '#000'; m.fill(); }
   return m;
 }

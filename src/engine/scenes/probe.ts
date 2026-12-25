@@ -4,8 +4,8 @@
  */
 export interface ProbeText { text: string; x: number; y: number; w: number; h: number; size: number; a: number; caption: boolean }
 export interface ProbeModel { name: string; x: number; y: number; w: number; h: number; a: number; /** what it stands on */ on: 'sea' | 'land' | 'coast'; needs: 'sea' | 'land' | 'any' }
-/** a flag on a map: on a pole, in a round badge, or filling its country */
-export interface ProbeFlag { name: string; kind: 'pole' | 'badge' | 'fill'; x: number; y: number; w: number; h: number; a: number }
+/** a flag on a map: on a pole, in a round badge, or filling its country; "area" = a highlighted country without a flag */
+export interface ProbeFlag { name: string; kind: 'pole' | 'badge' | 'fill' | 'area'; /** it is being spoken about */ said?: boolean; x: number; y: number; w: number; h: number; a: number }
 export const probe: { texts: ProbeText[] | null; models: ProbeModel[] | null; flags: ProbeFlag[] | null; caption: boolean } = { texts: null, models: null, flags: null, caption: false };
 
 const SEA = ['ship', 'boat', 'submarine', 'tanker', 'carrier', 'whale'], AIR = ['plane', 'fighter', 'helicopter', 'rocket', 'dot', 'arrow', 'storm'];

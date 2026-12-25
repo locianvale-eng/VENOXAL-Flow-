@@ -7,7 +7,7 @@ import { SHOTS, sizeOf } from './shots';
 test('every 3D shot has a catalogue line, an example that works, and a builder on the Blender side', () => {
   const py = readFileSync('scripts/blender/shots.py', 'utf8');
   for (const [use, s] of Object.entries(SHOTS)) {
-    if (use === 'shot.ground' || use === 'shot.city') continue;   // a real place, not a model: tested in flightPath.test.ts and below
+    if (use === 'shot.ground' || use === 'shot.city' || use === 'shot.build') continue;   // a real place, not a model: tested in flightPath.test.ts and below (shot.build: build.test.ts)
     const kind = use.slice(5); assert.ok(SCENES[use].what.length > 20); assert.equal(checkOrder({ use, ...s.example }), '', use); assert.match(py, new RegExp(`def ${kind}_?\\(self`)); assert.match(py, new RegExp(`KINDS = .*'${kind}'`));
     const v = expandShot({ use, ...s.example }, 5), o = v.spec.objects[0]; assert.equal(o.kind, 'shot'); assert.equal(o.model, kind); assert.deepEqual(o.cast.map((c: any) => c.word), s.example.model ? [s.example.model] : s.models);
     assert.equal(v.spec.camera.at(-1).t, 5); assert.ok(v.spec.camera.every((k: any) => k.orbit.target.follow === 'hero')); assert.ok(v.spec.camera.at(-1).orbit.radius > v.spec.camera[0].orbit.radius, `${use}: the camera ends farther away`);

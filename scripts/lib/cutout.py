@@ -3,6 +3,7 @@
 Writes outdir/f_00001.png (photo) or f_%05d.webp (video), cut to the thing, and outdir/info.json
 {"n", "fps", "w", "h", "how", "flicker"}. Models (downloaded by cutout.mjs, never part of the repository):
   thing   BiRefNet-lite (MIT): photos and anything in a video; every KEY-th frame of a video, carried between by optical flow
+          with "light": true U2-Net (Apache-2.0) instead: about 0.7 GB of memory, BiRefNet-lite needs 7.5 GB
   person  Robust Video Matting: people in videos, with a memory from frame to frame
   green   no model: the colour of the screen is measured, also when it is lit unevenly
 """
@@ -60,17 +61,21 @@ def pure(img, a):
 
 
 class Thing:
-    def __init__(self, models):
-        self.s = session(os.path.join(models, 'birefnet_lite.onnx'))
+    def __init__(self, models, light=False):
+        self.light, self.n = light, 320 if light else 1024
+        self.s = session(os.path.join(models, 'u2net.onnx' if light else 'birefnet_lite.onnx'))
+        self.how = 'U2-Net (light)' if light else 'BiRefNet'
 
     def __call__(self, img):
         h, w = img.shape[:2]
-        x = cv2.resize(img, (1024, 1024), interpolation=cv2.INTER_AREA if max(h, w) > 1024 else cv2.INTER_CUBIC).astype(np.float32) / 255
+        n = self.n
+        x = cv2.resize(img, (n, n), interpolation=cv2.INTER_AREA if max(h, w) > n else cv2.INTER_CUBIC).astype(np.float32) / 255
         x = ((x - np.float32([0.485, 0.456, 0.406])) / np.float32([0.229, 0.224, 0.225])).transpose(2, 0, 1)[None]
-        y = 1 / (1 + np.exp(-self.s.run(None, {self.s.get_inputs()[0].name: x})[0].squeeze()))
-        a = np.clip(cv2.resize(y, (w, h), interpolation=cv2.INTER_CUBIC if max(h, w) > 1024 else cv2.INTER_AREA), 0, 1)
-        if max(h, w) > 1100:   # finer than the model sees: hair from the picture itself, only at the edge
-            r = max(2, max(h, w) // 500)
+        y = self.s.run(None, {self.s.get_inputs()[0].name: x})[0].squeeze()
+        y = y if self.light else 1 / (1 + np.exp(-y))   # U2-Net gives 0..1 already
+        a = np.clip(cv2.resize(y, (w, h), interpolation=cv2.INTER_CUBIC if max(h, w) > n else cv2.INTER_AREA), 0, 1)
+        if max(h, w) > n * 1.07:   # finer than the model sees: hair from the picture itself, only at the edge
+            r = max(2, max(h, w) // (n // 2))
             band = cv2.dilate(((a > 0.02) & (a < 0.98)).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=r)
             band = cv2.GaussianBlur(band.astype(np.float32), (0, 0), r)
             a = a * (1 - band) + guided(img, a, r * 2) * band
@@ -200,7 +205,7 @@ def carried(pics, model):
 def main():
     file, out, o = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
     os.makedirs(out, exist_ok=True)
-    what, models = o.get('what', 'auto'), o.get('models', '')
+    what, models, light = o.get('what', 'auto'), o.get('models', ''), bool(o.get('light'))
     if o['photo']:
         raw = cv2.imread(file, cv2.IMREAD_UNCHANGED)
         if raw is None:
@@ -218,8 +223,9 @@ def main():
             if key:
                 res, how = [green(img, key)], 'green screen' if key[0] == 1 else 'blue screen'
             else:
-                a = Thing(models)(img)
-                res, how = [(pure(img, a), a)], 'BiRefNet'
+                m = Thing(models, light)
+                a = m(img)
+                res, how = [(pure(img, a), a)], m.how
         fps = 0
     else:
         pics, fps = read_video(file, o)
@@ -230,7 +236,7 @@ def main():
             die('there is no green or blue screen at the edge of this video; leave out "what": "green"')
         if what == 'auto' and not key:   # a person? then the model with a memory; it must see the same thing as the general one
             mid = pics[len(pics) // 2]
-            t, p = Thing(models)(mid) > 0.5, Person(models)
+            t, p = Thing(models, light)(mid) > 0.5, Person(models)
             for _ in range(4):
                 q = p(mid)[1]
             q = q > 0.5
@@ -243,7 +249,8 @@ def main():
                 m(p)
             res, how = [m(p) for p in pics], 'Robust Video Matting'
         else:
-            res, how = [(pure(p, a), a) for p, a in zip(pics, carried(pics, Thing(models)))], 'BiRefNet, carried by optical flow'
+            m = Thing(models, light)
+            res, how = [(pure(p, a), a) for p, a in zip(pics, carried(pics, m))], m.how + ', carried by optical flow'
     top = np.max([cv2.resize(a, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA) for _, a in res], 0)
     ys, xs = np.nonzero(top > 0.08)
     share = float(np.mean([a.mean() for _, a in res]))

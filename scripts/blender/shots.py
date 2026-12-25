@@ -6,14 +6,14 @@ from mathutils import Matrix, Vector
 import cutaway, poses
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'talk', 'person', 'explosion', 'storm', 'scan', 'size')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
 
 class Shot(cutaway.Cut):
     def __init__(self, o, R):
-        super().__init__(o, R); self.fps, self.n = R['fps'], R['frames']; self.dur = self.n / self.fps; self.rnd = np.random.default_rng(self.seed + 5); self.far = o.get('fog', 1.0)
+        super().__init__(o, R); [R.setdefault(k, {}) for k in ('holds', 'turns', 'tips')]; self.fps, self.n = R['fps'], R['frames']; self.dur = self.n / self.fps; self.rnd = np.random.default_rng(self.seed + 5); self.far = o.get('fog', 1.0)
         self.kind = o.get('ground', 'grass'); self.air = tuple(self.col(o.get('air', '#b9cde0'))); self.cast = o.get('cast') or []
 
     # ------------------------------------------------------------ air
@@ -169,7 +169,7 @@ class Shot(cutaway.Cut):
         if c.get('hair') and head:
             hm = self.material('hair', rough=.7); h = self.ball('hair', hm, 0, .08); h.data.attributes['Col'].data.foreach_set('color', np.tile(np.append(self.col('#4a2a17'), 1).astype(np.float32), len(h.data.vertices))); lo2, hi2 = self.R['bbox']([x for x in head.children_recursive if x.type == 'MESH'] or [head]); w = hi2 - lo2
             h.matrix_world = Matrix.LocRotScale(Vector(((lo2.x + hi2.x) / 2, (lo2.y + hi2.y) / 2, lo2.z + w.z * .34)) - (root.matrix_world.to_3x3() @ Vector((0, 1, 0))) * w.z * .3, None, Vector((w.z * .4, w.z * .3, w.z * .62))); bpy.context.view_layer.update(); mw = h.matrix_world.copy(); h.parent = head; h.matrix_world = mw
-        root['height'] = d.z * k; root['k'] = k; self.loop(new, acts, phase, rate); root.rotation_mode = 'XYZ'; return root, new, acts
+        root['height'] = d.z * k; root['k'] = k; root['box'] = [d.x * k, d.y * k, d.z * k]; self.loop(new, acts, phase, rate); root.rotation_mode = 'XYZ'; return root, new, acts
 
     def skin(self, new, i):
         """some packs come with coal-grey faces and hands (the skin colour was lost in the file): give them a real one"""
@@ -206,10 +206,11 @@ class Shot(cutaway.Cut):
 
     def move(self, root, at, name=None, every=1):
         """at(t) -> (x, y, z, heading, pitch, roll) in metres and radians"""
-        keep = self.R['follow'].setdefault(name, {}) if name else None
+        keep = self.R['follow'].setdefault(name, {}) if name else None; turns = self.R['turns'].setdefault(name, {}) if name else None
+        if name and root.get('box'): w, l, tall = root['box']; self.R['holds'][name] = {'center': (0, 0, tall / 2), 'top': (0, 0, tall), 'left': (-w / 2, 0, tall * .4), 'right': (w / 2, 0, tall * .4), 'front': (0, l / 2, tall * .4), 'back': (0, -l / 2, tall * .4), 'bottom': (0, 0, 0)}      # words can hold on to these
         for f in range(1, self.n + 1, every):
             x, y, z, h, p, r = at((f - 1) / self.fps); root.location = (x, y, z); root.rotation_euler = (p, r, h); root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
-            if keep is not None: keep[f] = Vector((x, y, z))
+            if keep is not None: keep[f] = Vector((x, y, z)); turns[f] = h
         linear(root)
 
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
@@ -271,11 +272,16 @@ class Shot(cutaway.Cut):
         else: shore = self.isle(26, v * self.dur + 105, 105, 62); self.sea(6000, v * self.dur * .7, wave=.7, length=36, colours=('#0d5876', '#2a9bb0', '#eaf6f4'), shore=shore)
         root, *_ = self.actor('hero', self.c(), self.size(14)); self.move(root, lambda t: (3 * math.sin(t * .7), v * t, high + 1.6 * math.sin(t * .9), .05 * math.sin(t * .6), -.13, .06 * math.sin(t * .7)), 'hero')
 
-    def floes(self, way):
+    def build(self):
+        import build; build.Build(self.o, self.R).run()
+
+    def floes(self, way, ok=None):
         """drifting ice: flat broken plates, large and small"""
         V, F, C = [], [], []; white, side = self.col('#f2f7fa'), self.col('#8fc6dc')
         for q in range(620):
-            R = float(2.2 + 26 * self.rnd.uniform(0, 1) ** 4); x, y = self.rnd.normal(0, 170), self.rnd.uniform(-260, way + 700); n = int(self.rnd.integers(6, 11)); a = (np.arange(n) + self.rnd.uniform(-.28, .28, n)) / n * 6.283; p = [(x + R * math.cos(w) * self.rnd.uniform(.85, 1.1), y + R * math.sin(w) * self.rnd.uniform(.85, 1.1)) for w in a]; b = len(V); h = .5 + R * .03
+            R = float(2.2 + 26 * self.rnd.uniform(0, 1) ** 4); x, y = self.rnd.normal(0, 170), self.rnd.uniform(-260, way + 700); n = int(self.rnd.integers(6, 11))
+            if ok and not ok(x, y, R): continue
+            a = (np.arange(n) + self.rnd.uniform(-.28, .28, n)) / n * 6.283; p = [(x + R * math.cos(w) * self.rnd.uniform(.85, 1.1), y + R * math.sin(w) * self.rnd.uniform(.85, 1.1)) for w in a]; b = len(V); h = .5 + R * .03
             V += [(*u, h) for u in p] + [(*u, -.8) for u in p]; C += [white * self.rnd.uniform(.9, 1.0)] * n + [side] * n; F += [tuple(range(b, b + n))] + [(b + i, b + n + i, b + n + (i + 1) % n, b + (i + 1) % n) for i in range(n)]
         self.mesh('floes', V, F, np.array(C), self.fog(self.material('floes', rough=.7, bump=.4, scale=.6)), smooth=False)
 

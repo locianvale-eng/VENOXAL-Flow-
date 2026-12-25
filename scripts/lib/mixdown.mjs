@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildAudioTwoPass, loopAudioFile } from './audio.mjs';
+import { buildAudioTwoPass, dipGain, loopAudioFile } from './audio.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const RATE = 48000, BLOCK = RATE * 30;
 const runFF = (a) => spawnSync('ffmpeg', a, { encoding: 'utf8', maxBuffer: 1 << 26 }).stderr;
 
-const decode = (file) => { const b = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'f32le', '-ac', '2', '-ar', String(RATE), '-'], { maxBuffer: 1 << 30 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~7))); };
+export const decode = (file) => { const b = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'f32le', '-ac', '2', '-ar', String(RATE), '-'], { maxBuffer: 1 << 30 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~7))); };
 function wavHeader(bytes) {   // 32-bit float stereo; RIFF sizes stop at 4 GB (about 3 hours), ffmpeg reads on to the end of the file
   const h = Buffer.alloc(44), size = Math.min(bytes, 0xffffffff - 36);
   h.write('RIFF', 0); h.writeUInt32LE(size + 36, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(3, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 8, 28); h.writeUInt16LE(8, 32); h.writeUInt16LE(32, 34); h.write('data', 36); h.writeUInt32LE(size, 40);
@@ -27,7 +27,7 @@ export function mergeSfx(entries, duration, out) {
     let pcm = sounds.get(e.file); if (!pcm) sounds.set(e.file, (pcm = decode(e.file)));
     const start = Math.round((e.start ?? 0) * RATE), off = Math.round((e.offset ?? 0) * RATE);
     const len = Math.max(0, Math.min(pcm.length / 2 - off, Math.round((e.duration ?? Infinity) * RATE), total - start));
-    return { pcm, start, off, len, vol: e.volume ?? 1, fi: (e.fadeIn ?? 0) * RATE, fo: (e.fadeOut ?? 0) * RATE };
+    return { pcm, start, off, len, vol: e.volume ?? 1, fi: (e.fadeIn ?? 0) * RATE, fo: (e.fadeOut ?? 0) * RATE, dips: e.dips?.length ? e.dips : null };
   }).sort((a, b) => a.start - b.start);
   const fd = fs.openSync(out, 'w'); fs.writeSync(fd, wavHeader(total * 8));
   for (let b0 = 0; b0 < total; b0 += BLOCK) {
@@ -36,7 +36,7 @@ export function mergeSfx(entries, duration, out) {
       if (p.start >= b0 + n) break;
       const from = Math.max(p.start, b0), to = Math.min(p.start + p.len, b0 + n);
       for (let i = from; i < to; i++) {
-        const k = i - p.start; let g = p.vol; if (p.fi && k < p.fi) g *= k / p.fi; if (p.fo && p.len - k < p.fo) g *= (p.len - k) / p.fo;
+        const k = i - p.start; let g = p.vol; if (p.fi && k < p.fi) g *= k / p.fi; if (p.fo && p.len - k < p.fo) g *= (p.len - k) / p.fo; if (p.dips) g *= dipGain(p.dips, i / RATE);
         const s = (k + p.off) * 2, d = (i - b0) * 2; mix[d] += p.pcm[s] * g; mix[d + 1] += p.pcm[s + 1] * g;
       }
     }

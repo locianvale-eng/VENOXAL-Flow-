@@ -10,7 +10,7 @@ export const SOURCES = {
   // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
   s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10 },
   // Landsat 8/9, 30 m per pixel, for the far north and south where Sentinel-2 has nothing
-  landsat: { url: null, python: 'landsat_tiles.py', ext: 'webp', minZoom: 7, maxZoom: 11, metres: 30 },
+  landsat: { url: null, python: 'landsat_tiles.py', ext: 'webp', minZoom: 6, maxZoom: 11, metres: 30 },
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },

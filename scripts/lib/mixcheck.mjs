@@ -26,10 +26,13 @@ export function sfxReport(job) {
 }
 const plain = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /** words of two recordings that differ: [{voice, mix}] (longest common sequence) */
-export function wordDiff(a, b) {
+export const wordDiff = (a, b) => diffAt(a, b).map(({ voice, mix }) => ({ voice, mix }));
+/** the same with the place in the first list: at = index of the first word there, n = how many */
+export function diffAt(a, b) {
+  const place = a.map((w, i) => (plain(w) ? i : -1)).filter((i) => i >= 0);
   const x = a.map(plain).filter(Boolean), y = b.map(plain).filter(Boolean), L = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const out = []; let i = 0, j = 0; while (i < x.length || j < y.length) { if (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; continue; } const p = i, q = j; while ((i < x.length || j < y.length) && !(i < x.length && j < y.length && x[i] === y[j])) { if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) i++; else j++; } const v = x.slice(p, i).join(''), m = y.slice(q, j).join(''); if (v !== m) out.push({ voice: x.slice(p, i).join(' '), mix: y.slice(q, j).join(' ') }); }
+  const out = []; let i = 0, j = 0; while (i < x.length || j < y.length) { if (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; continue; } const p = i, q = j; while ((i < x.length || j < y.length) && !(i < x.length && j < y.length && x[i] === y[j])) { if (j >= y.length || (i < x.length && L[i + 1][j] >= L[i][j + 1])) i++; else j++; } const v = x.slice(p, i).join(''), m = y.slice(q, j).join(''); if (v !== m) out.push({ voice: x.slice(p, i).join(' '), mix: y.slice(q, j).join(' '), at: place[p] ?? a.length, n: p < i ? place[i - 1] - place[p] + 1 : 0 }); }
   return out;
 }
 /** Listens (Whisper) to the voice alone and to the finished mix: are the same words heard? */

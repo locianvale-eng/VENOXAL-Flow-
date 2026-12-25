@@ -60,7 +60,7 @@ export function planMusic({ lib, parts, total, timeOf, seed = 0, log = () => {},
   const X = 1.2, out = [], taken = new Set(), begin = parts.map((m, i) => (m.at !== undefined ? timeOf(m.at) : i ? null : m.start ?? 0));
   parts.forEach((m, i) => { if (begin[i] === null) fail(`music ${i + 1}: say where it begins, for example "at": 4 (scene number) or {"word": "1917"}`); if (i && begin[i] <= begin[i - 1] + 2) fail(`music ${i + 1}: it must begin at least 2 s after the one before (it begins at ${begin[i].toFixed(1)} s)`); });
   parts.forEach((m, i) => {
-    const { at, drop, mood, library, auto, start: _s, from, ...rest0 } = m, rest = from === undefined ? rest0 : { ...rest0, offset: from }, next = begin[i + 1], a = i ? Math.max(0, begin[i] - X / 2) : begin[i], z = next !== undefined ? Math.min(total, next + X / 2) : total, need = z - a, target = drop !== undefined ? timeOf(drop === true ? (at ?? 1) : drop) : null;
+    const { at, drop, mood, library, auto, start: _s, from, big: _b, fit: _f, breath: _h, ...rest0 } = m, rest = from === undefined ? rest0 : { ...rest0, offset: from }, next = begin[i + 1], a = i ? Math.max(0, begin[i] - X / 2) : begin[i], z = next !== undefined ? Math.min(total, next + X / 2) : total, need = z - a, target = drop !== undefined ? timeOf(drop === true ? (at ?? 1) : drop) : null;
     let item = library ? lib.get(library) : null, note = ''; if (library && !item) fail(`music: library item "${library}" not found`);
     if (!item && !m.file) {
       const pool = moodPool(lib, mood).filter((t) => !taken.has(t.id));

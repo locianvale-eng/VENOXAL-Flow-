@@ -19,7 +19,15 @@ export function runVision(script, args, { timeout = 3600000, quiet = false } = {
   const text = `${r.stderr ?? ''}\n${r.error ?? ''}`, said = text.match(/^ERROR (.*)$/m)?.[1];
   if (said) throw new Error(said);
   if (/No module named|ENOENT/.test(text)) throw new Error('OpenCV is not installed; run: node scripts/setup-vision.mjs');
-  throw new Error(`${script} failed: ${text.trim().split('\n').filter(Boolean).at(-1) ?? 'no output'}`);
+  throw visionError(script, r, text);
+}
+/** why a script ended without a message of its own, in words */
+export function visionError(script, r, text = '') {
+  const last = text.replace(/^cut-out: .*$/gm, '').trim().split('\n').filter((l) => l && l !== 'undefined' && l !== 'null').at(-1), err = (m, more) => Object.assign(new Error(`${script} ${m}`), more);
+  if (r.error?.code === 'ETIMEDOUT') return err('took too long and was stopped');
+  if (r.signal === 'SIGKILL' || r.status === 137 || /MemoryError|bad_alloc|Failed to allocate|Insufficient memory/i.test(text)) return err('was stopped because the memory of the machine ran out. Close other programs, or use a smaller or shorter file', { outOfMemory: true });
+  if (r.signal) return err(`was stopped by the system (${r.signal})`);
+  return err(`failed: ${last ?? `it ended with code ${r.status} and no message`}`);
 }
 /** size of a video or picture as it is shown (a phone video that lies on its side is turned) */
 export function videoSize(file) {

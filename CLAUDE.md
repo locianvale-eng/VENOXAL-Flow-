@@ -29,11 +29,13 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Camera rhythm of the maps: `"cameraRhythm": "kick"` (on in `ggt`) = a new fast move on a spoken word every 1.5 to 3 s; `node scripts/rhythm.mjs job.json sheet.jpg` measures it.
 - Whole Short in one camera flight: one `map.flight` scene, points with `word`, `fit`, `follow` (ship, line tip), `style`; into and out of 3D without a cut.
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
+- Own 3D scene from things and actions on spoken words: `shot.build` (land, cut open, drill, scan, top view). Rulers, labels, arrows on 3D things: scene field `labels`.
 - Real city: `shot.city` (OpenStreetMap buildings, windows lit at `"time": "night"`), from the air down into a street.
 - Text on the map ground, along rivers, coasts, borders, or as 3D letters: element `name`. Text, arrow, circle or picture pinned to real footage: scene field `track` (grid: `track.mjs clip.mp4 grid.jpg`).
 - Photo or video without its background: scene field `cutout` (words can pass `behind` it), map element `cutout`, `stand` in 3D shots.
 - One look over everything: `"finish": "cinematic" | "clean" | "documentary"`, colour table `"lut": "x.cube"`. Texts stay sharp and uncoloured.
 - Living map: `"alive": true` (story, scene or object) = sway, clouds with shadows, waves, dust, splash; `snow` and element `smoke` on request.
+- Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Covered words are repaired by itself before the render (`fixsound.mjs`).
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.

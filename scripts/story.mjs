@@ -24,10 +24,12 @@ import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
 import { buildCutouts, cutOut } from './lib/cutout.mjs';
 import { buildTracks } from './lib/track.mjs';
+import { buildPins, pinSounds } from './lib/pins3d.mjs';
 import { videoSize } from './lib/vision.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
+import { fitMusic } from './lib/musicfit.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
@@ -196,10 +198,10 @@ function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
   if (order.use === 'shot.ground' || order.use === 'shot.city') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
-    if (start) { order = { ...order, start }; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
+    if (start) { order = { ...order, start }; before.handsOver = true; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
     return standIn(expandShot(order, len), order);
   }
-  const v = expandShot({ seed: seedOf(i), ...order }, len), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
+  const v = expandShot({ seed: seedOf(i), ...order }, len, aspect === '9:16' ? 9 / 16 : aspect === '16:9' ? 16 / 9 : 1), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
   if (order.use === 'shot.talk' || (order.use === 'shot.person' && (order.action ?? 'talk') === 'talk')) {
     const step = 0.08, n = Math.ceil(len / step) + 1, near = allWords.filter((w) => w.start < ends[i] && (w.end ?? w.start + 0.3) > starts[i]), voice = typeof story.voice === 'string' && fs.existsSync(story.voice) ? loudness(story.voice, starts[i], len, step) : null, a = Array(n).fill(0), b = Array(n).fill(0); let turn = 0; const alone = order.use === 'shot.person';
     for (const w of near) { const from = w.start - starts[i], to = (w.end ?? w.start + 0.3) - starts[i], syl = Math.max(1, (w.text.match(/[aeiouy]+/gi) ?? []).length); for (let k = Math.max(0, Math.ceil(from / step)); k < n && k * step < to; k++) (turn % 2 && !alone ? b : a)[k] = +(voice ? voice[k] ?? 0 : 0.35 + 0.6 * Math.abs(Math.sin(((k * step - from) / Math.max(0.05, to - from)) * syl * Math.PI))).toFixed(2); if (/[.?!]["')]*$/.test(w.text)) turn++; }
@@ -211,7 +213,7 @@ const { resolvePlace: findPlace } = await (await import('tsx/esm/api')).tsImport
 const { flightEnd } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/flightPath.ts', import.meta.url);
 // a scene order becomes a full spec once its length is known
 await loadLines(scenes.map((s) => s.visual?.order), async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8')));
-scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; for (const k of s.visual.order.use === 'map.flight' ? s.visual.order.keys ?? [] : []) if (k.word) { k.on = { t: { word: k.word, occ: k.occ } }; delete k.word; delete k.occ; } resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
+scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; for (const k of s.visual.order.use === 'map.flight' ? s.visual.order.keys ?? [] : []) if (k.word) { k.on = { t: { word: k.word, occ: k.occ } }; delete k.word; delete k.occ; } if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order = structuredClone(s.visual.order); for (const k of [...(o.actions ?? []), ...(o.use === 'shot.build' ? o.camera ?? [] : []), ...(o.labels ?? [])]) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } } resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order; if (o.labels?.length) s.pins = { list: o.labels, ends: (o.use === 'shot.build' ? o.camera ?? [] : []).map((c) => c.t).filter((t) => t > 0) }; } if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
 scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`Scene ${i + 1}: ${n}`); });
 { // names the maps do not know, all of them at once and before anything is rendered
   const { unknownPlaces } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
@@ -255,15 +257,17 @@ scenes.forEach((s, i) => {
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
     const h = createHash('sha1').update(JSON.stringify(['v3', v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 3 };
+    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 3, trackFile: sf.replace(/\.json$/, '.track.json') };
     fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
     let file = mp4;
     if (!fs.existsSync(mp4)) {
       if (DRAFT) {   // C1: 3 key frames now, full render in the background; render.mjs swaps the real one in
-        console.log(`blender: scene ${i + 1} (${dur}s) draft...`); file = makeDraft(sf, mp4.replace(/\.mp4$/, '.draft.mp4'), bo); startBackground(sf, mp4, bo);
+        console.log(`blender: scene ${i + 1} (${dur}s) draft...`); const keys = s.pins || v.spec.objects?.[0]?.build ? Math.max(4, Math.min(20, Math.round(dur * 1.3))) : 3; file = makeDraft(sf, mp4.replace(/\.mp4$/, keys === 3 ? '.draft.mp4' : `.draft${keys}.mp4`), { ...bo, keys }); startBackground(sf, mp4, bo);
       } else if (runningPid(mp4)) console.log(`blender: scene ${i + 1} is rendering in the background; render.mjs will wait for it`);
       else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bo); }
     }
+    if (v.labels?.length) { for (const k of v.labels) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } resolveCues(v.labels, starts[i]); s.pins ??= { list: v.labels, ends: [] }; }
+    if (s.pins && !fs.existsSync(bo.trackFile)) { console.log(`blender: scene ${i + 1}: where the things are, for the labels...`); renderBlender(sf, mp4, { ...bo, trackOnly: true, framesDir: `${mp4}.trackonly`, quiet: true }); } if (s.pins) s.pins.file = bo.trackFile;
     const blender = { final: mp4, spec: sf, opts: bo };
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
@@ -300,6 +304,14 @@ scenes.forEach((s, i) => {
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const it of j.assets[id].spec.items) fxEvents.push({ t: starts[i] + it.t, kind: { arrow: 'arrow', circle: 'ring', picture: 'card' }[it.kind] ?? 'move:s' });
 });
+// scene `labels` of a Blender scene: words, arrows, rings and rulers that hold on to its things (scripts/lib/pins3d.mjs)
+{ const { frameOf } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/kit.ts', import.meta.url), { captionBand } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/captionBand.ts', import.meta.url);
+  scenes.forEach((s, i) => {
+    if (!s.pins) return; const id = `pins${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3), [W, H] = aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080], caps = story.captions !== false, f = frameOf(W, H, caps).box, band = captionBand(W, H, caps), safe = { x: f.x * 0.6, y: f.y, w: f.w + f.x * 0.4, h: (band ? band.y : f.y + f.h) - f.y - 8 };
+    try { const items = buildPins(s.pins.list, JSON.parse(fs.readFileSync(s.pins.file, 'utf8')), dur, { W, H, safe, ends: s.pins.ends, where: `Scene ${i + 1}`, say: (x) => console.log(x) }); j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items } }; for (const x of pinSounds(items)) fxEvents.push({ ...x, t: starts[i] + x.t }); } catch (e) { console.error(`LABELS: ${e.message}`); process.exit(1); }
+    otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  });
+}
 // scene `cutout`: photos and videos without their background, in front of the picture (words can pass behind them)
 scenes.forEach((s, i) => {
   if (!s.cutout?.length) return;
@@ -388,7 +400,7 @@ if (story.music) {
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 // density: "low" | "normal" | "high" (default for Shorts); own sounds: "sfx" on a scene, "cues": [{t, sound, dur?}] on a scene or on the story
-let sfxCount = 0, sfxNote = '';
+let sfxCount = 0, sfxNote = '', allEvents = [];
 const cueList = [...(story.cues ?? []).map((c) => ({ ...c, at: 0, where: 'cues' })), ...scenes.flatMap((s, i) => (s.cues ?? []).map((c) => ({ ...c, at: starts[i], where: `scene ${i + 1}: cues` })))];
 if (story.sfx !== false || cueList.length) {
   const lib = new Library(path.join(root, 'library')), opt = typeof story.sfx === 'object' && !Array.isArray(story.sfx) ? story.sfx : {}, density = opt.density ?? (aspect === '9:16' ? 'high' : 'normal'), wrong = [];
@@ -406,11 +418,15 @@ if (story.sfx !== false || cueList.length) {
   });
   if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
   if (auto) events.push(...overlayEvents, ...fxEvents);
-  const caps = ttrack.clips.filter((c) => c.id.startsWith('cap_')).map((c) => c.startTime), speech = allWords.length && typeof story.voice === 'string' ? detectSpeech(story.voice).segs : [];
+  allEvents = events; const caps = ttrack.clips.filter((c) => c.id.startsWith('cap_')).map((c) => c.startTime), speech = allWords.length && typeof story.voice === 'string' ? detectSpeech(story.voice).segs : [];
   const plan = auto ? planSfx(events, { density, total, phrases: caps, words: allWords.map((w) => w.start), big: events.filter((e) => e.land !== undefined).map((e) => e.land) }) : events;
   const entries = sfxEntries(lib, plan, { volume: opt.volume ?? 1, seed: storySeed % 97, end: total, speech, voiceDb: speech.length ? voiceLevel(story.voice, speech, story.voiceVolume ?? 1) : -20 });
   j.audio.push(...entries); const st = sfxStats(entries, total); sfxCount = st.count; sfxNote = ` (${st.perSecond} per second, ${density})`; j.project.sfxDensity = auto ? density : 'low';
   if (auto && !entries.some((e) => !String(e.id).startsWith('sfx-synth-'))) console.log('tip: only the built-in synth sounds are there. Real recordings: node scripts/packs.mjs need story.json');
+}
+
+if (story.music && j.audio.some((a) => a.role === 'music')) {   // strong beats on the big moments, a breath before the biggest ("big": {"word"} chooses it, "fit": false and "breath": false switch it off)
+  const parts = musicParts(story.music), b = parts.find((m) => m.big !== undefined)?.big; fitMusic(j.audio, { events: allEvents, starts, total, parts, big: b === undefined ? null : typeof b === 'number' ? starts[b - 1] ?? null : b.t !== undefined ? Number(b.t) : cueTime(b), log: (m) => console.log(m) });
 }
 
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));

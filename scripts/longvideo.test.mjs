@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { generateSpeech, splitForSpeech } from './lib/gemini.mjs';
 import { mergeSfx, mixdown } from './lib/mixdown.mjs';
-import { planParts, workerCount } from './lib/segcache.mjs';
+import { planParts, shareParts, workerCount } from './lib/segcache.mjs';
 
 test('a long narration is read in pieces, in order, and waits when the free limit is hit', { timeout: 60_000 }, async () => {
   const text = Array.from({ length: 200 }, (_, i) => `Sentence number ${i} is about rivers.`).join(' '), parts = splitForSpeech(text);
@@ -27,6 +27,11 @@ test('render parts cover every frame once, also for an hour', () => {
   let at = 0; for (const [x, y] of parts) { assert.equal(x, at); assert.ok(y > x && y - x <= 7.5 * fps); at = y; }
   assert.equal(at, total);
   assert.equal(workerCount(1, 16e9, 1080 * 1920), 1); assert.ok(workerCount(16, 64e9, 1080 * 1920) >= workerCount(4, 16e9, 1080 * 1920)); assert.equal(workerCount(16, 1e9, 1080 * 1920), 1);
+});
+
+test('a short video is shared out too: every browser gets a part of it', () => {
+  assert.deepEqual(shareParts([[0, 132]], 2, 30), [[0, 66], [66, 132]]); const p = shareParts([[0, 132], [132, 160]], 4, 30); let at = 0; for (const [a, b] of p) { assert.equal(a, at); assert.ok(b - a >= 28); at = b; } assert.equal(at, 160); assert.equal(p.length, 4);
+  assert.deepEqual(shareParts([[0, 40]], 8, 30), [[0, 40]], 'pieces under a second cost more than they save'); assert.equal(shareParts([[0, 10], [10, 20], [20, 30]], 2, 30).length, 3);
 });
 
 test('hundreds of sound effects become one track, each at its own time', { timeout: 60_000 }, () => {

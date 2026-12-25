@@ -35,6 +35,7 @@ if (vertical) for (const tr of job.project.tracks) if (tr.type === 'text' && tr.
   const st = c.textStyle; if (!st) continue;
   const z = textZoneProblems(st, W, H); if (z.length) capProblems.push(`"${st.content.slice(0, 18)}" @${c.startTime.toFixed(1)}s in ${z.join(', ')}`);
 }
+if (cr.warnings.length) mark(false, 'the licence of the music is known', cr.warnings.join('; '));
 mark(vertical ? capProblems.length === 0 : true, 'captions in the Shorts safe zone', capProblems.slice(0, 3).join('; '));
 const video = flag('video');
 if (video && fs.existsSync(video)) {

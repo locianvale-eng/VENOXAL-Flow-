@@ -1,6 +1,7 @@
 // Finds wrong fields in a story before anything is built: one message with the scene number, the wrong field and the right name.
 import fs from 'node:fs';
 import { cutoutProblems } from './cutout.mjs';
+import { pinProblems } from './pins3d.mjs';
 import { trackProblems } from './track.mjs';
 
 /** fields of a scene that has a "visual" (scenes with "use" are checked by the catalogue, presets.ts) */
@@ -8,7 +9,7 @@ export const SCENE_FIELDS = ['narration', 'say', 'visual', 'duration', 'cue', 't
 const ANY = ['type', 'credits', 'blender'];
 export const VISUAL_FIELDS = {
   video: ['file', 'library', 'offset', 'assetDuration'], image: ['file', 'library', 'offset'], title: ['text', 'sub', 'theme'],
-  geo: ['spec'], infographic: ['spec'], '3d': ['spec'], blender: ['spec', 'res', 'samples'], scene: ['order', 'spec', 'dur', 'mode'],
+  geo: ['spec'], infographic: ['spec'], '3d': ['spec'], blender: ['spec', 'res', 'samples', 'labels'], scene: ['order', 'spec', 'dur', 'mode'],
 };
 /** other names people write -> ours */
 const ALIAS = { src: 'file', path: 'file', url: 'file', filename: 'file', clip: 'file', start: 'offset', mediaOffset: 'offset', in: 'offset', from: 'offset', text: 'narration', voiceover: 'narration', script: 'narration', dur: 'duration', length: 'duration', seconds: 'duration', subtitle: 'sub', heading: 'text' };
@@ -25,6 +26,7 @@ export function storyProblems(story, { exists = fs.existsSync } = {}) {
     const at = `Scene ${i + 1}`; if (!s || typeof s !== 'object') { out.push(`${at}: a scene is an object such as {"use":"map.country","place":"Japan","say":"..."}.`); return; }
     if (s.duration !== undefined && !(Number(s.duration) > 0)) out.push(`${at}: "duration" is a number of seconds above 0, got ${JSON.stringify(s.duration)}.`);
     list(s, at); out.push(...cutoutProblems(s.cutout, at, exists)); out.push(...trackProblems(s.track, s.use ? { type: 'map' } : s.visual, at, exists));
+    if (/^(shot|cut)\./.test(s.use ?? '')) out.push(...pinProblems(s.labels, at, s.use === 'shot.build' && Array.isArray(s.objects) ? s.objects.map((x) => x?.name ?? x?.model) : null)); else if (s.visual?.type === 'blender') out.push(...pinProblems(s.visual.labels, at));
     if (s.use) return;
     for (const k of Object.keys(s)) if (!k.startsWith('_') && !SCENE_FIELDS.includes(k)) out.push(`${at}: ${wrong(k, k === 'template' || k === 'scene' ? [...SCENE_FIELDS, 'use'] : SCENE_FIELDS, 'a scene')}${k === 'template' || k === 'scene' ? ' For a ready-made scene write "use" (node scripts/scenes.mjs lists them).' : ''}`);
     const v = s.visual; if (v === undefined) { if (!String(s.narration ?? s.say ?? '').trim()) out.push(`${at}: needs "use" (a ready-made scene) or "visual" (your own picture, clip or spec).`); return; }

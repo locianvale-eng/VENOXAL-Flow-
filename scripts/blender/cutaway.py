@@ -125,7 +125,7 @@ class Cut:
 
     def parts(self, spots, gone=None):
         """words for parts of the model: "parts": {"magma": "Magma chamber"}; spots = {name: (x, z of the part, x, z of the words)}"""
-        given = self.o.get('parts') or {}
+        given = self.o.get('parts') or {}; self.R.get('holds', {}).update({k: (v[0], -1.0, v[1]) for k, v in spots.items()})
         for i, (k, s) in enumerate(given.items()):
             if k not in spots: raise SystemExit(f'cut "{self.o["model"]}" has no part "{k}". It has: {", ".join(spots)}')
             px, pz, tx, tz = spots[k]; t = .5 + i * .45 if not isinstance(s, dict) else float(s.get('t', .5)); self.until = float(s['until']) if isinstance(s, dict) and s.get('until') else (gone or {}).get(k); s = s if not isinstance(s, dict) else s['label']; left = tx < px

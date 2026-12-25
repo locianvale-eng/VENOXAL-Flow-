@@ -4,6 +4,7 @@ import { resolveJobAssets } from './library.mjs';
 import path from 'node:path';
 import { IMAGERY, imageryCredits, imageryProblems } from './imagery.mjs';
 import { classifyLicense } from './library.mjs';
+import { incompetechCredit, musicFileCredits } from './musicCredit.mjs';
 
 /** Every library item a job actually uses: asset ids, sprite/model/insert library refs, audio entries (by id or by file path). */
 export function usedLibraryIds(job, lib) {
@@ -32,7 +33,7 @@ export function creditProblems(job, lib) {
   bad.push(...imageryProblems(job));
   return bad;
 }
-const incompetech = (i) => `Music: "${i.title}" by Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License — http://creativecommons.org/licenses/by/4.0/`;
+const incompetech = (i) => incompetechCredit(i.title);
 
 export function jobCredits(job, lib) {
   const lines = new Set(), notes = [];
@@ -52,7 +53,8 @@ export function jobCredits(job, lib) {
     if (sp.osm?.length || sp.osmUsed) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
   }
   for (const l of imageryCredits(job)) lines.add(l);
+  const music = musicFileCredits(job, lib); for (const l of music.lines) lines.add(l);
   if ((job.audio ?? []).some((a) => /gen-voice-/.test(a.file ?? ''))) notes.push('Voice is AI-generated (Gemini TTS): tick "altered or synthetic content" in YouTube Studio if it sounds like a real person.');
   if ((job.audio ?? []).some((a) => String(a.id ?? '').startsWith('sfx-synth-'))) notes.push('Some sound effects are synthesized by Venoxal Flow (original, CC0): no credit needed.');
-  return { lines: [...lines], notes };
+  return { lines: [...lines], notes, /** must be cleared up before publishing */ warnings: music.warnings };
 }

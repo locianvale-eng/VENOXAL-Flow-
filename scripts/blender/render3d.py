@@ -25,6 +25,7 @@ ap.add_argument('--fps', type=float, default=30); ap.add_argument('--seconds', t
 ap.add_argument('--res', default='540x960'); ap.add_argument('--samples', type=int, default=8)
 ap.add_argument('--engine', default='cycles'); ap.add_argument('--alpha', action='store_true')
 ap.add_argument('--frames', default='')          # "a-b" render only this frame range (1-based)
+ap.add_argument('--track-only', action='store_true')   # only write where the named things are (track.json), no pictures
 ap.add_argument('--resume', action='store_true')  # skip frames whose PNG already exists
 ap.add_argument('--threads', type=int, default=0)
 ap.add_argument('--tiles', default=''); ap.add_argument('--cache', default='')
@@ -1120,6 +1121,7 @@ def sample_cycle(arm, strip, frames, with_mesh=False):
     return out
 
 CHARS = []      # dynamic characters
+HOLDS, TURNS, TIPS = {}, {}, {}   # places of the named things that words and rulers can hold on to (track.json)
 FOLLOW = {}     # name -> {frame: ground point under the character}, for camera targets {"follow": name}
 MOVERS = []     # props on paths / floating
 def build_glb(o):
@@ -1323,7 +1325,7 @@ for o in objs:   # C5: sliced-open models
     if o.get('kind') != 'cut': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import cutaway
     R_ = {'lin': lin, 'fps': a.fps, 'seconds': a.seconds or 5}
-    R_['font'] = words_font()
+    R_['font'] = words_font(); R_['holds'] = HOLDS
     if o.get('model') == 'layers':
         im_ = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp')); im_.scale(2048, 1024); px_ = np.empty(2048 * 1024 * 4, np.float32); im_.pixels.foreach_get(px_); px_ = px_.reshape(1024, 2048, 4)[::-1, :, :3]
         R_['earth'] = np.where(px_ <= 0.04045, px_ / 12.92, ((px_ + 0.055) / 1.055) ** 2.4) * 2.6; R_['earth'][px_.max(-1) < .02] = lin('#0f3f6e')[:3]
@@ -1331,7 +1333,7 @@ for o in objs:   # C5: sliced-open models
 for o in objs:   # C4: ready shots
     if o.get('kind') != 'shot': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shots
-    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'font': words_font() if o.get('model') == 'size' else None})
+    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'holds': HOLDS, 'turns': TURNS, 'tips': TIPS, 'font': words_font() if o.get('model') == 'size' else None})
 for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()
@@ -1577,7 +1579,7 @@ for f in range(1, nframes + 1):
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
-    CAM_M[f] = (cam.matrix_world.copy(), cam_d.angle, look.copy())
+    m_ = Matrix((xr, yu, zc)).transposed().to_4x4(); m_.translation = pos; CAM_M[f] = (m_, cam_d.angle, look.copy())   # matrix_world itself is only brought up to date with the next picture
     CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
 for fc in (cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, 'fcurves') else []):
     for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
@@ -1586,6 +1588,22 @@ if places and CUTOUTS:   # over real ground they face the camera of the last par
     sc.frame_set(max(1, int(nframes * 0.8))); c_ = cam.matrix_world.translation.copy(); sc.frame_set(1)
     for o_, ob_ in CUTOUTS:
         ob_.rotation_euler = (0, 0, math.atan2(c_.x - ob_.location.x, -(c_.y - ob_.location.y))); bpy.data.objects[ob_['caster']].hide_render = True; cutout_shade(o_, ob_)
+
+# ------------------------------------------------------------------ where the named things are in every picture: words, arrows and rulers hold on to them (scripts/lib/pins3d.mjs)
+def write_track():
+    r_ = lambda v, n=3: [round(float(x), n) for x in v]
+    names = {}
+    for n_, fr in FOLLOW.items():
+        if not fr: continue
+        moves = len(fr) > 1; at_ = lambda f: fr.get(f, fr[min(fr, key=lambda q: abs(q - f))]); tn = TURNS.get(n_) or {}
+        names[n_] = {'at': [r_(at_(f)) for f in range(1, nframes + 1)] if moves else [r_(at_(1))], 'turn': [round(tn.get(f, 0.0), 4) for f in range(1, nframes + 1)] if len(tn) > 1 else [round(next(iter(tn.values()), 0.0), 4)], 'holds': {k: r_(v) for k, v in (HOLDS.get(n_) or {'center': (0, 0, 0)}).items()}, **({'tip': TIPS[n_]} if n_ in TIPS else {})}
+    for n_, v in HOLDS.items():
+        if n_ not in names and isinstance(v, (tuple, list)): names[n_] = {'at': [r_(v)], 'turn': [0], 'holds': {'center': [0, 0, 0]}}
+    json.dump({'fps': a.fps, 'frames': nframes, 'aspect': W / H, 'metres': not any(o.get('kind') == 'cut' for o in objs), 'names': names,
+        # camera of every picture: where it is, its axes (right, up, back), half the picture height at distance 1
+        'cam': [r_(CAM_M[f][0].translation) + r_([CAM_M[f][0][i][j] for j in range(3) for i in range(3)], 5) + [round(math.tan(CAM_M[f][1] / 2), 5)] for f in range(1, nframes + 1)]}, open(os.path.join(a.out, 'track.json'), 'w'))
+write_track()
+if a.track_only: print('BLENDER_DONE 0'); sys.exit(0)
 
 # ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes

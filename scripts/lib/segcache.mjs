@@ -29,6 +29,13 @@ export function planParts(ranges, fps, total, maxSec = 5) {
   return out;
 }
 
+/** a short video has fewer parts than there are browsers to draw them: the longest parts are halved (never below `minSec` seconds) until every browser has one */
+export function shareParts(parts, browsers, fps, minSec = 1) {
+  const out = [...parts];
+  while (out.length < browsers) { const n = Math.max(...out.map(([a, b]) => b - a)), i = out.findIndex(([a, b]) => b - a === n), [a, b] = out[i], m = a + Math.round(n / 2); if (n < 2 * minSec * fps) break; out.splice(i, 1, [a, m], [m, b]); }
+  return out;
+}
+
 /** browsers to run at once: one per core, as long as each has about 1 GB (more for frames above 1080p) */
 export const workerCount = (cores, freeBytes, pixels) => Math.max(1, Math.min(8, cores, Math.floor(freeBytes / ((0.7 + 0.3 * (pixels / 2073600)) * 1024 ** 3))));
 

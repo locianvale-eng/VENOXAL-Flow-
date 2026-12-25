@@ -77,23 +77,31 @@ export function liftPoint(c: Pick<GroundCam, 'ox' | 'oy' | 'f' | 'sinP' | 'cosP'
 }
 
 /** GLSL: height above the resting level (metres) at a ground point; q = right and towards the viewer, in world pixels */
-export const GROUND_GLSL = `float metres(vec2 q){ vec2 m=uM+vec2(q.x*uB.y-q.y*uB.x,q.x*uB.x+q.y*uB.y)/uWorld; float g=textureLod(uGlobal,m,0.).r; g*=g*${HMAX}.;
-  if(hasFine){ vec2 t=vec2(fract(m.x-uFineBox.x),m.y-uFineBox.y)/uFineBox.z; vec2 e=min(t,1.-t); float a=smoothstep(0.,.08,min(e.x,e.y)); if(a>0.) g=mix(g,textureLod(uFine,t,0.).r,a); } return g-uH0; }`;
+export const GROUND_GLSL = `float metres(vec2 q){ vec2 m=uM+vec2(q.x*uB.y-q.y*uB.x,q.x*uB.x+q.y*uB.y)/uWorld; float g=0.,a=0.;
+  if(hasFine){ vec2 t=vec2(fract(m.x-uFineBox.x),m.y-uFineBox.y)/uFineBox.z; vec2 e=min(t,1.-t); a=smoothstep(0.,.08,min(e.x,e.y)); if(a>0.) g=textureLod(uFine,t,0.).r; }
+  if(a<1.){ float w=textureLod(uGlobal,m,0.).r; g=mix(w*w*${HMAX}.,g,a); } return g-uH0; }`;
 
 const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }`;
+/** size of a cell of the first pass in pixels */
+const CELL = 6;
 const FS = `#version 300 es
+#define CELL ${CELL}
 precision highp float; uniform sampler2D uFlat,uPaint,uGlobal,uFine; uniform vec2 uRes,uC,uP,uB,uM; uniform vec3 uFineBox; uniform float uF,uWorld,uK,uHm,uH0,uHaze,uShade; uniform bool hasFine,hasPaint,onlyPaint; uniform vec3 cTop,cHor,cHaze; out vec4 o;
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
 ${GROUND_GLSL}
-void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), d=s-uC; float k=1.+d.y/uF*uP.x/uP.y; bool sky=k<.012; vec2 sp=s; float light=1., far=sky?1.:clamp(1./k,1.,90.);
+uniform sampler2D uStart; uniform float uCell; /* uCell > 0: first a small picture is drawn that says after how many steps the ray of each cell meets the ground */
+void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); if(uCell>0.) s=vec2(gl_FragCoord.x*uCell,uRes.y-gl_FragCoord.y*uCell); vec2 d=s-uC; float k=1.+d.y/uF*uP.x/uP.y; bool sky=k<.012; vec2 sp=s; float light=1., far=sky?1.:clamp(1./k,1.,90.);
   if(uK>0.){ // follow the view ray: h(z) falls or rises along it, ground point (u,w) at depth z
     float a=uP.y+d.y/uF*uP.x, hm=max(1.,uHm-uH0)*uK, z0=max(uF*.02,(uF*uP.y-hm)/max(a,1e-4)), z1=sky?uF*80.:min(uF*120.,(uF*uP.y+uH0*uK)/a); if(a<=0.) z0=uF*uP.y>hm?uF*81.:uF*.05;
-    if(z0<z1){ float r=pow(z1/z0,1./40.), z=z0, pz=z0; bool hit=false; vec2 q;
-      for(int i=0;i<=40;i++){ q=vec2(d.x*z/uF,d.y*z/uF*uP.y+(uF-z)*uP.x); if(uF*uP.y-z*a<=metres(q)*uK){ hit=true; break; } pz=z; z*=r; }
+    if(z0<z1){ float r=pow(z1/z0,1./40.), z=z0, pz=z0; bool hit=false; vec2 q; int from=0;
+      if(uCell==0.){ ivec2 c=ivec2(gl_FragCoord.xy)/CELL, top=textureSize(uStart,0)-1; float m=1.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) m=min(m,texelFetch(uStart,clamp(c+ivec2(x,y),ivec2(0),top),0).r); from=max(0,int(m*255.+.5)-2); if(from>0){ pz=z0*pow(r,float(from-1)); z=pz*r; } }
+      int n=41; for(int i=from;i<=40;i++){ q=vec2(d.x*z/uF,d.y*z/uF*uP.y+(uF-z)*uP.x); if(uF*uP.y-z*a<=metres(q)*uK){ hit=true; n=i; break; } pz=z; z*=r; }
+      if(uCell>0.){ o=vec4(vec3(float(n)/255.),1.); return; }
       if(hit||!sky){ float lo=pz,hi=min(z,z1); if(hit) for(int i=0;i<6;i++){ float m=(lo+hi)*.5; q=vec2(d.x*m/uF,d.y*m/uF*uP.y+(uF-m)*uP.x); if(uF*uP.y-m*a<=metres(q)*uK) hi=m; else lo=m; } z=hi;
         q=vec2(d.x*z/uF,d.y*z/uF*uP.y+(uF-z)*uP.x); float gz=max(uF*.05,uF-q.y*uP.x); sp=uC+uF*vec2(q.x,q.y*uP.y)/gz; far=clamp(gz/uF,.2,90.); sky=false;
         float e=max(3.,z/uF*3.); vec2 g=vec2(metres(q+vec2(e,0.))-metres(q-vec2(e,0.)),metres(q+vec2(0.,e))-metres(q-vec2(0.,e)))*uK/(2.*e); light=clamp(1.+uShade*dot(g,vec2(.75,.55)),.5,1.5); } } }
+  if(uCell>0.){ o=vec4(0.,0.,0.,1.); return; }
   float up=clamp((uC.y-uF*uP.y/max(uP.x,.001)-s.y)/(uRes.y*.55),0.,1.); vec3 skyC=mix(cHor,cTop,pow(up,.62));
   if(onlyPaint){ sky=false; sp=s; light=1.; }
   if(sky){ o=vec4(skyC,1.); return; }
@@ -102,7 +110,7 @@ void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), d=s-uC; float k=
   c*=light; float hz=(1.-exp(-max(0.,far-2.)*.24))*uHaze; o=vec4(mix(c,mix(cHaze,cHor,smoothstep(5.,18.,far)),hz),1.); }`;
 
 class Post {
-  c = document.createElement('canvas'); gl: WebGL2RenderingContext; prog: WebGLProgram; loc = new Map<string, WebGLUniformLocation | null>(); tex: Record<string, WebGLTexture> = {}; fineKey = ''; hasGlobal = false; float: boolean;
+  c = document.createElement('canvas'); gl: WebGL2RenderingContext; prog: WebGLProgram; loc = new Map<string, WebGLUniformLocation | null>(); tex: Record<string, WebGLTexture> = {}; fineKey = ''; hasGlobal = false; float: boolean; fb: WebGLFramebuffer | null = null; cells = '';
   constructor() {
     const gl = this.c.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true }); if (!gl) throw new Error('Maps need WebGL2, which this browser does not offer.');
     this.gl = gl; this.float = !!gl.getExtension('OES_texture_float_linear'); const sh = (t: number, s: string) => { const q = gl.createShader(t)!; gl.shaderSource(q, s); gl.compileShader(q); if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw new Error('terrain shader: ' + gl.getShaderInfoLog(q)); return q; };
@@ -122,6 +130,9 @@ class Post {
     v('uRes', c.W, c.H); v('uC', c.ox, c.oy); v('uP', c.sinP, c.cosP); v('uB', c.sinB, c.cosB); v('uM', c.mx, c.my); f('uF', c.f); f('uWorld', c.world); f('uK', k); f('uHaze', o.haze ?? 1); f('uShade', k > 0 ? 0.55 : 0);
     let hm = HMAX; if (fi && k > 0) { hm = 60; for (let i = 0; i < fi.data.length; i += 7) if (fi.data[i] > hm) hm = fi.data[i]; hm = Math.min(HMAX, hm * 1.15 + 50); if (c.sinP > 0.8) hm = Math.max(hm, 5200); } f('uHm', hm); f('uH0', k > 0 ? restHeight(c) : 0);
     if (fi) { const n = 2 ** fi.z; gl.uniform3f(this.u('uFineBox'), (((fi.x0 / n) % 1) + 1) % 1, fi.y0 / n, N / n); } gl.uniform1i(this.u('hasFine'), fi ? 1 : 0); gl.uniform1i(this.u('hasPaint'), o.paint ? 1 : 0); gl.uniform1i(this.u('onlyPaint'), o.flatOnly ? 1 : 0);
+    // software graphics spend nearly all their time on following the view rays: a small first pass finds where each ray may start
+    if (k > 0) { const w = Math.ceil(c.W / CELL), h = Math.ceil(c.H / CELL); if (!this.fb) this.fb = gl.createFramebuffer()!; gl.activeTexture(gl.TEXTURE4); if (this.cells !== `${w}x${h}`) { gl.deleteTexture(this.tex.start ?? null); const t = (this.tex.start = gl.createTexture()!); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); this.cells = `${w}x${h}`; }
+      gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(this.u('uStart'), 4); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex.start, 0); gl.viewport(0, 0, w, h); f('uCell', CELL); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, c.W, c.H); gl.bindTexture(gl.TEXTURE_2D, this.tex.start); } f('uCell', 0);
     const s = o.sky ?? DAY_SKY; col('cTop', s.top); col('cHor', s.horizon); col('cHaze', s.haze); gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
   }
 }

@@ -9,7 +9,7 @@ import { loadHd, loadStates, loadWater, readMapsWith, resolvePlace } from './pla
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
-import { badFlight, flightCamera } from './flightPath';
+import { badFlight, flightCamera, LANDSAT_ZOOM, NO_S2 } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
 export { ELEMENTS } from './elementList';
@@ -159,11 +159,11 @@ const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos(
  * (no Sentinel-2) take Landsat, stop where it is still sharp and are seen on the globe, not on the stretched flat map.
  */
 function nearGround(s: any): any {
-  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), notes: string[] = [];
+  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), soft = lat > NO_S2 ? LANDSAT_ZOOM[0] : 8.6, notes: string[] = [];
   let o = s; const flat = s.view === undefined || s.view === 'flat' || s.view === 'dive';
-  if (flat && top > 8.6 && s.style === undefined && s.source !== false) o = { ...o, style: 'satellite' };
-  if (lat > 74 && flat && !s.flight && cam.length && cam.every((k) => k.at !== undefined)) o = { ...o, view: top > 8 ? 'dive' : 'globe' };
-  if (flat && top > 8.6 && lat > 82.7 && (s.source === undefined || s.source === 's2')) {
+  if (flat && top > soft && s.style === undefined && s.source !== false) o = { ...o, style: 'satellite' };
+  if (lat > 74 && flat && !s.flight && cam.length && cam.every((k) => k.at !== undefined)) o = { ...o, view: top > Math.min(8, soft) ? 'dive' : 'globe' };
+  if (flat && top > soft && lat > NO_S2 && (s.source === undefined || s.source === 's2')) {
     const z = landsatZoom(lat); o = { ...o, source: 'landsat', camera: cam.map((k) => (k.zoom > z ? { ...k, zoom: z, pitch: Math.min(k.pitch ?? 0, 34) } : k)) };
     notes.push(`Sentinel-2 has no pictures at ${lat.toFixed(1)} degrees: using Landsat (30 m per dot)${top > z ? `, the camera stops at zoom ${z}, the closest that is still sharp` : ''}`);
   }

@@ -59,13 +59,15 @@ export function renderBlender(specFile, outFile, o = {}) {
   const argsFor = (frames, fast) => [path.join(here, 'blender/render3d.py'), resolved, dir, '--fps', String(fps), '--seconds', String(o.seconds ?? 6), '--res', o.res ?? '540x960',
     '--samples', String(o.samples ?? 3), '--engine', o.engine ?? 'cycles', '--tiles', tilesDir, '--cache', path.join(root, 'library/media/blender'),
     '--library', path.join(root, 'library'), '--resume',
-    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(frames ? ['--frames', frames] : []), ...(fast ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : [])];
+    ...(o.threads ? ['--threads', String(o.threads)] : []), ...(frames ? ['--frames', frames] : []), ...(fast ? ['--fast-between', String(FAST_PX * rw / 540)] : []), ...(o.alpha ? ['--alpha'] : []), ...(o.trackOnly ? ['--track-only'] : [])];
   const run = (args, want) => {
     const r = spawnSync(process.execPath, [path.join(here, 'lib/blenderwatch.mjs'), String(want), path.join(dir, 'plan.json'), py, '-W', 'ignore', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: o.quiet ? 'pipe' : ['ignore', 'pipe', 'inherit'] });
     if (r.stdout) { const l = r.stdout.split('\n'), frames = l.filter((x) => /^FRAME/.test(x)); for (const x of l) if (/^(WARN|INFO)/.test(x) || (process.env.VENOXAL_VERBOSE && /^(FRAME|place|TIME|\[render3d\])/.test(x))) console.log('  ' + x); if (frames.length > 1 && !o.quiet) console.log(`  ${frames.length} frames rendered`); }
-    if (r.status !== 0 || (!o.frames && !fs.existsSync(path.join(dir, 'f0001.png')))) { fs.rmSync(resolved, { force: true }); throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500)); }
+    if (r.status !== 0 || (!o.frames && !o.trackOnly && !fs.existsSync(path.join(dir, 'f0001.png')))) { fs.rmSync(resolved, { force: true }); throw new Error('blender render failed:\n' + ((r.stderr || '') + (r.stdout || '')).slice(-2500)); }
   };
   run(argsFor(o.frames ?? picked?.join(','), !!picked), o.frames ? String(o.frames).split(',').length : picked?.length ?? total);
+  { const from = path.join(dir, 'track.json'), to = o.trackFile ?? (o.frames ? null : path.resolve(outFile) + '.track.json'); if (to && fs.existsSync(from)) fs.copyFileSync(from, to); }   // where the named things are in each picture
+  if (o.trackOnly) { fs.rmSync(resolved, { force: true }); fs.rmSync(dir, { recursive: true, force: true }); return o.trackFile; }
   // the pictures themselves say where a made-up frame would smear (fast camera, wings, propellers): those are rendered too
   const more = picked ? smearing(dir, picked, { w: 270, h: Math.round(270 * rh / rw / 2) * 2 }) : [];
   if (more.length) { if (!o.quiet) console.log(`  ${more.length} frames between are rendered too: the picture moves too fast there`); run(argsFor(more.join(',') + ',', false), more.length); }

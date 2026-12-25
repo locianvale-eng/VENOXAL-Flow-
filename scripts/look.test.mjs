@@ -41,5 +41,7 @@ test('flags on each other, a name on a flag and a flag cut off by the edge are e
   const fl = (name, x, y, o = {}) => ({ name, kind: 'pole', x, y, w: 0.12, h: 0.05, a: 1, ...o }), G = (flags, texts = []) => F(texts).map((f) => ({ ...f, flags }));
   expect(kinds(placementProblems(G([fl('Denmark', 0.4, 0.4), fl('Sweden', 0.45, 0.41)]), O))).toEqual(['flags overlap']); expect(placementProblems(G([fl('Denmark', 0.4, 0.4), fl('Sweden', 0.6, 0.41)]), O)).toEqual([]);
   expect(kinds(placementProblems(G([fl('Denmark', 0.4, 0.4)], [T('Oslo', 0.42, 0.41)]), O))).toEqual(['flags overlap']); expect(kinds(placementProblems(G([fl('Denmark', 0.95, 0.4)]), O))).toEqual(['cut off']);
+  const cap = T('words here', 0.2, 0.62, 0.6, { caption: true, h: 0.08 }), at = (y, more) => placementProblems(G([fl('Egypt', 0.4, y, { w: 0.2, h: 0.1, ...more })], [cap]), O).map((p) => `${p.kind} ${p.level}`);
+  expect(at(0.61, { kind: 'fill', said: true })).toEqual(['under captions bad']); expect(at(0.61, { kind: 'area', said: true })).toEqual(['under captions bad']); expect(at(0.61, { kind: 'area' })).toEqual([]); expect(at(0.61, { kind: 'fill' })).toEqual(['under captions note']); expect(at(0.3, { kind: 'fill', said: true })).toEqual([]);
   expect(placementProblems(G([fl('Denmark', 0.3, 0.3, { kind: 'fill', w: 0.4, h: 0.3 })], [T('Denmark', 0.35, 0.4)]), O)).toEqual([]);
 });

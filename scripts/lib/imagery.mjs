@@ -20,8 +20,8 @@ export const IMAGERY = {
 /** Hosts whose pictures may not be used in a rendered video on the free plan, whatever the link looks like. */
 const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gstatic|ggpht)\.com|^google/i, 'Google Maps/Earth'], [/arcgis(online)?\.com|esri|^arcgis/i, 'Esri/ArcGIS'], [/mapbox/i, 'Mapbox'], [/bing\.com|virtualearth/i, 'Bing']];
 
-/** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts) */
-const closeMap = (s) => s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > 8.6 || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > 8.6));
+/** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
+const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];
