@@ -3,3 +3,4 @@
 Branch `claude/round-4`. Not to be merged before the owner says yes. One line per item, ticked only after it was run and looked at.
 
 - [x] A1 Cut-outs on small machines: BiRefNet-lite was measured at 7.4 GB of memory. The free memory is read first (`freeMemoryMB`); below 8.4 GB, or when the system stops the program, U2-Net (Apache-2.0, 0.7 GB) is used and named. "no output" became the real reason. Tests: `cutout.test.mjs`
+- [x] A3 Credit of music given as a file: `scripts/lib/musicCredit.mjs` finds the title in the Incompetech list (file name or tags; length and maker must fit too). Unknown files: a warning in `credits`, `qa`, `pack` and `make`, cleared by `"credit"` in the story. Tests: `musicCredit.test.mjs`

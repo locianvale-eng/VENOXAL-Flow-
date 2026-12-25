@@ -66,7 +66,7 @@ const cps = vc.length ? (vc.length - 1) / job.project.duration : 0;
 info.push(`duration ${job.project.duration.toFixed(1)}s, ${vc.length} scene(s), ${textClips.length} text clips, ${(job.audio ?? []).length} audio entries, ${cps.toFixed(2)} cuts/s`);
 if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses few cuts and continuous camera moves`);
 const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed in description:\n    ${cr.lines.join('\n    ')}`);
-cr.notes.forEach((n) => info.push(`note: ${n}`));
+cr.notes.forEach((n) => info.push(`note: ${n}`)); cr.warnings.forEach((w) => warn(`credit: ${w}`));
 
 { const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } const f = sfxReport(job); if (f) { info.push(f.info); f.warn.forEach(warn); } }
 

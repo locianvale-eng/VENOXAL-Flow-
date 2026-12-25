@@ -84,6 +84,7 @@ problems.push(...marked(lk.txt, '✖').map((m) => `look: ${m}`)); notes.push(...
 if (lk.code && !marked(lk.txt, '✖').length) notes.push(`the look check did not finish, see ${lk.log}`);
 const cr = await step('credits', 'credits.mjs', [out.job, '--out', out.credits]);
 if (cr.code) problems.push(`credits: an asset has a licence that is not allowed, see ${cr.log}`);
+else for (const [, w] of fs.readFileSync(out.credits, 'utf8').matchAll(/^WARNING: (.*)$/gm)) problems.push(`credits: ${w}`);
 const pk = await step('pack', 'pack.mjs', [out.job, '--video', out.video, '--out', out.upload]);
 if (pk.code && !cr.code) problems.push(`upload text: see ${pk.log}`);
 const th = story.thumb ?? {}, plan = thumbPlan(JSON.parse(fs.readFileSync(out.job, 'utf8')), story);

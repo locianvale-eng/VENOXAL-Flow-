@@ -16,7 +16,7 @@ if (!file) { console.error('usage: credits.mjs job.json [--out credits.txt]'); p
 const job = JSON.parse(fs.readFileSync(file, 'utf8')), lib = new Library(path.join(root, 'library'));
 const bad = creditProblems(job, lib);
 if (bad.length) { console.error('LICENCE PROBLEMS - do not publish:\n- ' + bad.join('\n- ')); process.exit(1); }
-const { lines, notes } = jobCredits(job, lib);
-const text = (lines.length ? lines.join('\n') : '(no attribution required)') + '\n' + notes.map((n) => `\n(note) ${n}`).join('');
+const { lines, notes, warnings } = jobCredits(job, lib);
+const text = (lines.length ? lines.join('\n') : warnings.length ? '(no credit line known)' : '(no attribution required)') + warnings.map((w) => `\nWARNING: ${w}`).join('') + '\n' + notes.map((n) => `\n(note) ${n}`).join('');
 const o = rest.indexOf('--out');
-if (o >= 0) { fs.writeFileSync(rest[o + 1], text); console.log(`wrote ${rest[o + 1]}`); } else console.log(text);
+if (o >= 0) { fs.writeFileSync(rest[o + 1], text); console.log(`wrote ${rest[o + 1]}`); warnings.forEach((w) => console.warn(`WARNING: ${w}`)); } else console.log(text);
