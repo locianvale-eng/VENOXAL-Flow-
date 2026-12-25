@@ -19,7 +19,7 @@ export const SYNTH = {
   ding: { tags: ['ding', 'bell', 'highlight', 'ui'], dur: 1.2, src: "aevalsrc='(sin(2*PI*1320*t)+0.4*sin(2*PI*2640*t))*exp(-t*4)':d=1.2:s=44100", af: 'volume=0.5' },
   riser: { tags: ['riser', 'build', 'tension'], dur: 2.0, src: 'anoisesrc=d=2.0:c=white:r=44100:a=0.5', af: 'highpass=f=600,afade=t=in:d=1.9,afade=t=out:st=1.9:d=0.1' },
   sub: { tags: ['sub', 'low'], dur: 1.4, src: "aevalsrc='sin(2*PI*(58-14*t)*t)*exp(-t*3)+0.25*sin(2*PI*(116-28*t)*t)*exp(-t*5)':d=1.4:s=44100", af: 'volume=0.9' },
-  tail: { tags: ['tail'], dur: 2.6, src: 'anoisesrc=d=2.6:c=pink:r=44100:a=0.7', af: 'lowpass=f=1400,highpass=f=120,afade=t=in:d=0.04,afade=t=out:st=0.04:d=2.5:curve=qsin,aecho=0.6:0.5:90|170:0.35|0.2' },
+  tail: { tags: ['tail'], dur: 2.77, src: 'anoisesrc=d=2.6:c=pink:r=44100:a=0.7', af: 'lowpass=f=1400,highpass=f=120,afade=t=in:d=0.04,afade=t=out:st=0.04:d=2.5:curve=qsin,aecho=0.6:0.5:90|170:0.35|0.2' },
   bed_air: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=brown:r=44100:a=0.8:seed=5', af: 'lowpass=f=500,highpass=f=60' },
   bed_wind: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=pink:r=44100:a=0.8:seed=6', af: "bandpass=f=520:w=1.6,volume='0.55+0.45*sin(2*PI*t/6)*sin(2*PI*t/4+1)':eval=frame" },
   bed_sea: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=pink:r=44100:a=0.8:seed=7', af: "lowpass=f=2600,highpass=f=150,volume='0.35+0.65*pow(sin(PI*t/6),2)':eval=frame" },
@@ -65,7 +65,7 @@ export function ensureSynthPack(lib, { force = false } = {}) {
     const id = `sfx-synth-${name}`;
     const rec = lib.get(id);
     const full = path.join(lib.root, `media/sfx/${id}.wav`);
-    if (!force && rec && !checkSynthFile(full, s.dur)) continue;
+    if (!force && rec && rec.duration === s.dur && !checkSynthFile(full, s.dur)) continue;
     synthesize(name, full);
     lib.add({ id, type: 'audio', title: `Synth ${name}`, file: `media/sfx/${id}.wav`, license: 'cc0', source: 'self-made (ffmpeg synth)', creator: 'Venoxal Flow', tags: ['sfx', ...s.tags], duration: s.dur, check: 'synth', sha256: null }, undefined);
     made.push(id);

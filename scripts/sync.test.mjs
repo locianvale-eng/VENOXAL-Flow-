@@ -130,3 +130,9 @@ test('fix A5: words that sound the same are the same; a covered word is found', 
   const { wordDiff } = await import('./lib/mixcheck.mjs'); const w = (t) => t.split(' ');
   expect(wordDiff(w('It was Neverland. It was dirt'), w('it was never land, it was dirt'))).toEqual([]); expect(wordDiff(w('they drilled into the ice'), w('they drilled the rice'))).toEqual([{ voice: 'into', mix: '' }, { voice: 'ice', mix: 'rice' }]);
 });
+
+test('every self-made sound is as long as the library says', async () => {
+  const { SYNTH, synthesize, checkSynthFile } = await import('./lib/sfx.mjs'), d = fsx.mkdtempSync(pth.join(os.tmpdir(), 'synth-')), bad = [];
+  for (const n of Object.keys(SYNTH)) { const f = pth.join(d, `${n}.wav`); synthesize(n, f); const p = checkSynthFile(f, SYNTH[n].dur); if (p) bad.push(`${n}: ${p}`); }
+  fsx.rmSync(d, { recursive: true, force: true }); expect(bad).toEqual([]);
+}, 60000);
