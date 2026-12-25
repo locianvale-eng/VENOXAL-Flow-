@@ -1,3 +1,5 @@
+import { clipSourceTime } from './clipFx';
+import { frameMiddle, trackFrameTimes, type FrameTimes } from './frameTimes';
 import { ensureProjectFonts } from './fontLoader';
 import { addPower, applyDucking, duckingPlan, envelopeFor } from './ducking';
 import { prepareProjectScenes } from './scenes/sceneClips';
@@ -154,7 +156,11 @@ interface ClipFrameReader {
   close(): void;
 }
 
+/** source time of a clip, with its speed ramp, freeze or reverse (the compositor uses the same) */
+const sourceTimeOf = (clip: TimelineClip, t: number) => clipSourceTime(clip, Math.max(0, t - clip.startTime), () => computeClipSourceTime(clip, t));
+
 interface OpenedVideoInput {
+  frames: FrameTimes | null;
   input: Input | null;
   track: InputVideoTrack | null;
   firstTimestamp: number;
@@ -188,11 +194,11 @@ async function openVideoFrameSources(
     }
 
     // Source timestamps this clip needs, in output-frame order (matches the compositor's looping).
-    const loopDuration = Math.max(0.1, opened.duration || clip.sourceDuration);
+    const loopDuration = Math.max(0.1, opened.duration || clip.sourceDuration), frames = opened.frames, loops = !clip.remap?.length;
     const times: number[] = [];
     for (let i = 0; i < plan.totalFrames; i++) {
       const t = frameTime(i, plan.fps);
-      if (isClipActiveAt(clip, t)) times.push(computeClipSourceTime(clip, t) % loopDuration);
+      if (isClipActiveAt(clip, t)) { const src = sourceTimeOf(clip, t); times.push(frames ? frameMiddle(frames, src, loops) : src % loopDuration); }
     }
     if (times.length === 0) continue;
 
@@ -215,7 +221,7 @@ async function openVideoFrameSources(
           continue;
         }
         if (!isClipActiveAt(reader.clip, t)) continue;
-        const frame = await reader.next(computeClipSourceTime(reader.clip, t));
+        const frame = await reader.next(sourceTimeOf(reader.clip, t));
         if (frame) out.set(reader.clip.id, frame);
       }
       return out;
@@ -234,12 +240,12 @@ async function openVideoInput(asset: MediaAsset): Promise<OpenedVideoInput> {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) {
       input.dispose();
-      return { input: null, track: null, firstTimestamp: 0, duration: asset.duration };
+      return { input: null, track: null, frames: null, firstTimestamp: 0, duration: asset.duration };
     }
-    const [firstTimestamp, end] = await Promise.all([track.getFirstTimestamp(), track.computeDuration()]);
-    return { input, track, firstTimestamp, duration: Math.max(0.1, end - firstTimestamp) };
+    const [firstTimestamp, end, frames] = await Promise.all([track.getFirstTimestamp(), track.computeDuration(), trackFrameTimes(track).catch(() => null)]);
+    return { input, track, frames, firstTimestamp, duration: Math.max(0.1, end - firstTimestamp) };
   } catch {
-    return { input: null, track: null, firstTimestamp: 0, duration: asset.duration };
+    return { input: null, track: null, frames: null, firstTimestamp: 0, duration: asset.duration };
   }
 }
 

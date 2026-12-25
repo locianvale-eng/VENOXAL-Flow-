@@ -92,7 +92,7 @@ function drawSpot(ctx: CanvasRenderingContext2D, s: FxSpot, t: number, W: number
 
 function drawCard(ctx: CanvasRenderingContext2D, c: FxCard, p: number, W: number, H: number, alpha: number) {
   const urls = c.urls ?? ((c.url ?? c.src) ? [(c.url ?? c.src) as string] : []); if (!urls.length) return;
-  const idx = urls.length > 1 ? Math.min(urls.length - 1, Math.floor(p * (c.fps ?? 24))) : 0, im = imageFor(urls[idx]); if (!im) return;
+  const idx = urls.length > 1 ? Math.min(urls.length - 1, Math.floor(p * (c.fps ?? 24) + 0.4137)) : 0, im = imageFor(urls[idx]); if (!im) return;
   const cw = ((c.w ?? 56) / 100) * W, ar = im.naturalHeight / im.naturalWidth, ch = cw * ar, bw = c.border ?? Math.round(W * 0.012), radius = c.radius ?? Math.round(W * 0.022);
   const capH = c.caption ? Math.round(W * 0.075) : 0, totalW = cw + bw * 2, totalH = ch + bw * 2 + capH;
   const anim = c.anim ?? 'pop', e = anim === 'pop' ? easeOutBack(p / 0.45) : outC(p / 0.45);

@@ -7,6 +7,7 @@
  */
 import { prepareFx } from '../engine/fxRenderer';
 import { clipSourceTime, camMotionPx } from '../engine/clipFx';
+import { ClipFrames, frameMiddle, readFrameTimes, type FrameTimes } from '../engine/frameTimes';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
@@ -23,7 +24,7 @@ import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
 import type { MediaAsset, StudioProject } from '../types/studio';
-import { createMediaElementCache, ensureMediaLoaded, renderCompositeFrame, renderTextLayer } from '../engine/canvasCompositor';
+import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, renderCompositeFrame, renderTextLayer } from '../engine/canvasCompositor';
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
@@ -43,6 +44,12 @@ let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
 let scratch: HTMLCanvasElement;
 let sctx: CanvasRenderingContext2D;
+
+/** decoders of the clips on screen, by clip id; false = this browser cannot decode the file, the <video> element does it */
+const readers = new Map<string, ClipFrames | false>();
+let clipPictures = new Map<string, ExternalVideoFrame>();
+/** frame times of the video files in use, kept for the whole render */
+const frameTimes = new Map<string, FrameTimes | null>();
 
 const once = (el: EventTarget, ev: string) =>
   new Promise<void>((res) => el.addEventListener(ev, () => res(), { once: true }));
@@ -100,6 +107,7 @@ async function load(...spans: [number, number][]) {
     const v = cache.videos.get(id); if (v) { v.removeAttribute('src'); v.load(); cache.videos.delete(id); }
     cache.images.delete(id); assets[id] = original; prepared.delete(id);   // prepared data hangs on the copied spec and goes with it
   }
+  for (const track of project.tracks) for (const c of track.clips) if (c.assetId && !want.has(c.assetId)) { const r = readers.get(c.id); if (r) r.close(); readers.delete(c.id); }
   for (const id of want) {
     if (prepared.has(id)) continue;
     const original = assets[id], a = (assets[id] = original.spec ? { ...original, spec: structuredClone(original.spec) } : original);
@@ -121,7 +129,11 @@ async function prepare(a: MediaAsset, width: number, height: number) {
   if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
   const el = ensureMediaLoaded(a, cache);
   if (el instanceof HTMLImageElement) await el.decode().catch(() => {});
-  else if (el instanceof HTMLVideoElement && el.readyState < 2) await once(el, 'loadeddata');
+  else if (el instanceof HTMLVideoElement) {
+    if (el.readyState < 2) await once(el, 'loadeddata');
+    // only for the element, see draw()
+    if (a.objectUrl && !frameTimes.has(a.objectUrl)) frameTimes.set(a.objectUrl, await readFrameTimes(a.objectUrl));
+  }
 }
 
 async function draw(t: number, withText = true) {
@@ -135,7 +147,8 @@ async function draw(t: number, withText = true) {
       if (asset?.kind === 'procedural-geo' && (asset.spec as { inserts?: unknown[] } | undefined)?.inserts?.length) await geoFrameReady(asset.spec as never, Math.max(0, t - clip.startTime));
     }
   }
-  // Seek every active video clip exactly, then draw.
+  // The exact frame of every active video clip, then draw.
+  clipPictures = new Map();
   for (const track of project.tracks) {
     if (!track.visible) continue;
     for (const clip of track.clips) {
@@ -143,19 +156,25 @@ async function draw(t: number, withText = true) {
       const asset = assets[clip.assetId];
       if (!asset || asset.kind !== 'video') continue;
       const v = ensureMediaLoaded(asset, cache) as HTMLVideoElement;
+      if (!readers.has(clip.id)) readers.set(clip.id, (asset.objectUrl && (await ClipFrames.open(asset.objectUrl, canvas.width, canvas.height))) || false);
       const rel = Math.max(0, t - clip.startTime);
       const speed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, clip.duration > 0 ? rel / clip.duration : 0);
       const src = clipSourceTime(clip, rel, () => clip.mediaOffset + rel * speed), vd = v.duration || clip.sourceDuration;
-      const target = clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
+      const reader = readers.get(clip.id);
+      if (reader) { const image = await reader.get(src, !clip.remap?.length); if (image) { clipPictures.set(clip.id, { image, width: image.width, height: image.height }); continue; } }
+      const ft = frameTimes.get(asset.objectUrl ?? '');
+      const target = ft ? frameMiddle(ft, src, !clip.remap?.length) : clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
       if (Math.abs(v.currentTime - target) > 0.001) {
         v.currentTime = target;
         await once(v, 'seeked');
+        await new Promise<void>((res) => { v.requestVideoFrameCallback?.(() => res()); setTimeout(res, 50); });   // "seeked" can come before the picture
       }
+      if (v.readyState >= 2) clipPictures.set(clip.id, { image: v, width: v.videoWidth, height: v.videoHeight });
     }
   }
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
-  renderCompositeFrame(sctx, project, assets, cache, t, false, false, undefined, false);
+  renderCompositeFrame(sctx, project, assets, cache, t, false, false, clipPictures, false);
   const grade = buildCanvasFilterString(project.adjustments, project.effects, project.preferences.smartHdr, project.filterIntensity ?? 100);
   ctx.filter = /^brightness\(1\.000\) contrast\(1\.000\) saturate\(1\.000\)$/.test(grade) ? 'none' : grade;   // no grade: a plain copy is 20x cheaper
   ctx.drawImage(scratch, 0, 0);
