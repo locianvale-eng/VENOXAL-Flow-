@@ -12,6 +12,7 @@ import { diveZoom, flightAt, globeExtra, LANDSAT_ZOOM, POLE, type Track } from '
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
+import { bandFade, bandLift, captionBand, spokenUntil, type Spoken } from './captionBand';
 import { badgesApart, fillWithFlag, FLAG_WAYS, poleFlagBox, standApart, type FlagWay } from '../flagShapes';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
@@ -57,7 +58,7 @@ export interface MapSpec {
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** "kick": every move starts fast, lands softly and creeps on until the next one, on spoken words (kick.ts) */ cameraRhythm?: 'kick' | 'off'; /** when the words of the scene are spoken */ beats?: Beats; /** another number = other directions, angles and speeds */ seed?: number;
   /** names, flags, rulers, arrows, borders of other years ... see mapElements.ts */ elements?: MapElement[];
   /** the camera flies along a border, river or coast; zoom is worked out from its length */ ride?: { along: LineRef; t?: number; dur?: number; zoom?: number; pitch?: number; color?: string };
-  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean; /** parts of the flight in which the camera goes with a moving thing */ track?: Track[];
+  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean; /** another scene goes on from the planned last camera (flightEnd) */ handsOver?: boolean; /** parts of the flight in which the camera goes with a moving thing */ track?: Track[];
   /** the map turns into another style at these seconds */ styles?: { t: number; style: string }[];
   /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After; /** or: the camera of a 3D scene that this one goes on from, seen from the middle of the picture */ from?: { center: LL; zoom: number; pitch: number; bearing: number };
 }
@@ -192,11 +193,23 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
     return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: c.zoom + near * w, pitch: kind === 'flat' ? lerp(c.pitch, Math.max(38, c.pitch), w) : c.pitch, bearing: c.bearing + 10 * w * (e - 0.4) };
   };
   return finish(cam);
-  function finish(cam: (t: number) => Cam, extra: Partial<Ready> = {}): Ready {
+  function finish(plan: (t: number) => Cam, extra: Partial<Ready> = {}): Ready {
+  const cam = aboveCaptions(spec, plan, kind, places, W, H, duration, box, !!start);
   const last = given[given.length - 1], end = Math.max(duration, last.t), v = mapView(kind, camAt(given, Math.min(end, last.t + 0.01)), W, H, box);
   const valueAreas = Object.entries(spec.values?.data ?? {}).sort((a, b) => sizeOf(places.get(areaKey(b[0], 'area'))!) - sizeOf(places.get(areaKey(a[0], 'area'))!)).map(([n, val]) => { const p = places.get(areaKey(n, 'area'))!; if (!p.feature) throw new Error(`Map values need countries or states, but "${n}" is a ${p.kind}.`); return { f: p.feature, v: val, at: p.lonLat }; });
   return { ways: new Map(), shifts: new Map(), style, look, places, keys: given, cam, riders: [], kind, hi: [], objects: new Map(), texts: new Map(), W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, lines, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)), ...extra };
   }
+}
+/** the same camera, moved a little while a place is spoken about that would stand behind the captions */
+function aboveCaptions(spec: MapSpec, plan: (t: number) => Cam, kind: ViewKind, places: Map<string, Place>, W: number, H: number, duration: number, box: Box, joined: boolean): (t: number) => Cam {
+  if (spec.captions === false || kind === 'world') return plan; const u = Math.min(W, H) / 1080, dive = spec.view === 'dive';
+  const viewOf = (c: Cam) => { const far = dive && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, box); };
+  const views = new Map<number, MapView>(), view = (t: number) => { let v = views.get(t); if (!v) views.set(t, (v = viewOf(plan(t)))); return v; };
+  const spot = (p: PlaceRef): LL | undefined => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))?.lonLat ?? places.get(areaKey(p, 'area'))?.lonLat), stand = (p: PlaceRef, up: number): Spoken['at'] => (t) => { const l = spot(p), q = l && view(t).at(l); return q ? { mid: q[1], top: q[1] - up * u, bottom: q[1] + 24 * u } : null; };
+  const area = (n: string): Spoken['at'] => { const p = places.get(areaKey(n, 'area'))!, all = framePoints(p), pts = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 30)) === 0); return (t) => { const v = view(t), m = v.at(p.lonLat); if (!m) return null; const ys = pts.map((l) => v.at(l)?.[1]).filter((y): y is number => y !== undefined); return { mid: m[1], top: Math.min(m[1] - 40 * u, ...ys), bottom: Math.max(m[1] + 40 * u, ...ys) }; }; };
+  const said = [...(spec.highlights ?? []).map((h) => ({ from: h.said ?? h.t ?? 0, until: h.until, at: area(h.place) })), ...(spec.pins ?? []).map((p) => ({ from: p.said ?? p.t ?? 0.4, until: p.until, at: stand(p.at, 100) })), ...(spec.elements ?? []).filter((e) => e.type === 'flag' || e.type === 'badge').map((e) => ({ from: e.t ?? 0.4, until: e.until, at: stand(e.at ?? e.country, 120) }))]; if (!said.length) return plan;
+  const ends = spokenUntil(said.map((x) => x.from), duration), lift = bandLift(said.map((x, i) => ({ from: x.from, to: Math.min(ends[i], x.until ?? Infinity), at: x.at })), box, H, duration, { start: joined, end: spec.handsOver });
+  return (t) => { const c = plan(t), y = lift(t); if (y < 0.5) return c; const [lon, lat] = groundAtView(viewOf(c), box.x + box.w / 2, box.y + box.h / 2 + y); return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lat) < 84 ? { ...c, lon: nearLon(lon, c.lon), lat } : c; };
 }
 /** a flight that goes along with a ship, a plane or the tip of a line for a while */
 function tracker(spec: MapSpec, ptsOf: (rt: MapRoute) => LL[], sea: (LL[] | null)[][], lines: Map<object, LL[]>) {
@@ -341,10 +354,10 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   if (vals) { ctx.beginPath(); for (const x of r.valueAreas) path(x.f as never); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.4 * u; ctx.stroke(); }
 
   // elements: `lying` ones on the land, the others later, over everything that stands on it
-  const placed: Box[] = [], moving: Box[] = [], els = spec.elements ?? [];
+  const band = captionBand(W, H, spec.captions !== false), placed: Box[] = [], moving: Box[] = band ? [band] : [], els = spec.elements ?? [];   // names fade where the captions stand
   const poles = polesOf(spec, r).flatMap(({ key, at, s, t: t0 }) => { const q = t > t0 ? v.at(at) : null; return q ? [{ key, ...poleFlagBox(q[0], q[1] - liftOf(spec, r, at, t, 26 * u), s * u, r.ways.get(key)) }] : []; });
   const life = aliveMap(spec.alive), openSea = (p: LL) => groundAt(seaMask(true), GRID_W, GRID_H, p) === 'sea';
-  const env: ElementEnv = { sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e) };
+  const env: ElementEnv = { band, sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e) };
   if (spec.ride) { const g = { type: 'line', t: spec.ride.t ?? 0.8, dur: (spec.ride.dur ?? Math.max(1.5, r.end - (spec.ride.t ?? 0.8) - 1.6)) * 1.02, color: spec.ride.color }; groundElement(ctx, g, { ...env, t: r.rideAt?.(t) ?? t, line: () => r.lines.get(spec.ride!)! }); }
   for (const e of els) if (ON_GROUND.includes(e.type)) groundElement(ctx, e, env);
 
@@ -356,7 +369,9 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   }
   const liftH = 26 * u;
   if (life?.waves) waves(ctx, v, t, life.waves * (st.dark ? 0.8 : 1), u, openSea, life.seed);
-  for (const x of his) highlight(ctx, v, x, ground, u, liftH, t);
+  for (const x of his) highlight(ctx, v, x, ground, u, liftH, t, band);
+  if (probe.flags) { const hs = spec.highlights ?? [], from = hs.map((h) => h.said ?? h.t ?? 0), to = spokenUntil(from, Infinity);   // only for the look check
+    for (const x of his) { const i = hs.indexOf(x.h), said = t >= from[i] + 0.3 && t < to[i], f = probe.flags.find((q) => q.kind === 'fill' && q.name === x.p.name); if (f) f.said = said; else { const b = v.path(null).bounds(mainPart(x.f!) as never); if (Number.isFinite(b[0][0])) probe.flags.push({ name: x.p.name, kind: 'area', said, x: b[0][0], y: b[0][1], w: b[1][0] - b[0][0], h: b[1][1] - b[0][1], a: x.a }); } } }
 
   for (const e of els) if (e.stand) standingText(ctx, e, env, groundCam(v, v.cam.zoom), { relief: spec.relief ?? 1, haze: st.photo || !st.dark ? DAY_SKY.haze : mix(st.sky2, st.air, 0.4) });
 
@@ -423,15 +438,16 @@ function seaMask(canals: boolean): Uint8Array {
   x.beginPath(); for (const f of countriesAt('mid')) p(f as never); x.fill(); const d = x.getImageData(0, 0, GRID_W, GRID_H).data, land = new Uint8Array(GRID_W * GRID_H); for (let i = 0; i < land.length; i++) land[i] = d[i * 4 + 3] > 110 ? 1 : 0; masks.set(canals, (g = seaGrid(land, canals))); return g;
 }
 type Hi = { h: MapHighlight; p: Place; a: number; f?: AreaFeature; color: string; look: string };
-function highlight(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, ground: HTMLCanvasElement, u: number, liftH: number, t: number) {
+function highlight(ctx: CanvasRenderingContext2D, v: MapView, x: Hi, ground: HTMLCanvasElement, u: number, liftH: number, t: number, band: Box | null) {
   const path = v.path(ctx), f = (x.look === 'lift' ? bigParts(x.f!, (26 * u) / v.ppd) : x.f) as never, t0 = t - (x.h.t ?? 0);
   const outline = (w: number, c: string) => { ctx.beginPath(); path(f); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke(); };
   ctx.save(); ctx.globalAlpha = x.a;
   if (x.look === 'flag') {   // the box of the country without islands far away, so the flag is not blown up by them
     const pts = framePoints(x.p).map((l) => v.at(l)).filter((q): q is [number, number] => !!q); if (!pts.length) { ctx.restore(); return; } const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     const mb = path.bounds(mainPart(x.f!) as never), aim = { x: mb[0][0], y: mb[0][1], w: mb[1][0] - mb[0][0], h: mb[1][1] - mb[0][1] };
-    fillWithFlag(ctx, () => path(f), flagImage(x.p.a2), { a2: x.p.a2, box, aim: Number.isFinite(aim.w) ? aim : box, k: t0 / 0.75, enter: x.h.enter, alpha: x.h.until !== undefined ? 1 - smooth((t - x.h.until) / 0.5) : 1, u, ground, raise: Math.min(13, Math.max(5, (Math.min(box.w, box.h) / u) * 0.05)) });
-    if (probe.flags) probe.flags.push({ name: x.p.name, kind: 'fill', ...box, a: x.a }); ctx.restore(); return; }
+    const main = Number.isFinite(aim.w) ? aim : box, clear = bandFade(main, band); if (clear < 1) { ctx.globalAlpha = x.a * 0.8; outline(3 * u, 'rgba(255,255,255,0.75)'); ctx.globalAlpha = x.a; }   // behind the captions only its outline is left
+    if (clear > 0) fillWithFlag(ctx, () => path(f), flagImage(x.p.a2), { a2: x.p.a2, box, aim: main, k: t0 / 0.75, enter: x.h.enter, alpha: (x.h.until !== undefined ? 1 - smooth((t - x.h.until) / 0.5) : 1) * clear, u, ground, raise: Math.min(13, Math.max(5, (Math.min(box.w, box.h) / u) * 0.05)) });
+    if (probe.flags) probe.flags.push({ name: x.p.name, kind: 'fill', ...main, a: x.a * clear }); ctx.restore(); return; }
   if (x.look === 'lift') {
     const h = liftH * outBack(t0 / 0.7), n = Math.max(1, Math.ceil(h / (1.5 * u))), side = mix(x.color, '#000000', 0.62);
     ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 44 * u; ctx.shadowOffsetY = 26 * u; ctx.beginPath(); path(f); ctx.fillStyle = side; ctx.fill(); ctx.restore();
@@ -461,7 +477,7 @@ function labelAlpha(spec: MapSpec, t: number, from: number, said?: number): numb
 function clearOf(b: Box, moving: Box[], u: number): number { let a = 1; for (const m of moving) { const dx = Math.max(m.x - b.x - b.w, b.x - m.x - m.w, 0), dy = Math.max(m.y - b.y - b.h, b.y - m.y - m.h, 0); a = Math.min(a, smooth(Math.hypot(dx, dy) / (26 * u))); } return a; }
 /** first free spot near (x, y) that stays in the picture; null = no room, better no name than one over something else */
 function spot(v: MapView, r: Ready, placed: Box[], x: number, y: number, w: number, h: number, gap: number, key = ''): Box | null {
-  const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: r.box.y + r.box.h }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
+  const lim = { x0: v.W * 0.03, x1: v.W * 0.97, y0: r.box.y * 0.7, y1: Math.min(r.box.y + r.box.h, frameOf(v.W, v.H, true).box.y + frameOf(v.W, v.H, true).box.h - 42 * Math.min(v.W, v.H) / 1080) }, mk = (cx: number, cy: number): Box => ({ x: Math.max(lim.x0, Math.min(lim.x1 - w, cx - w / 2)), y: Math.max(lim.y0, Math.min(lim.y1 - h, cy - h / 2)), w, h });
   const tries: [number, number][] = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [1, -2], [-1, -2], [1, 2], [-1, 2], [1.6, 0], [-1.6, 0], [0, -3], [0, 3], [0, -4], [0, 4]];
   const own = r.tags?.get(key)?.way; if (own !== undefined) return mk(x + tries[own][0] * (w / 2 + gap), y + tries[own][1] * (h / 2 + gap));
   for (const [n, [i, j]] of tries.entries()) { const b = mk(x + i * (w / 2 + gap), y + j * (h / 2 + gap)); if (!placed.some((p) => hit(p, b))) { if (r.record && key) r.tags!.set(key, { way: n }); return b; } }

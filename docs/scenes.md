@@ -325,3 +325,5 @@ to the other style is refused with the scene to use instead, so the two never mi
 ## Where the code is
 `src/engine/scenes/`: `presets.ts` (catalogue, short orders, recipes), `mapScene.ts` with `mapGround.ts`, `charts.ts`, `explainers.ts`, `overlays.ts`,
 `backgrounds.ts`, `kit.ts` (looks). A new scene: draw it in its file, then add one line with a working example to `SCENES`; the tests run every example.
+
+**Captions stay readable.** While a highlighted country, a pin or a flag is spoken about, the camera is moved softly so that it stands above the caption strip. Names and flags that cross the strip when the camera leaves fade there. `qa.mjs` and `inspect.mjs` say "under captions" when a place still ends up behind them.

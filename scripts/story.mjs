@@ -196,7 +196,7 @@ function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
   if (order.use === 'shot.ground' || order.use === 'shot.city') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
-    if (start) { order = { ...order, start }; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
+    if (start) { order = { ...order, start }; before.handsOver = true; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
     return standIn(expandShot(order, len), order);
   }
   const v = expandShot({ seed: seedOf(i), ...order }, len), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
