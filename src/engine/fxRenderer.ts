@@ -3,6 +3,8 @@
  * spotlight. Times are scene-local seconds; positions are % of the frame (x to the right, y down). Deterministic.
  */
 import { imageFor } from './mapSprites';
+import { drawCutout, type FxCutout } from './cutouts';
+import { drawTrack, type FxTrack, type TrackVideo } from './trackFx';
 
 type P = [number, number];
 interface Timed { t?: number; dur?: number; fade?: number }
@@ -20,14 +22,14 @@ export interface FxBanner extends Timed { type: 'banner'; text: string; sub?: st
 /** outline of a title: up to 1 = part of the letter height, more = pixels on a 1080 px wide picture */
 export const strokePx = (w: number | undefined, fontPx: number, k: number) => (w === undefined ? 0.14 * fontPx : w <= 1 ? w * fontPx : w * k);
 export interface FxTitle extends Timed { type: 'title'; text: string; at?: P; size?: number; color?: string; stroke?: string; strokeWidth?: number; glow?: string; font?: string; align?: 'left' | 'center' | 'right'; maxWidth?: number; lineHeight?: number; bg?: string }
-export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle;
-export interface FxSpec { items: FxItem[] }
+export type FxItem = FxCard | FxShape | FxSpot | FxLogo | FxBanner | FxTitle | FxTrack | FxCutout;
+export interface FxSpec { items: FxItem[]; /** the video that "track" items hold on to */ video?: TrackVideo }
 
 const imgs = new Map<string, HTMLImageElement>();
 async function load(url: string) { let im = imgs.get(url); if (!im) { im = new Image(); im.src = url; imgs.set(url, im); } await im.decode().catch(() => { throw new Error(`fx: image failed to load: ${url}`); }); }
 export async function prepareFx(spec: FxSpec): Promise<void> {
   const jobs: Promise<unknown>[] = [];
-  for (const it of spec.items ?? []) if (it.type === 'logo') { const u = (it as FxLogo).url ?? (it as FxLogo).src; if (u) jobs.push(load(u)); } else if (it.type === 'card') { const c = it as FxCard; for (const u of c.urls ?? (c.url ?? c.src ? [(c.url ?? c.src) as string] : [])) jobs.push(load(u)); }
+  for (const it of spec.items ?? []) if (it.type === 'logo') { const u = (it as FxLogo).url ?? (it as FxLogo).src; if (u) jobs.push(load(u)); } else if (it.type === 'track') { const u = it.url ?? it.src; if (u) jobs.push(load(u)); } else if (it.type === 'card') { const c = it as FxCard; for (const u of c.urls ?? (c.url ?? c.src ? [(c.url ?? c.src) as string] : [])) jobs.push(load(u)); }
   await Promise.all(jobs);
 }
 
@@ -122,6 +124,8 @@ export function renderFx(ctx: CanvasRenderingContext2D, W: number, H: number, sp
   for (const it of spec.items ?? []) {
     const lf = life(it, t, sceneDur); if (!lf) continue;
     const { p, a: a0 } = lf, a = it.type === 'banner' ? 1 : a0;
+    if (it.type === 'cutout') { drawCutout(ctx, it, p, a, W, H); continue; }
+    if (it.type === 'track') { if (spec.video) drawTrack(ctx, it, spec.video, t, p, a, W, H); continue; }
     if (it.type === 'card') { drawCard(ctx, it, p, W, H, a); continue; }
     if (it.type === 'logo') {
       const im = imageFor(((it as FxLogo).url ?? (it as FxLogo).src) as string); if (!im) continue;

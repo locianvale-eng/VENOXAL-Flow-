@@ -3,6 +3,10 @@
  * spreading colours, population dots, circles, pointers. `ground` elements lie on the land (mountains and haze go over them),
  * the others stand on it or are fixed to the picture. Pure functions of time.
  */
+import { aliveThing, LEAVE, leaving, puff, rings, seedOfText, smoke, sway } from './alive';
+import { maskPlate } from '../finish';
+import { cutoutFrame, standCutout } from '../cutouts';
+import { imageFor } from '../mapSprites';
 import { geoArea, geoContains, geoDistance, geoInterpolate, geoMercator, geoPath, geoRotation } from 'd3-geo';
 import { flagImage } from '../flags';
 import { poleFlag, poleFlagBox, type FlagWay } from '../flagShapes';
@@ -10,12 +14,15 @@ import { probe } from './probe';
 import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
+import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
+import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
 import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
+import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number] }
+export interface ElementEnv { /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -31,6 +38,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'shape': areas.push(e.place); points.push(e.over); break;
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
+    case 'smoke': case 'cutout': points.push(e.at); break;
     case 'countdown': break;
     default: points.push(e.at);
   }
@@ -80,10 +88,19 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const p = env.area(e.place), to = env.point(e.over), go = smooth((t0 - 0.5) / (e.dur ?? 1.8)), at = geoInterpolate(p.lonLat, to)(go) as LL, f = movedTo(p.feature!, p.lonLat, at); ctx.globalAlpha = a;
     trace([p.feature!]); ctx.setLineDash([12 * u, 10 * u]); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(c, 0.8); ctx.stroke(); ctx.setLineDash([]); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 34 * u; ctx.shadowOffsetY = 14 * u; trace([f]); ctx.fillStyle = alpha(c, 0.72); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
   } else if (e.type === 'name') {
-    const q = v.at(env.point(e.at)); if (q) { const s = (e.size ?? 1) * 64 * u, txt = String(e.text ?? e.at).toUpperCase(), serif = look.display; ctx.font = `italic ${font(s, 800, serif)}`; const gap = s * 0.22, W = [...txt].reduce((x, ch) => x + ctx.measureText(ch).width + gap, -gap), k = Math.min(1, (v.W * 0.9) / W); let x = q[0] - (W * k) / 2; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.font = `italic ${font(s * k, 800, serif)}`;
-      [...txt].forEach((ch, i) => { const p = outCubic((t0 - i * 0.04) / 0.4) * (e.until !== undefined ? a : 1); ctx.globalAlpha = p; ctx.lineWidth = s * k * 0.16; ctx.strokeStyle = st.halo; ctx.strokeText(ch, x, q[1] + (1 - p) * 18 * u); ctx.fillStyle = e.color ?? st.label; ctx.fillText(ch, x, q[1] + (1 - p) * 18 * u); x += (ctx.measureText(ch).width) + gap * k; }); }
+    const x = env.text(e), ink = { color: e.color ?? st.label, rim: st.halo, a: e.until !== undefined ? 1 - smooth((t - e.until) / 0.4) : 1, t0 }; if (!x) { ctx.restore(); return; }
+    if (x.stand) lieOnGround(ctx, x, v, ink, { lean: leanOf(v.cam.pitch) }); else { const b = lieOnGround(ctx, x, v, ink); if (b) { env.placed.push(b); noteText(e, b, env, ink.a); } }
   }
   ctx.restore();
+}
+/** for the automatic look check: map text is not drawn with fillText */
+const noteText = (e: MapElement, b: Box, env: ElementEnv, a: number) => probe.texts?.push({ text: nameOf(e), x: b.x / env.v.W, y: b.y / env.v.H, w: b.w / env.v.W, h: b.h / env.v.H, size: Math.min(b.h, b.w) / env.v.H, a, caption: false });
+/** the words of a map text */
+export const nameOf = (e: MapElement): string => String(e.text ?? (Array.isArray(e.at) ? '' : e.at) ?? e.river ?? e.coast ?? e.border?.join(' / ') ?? '').toUpperCase();
+/** letters that stand on the finished ground */
+export function standingText(ctx: C, e: MapElement, env: ElementEnv, c: GroundCam, o: { relief: number; haze: string }): void {
+  const x = e.type === 'name' ? env.text(e) : null, t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x?.stand || a <= 0) return;
+  const b = standOnGround(ctx, x, env.v, c, { color: e.color ?? '#ffffff', rim: env.st.halo, a: e.until !== undefined ? 1 - smooth((env.t - e.until) / 0.4) : 1, t0 }, o); if (b) { env.placed.push(b); noteText(e, b, env, a); }
 }
 export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
 
@@ -91,17 +108,32 @@ export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape',
 /** text on a rounded plate, centred at (x, y); returns its box */
 function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: number, c: string, sub?: string): Box {
   const { look, u, st } = env; ctx.save(); ctx.font = font(s, 800, look.display); let w = ctx.measureText(text).width; if (sub) { ctx.font = font(s * 0.55, 600, look.body); w = Math.max(w, ctx.measureText(sub).width); } const b = { x: x - w / 2 - s * 0.5, y: y - s * (sub ? 1.05 : 0.72), w: w + s, h: s * (sub ? 2.1 : 1.44) };
-  b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
+  b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); maskPlate(ctx, (m) => rr(m, b.x, b.y, b.w, b.h, s * 0.36)); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.font = font(s, 800, look.display); ctx.fillText(text, b.x + b.w / 2, b.y + (sub ? s * 0.78 : b.h * 0.53)); if (sub) { ctx.font = font(s * 0.55, 600, look.body); ctx.globalAlpha *= 0.8; ctx.fillText(sub, b.x + b.w / 2, b.y + s * 1.55); } ctx.restore(); return b;
 }
+/** soft dark spot on the ground under something that stands there */
+export function blob(ctx: C, x: number, y: number, rx: number, ry: number, a: number) { ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore(); }
 function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
 
+/** elements that stand on the ground and can live */
+const STANDS = ['object', 'cutout', 'flag', 'badge', 'drop', 'point'], AIR = ['plane', 'fighter', 'helicopter', 'rocket'];
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
-  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = show(e, t, 0.3), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; if (a <= 0) return;
+  const live = STANDS.includes(e.type) ? aliveThing(e.alive ?? env.alive, seedOfText(`${e.type}${e.at}${e.t}`)) : null, gone = live && e.until !== undefined ? leaving(env.t - e.until) : null;
+  const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), a = gone ? c01(t0 / 0.3) * gone.a : show(e, t, 0.3), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; if (a <= 0) return;
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
-  const put = (text: string, x: number, y: number, s: number, sub?: string) => { env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
-  ctx.save(); ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
-  if (e.type === 'year' || e.type === 'years') {
+  const put = (text: string, x: number, y: number, s: number, sub?: string) => { if (live) late.push(() => { ctx.save(); ctx.globalAlpha = a; env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); ctx.restore(); }); else env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
+  const late: (() => void)[] = [], foot = live ? at(e.at ?? e.country) : null, sea = !!live && !!foot && env.sea(env.point(e.at ?? e.country)), float = sea && e.type === 'object' && !AIR.includes(e.vehicle), S = 110 * u * size * (e.type === 'cutout' ? 1.5 : 1);
+  if (live && seen(foot)) {   // the object moves around its foot; its label stays still
+    const touch = e.type === 'drop' ? 0.42 : 0.2, off = e.until !== undefined ? env.t - e.until - LEAVE * 0.55 : -1; if (live.dust && !(e.type === 'object' && AIR.includes(e.vehicle))) late.push(() => { puff(ctx, foot[0], foot[1], S, t0 - touch, sea, live.seed); if (off > 0) puff(ctx, foot[0], foot[1], S * 0.9, off, sea, live.seed + 9); });
+    if (live.smoke) late.push(() => smoke(ctx, foot[0], foot[1] - S * 1.1, S * 1.5, t0 - 0.5, live.seed, undefined, e.until !== undefined ? e.until - (e.t ?? 0.4) - 0.5 : undefined)); if (float) rings(ctx, foot[0], foot[1], S * 1.9, t0, 0.5);
+  }
+  ctx.save(); if (live && seen(foot)) { const m = sway(t, live.seed, live.sway * c01(t0 / 0.8), float); ctx.translate(foot[0], foot[1] + m.y * S); ctx.rotate(m.rot); ctx.scale(m.sx * (gone?.k ?? 1), m.sy * (gone?.k ?? 1)); ctx.translate(-foot[0], -foot[1]); } ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
+  if (e.type === 'smoke') { const q = at(e.at); if (seen(q)) { ctx.globalAlpha = 1; smoke(ctx, q[0], q[1], 230 * u * size, t0, seedOfText(`${e.at}`), e.color ?? '#dcdcdc', e.until !== undefined ? e.until - (e.t ?? 0.4) : undefined); ctx.globalAlpha = a; if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u); } }
+  else if (e.type === 'object') {
+    const q = at(e.at), m = env.object(e); if (!seen(q) || !m) { ctx.restore(); return; } const px = 200 * u * size * lerp(0.4, 1, outBack(t0 / 0.55)), air = ['plane', 'fighter', 'helicopter'].includes(e.vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(44, Math.min(76, deg)), h = (((e.heading ?? 25) + (e.spin ?? 0) * t0 - (v.kind === 'flat' ? v.cam.bearing : 0) - 90) * Math.PI) / 180;
+    const pic = vehiclePicture(m, { dir: [Math.cos(h), Math.sin(h)], tilt, t: t0, size: px }), w = px * SPAN, foot = air ? 40 * u : m.mid * Math.sin((tilt * Math.PI) / 180) * px; blob(ctx, q[0], q[1], px * 0.5, px * 0.5 * Math.max(0.3, Math.cos((tilt * Math.PI) / 180)), 0.45);
+    ctx.drawImage(pic, q[0] - w / 2, q[1] - foot - w / 2, w, w); env.placed.push({ x: q[0] - px * 0.5, y: q[1] - foot - px * 0.45, w: px, h: px * 0.9 }); if (e.label) put(e.label, q[0], q[1] + 62 * u, 32 * u);
+  } else if (e.type === 'year' || e.type === 'years') {
     let y: string; if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
     else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);
     const s = 118 * u * size, x = box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);
@@ -132,6 +164,9 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     }
   } else if (e.type === 'circle') {
     const q = at(e.at); if (seen(q)) { const R = 105 * u * size, k = smooth(t0 / 0.7); for (const j of [0, 1]) { ctx.beginPath(); const n = 70, to = c01(k * 1.25 - j * 0.25); for (let i = 0; i <= n * to; i++) { const w = -1.9 + (i / n) * 6.9, r = R * (1 + 0.035 * Math.sin(w * 2 + j * 2) + (j ? 0.05 : 0)); ctx.lineTo(q[0] + Math.cos(w) * r * 1.08, q[1] + Math.sin(w) * r * 0.94); } ctx.lineWidth = (j ? 5 : 10) * u; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); } env.placed.push({ x: q[0] - R, y: q[1] - R, w: R * 2, h: R * 2 }); if (e.text) { ctx.globalAlpha = a * k; put(e.text, q[0], q[1] - R - 48 * u, 40 * u); } }
+  } else if (e.type === 'cutout') {
+    const q = at(e.at), urls = (e.frames ?? []).map((f: any) => f.image), im = urls.length ? imageFor(cutoutFrame({ urls, fps: e.fps, loop: e.loop }, t0)!) : null; if (!seen(q) || !im) { ctx.restore(); return; }
+    const h = 420 * u * size * Math.max(0.02, outBack(t0 / 0.5)), w = (h * im.naturalWidth) / im.naturalHeight; standCutout(ctx, im, q[0], q[1], h, { key: urls[0], shadow: e.shadow, match: e.match, flip: e.flip, sun: [0.62, -0.3] }); env.placed.push({ x: q[0] - w / 2, y: q[1] - h, w, h }); if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u);
   } else if (e.type === 'drop') {
     const q0 = at(e.at); if (seen(q0)) { const q: [number, number] = [q0[0], q0[1]]; q[1] = Math.max(q[1], box.y + 150 * u * size); const k = c01(t0 / 0.42), hit = t0 - 0.42, im = e.image ? imageOf(e.image) : e.country ? flagImage(env.area(e.country).a2) : null, sq = hit > 0 ? Math.exp(-hit * 9) * Math.cos(hit * 26) * 0.22 : 0, y = q[1] - (1 - k * k) * v.H * 0.75, s = 104 * u * size;
       ctx.globalAlpha = a * k * 0.5 * (im ? 1 : 1 - c01(hit / 0.3)); ctx.beginPath(); ctx.ellipse(q[0], q[1] + 6 * u, s * (2.6 - 1.4 * k), s * (0.7 - 0.4 * k), 0, 0, 7); ctx.fillStyle = '#000'; ctx.fill();
@@ -150,6 +185,6 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
       ctx.save(); ctx.clip(); const main = biggest(p.feature!), pr = geoMercator().rotate([-p.lonLat[0], 0]).fitExtent([[X - R * 0.62, Y - R * 0.62], [X + R * 0.62, Y + R * 0.62]], main as never), pa = geoPath(pr, ctx), im = flagImage(p.a2); ctx.beginPath(); pa(main as never); ctx.fillStyle = c; ctx.fill(); if (im && e.flag !== false && p.kind === 'country') { ctx.save(); ctx.clip(); cover(ctx, im, { x: X - R * 0.7, y: Y - R * 0.7, w: R * 1.4, h: R * 1.4 }); ctx.restore(); } ctx.beginPath(); pa(main as never); ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
       ctx.beginPath(); ctx.arc(X, Y, Math.max(0.1, R), 0, 7); ctx.lineWidth = 9 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); env.placed.push({ x: X - R, y: Y - R, w: R * 2, h: R * 2 }); put(e.label ?? p.name, X, Y + R + 12 * u, 42 * u, e.sub); }
   }
-  ctx.restore();
+  ctx.restore(); for (const f of late) f();
 }
 function biggest(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; const a = g.coordinates.map((p: any) => ({ p, a: geoArea({ type: 'Polygon', coordinates: p } as never) })).sort((x: any, y: any) => y.a - x.a); return { ...f, geometry: { type: 'MultiPolygon', coordinates: a.filter((x: any) => x.a > a[0].a * 0.12).map((x: any) => x.p) } as never }; }

@@ -1,12 +1,12 @@
 /**
  * Scene transitions. `A` = everything drawn below the incoming clip (the outgoing picture), `B` = the incoming clip on its own.
  * composeTransition draws the blend for progress p (0..1) onto ctx. All deterministic (no Math.random).
- *   dissolve | whip | zoom | flash | dip | glitch | luma | punch(match-cut on beat)
+ *   dissolve | whip | zoom | flash | dip | glitch | luma | punch(match-cut on beat) | dive (through the middle of the picture into the next one; dir out = back again)
  */
-export type TransType = 'dissolve' | 'whip' | 'zoom' | 'flash' | 'dip' | 'glitch' | 'luma' | 'punch';
-export interface Trans { type: string; dur?: number; dir?: 'left' | 'right' | 'up' | 'down'; color?: string; softness?: number }
-export const TRANS_TYPES = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch'];
-export const TRANS_DEFAULT_DUR: Record<string, number> = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3 };
+export type TransType = 'dissolve' | 'whip' | 'zoom' | 'flash' | 'dip' | 'glitch' | 'luma' | 'punch' | 'dive';
+export interface Trans { type: string; dur?: number; dir?: 'left' | 'right' | 'up' | 'down' | /* dive only */ 'in' | 'out'; color?: string; softness?: number }
+export const TRANS_TYPES = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch', 'dive'];
+export const TRANS_DEFAULT_DUR: Record<string, number> = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3, dive: 0.8 };
 
 const sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const inOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
@@ -88,6 +88,11 @@ export function composeTransition(ctx: CanvasRenderingContext2D, A: HTMLCanvasEl
     ctx.drawImage(p < 0.02 ? A : B, 0, 0);
     if (p >= 0.02) { ctx.clearRect(0, 0, W, H); smear(ctx, B, { scale: 1.16 - 0.16 * e, ss: 0.12 * (1 - e), n: 5 }); }
     overlayColor(tr.color ?? '#ffffff', 0.45 * (1 - e) ** 2);
+  } else if (type === 'dive') {
+    // one camera move: what is near passes by at the edges, what is far opens in the middle. Backwards for the way out
+    const out = tr.dir === 'out', e = inOut(out ? 1 - p : p), near = out ? B : A, far = out ? A : B, blur = Math.sin(Math.PI * p), open = 1.7 * e, t = scratch('dive', W, H);
+    smear(ctx, near, { scale: 1 + 2.4 * e * e, ss: 0.5 * blur, n: blur > 0.05 ? 9 : 1 });
+    if (e > 0.001) { const s = 0.72 + 0.28 * Math.min(1, open); smear(t.x, far, { scale: s, ss: 0.12 * blur, n: blur > 0.05 ? 5 : 1 }); if (open < 1.69) { t.x.save(); t.x.globalCompositeOperation = 'destination-in'; t.x.translate(W / 2, H / 2); t.x.scale(W / 2, H / 2); const r = Math.min(open, open < 1 ? s * 0.98 : 9), g = t.x.createRadialGradient(0, 0, Math.max(0, r * 0.45), 0, 0, Math.max(0.01, r)); g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)'); t.x.fillStyle = g; t.x.fillRect(-1, -1, 2, 2); t.x.restore(); } ctx.drawImage(t.c, 0, 0); }
   } else { ctx.drawImage(B, 0, 0); }
   ctx.restore();
 }

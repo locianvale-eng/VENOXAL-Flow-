@@ -46,7 +46,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
 | `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
-| `map.flight` | One flight without a stop from space to the ground (and on to the next place): points with place, width in metres across the picture, pitch, heading, t. "shot.ground" after it goes on in 3D | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
+| `map.flight` | One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (leaves on that spoken word); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
@@ -100,6 +100,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
+| `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
 | `shot.helicopter` | A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island). Blender | `{"use":"shot.helicopter"}` |
 | `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
@@ -143,7 +144,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters lying on the land or sea | `{"type":"name","at":"Arabian Sea"}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
 | `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
 | `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
@@ -159,8 +160,11 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `shape` | a country moved over another place, true size kept | `{"type":"shape","place":"Greenland","over":"India"}` |
 | `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
 | `point` | a big bouncing arrow at a place | `{"type":"point","at":"Singapore"}` |
+| `cutout` | a photo or video without its background (cut out by itself) that stands on the map with a shadow, in the colours of the place; what: thing, person or green | `{"type":"cutout","image":"rocket.jpg","at":"Florida"}` |
+| `smoke` | smoke that rises from a place (volcano, factory, fire); color for dark or coloured smoke | `{"type":"smoke","at":"Mount Etna","color":"#4a4a4a"}` |
 | `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
 | `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
+| `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
 | `tiny` | a place too small to see, enlarged in a glass | `{"type":"tiny","place":"Monaco"}` |
 <!-- /elements -->
 
@@ -208,7 +212,99 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
 does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
 
+### A real city in 3D (`shot.city`)
+```json
+{ "use": "shot.city", "place": "New York", "time": "night", "width": 900, "say": "..." }
+```
+The buildings of OpenStreetMap with their heights (where nobody entered one, a likely height for that kind of house), windows that light up at `sunset` and `night`, streets with
+lines and pavements, trees, lamps, parked cars, on the satellite ground. The camera starts in the air, or on the last picture of a `map.flight` before it, and comes down into a
+free street with houses on both sides, found in the map data. `end: "air"` stays above, `place` may be `[lon, lat]`, `width` = metres across, `heading` = direction of the view,
+`stand` works too. Facades, trees and cars are invented, only shape, place and height are real: do not call it a photo. Credit line for OpenStreetMap is added by itself.
+About 7 s per rendered frame at 540x960 on 4 cores, every second frame is rendered. Google 3D tiles are not used: their terms allow only videos of up to 30 s that promote an own app.
+
+### One camera for the whole video
+A whole Short can be one single flight: one scene `map.flight` with all the words, and everything else happens inside it, each on its word.
+```json
+{ "use": "map.flight", "say": "From space, Egypt looks like a desert. But one line keeps it alive, the river Nile. Today a ship needs hours to reach Suez. On old maps ...",
+  "keys": [{ "place": "Cairo", "width": 13000000 }, { "fit": "Egypt", "word": "Egypt" }, { "follow": "line", "width": 900000, "pitch": 40 },
+           { "follow": 0, "width": 160000, "pitch": 50 }, { "fit": ["Egypt"], "word": "old", "style": "vintage" }, { "fit": ["Egypt", "Sudan"], "word": "Sudan", "style": "satellite" }],
+  "countries": [{ "name": "Sudan", "fill": "flag" }], "pins": [{ "at": "Port Said", "t": { "word": "Port" } }],
+  "elements": [{ "type": "line", "river": "Nile", "t": { "word": "river" }, "dur": 4.5 }, { "type": "object", "at": [32.55, 29.6], "vehicle": "ship", "t": { "word": "ship" } }],
+  "routes": [{ "points": ["Port Said", [32.56, 29.95]], "vehicle": "ship", "t": { "word": "Today" }, "dur": 4 }] }
+```
+- `word`: the camera leaves on this spoken word and takes 1.5 to 3.2 s (`"occ": 1` = the second time the word is said). `fit`: instead of place and width, all these places in the picture.
+- `follow`: the camera goes along with route number n or with the tip of the first `line` element, as long as it moves; the next point pulls back.
+- `style`: the map changes into this style in a circle around the target. Element `object`: a 3D vehicle or model that stands on the map.
+- Before and after `cut.*` or `shot.*` the flight dives in and comes out again by itself (transition `dive`); after `shot.ground` it goes on from the same camera.
+
+### Text that belongs to the map
+The element `name` puts words on the ground of any map. Their size is fixed in map units, so they grow, turn and tilt with the land; light, haze and mountains go over them.
+```json
+"elements": [{ "type": "name", "at": "Arabian Sea" }, { "type": "name", "river": "Ganges", "t": { "word": "Ganges" } }, { "type": "name", "border": ["India", "Nepal"], "side": "under" },
+             { "type": "name", "at": "Italy", "stand": true, "color": "#ffd23f" }, { "type": "name", "at": [7.95, 46.33], "text": "Alps", "stand": true, "sink": 0.4 }]
+```
+Along a `river`, `coast`, `border` or `points` the letters follow the line in a soft curve on its calmest part in the picture. `stand` = 3D letters with a shadow; `sink` lets
+them rise from behind the mountains. The size is chosen for the moment of `t`; `size` multiplies it, `km` sets the length on the ground, `angle` turns it.
+
+## Texts that hold on to something in real footage (`track`)
+```json
+{ "say": "This hall is where the rocket tanks are built.", "visual": { "type": "video", "file": "hall.mp4" }, "track": [
+  { "surface": [[17,24], [95,23], [95,47], [17,49]], "text": "MICHOUD", "paint": true },
+  { "at": [70,79], "arrow": true, "text": "Test tank", "offset": [-34,16], "t": { "word": "tanks" } },
+  { "at": [75,22], "type": "circle", "r": 6 }, { "at": [30,60], "src": "flag.png", "w": 14, "dur": 2, "lost": "hide" } ] }
+```
+`at` = a point, `surface` = four corners of something flat (from the top left, clockwise), in % of the frame at the moment it appears (or at second `pick` of the scene, before any `cam` move).
+`node scripts/track.mjs clip.mp4 grid.jpg --at 1.5` draws the picture with the numbers. `type`: `text`, `arrow`, `circle`, `picture`. `offset` = where the text is, seen from the point (% of the width),
+`paint` = as if painted on the wall, `turn` = turns along, `grow: false` = keeps its size, `size` = how big the spot is that is followed (% of the width; about 6).
+Speed ramps, reverse and `cam` work with it. A hiding of up to 0.35 s is bridged. When the thing is lost, the story stops with the reason (hidden, out of the picture, a cut) and the time;
+`"lost": "hide"` lets it fade out there instead. Needs OpenCV: `node scripts/setup-vision.mjs` (part of `npm run setup:jobs`).
+
+## Cut-outs: photos and videos without their background (`cutout`)
+Any photo or video is cut out by itself, on this computer, for free. Once: `node scripts/setup-vision.mjs`; the model is fetched the first time.
+```json
+{ "say": "Nobody asked the cat.", "visual": { "type": "video", "file": "factory.mp4" },
+  "cutout": [{ "src": "cat.jpg", "h": 40, "behind": "THE CAT" }] }
+```
+- `src`; `what`: `thing` (default for photos), `person` (video), `green` (green or blue screen, also unevenly lit); without it the right one is chosen.
+- `at` = where the feet stand and `h` = height, both in % of the frame. A picture that is cut off at the bottom belongs at the bottom edge (that is the default).
+- `behind` = big words between the background and the cut-out (`behindColor`, `behindFont`, `behindAt`). `anim`: rise, pop, left, right, fade, none. `flip`, `opacity`, `t`, `dur`.
+- `shadow` 0 to 1 (ground shadow) and `match` 0 to 1 (colours and light of the place, 0.75 by itself). `from`, `seconds` = which part of a video; it starts again at the end unless `"loop": false`.
+- On a map: element `{ "type": "cutout", "image": "rocket.jpg", "at": "Pad 39A", "label": "..." }`. It stands on the ground and moves with the camera.
+- In a 3D shot (`shot.*`): `"stand": [{ "src": "rocket.jpg", "h": 130 }]`, `h` in metres, `at` = `[right, towards the camera]` in metres, or a place in `shot.ground`. Blender gives it its real light and shadow.
+- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). What they make may be used commercially. Check the licence of the photo itself.
+
+## Finish: one look over the whole picture (`finish`)
+`"finish": "cinematic"` (or `"clean"`, `"documentary"`) in story.json. Every scene (maps, footage, 3D) is brought to about the same light and white, then: one colour table, soft glow on bright parts, light vignette, a hair of lens colour edge, light grain, real motion blur in fast moves (up to 6 pictures for one frame, only while something moves fast).
+- Captions, labels and their plates are drawn on top from the source: sharp, not coloured, not blurred. Text that lies on the ground belongs to the map and gets the look.
+- `"lut": "teal.cube"` = a colour table from any program (3D or 1D), alone or on top of a finish. `lutStrength` 0 to 1.
+- Finer: `"finish": { "name": "cinematic", "strength": 0.7, "grain": 0, "blur": 1 }`. Values: strength, match (how much scenes are matched), level, warm, contrast, sat, lift, glow, vignette, grain, edge, blur.
+- The same frame always comes out the same; a scene has one light correction from start to end, so nothing flickers.
+
+## Living objects (`alive`)
+
+`"alive": true` for the whole story, for one map scene, or for one object. Everything is computed from the time and a fixed seed, so nothing flickers.
+
+```json
+{ "alive": true, "scenes": [
+  { "use": "map.flight", "alive": { "clouds": 0.6, "waves": 1, "snow": 0.8, "wind": 70, "seed": 2 }, "elements": [
+    { "type": "object", "vehicle": "ship", "at": [69, 14], "label": "Cargo ship" },
+    { "type": "smoke", "at": "Mount Etna", "color": "#4a4a4a" },
+    { "type": "badge", "country": "India", "at": "Mumbai", "t": 1, "until": 4, "alive": { "sway": 1.5, "smoke": true } } ] } ] }
+```
+
+- Map scene: drifting `clouds` with shadows on the ground (thin in the middle, where the story is), `waves` on open water, `snow` (off unless asked for). 0 to 1 each, `wind` = degrees it blows to (90 = east).
+- Objects, flags, badges, points, drops, cut-outs: small sway around the foot; ships bob, with rings. They land with an overshoot and dust (on land) or a splash (at sea), and with `until` they leave the same way. Labels stay still.
+- `alive: false` on one object keeps it still. `{ "sway": 0, "dust": false, "smoke": true }` picks the parts.
+- `cutout` on footage and `stand` in 3D shots take `alive` too (in 3D: the sway only).
+
 ## Themes: one style for the whole video
+### Camera rhythm: kick and settle
+`"cameraRhythm": "kick"` in story.json (or in one scene; `"off"` switches it off; the theme `ggt` has it on) moves the camera of every `map.*` scene in
+kicks: half speed after 0.27 s, one peak, a soft landing (0.9 s wide), then a slow creep at a tenth of the peak speed until the next one. Every move starts
+on a spoken word (names, numbers and long words first), 1.5 to 3 s after the one before. Push in, pull back, pan, turn (up to 10 degrees) and a low side
+angle are mixed, never the same twice in a row; a move that would push the spoken place out of the safe area is not taken. Your own `motion` in a scene wins.
+`story.mjs` prints moves per minute and the longest time without a move; `node scripts/rhythm.mjs job.json sheet.jpg` measures the real picture.
+
 `"theme": "ggt"` or `"theme": "knowledgia"` in story.json sets look, map style, transitions, captions, sound volume and music mood in one word. A scene that belongs
 to the other style is refused with the scene to use instead, so the two never mix.
 - `ggt`: satellite Earth, bright yellow and red, playful and fast.

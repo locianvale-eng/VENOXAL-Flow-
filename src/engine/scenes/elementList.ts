@@ -1,8 +1,9 @@
-/** What can be put on any map scene with "elements": [{"type": ...}]. Drawn by mapElements.ts; pure data, no imports. */
+/** What can be put on any map scene with "elements": [{"type": ...}]. Drawn by mapElements.ts; pure data. */
 export interface ElementEntry { what: string; needs: string[]; may: string[]; example: Record<string, unknown> }
-const T = ['t', 'until', 'dur', 'color', 'size'];
+import { aliveProblem } from './alive';
+const T = ['t', 'until', 'dur', 'color', 'size', 'alive'];
 export const ELEMENTS: Record<string, ElementEntry> = {
-  name: { what: 'big letters lying on the land or sea', needs: ['at'], may: ['text'], example: { at: 'Arabian Sea' } },
+  name: { what: 'big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains', needs: [], may: ['at', 'text', 'river', 'coast', 'border', 'points', 'side', 'reverse', 'stand', 'sink', 'angle', 'km'], example: { at: 'Arabian Sea' } },
   year: { what: 'a big year at the top; from and to = it runs', needs: ['to'], may: ['from'], example: { from: 1900, to: 1947 } },
   years: { what: 'borders that change by year: each frame has year and places', needs: ['frames'], may: [], example: { frames: [{ year: 1914, places: ['Austria', 'Hungary'] }, { year: 1920, places: ['Austria'] }] } },
   count: { what: 'a number that counts up, on a place or at the bottom', needs: ['to'], may: ['from', 'at', 'unit', 'prefix', 'label', 'decimals'], example: { to: 1450, unit: 'M', label: 'people', at: 'India' } },
@@ -18,8 +19,11 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   shape: { what: 'a country moved over another place, true size kept', needs: ['place', 'over'], may: ['label'], example: { place: 'Greenland', over: 'India' } },
   circle: { what: 'a hand-drawn circle around a place', needs: ['at'], may: [], example: { at: 'Malta' } },
   point: { what: 'a big bouncing arrow at a place', needs: ['at'], may: ['side', 'label'], example: { at: 'Singapore' } },
+  cutout: { what: 'a photo or video without its background (cut out by itself) that stands on the map with a shadow, in the colours of the place; what: thing, person or green', needs: ['image', 'at'], may: ['label', 'what', 'flip', 'match', 'shadow', 'loop'], example: { image: 'rocket.jpg', at: 'Florida' } },
+  smoke: { what: 'smoke that rises from a place (volcano, factory, fire); color for dark or coloured smoke', needs: ['at'], may: ['label'], example: { at: 'Mount Etna', color: '#4a4a4a' } },
   drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
   countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
+  object: { what: 'a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second', needs: ['at'], may: ['vehicle', 'model', 'heading', 'spin', 'label'], example: { at: 'Suez', vehicle: 'ship', heading: 20 } },
   tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
 };
 /** what is wrong with the elements of an order ('' = fine) */
@@ -29,7 +33,9 @@ export function checkElements(use: string, els: any): string {
     const d = ELEMENTS[e?.type]; if (!d) return `${use}: unknown element "${e?.type}". Use one of: ${Object.keys(ELEMENTS).join(', ')}.`; const ex = JSON.stringify({ type: e.type, ...d.example });
     const gone = d.needs.filter((k) => e[k] === undefined && !(k === 'place' && e.places) && !(k === 'places' && e.place)); if (gone.length) return `${use}: element "${e.type}" needs ${gone.join(' and ')}. Example: ${ex}`;
     const odd = Object.keys(e).filter((k) => k !== 'type' && ![...T, ...d.needs, ...d.may].includes(k)); if (odd.length) return `${use}: element "${e.type}" does not know ${odd.join(', ')}. It takes: ${[...d.needs, ...d.may, ...T].join(', ')}.`;
+    const bad = aliveProblem(e.alive, false); if (bad) return `${use}: element "${e.type}": ${bad}`;
     if (e.type === 'line' && !['border', 'river', 'coast', 'points'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast or points. Example: ${ex}`;
+    if (e.type === 'name') { const ways = ['at', 'river', 'coast', 'border', 'points'].filter((k) => e[k]); if (ways.length !== 1) return `${use}: element "name" needs one of at, river, coast, border or points. Example: ${ex}`; if ((Array.isArray(e.at) || e.points) && !e.text) return `${use}: element "name" on coordinates needs text. Example: {"type":"name","at":[60,15],"text":"Arabian Sea"}`; if (e.stand && !e.at) return `${use}: standing letters need a place: "at".`; if (e.side && !['over', 'under', 'on'].includes(e.side)) return `${use}: element "name": side is over, under or on.`; }
     if (e.type === 'flags' && !e.over && !e.places) return `${use}: element "flags" needs places, or over and country. Example: ${ex}`;
     if (e.type === 'years' && !(Array.isArray(e.frames) && e.frames.length && e.frames.every((f: any) => f?.year !== undefined && f?.places))) return `${use}: every frame of "years" needs year and places. Example: ${ex}`;
   }

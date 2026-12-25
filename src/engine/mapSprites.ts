@@ -359,5 +359,5 @@ export const seqFrame = (sp: SeqSpec, t: number) => { const f = Math.floor(Math.
 const seqKeep: string[] = [];
 export async function seqFrameReady(sp: SeqSpec, t: number): Promise<void> {
   const u = sp.urls[seqFrame(sp, t)]; if (!u) return;
-  await load(u); if (!seqKeep.includes(u)) { seqKeep.push(u); while (seqKeep.length > 10) imgs.delete(seqKeep.shift()!); }
+  await load(u); if (!seqKeep.includes(u)) { seqKeep.push(u); while (seqKeep.length > 16) imgs.delete(seqKeep.shift()!); }
 }

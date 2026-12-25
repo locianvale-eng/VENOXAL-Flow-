@@ -42,6 +42,7 @@ function builtSig() {
 export function segmentHash(job, a, b, extra = {}) {
   // what only the sound or the bookkeeping uses does not change a picture
   const p = job.project, { tracks, duration: _d, segments: _s, title: _t, updatedAt: _u, music: _m, sfxDensity: _x, plannedSilence: _q, ...globals } = p;
+  if (globals.finish?.lut) globals.finish = { ...globals.finish, lut: fileSig(globals.finish.lut) };
   const eps = 1e-6, clipsSig = [], used = new Set();
   for (const t of tracks) {
     const { clips, ...meta } = t; if (t.type === 'audio') continue;
@@ -51,7 +52,7 @@ export function segmentHash(job, a, b, extra = {}) {
     for (const c of hit) if (c.assetId) used.add(c.assetId);
   }
   const assets = [...used].sort().map((id) => {
-    const as = job.assets?.[id] ?? {}; const files = [as.src, ...(as.spec?.sprites ?? []).map((s) => s.src ?? s.file), ...(as.spec?.inserts ?? []).map((s) => s.src), ...(as.spec?.models ?? []).map((s) => s.file), ...(as.kind === 'procedural-scene' ? [...JSON.stringify(as.spec ?? {}).matchAll(/"image":"([^"]+)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(f)) : [])].filter((f) => f && !/^https?:/.test(f)).map(fileSig);
+    const as = job.assets?.[id] ?? {}; const files = [as.src, ...(as.spec?.sprites ?? []).map((s) => s.src ?? s.file), ...(as.spec?.inserts ?? []).map((s) => s.src), ...(as.spec?.models ?? []).map((s) => s.file), ...(as.kind === 'procedural-fx' ? (as.spec?.items ?? []).flatMap((s) => [s.src, s.files?.[0]]) : []), ...(as.kind === 'procedural-scene' ? [...JSON.stringify(as.spec ?? {}).matchAll(/"image":"([^"]+)"/g)].map((m) => m[1]).filter((f) => fs.existsSync(f)) : [])].filter((f) => f && !/^https?:/.test(f)).map(fileSig);
     return [id, as, files];
   });
   return sha(stable({ globals, clipsSig, assets, build: extra.anyBuild ? undefined : builtSig(), extra }));

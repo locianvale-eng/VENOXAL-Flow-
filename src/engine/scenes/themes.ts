@@ -3,9 +3,9 @@
  * what belongs to the other one, so a video never mixes them. Pure data, no browser code.
  */
 import type { Order } from './presets';
-export interface Theme { name: string; what: string; look: string; maps: string[]; transition: string; transitions: string[]; /** below 1 = the camera arrives sooner */ pace: number; motion: 'lively' | 'calm'; music: [string, string]; captions: Record<string, unknown>; sfxVolume: number; /** scenes that do not belong here, and why */ refuse: { test: RegExp; why: string }[] }
+export interface Theme { name: string; what: string; look: string; maps: string[]; transition: string; transitions: string[]; /** below 1 = the camera arrives sooner */ pace: number; motion: 'lively' | 'calm'; /** kick and settle, see ../kick.ts */ cameraRhythm?: 'kick'; music: [string, string]; captions: Record<string, unknown>; sfxVolume: number; /** scenes that do not belong here, and why */ refuse: { test: RegExp; why: string }[] }
 export const THEMES: Record<string, Theme> = {
-  ggt: { name: 'ggt', what: 'Satellite Earth, bright yellow and red, playful and fast: hard zooms, whip cuts, big words', look: 'ggt', maps: ['satellite', 'terrain', 'night'], transition: 'whip', transitions: ['whip', 'zoom', 'flash', 'punch', 'glitch', 'dissolve', 'none'], pace: 0.8, motion: 'lively', music: ['playful', 'action'],
+  ggt: { name: 'ggt', what: 'Satellite Earth, bright yellow and red, playful and fast: hard zooms, whip cuts, big words', look: 'ggt', maps: ['satellite', 'terrain', 'night'], transition: 'whip', transitions: ['whip', 'zoom', 'flash', 'punch', 'glitch', 'dissolve', 'dive', 'none'], pace: 0.8, motion: 'lively', cameraRhythm: 'kick', music: ['playful', 'action'],
     captions: { font: 'Montserrat', highlight: '#FFE100', strokeWidth: 5 }, sfxVolume: 1, refuse: [] },
   knowledgia: { name: 'knowledgia', what: 'Shaded relief map with slate-blue sea and heraldic colours, serif letters, slow orchestral story', look: 'knowledgia', maps: ['relief', 'vintage'], transition: 'dissolve', transitions: ['dissolve', 'dip', 'luma', 'none'], pace: 1.25, motion: 'calm', music: ['mysterious', 'epic'],
     captions: { font: 'Martel', highlight: '#F2C14E', strokeWidth: 4 }, sfxVolume: 0.75,

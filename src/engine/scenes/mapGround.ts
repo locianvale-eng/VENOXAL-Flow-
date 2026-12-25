@@ -36,7 +36,7 @@ void main(){
     lat=asin(clamp(y*cos(uLL.y)+z*sin(uLL.y),-1.,1.)); lon=uLL.x+atan(q.x,z*cos(uLL.y)-y*sin(uLL.y)); }
   else { const float A1=1.340264,A2=-.081106,A3=.000893,A4=.003796,M=.86602540378; float t0=uLL.y; float l0=asin(M*sin(t0)),l2=l0*l0,l6=l2*l2*l2; float y0=l0*(A1+A2*l2+l6*(A3+A4*l2));
     float y=y0-d.y/uR,l=y; for(int i=0;i<7;i++){ l2=l*l; l6=l2*l2*l2; l-=(l*(A1+A2*l2+l6*(A3+A4*l2))-y)/(A1+3.*A2*l2+l6*(7.*A3+9.*A4*l2)); }
-    l2=l*l; l6=l2*l2*l2; float x=M*d.x/uR*(A1+3.*A2*l2+l6*(7.*A3+9.*A4*l2))/cos(l); float sl=sin(l)/M; on=abs(sl)<1.&&abs(x)<PI; edge=on?1.:0.; lat=asin(clamp(sl,-1.,1.)); lon=uLL.x+x; }
+    l2=l*l; l6=l2*l2*l2; float x=M*d.x/uR*(A1+3.*A2*l2+l6*(7.*A3+9.*A4*l2))/cos(l); float sl=sin(l)/M; on=abs(y)<1.3174&&abs(sl)<1.&&abs(x)<PI; edge=on?1.:0.; lat=asin(clamp(sl,-1.,1.)); lon=uLL.x+x; }
   vec2 bgq=(s/uRes-.5)*vec2(uRes.x/uRes.y,1.); vec3 sky=mix(cSky2,cSky,smoothstep(0.,.95,length(bgq)*1.05));
   if(kStars>0.){ vec2 g=s/(uRes.y/70.)+uLL*6.; vec2 c=floor(g); float n=h1(c); vec2 fp=fract(g)-vec2(.2+.6*h1(c+7.),.2+.6*h1(c+13.)); float r=n>.8?exp(-dot(fp,fp)*mix(700.,160.,h1(c+3.))):0.; sky+=kStars*r*mix(.3,1.,h1(c+5.)); }
   if(!on){ float g=0.; if(uKind==1){ float a=(rr-1.); g=exp(-a*9.)*.75+exp(-a*42.)*.55; } o=vec4(sky+cAir*g,1.); }

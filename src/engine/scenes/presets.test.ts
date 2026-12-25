@@ -79,3 +79,7 @@ test('B2: a scene on the ground near a pole is not melted into the next map', ()
   const pole: any = expandScene({ use: 'map.skydive', place: [-30.63, 83.665] }, 5), eu = (): any => expandScene({ use: 'map.country', place: 'Denmark' }, 4), low: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5);
   assert.deepEqual(chainMaps([{ spec: pole, dur: 5 }, { spec: eu(), dur: 4 }]), [false, false]); assert.deepEqual(chainMaps([{ spec: low, dur: 5 }, { spec: eu(), dur: 4 }]), [false, true]);
 });
+test('one flight: the map after a 3D ground starts from the last camera of that ground', () => {
+  const f = expandScene({ use: 'map.flight', keys: [{ place: 'Rome', width: 9000 }, { fit: 'Italy' }] } as any, 4) as any, list: any[] = [{ order: { use: 'shot.ground' }, shot: { camera: [{ map: { center: [12.5, 41.9], zoom: 14, pitch: 40, bearing: 0 } }, { map: { center: [12.49, 41.89], zoom: 15, pitch: 60, bearing: 20 } }] }, dur: 4 }, { order: { use: 'map.flight' }, spec: f, dur: 4 }];
+  chainMaps(list); assert.deepEqual(f.from?.center, [12.49, 41.89]); assert.equal(f.from.pitch, 60);
+});
