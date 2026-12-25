@@ -29,6 +29,7 @@ import { videoSize } from './lib/vision.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
+import { fitMusic } from './lib/musicfit.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
@@ -399,7 +400,7 @@ if (story.music) {
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 // density: "low" | "normal" | "high" (default for Shorts); own sounds: "sfx" on a scene, "cues": [{t, sound, dur?}] on a scene or on the story
-let sfxCount = 0, sfxNote = '';
+let sfxCount = 0, sfxNote = '', allEvents = [];
 const cueList = [...(story.cues ?? []).map((c) => ({ ...c, at: 0, where: 'cues' })), ...scenes.flatMap((s, i) => (s.cues ?? []).map((c) => ({ ...c, at: starts[i], where: `scene ${i + 1}: cues` })))];
 if (story.sfx !== false || cueList.length) {
   const lib = new Library(path.join(root, 'library')), opt = typeof story.sfx === 'object' && !Array.isArray(story.sfx) ? story.sfx : {}, density = opt.density ?? (aspect === '9:16' ? 'high' : 'normal'), wrong = [];
@@ -417,11 +418,15 @@ if (story.sfx !== false || cueList.length) {
   });
   if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
   if (auto) events.push(...overlayEvents, ...fxEvents);
-  const caps = ttrack.clips.filter((c) => c.id.startsWith('cap_')).map((c) => c.startTime), speech = allWords.length && typeof story.voice === 'string' ? detectSpeech(story.voice).segs : [];
+  allEvents = events; const caps = ttrack.clips.filter((c) => c.id.startsWith('cap_')).map((c) => c.startTime), speech = allWords.length && typeof story.voice === 'string' ? detectSpeech(story.voice).segs : [];
   const plan = auto ? planSfx(events, { density, total, phrases: caps, words: allWords.map((w) => w.start), big: events.filter((e) => e.land !== undefined).map((e) => e.land) }) : events;
   const entries = sfxEntries(lib, plan, { volume: opt.volume ?? 1, seed: storySeed % 97, end: total, speech, voiceDb: speech.length ? voiceLevel(story.voice, speech, story.voiceVolume ?? 1) : -20 });
   j.audio.push(...entries); const st = sfxStats(entries, total); sfxCount = st.count; sfxNote = ` (${st.perSecond} per second, ${density})`; j.project.sfxDensity = auto ? density : 'low';
   if (auto && !entries.some((e) => !String(e.id).startsWith('sfx-synth-'))) console.log('tip: only the built-in synth sounds are there. Real recordings: node scripts/packs.mjs need story.json');
+}
+
+if (story.music && j.audio.some((a) => a.role === 'music')) {   // strong beats on the big moments, a breath before the biggest ("big": {"word"} chooses it, "fit": false and "breath": false switch it off)
+  const parts = musicParts(story.music), b = parts.find((m) => m.big !== undefined)?.big; fitMusic(j.audio, { events: allEvents, starts, total, parts, big: b === undefined ? null : typeof b === 'number' ? starts[b - 1] ?? null : b.t !== undefined ? Number(b.t) : cueTime(b), log: (m) => console.log(m) });
 }
 
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));

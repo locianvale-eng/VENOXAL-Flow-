@@ -190,6 +190,10 @@ Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tens
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
 music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
 Music as a file: `"music": {"file": "The_Descent.mp3"}`. A piece of the Incompetech list gets its credit line by itself (title, maker and length are compared). Any other file needs `"credit": "Title by Name, licence, link"`, or credits, qa and the upload text warn that its licence is not known.
+The start of the track is chosen by itself: strong beats fall on the big moments (hits, landings, cuts), and the music is silent for half a second before the biggest one. `"music": {"file": "...", "big": {"word": "ice"}}`
+says which moment that is; `"breath": false` keeps the music on, `"fit": false` begins at the start of the track, `from` and `drop` always win.
+Sound check (`make.mjs`, before the render): Whisper hears the voice alone and the finished mix. Where a word is lost, exactly the sounds on it are moved a little or made quieter and it listens again, up to three times. The changes are listed;
+`"soundCheck": false` on the story switches it off, `node scripts/fixsound.mjs job.json --check` only listens.
 Only library tracks with a free licence are used; `credits.txt` lists them.
 
 ## Overlays
