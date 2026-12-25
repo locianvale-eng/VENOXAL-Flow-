@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { KIND, vehicleSound } from './sounds.mjs';
-export { KIND, vehicleSound };
+import { KIND, bedFor, vehicleSound } from './sounds.mjs';
+export { KIND, bedFor, vehicleSound };
 
 // name -> ffmpeg lavfi source + filters.  All are generated, so they are ours (cc0) and work offline.
 export const SYNTH = {
@@ -18,6 +18,12 @@ export const SYNTH = {
   boom: { tags: ['boom', 'explosion', 'impact', 'big'], dur: 2.2, src: 'anoisesrc=d=2.2:c=brown:r=44100:a=1.0', af: 'lowpass=f=420,afade=t=in:d=0.02,afade=t=out:st=0.1:d=2.1,volume=3.0' },
   ding: { tags: ['ding', 'bell', 'highlight', 'ui'], dur: 1.2, src: "aevalsrc='(sin(2*PI*1320*t)+0.4*sin(2*PI*2640*t))*exp(-t*4)':d=1.2:s=44100", af: 'volume=0.5' },
   riser: { tags: ['riser', 'build', 'tension'], dur: 2.0, src: 'anoisesrc=d=2.0:c=white:r=44100:a=0.5', af: 'highpass=f=600,afade=t=in:d=1.9,afade=t=out:st=1.9:d=0.1' },
+  sub: { tags: ['sub', 'low'], dur: 1.4, src: "aevalsrc='sin(2*PI*(58-14*t)*t)*exp(-t*3)+0.25*sin(2*PI*(116-28*t)*t)*exp(-t*5)':d=1.4:s=44100", af: 'volume=0.9' },
+  tail: { tags: ['tail'], dur: 2.6, src: 'anoisesrc=d=2.6:c=pink:r=44100:a=0.7', af: 'lowpass=f=1400,highpass=f=120,afade=t=in:d=0.04,afade=t=out:st=0.04:d=2.5:curve=qsin,aecho=0.6:0.5:90|170:0.35|0.2' },
+  bed_air: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=brown:r=44100:a=0.8:seed=5', af: 'lowpass=f=500,highpass=f=60' },
+  bed_wind: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=pink:r=44100:a=0.8:seed=6', af: "bandpass=f=520:w=1.6,volume='0.55+0.45*sin(2*PI*t/6)*sin(2*PI*t/4+1)':eval=frame" },
+  bed_sea: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=pink:r=44100:a=0.8:seed=7', af: "lowpass=f=2600,highpass=f=150,volume='0.35+0.65*pow(sin(PI*t/6),2)':eval=frame" },
+  bed_under: { tags: ['bed'], dur: 12, src: 'anoisesrc=d=12:c=brown:r=44100:a=1.0:seed=8', af: "lowpass=f=260,volume='0.7+0.3*sin(2*PI*t/3)':eval=frame" },
   splash: { tags: ['splash', 'water'], dur: 0.9, src: 'anoisesrc=d=0.9:c=white:r=44100:a=0.7', af: 'bandpass=f=3200:w=2,afade=t=in:d=0.02,afade=t=out:st=0.05:d=0.85' },
 };
 
@@ -69,22 +75,24 @@ export function ensureSynthPack(lib, { force = false } = {}) {
 
 const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-');
 /** REAL recordings (the person's sound packs, Freesound ...) for a list of tags, best tag first; synth sounds are left out. */
-export function poolSfx(lib, tags) {
+export function poolSfx(lib, tags, enough = 3) {
   const items = lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('sfx') && !['share-alike', 'blocked'].includes(i.risk) && !String(i.id).startsWith('sfx-synth-')), out = [];
-  for (const tag of [].concat(tags).map(norm)) { for (const i of items) if (!out.includes(i) && i.tags.some((t) => norm(t) === tag) && fs.existsSync(lib.filePath(i))) out.push(i); if (out.length >= 3) break; }   // three to choose from are enough
+  for (const tag of [].concat(tags).map(norm)) { for (const i of items) if (!out.includes(i) && i.tags.some((t) => norm(t) === tag) && fs.existsSync(lib.filePath(i))) out.push(i); if (out.length >= enough) break; }   // that many to choose from are enough
   return out;
 }
 export function pickSfx(lib, tags, seed = 0) { const pool = poolSfx(lib, tags); return pool.length ? pool[Math.abs(Math.floor(seed)) % pool.length] : null; }
 
 /** Where a recording really starts (many begin with silence), how loud it is and how long: {on, peak, rms, dur}. Kept in media/sfx/marks.json. */
 export function soundMarks(lib, item) {
-  const file = lib.filePath(item), at = path.join(lib.root, 'media/sfx/marks.json'), key = `${item.id}:${fs.statSync(file).size}`;
+  const file = lib.filePath(item), at = path.join(lib.root, 'media/sfx/marks.json'), key = `${item.id}:${fs.statSync(file).size}:2`;
   let all = lib._marks; if (!all) { try { all = JSON.parse(fs.readFileSync(at, 'utf8')); } catch { all = {}; } lib._marks = all; }
   if (all[key]) return all[key];
   const R = 22050, r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(R), '-t', '20', '-f', 's16le', '-'], { maxBuffer: 1 << 26 }), n = Math.floor((r.stdout?.length ?? 0) / 2);
   let peak = 0, sum = 0; const v = (i) => Math.abs(r.stdout.readInt16LE(i * 2)) / 32768; for (let i = 0; i < n; i++) { const x = v(i); if (x > peak) peak = x; sum += x * x; }
   let on = 0; while (on < n && v(on) < peak * 0.12) on++;
-  all[key] = { on: +Math.max(0, on / R - 0.02).toFixed(3), peak: +peak.toFixed(4), rms: +Math.sqrt(sum / Math.max(1, n)).toFixed(4), dur: +(n / R).toFixed(2) };
+  // how loud its loudest 0.2 s are, and the first 6 s after its beginning (levels are set with these)
+  const w = Math.round(R * 0.2), q = Math.min(n, on + R * 6); let loud = 0, e = 0; for (let i = on; i < q; i++) { const a = r.stdout.readInt16LE(i * 2) / 32768; e += a * a; if (i - on >= w) { const b = r.stdout.readInt16LE((i - w) * 2) / 32768; e -= b * b; } if (e > loud) loud = e; }
+  all[key] = { loud: +Math.sqrt(loud / w).toFixed(4), on: +Math.max(0, on / R - 0.02).toFixed(3), peak: +peak.toFixed(4), rms: +Math.sqrt(sum / Math.max(1, n)).toFixed(4), dur: +(n / R).toFixed(2) };
   try { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, JSON.stringify(all)); } catch { /* only a cache */ }
   return all[key];
 }
@@ -95,37 +103,99 @@ export function whooshFor(move) {
   return m > 3 ? 'whoosh_l' : m > 1 ? 'whoosh_m' : 'whoosh_s';
 }
 
+/** a cue may also name a folder of the sound packs ("drill", "door_slam"); returns what is wrong with a name, '' = fine */
+export const checkSound = (lib, name) => (KIND[name] || KIND[ALIAS[name]] || String(name).startsWith('vehicle:') || poolSfx(lib, [name], 1).length ? '' : `sound "${name}" is not known. Use one of: ${Object.keys(KIND).join(', ')}, or the name of a folder of your sound packs`);
+const ALIAS = { whoosh: 'move:m', swoosh: 'move:s', impact: 'hit', click: 'key', wind: 'bed:wind', sea: 'bed:sea', underwater: 'bed:under', city: 'bed:city', engine: 'bed:engine', line: 'draw', text: 'textpop' };
+/** effects while somebody speaks: this far (dB) under the voice; and between the sentences */
+export const SFX_UNDER_VOICE = [5, 8], SFX_FREE = 2.5, SAME_FILE_S = 5;
+const kindOf = (lib, e) => { const n = e.kind.startsWith('vehicle:') ? vehicleSound(e.kind.slice(8)) : KIND[e.kind] ? e.kind : ALIAS[e.kind] ?? e.kind; return KIND[n] ? [n, KIND[n]] : n && poolSfx(lib, [n], 1).length ? [n, { tags: [n], synth: null, vol: 0.5, gap: 0.05, max: 6 }] : [n, null]; };
+const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
 /**
- * events: [{t, kind, gain?, dur?}], kinds in sounds.mjs, or "vehicle:<name>". Returns audio entries (role sfx).
- * Never the same file twice in a row (also not for two different meanings), never machine-gun fire (gap per kind).
+ * events: [{t, kind, gain?, dur?, own?}], kinds in sounds.mjs, "vehicle:<name>" or a folder of the sound packs. Returns audio entries (role sfx).
+ * The same file never comes twice within SAME_FILE_S, a kind never faster than its gap. Recordings first, the synth pack when nothing fits.
+ * voiceDb = how loud the speech is (dB, mean of the spoken parts), speech = [{start, end}]: effects then sit 5 to 8 dB under the voice.
  */
-export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end = Infinity } = {}) {
-  const last = {}, out = [], pools = {}, used = {}; let lastId = '';
-  [...events].map((e) => (e.kind.startsWith('vehicle:') ? { ...e, kind: vehicleSound(e.kind.slice(8)) } : e)).sort((a, b) => a.t - b.t).forEach((e) => {
-    const k = KIND[e.kind];
-    if (!k || e.t - (last[e.kind] ?? -99) < k.gap) return;
-    last[e.kind] = e.t;
-    const pool = pools[e.kind] ??= (() => { const real = poolSfx(lib, k.tags); if (real.length || !k.synth) return real; return [k.synth, `${k.synth}_2`, `${k.synth}_3`].map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))); })();
-    if (!pool.length) return;
-    let n = (used[e.kind] = (used[e.kind] ?? seed) + 1), item = pool[n % pool.length];
-    if (item.id === lastId && !k.bed) { item = pool[(n + 1) % pool.length]; if (pool.length > 1) used[e.kind]++; }
-    if (item.id === lastId && k.synth && !k.bed) item = lib.get(`sfx-synth-${k.synth}`) ?? item;   // a single recording: the stand-in in between
-    if (!k.bed) lastId = item.id;
-    const synth = String(item.id).startsWith('sfx-synth-'), m = synth ? null : soundMarks(lib, item);
-    // recordings differ a lot: single sounds are brought to the same peak as our own pack, backgrounds to the same average
-    const level = !m ? 1 : k.bed ? Math.min(6, 0.09 / Math.max(0.002, m.rms), 0.9 / Math.max(0.05, m.peak)) : Math.min(8, 0.708 / Math.max(0.03, m.peak));
-    const start = Math.max(0, e.t - (k.bed ? 0 : lead)), entry = { file: lib.filePath(item), role: 'sfx', start: +start.toFixed(3), volume: +(k.vol * volume * (e.gain ?? 1) * level).toFixed(3), id: item.id, kind: e.kind };
-    if (k.bed) { const d = Math.min(e.dur ?? 4, end - start); if (d < 0.6) return; Object.assign(entry, { duration: +d.toFixed(3), fadeIn: 0.4, fadeOut: 0.6, ...(m.dur < d + 0.1 ? { loop: true } : {}) }); }
-    else if (m) { const d = Math.min(k.max ?? 3, e.dur ?? Infinity, m.dur - m.on); if (m.on > 0.03) entry.offset = m.on; if (d < m.dur - m.on - 0.05) Object.assign(entry, { duration: +d.toFixed(3), fadeOut: +(e.kind === 'riser' ? 0.08 : Math.min(0.5, d * 0.4)).toFixed(3) }); }
+export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end = Infinity, voiceDb = -20, speech = [], enough = 8 } = {}) {
+  const last = {}, out = [], pools = {}, at = {}, spare = () => (pools['*'] ??= ['pop', 'click', 'tick', 'whoosh_s', 'whoosh_m'].flatMap((n) => [n, `${n}_2`, `${n}_3`]).map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))));
+  const synthOf = (k) => (k.synth ? [k.synth, `${k.synth}_2`, `${k.synth}_3`].map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))) : []);
+  joinBeds([...events]).sort((a, b) => a.t - b.t || (b.own ? 1 : 0) - (a.own ? 1 : 0)).forEach((e, no) => {
+    const [name, k] = kindOf(lib, e);
+    if (!k || e.t >= end - 0.05 || (!e.own && e.t - (last[name] ?? -99) < k.gap)) return;
+    const real = pools[name] ??= poolSfx(lib, k.tags, enough), free = (list) => list.filter((i) => e.t - (at[i.id] ?? -99) >= SAME_FILE_S);
+    // the one that was not heard for the longest time; the seed and the moment choose among those never heard
+    const pick = (list) => { const f = free(list); if (!f.length) return null; const old = Math.min(...f.map((i) => at[i.id] ?? -99)), c = f.filter((i) => (at[i.id] ?? -99) === old); return c[(seed + no) % c.length]; };
+    const item = k.bed ? pick(real) ?? real[0] ?? synthOf(k)[0] : pick(real) ?? pick(synthOf(k)) ?? (k.synth && (k.max ?? 3) <= 1.2 ? pick(spare()) : null) ?? (e.own ? real[0] ?? synthOf(k)[0] : null);
+    if (!item) return;
+    last[name] = e.t; at[item.id] = e.t + (k.bed ? e.dur ?? 4 : 0);
+    const m = soundMarks(lib, item), start = Math.max(0, e.t - (k.bed ? 0 : lead)), entry = { file: lib.filePath(item), role: 'sfx', start: +start.toFixed(3), volume: 1, id: item.id, kind: name };
+    if (k.bed) { const d = Math.min(e.dur ?? 4, end - start); if (d < 0.6) return; Object.assign(entry, { duration: +d.toFixed(3), fadeIn: 0.4, fadeOut: 0.6, bed: true, ...(m.dur < d + 0.1 ? { loop: true } : {}) }); }
+    else { const d = Math.min(e.dur ?? k.max ?? 3, m.dur - m.on); if (m.on > 0.03) entry.offset = m.on; if (d < m.dur - m.on - 0.05) Object.assign(entry, { duration: +d.toFixed(3), fadeOut: +(name === 'riser' ? 0.08 : Math.min(0.5, d * 0.4)).toFixed(3) }); }
+    // level: the loudest 0.2 s of the recording against the voice. The kind and the gain move it inside the allowed range.
+    const len = entry.duration ?? m.dur, talk = speech.some((s) => s.start < start + Math.min(len, 1) && s.end > start), shade = 20 * Math.log10(Math.max(0.05, (k.vol / 0.5) * (e.gain ?? 1)));
+    const under = k.bed ? clampN(17 - 20 * Math.log10(k.vol / 0.25), 14, 22) - (speech.length ? 0 : 5) : talk ? clampN(6.5 - shade, ...SFX_UNDER_VOICE) : clampN(SFX_FREE - shade, -1, 8);
+    entry.volume = +Math.min(volume * 10 ** ((voiceDb - under) / 20) / Math.max(0.002, k.bed ? m.rms : m.loud), 0.7 / Math.max(0.03, m.peak)).toFixed(3);
     out.push(entry);
   });
   return out;
+}
+/** the same background in scenes that follow each other is one long sound */
+function joinBeds(ev) {
+  const beds = ev.filter((e) => e.kind.startsWith('bed:')).sort((a, b) => a.t - b.t), out = ev.filter((e) => !e.kind.startsWith('bed:')), open = {};
+  for (const b of beds) { const p = open[b.kind]; if (p && b.t <= p.t + p.dur + 0.3) p.dur = Math.max(p.dur, b.t + (b.dur ?? 4) - p.t); else out.push(open[b.kind] = { ...b, dur: b.dur ?? 4 }); }
+  return out;
+}
+/** mean loudness (dB) of the spoken parts of a voice file */
+export function voiceLevel(file, speech, volume = 1) {
+  const R = 8000, b = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(R), '-f', 's16le', '-'], { maxBuffer: 1 << 29 }).stdout ?? Buffer.alloc(0), n = b.length >> 1; let e = 0, c = 0;
+  for (const s of speech.length ? speech : [{ start: 0, end: n / R }]) for (let i = Math.max(0, Math.round(s.start * R)), z = Math.min(n, Math.round(s.end * R)); i < z; i++) { const v = b.readInt16LE(i * 2) / 32768; e += v * v; c++; }
+  return c && e ? 10 * Math.log10(e / c) + 20 * Math.log10(volume) : -20;
+}
+export const DENSITIES = ['low', 'normal', 'high'];
+/** kinds that stay with "density": "low" */
+const MAIN = /^(cut|move:[ml]|hit|boom|sub|tail|riser|thud|stamp|ding|bed:.*|vehicle:.*|thunder|splash|horn|plane|helicopter|train|rumble)$/;
+/**
+ * How many sounds a video gets. low: cuts, big moves and hits. normal: every visible action. high: also every caption phrase, big moments in
+ * layers (riser, whoosh, hit + sub, tail), and soft details until there are 2 per second and no hole over 1.2 s.
+ * phrases = when each caption appears, words = when words start (details land on them), big = seconds of the big moments.
+ */
+export function planSfx(events, { density = 'normal', total, phrases = [], words = [], big = [] } = {}) {
+  let ev = bursts(events); if (density === 'low') return ev.filter((e) => e.own || MAIN.test(e.kind));
+  const moments = [...ev.filter((e) => /^(hit|boom)$/.test(e.kind)).map((e) => e.t), ...big].sort((a, b) => a - b).filter((t, i, l) => !i || t - l[i - 1] > 0.05), kept = [];
+  for (const t of moments) if (t < total - 0.3 && (!kept.length || t - kept.at(-1) >= (density === 'high' ? 4 : 8))) kept.push(t);
+  for (const t of kept) {
+    if (t > 1.3) ev.push({ t: t - 1.3, kind: 'riser', dur: 1.3 }); if (t > 0.35) ev.push({ t: t - 0.35, kind: 'move:m', gain: 1.1 });
+    if (!ev.some((e) => /^(hit|boom)$/.test(e.kind) && Math.abs(e.t - t) < 0.1)) ev.push({ t, kind: 'hit' }); ev.push({ t: t + 0.01, kind: 'sub' }, { t: t + 0.12, kind: 'tail' });
+  }
+  if (density !== 'high') return ev;
+  const near = (t, d) => ev.some((e) => !e.kind.startsWith('bed:') && Math.abs(e.t - t) < d);
+  for (const t of phrases) if (!near(t, 0.12)) ev.push({ t, kind: 'textpop' });
+  // soft details in the largest holes, on the beginning of a word when there is one
+  for (let guard = 0; guard < total * 4; guard++) {
+    const ts = [0, ...ev.filter((e) => !e.kind.startsWith('bed:') && e.t >= 0 && e.t < total).map((e) => e.t).sort((a, b) => a - b), total]; let hole = 0, k = 0; for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > hole) { hole = ts[i] - ts[i - 1]; k = i; }
+    if (hole <= 0.35 || (hole <= 1 && ts.length - 2 >= total * 2.3)) break;
+    const mid = (ts[k] + ts[k - 1]) / 2, w = words.filter((t) => Math.abs(t - mid) < hole / 4).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]; ev.push({ t: w ?? mid, kind: 'detail', gain: 0.8 });
+  }
+  return ev;
+}
+/** letters that type themselves: one recording of typing instead of thirty clicks */
+function bursts(events) {
+  const type = events.filter((e) => e.kind === 'type').sort((a, b) => a.t - b.t), rest = events.filter((e) => e.kind !== 'type'), runs = [];
+  for (const e of type) { const r = runs.at(-1); if (r && e.t - r.at(-1).t < 0.3) r.push(e); else runs.push([e]); }
+  return [...rest, ...runs.flatMap((r) => (r.length < 4 && !r[0].dur ? r : [{ t: r[0].t, kind: 'typing', dur: Math.max(0.5, r.at(-1).t - r[0].t + (r.at(-1).dur ?? 0.1)) }]))];
+}
+/** { perSecond, holes: [[from, to]], repeats } of finished entries, for the checks */
+export function sfxStats(entries, total) {
+  const fx = entries.filter((e) => e.role === 'sfx'), beds = fx.filter((e) => e.bed || e.kind?.startsWith?.('bed:')), hits = fx.filter((e) => !beds.includes(e)).sort((a, b) => a.start - b.start), holes = [], repeats = [], last = {};
+  const covered = (a, z) => beds.some((b) => b.start <= a + 0.45 && b.start + (b.duration ?? 0) >= z - 0.65); let cur = 0;
+  for (const h of [...hits, { start: total }]) { if (h.start - cur > 1.2 && !covered(cur, h.start)) holes.push([+cur.toFixed(2), +h.start.toFixed(2)]); cur = Math.max(cur, h.start + Math.min(h.duration ?? 0.3, 3)); }
+  for (const h of hits) { if (h.start - (last[h.file] ?? -99) < SAME_FILE_S - 0.1) repeats.push(`${h.id ?? h.file} at ${h.start.toFixed(1)} s`); last[h.file] = h.start; }
+  return { count: hits.length, perSecond: +(hits.length / Math.max(0.1, total)).toFixed(2), holes, repeats };
 }
 
 /** cut-aways: [background, opening sound] */
 const CUT_SOUND = { mountain: ['bed:wind', 'rumble'], lake: ['bed:under', 'splash'], trench: ['bed:under', 'splash'], volcano: ['bed:lava', 'rumble'], iceberg: ['bed:ice', 'splash'], tunnel: ['bed:cave', 'train'], layers: ['bed:lava', 'rumble'], dam: ['bed:water', 'splash'], fence: ['bed:wind', 'thud'], island: ['bed:sea', 'splash'] };
 /** 3D shots: [background, sound of the model (again every `every` seconds), every] */
-const SHOT_SOUND = { plane: ['bed:wind', 'plane', 5], helicopter: ['bed:sea', 'helicopter', 5], ship: ['bed:sea', 'horn', 9], train: ['bed:wind', 'train', 5], trucks: ['bed:wind', 'truck', 4], submarine: ['bed:under', 'submarine', 3.5], caravan: ['bed:desert', 'camel', 4], soldiers: ['bed:wind', 'march', 5], walk: ['bed:wind', 'steps', 3.5], talk: ['bed:wind', null, 9], person: ['bed:wind', null, 9], explosion: ['bed:wind', null, 9], storm: ['bed:sea', 'thunder', 3.5] };
+const SHOT_SOUND = { plane: ['bed:engine', 'plane', 5], helicopter: ['bed:heli', null, 5], ship: ['bed:sea', 'horn', 9], train: ['bed:wind', 'train', 5], trucks: ['bed:wind', 'truck', 4], submarine: ['bed:under', 'submarine', 3.5], caravan: ['bed:desert', 'camel', 4], soldiers: ['bed:wind', 'march', 5], walk: ['bed:wind', 'steps', 3.5], talk: ['bed:wind', null, 9], person: ['bed:wind', null, 9], explosion: ['bed:wind', null, 9], storm: ['bed:sea', 'thunder', 3.5] };
 const num = (v) => (typeof v === 'number' ? v : null);
 /** Sound events for one scene's visual (times are scene-local; add sceneStart). */
 export function sceneEvents(visual, sceneStart = 0) {
@@ -139,20 +209,20 @@ export function sceneEvents(visual, sceneStart = 0) {
       const dist = Array.isArray(k.center) && Array.isArray(p.center) ? Math.hypot(k.center[0] - p.center[0], k.center[1] - p.center[1]) : 10;
       const size = whooshFor({ dzoom, dist }).slice(-1); // s|m|l
       const start = k.ease === 'kick' ? Math.max(0, k.t - (k.dur ?? 1.6) * 0.95) : p.t;
-      if (dzoom > 0.3 || dist > 2) at(start, `move:${size}`);
+      if (dzoom > 0.3 || dist > 2) { at(start, `move:${size}`); if (size === 'l') ev.at(-1).land = sceneStart + k.t; }
     }
     for (const c of spec.countries ?? []) at(c.t ?? 0, 'ding');
-    for (const p of spec.pins ?? []) at(p.t, 'pop');
+    for (const p of spec.pins ?? []) at(p.t, 'pin');
     for (const r of spec.routes ?? []) at(r.t, 'move:s');
     for (const l of spec.labels ?? []) at(l.t, 'key');
-    for (const g of spec.glowLines ?? []) { at(g.t, 'move:s'); if (g.morph) at(g.morph.t, 'move:m'); }
+    for (const g of spec.glowLines ?? []) { at(g.t, 'draw'); if (g.morph) at(g.morph.t, 'move:m'); }
     for (const pr of spec.props ?? []) at(pr.t, pr.kind === 'burst' ? 'boom' : vehicleSound(pr.kind) ?? 'pop');
     for (const d of spec.decals ?? []) at(d.t, 'pop');
     for (const tn of spec.tints ?? []) at(tn.t ?? 0, 'ding');
     for (const a of spec.areas ?? []) at(a.t ?? 0, 'move:s', 0.8);
     for (const sp of spec.sprites ?? []) if (!sp.path) at(sp.t ?? 0, 'pop', 0.9);
     for (const sp of spec.sprites ?? []) if (sp.path && sp.t !== undefined) at(sp.t, 'move:s', 0.7);
-    for (const c of spec.callouts ?? []) { at(c.t ?? 0, 'pop'); const n = (c.title ?? '').length + (c.value ?? '').length; const cps = c.typeCps ?? 24; for (let i = 0; i < Math.min(n, 40); i += 3) at((c.t ?? 0) + 0.15 + i / cps, 'type', 0.7); }
+    for (const c of spec.callouts ?? []) { at(c.t ?? 0, 'card'); const n = (c.title ?? '').length + (c.value ?? '').length; const cps = c.typeCps ?? 24; for (let i = 0; i < Math.min(n, 40); i += 3) at((c.t ?? 0) + 0.15 + i / cps, 'type', 0.7); }
     for (const m of spec.models ?? []) at(m.t ?? 0, vehicleSound(m.kind ?? m.name ?? m.src ?? m.model) ?? 'pop', 0.8);
     for (const ins of spec.inserts ?? []) at(ins.t ?? 0, 'move:m', 0.8);
   } else if (visual?.type === 'blender' || visual?.type === '3d') {
@@ -180,7 +250,7 @@ export function sceneEvents(visual, sceneStart = 0) {
       else if ((o.t ?? 0) > 0.05 && o.kind !== 'place') at(o.t, 'pop', 0.8);
     }
   } else if (visual?.type === 'infographic' || visual?.type === 'title') {
-    for (const it of spec.items ?? [{ t: 0 }]) at(it.t ?? 0, it.kind === 'counter' ? 'ding' : 'pop');
+    for (const it of spec.items ?? [{ t: 0 }]) at(it.t ?? 0, it.kind === 'counter' ? 'number' : 'pop');
   }
   return ev;
 }

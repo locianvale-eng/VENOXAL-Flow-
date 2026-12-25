@@ -9,12 +9,12 @@ const V = path.join(dir, 'v.wav'), M = path.join(dir, 'm.wav');
 beforeAll(() => {
   // "speech" 0-4 s and 6-10 s (syllable-like noise), then nothing; music is steady for the whole video
   run(['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=10:c=pink:r=48000:a=0.5:seed=3', '-af', "bandpass=f=900:w=1.5,tremolo=f=5:d=0.6,volume='if(between(t,4,6),0,1)':eval=frame", V]);
-  run(['-y', '-f', 'lavfi', '-i', 'sine=f=220:d=20:r=48000', '-af', 'volume=0.5', M]);
+  run(['-y', '-f', 'lavfi', '-i', 'sine=f=440:d=20:r=48000', '-af', 'volume=0.5', M]);
 });
-/** RMS dB of the 220 Hz music alone / of everything else between two times */
+/** RMS dB of the 440 Hz music alone / of everything else between two times */
 const band = (f, a, b, af) => Number(/RMS level dB: (-?[\d.]+|-inf)/.exec(run(['-hide_banner', '-ss', String(a), '-t', String(b - a), '-i', f, '-af', `${af},astats=metadata=0:measure_perchannel=none`, '-f', 'null', '-']))?.[1].replace('-inf', '-200'));
 const render = (entries, o) => { const a = buildAudioTwoPass(entries, D, run, o), f = path.join(dir, `o${Math.random()}.wav`); run(['-y', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${D}`, ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, f]); return f; };
-const music = 'bandpass=f=220:width_type=h:w=4,bandpass=f=220:width_type=h:w=4', E = [{ file: V, role: 'voice', start: 0 }, { file: M, role: 'music', start: 0, volume: 0.25 }];
+const music = 'bandpass=f=440:width_type=h:w=4,bandpass=f=440:width_type=h:w=4', E = [{ file: V, role: 'voice', start: 0 }, { file: M, role: 'music', start: 0, volume: 0.25 }];
 
 test('music keeps playing after the last word, 15 dB under the voice while it speaks, louder in pauses', () => {
   const f = render(E), voice = band(f, 1, 4, 'highpass=f=500'), under = band(f, 1.5, 4, music), pause = band(f, 5.2, 6, music), end = band(f, 11.5, 14, music);
@@ -34,7 +34,7 @@ test('music level: default 15 dB, story volume nudges it inside 10..22, `level` 
 });
 
 test('a track with a very soft beginning is still about 15 dB under the words', () => {
-  const Q = path.join(dir, 'q.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=220:d=20:r=48000', '-af', "volume='if(lt(t,10.5),0.03,0.6)*(0.25+0.75*lt(mod(t,1),0.35))':eval=frame", Q]);
+  const Q = path.join(dir, 'q.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=440:d=20:r=48000', '-af', "volume='if(lt(t,10.5),0.03,0.6)*(0.25+0.75*lt(mod(t,1),0.35))':eval=frame", Q]);
   const f = render([E[0], { file: Q, role: 'music', start: 0, volume: 0.25 }]), voice = band(f, 1, 4, 'highpass=f=500'), under = band(f, 1.5, 4, music);
   expect(voice - under).toBeGreaterThan(11); expect(voice - under).toBeLessThan(19);
 }, 90000);

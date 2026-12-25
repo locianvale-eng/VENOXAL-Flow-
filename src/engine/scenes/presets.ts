@@ -16,7 +16,7 @@ export interface Order { use: string; look?: string; background?: unknown; capti
 export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
-const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx'];
+const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
 const MAP = ['elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'seed', 'follow', 'labelHold'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
@@ -98,7 +98,7 @@ const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export { THEMES, checkTheme } from './themes';
 export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string } = {}): any {
-  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
+  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return clean({ seed: base.seed, motion: base.motion, ...f, scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return clean({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
@@ -210,16 +210,17 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { name: 'key', year: 'stamp', ruler: 'draw', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'move:m', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'draw', point: 'pop', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
-export interface SceneSound { t: number; kind: string; gain?: number; dur?: number }
+const ELEMENT_SOUND: Record<string, string> = { name: 'key', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));
   const ride = (name: unknown, t: number, len: number) => { at(t, `vehicle:${name}`, undefined, Math.max(1.5, len)); if (/ship|boat|ferry|sail|tanker/.test(String(name))) at(t, 'bed:sea', undefined, Math.min(len + 0.5, dur - t)); };
   if (s === 'map') {
-    (spec.camera ?? []).forEach((k: any, i: number) => { if (!i) return; const p = spec.camera[i - 1], z = Math.abs((k.zoom ?? 0) - (p.zoom ?? 0)), size = k.fit === p.fit && z < 1 ? 's' : typeof k.zoom === 'number' && typeof p.zoom === 'number' ? (z > 3 ? 'l' : z > 1 ? 'm' : 's') : 'l'; at(k.t - (k.dur ?? Math.min(2, k.t)) * 0.95, `move:${size}`, 0.8); });
+    (spec.camera ?? []).forEach((k: any, i: number) => { if (!i) return; const p = spec.camera[i - 1], z = Math.abs((k.zoom ?? 0) - (p.zoom ?? 0)), size = k.fit === p.fit && z < 1 ? 's' : typeof k.zoom === 'number' && typeof p.zoom === 'number' ? (z > 3 ? 'l' : z > 1 ? 'm' : 's') : 'l'; const from = out.length; at(k.t - (k.dur ?? Math.min(2, k.t)) * 0.95, `move:${size}`, 0.8); if (size === 'l' && out.length > from) out[from].land = k.t; });
     for (const h of (spec.highlights ?? []).slice(0, 8)) at(h.t ?? 0, spec.highlights.length > 3 ? 'pop' : 'ding');
-    for (const p of spec.pins ?? []) at(p.t ?? 0, 'pop'); for (const l of spec.labels ?? []) if (typeof l === 'object' && l.t !== undefined) at(l.t, 'key');
+    for (const p of spec.pins ?? []) at(p.t ?? 0, 'pin'); for (const [i, l] of (Array.isArray(spec.labels) ? spec.labels : []).entries()) if (typeof l === 'object' && l.t !== undefined) at(l.t, 'key'); else if (i < 6) at(0.3 + i * 0.2, 'key', 0.8);
     for (const r of spec.routes ?? []) { const t = r.t ?? 0; if (r.vehicle && r.vehicle !== 'none') ride(r.vehicle, t, r.dur ?? dur - t); else at(t, 'move:m', 0.7); }
+    if (spec.ride && !spec.ride.vehicle) at(spec.ride.t ?? 0, 'draw');
     if (spec.ride?.vehicle) ride(spec.ride.vehicle, spec.ride.t ?? 0, dur); if (spec.values) at(spec.values.t ?? 0.3, 'riser', 0.35);
     for (const e of spec.elements ?? []) { const t = e.t ?? 0.4;
       if (e.type === 'count') { for (let i = 0; i < 10; i++) at(t + (e.dur ?? 1.6) * (i / 10) ** 1.6, 'tick'); at(t + (e.dur ?? 1.6), 'ding'); }
@@ -227,7 +228,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }
   }
-  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'pop'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
+  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'number'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
   else if (s === 'chart.counter' || s === 'chart.stats') { const d = s === 'chart.stats' ? 1.3 : spec.dur ?? 2; for (let i = 0; i < 12; i++) at(0.3 + d * (i / 12) ** 1.6, 'tick'); at(0.3 + d, 'ding'); }
   else if (s === 'chart.bars' || s === 'chart.columns') for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.13, 'pop', 0.7);
   else if (s === 'chart.ranking') { for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.32, 'pop', 0.8); at((spec.t ?? 0.45) + n * 0.32, 'ding'); }

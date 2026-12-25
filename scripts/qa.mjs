@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts]
+// QA before publishing.   node scripts/qa.mjs job.json [video.mp4] [--shorts] [--words]
 // Job checks: validation, missing files, library licences, text overlap / off-screen / Shorts safe-zone, scene gaps, cue sanity.
+// --words: Whisper on the video must hear the same words as Whisper on the voice alone (needs scripts/setup-whisper.mjs).
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
-import { musicReport } from './lib/mixcheck.mjs';
+import { musicReport, sfxReport, speechCheck } from './lib/mixcheck.mjs';
 import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +66,7 @@ if (cps > 0.25) warn(`many cuts (${cps.toFixed(2)}/s): the reference style uses 
 const cr = jobCredits(job, lib); if (cr.lines.length) info.push(`credits needed in description:\n    ${cr.lines.join('\n    ')}`);
 cr.notes.forEach((n) => info.push(`note: ${n}`));
 
-{ const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } }
+{ const m = (job.audio ?? []).every((a) => fs.existsSync(a.file)) ? musicReport(job) : null; if (m) { info.push(m.info); m.warn.forEach(warn); } const f = sfxReport(job); if (f) { info.push(f.info); f.warn.forEach(warn); } }
 
 // ---- video checks ----
 if (video) {
@@ -85,6 +86,9 @@ if (video) {
   info.push(`hard cuts detected: ${cuts.length}${cuts.length ? ' at ' + cuts.map((t) => t.toFixed(1)).join(', ') + 's' : ''}`);
   const sil = [...ff(['-i', video, '-af', 'silencedetect=n=-50dB:d=2', '-vn', '-f', 'null', '-']).matchAll(/silence_start: ([\d.]+)/g)].map((m) => (+m[1]).toFixed(1));
   if (sil.length) warn(`silence >2s starting at ${sil.join(', ')}s`);
+  if (args.includes('--words')) {   // Whisper hears the voice alone and the finished sound: the same words?
+    try { const w = speechCheck(job, video); if (w) { info.push(`words: ${w.words} heard in the voice, ${w.diff.length} heard differently in the video`); if (w.diff.length > Math.max(1, w.words * 0.04)) bad(`the sound covers words: ${w.diff.slice(0, 6).map((d) => `"${d.voice || '-'}" became "${d.mix || '-'}"`).join(', ')}`); } } catch (e) { warn(`words not compared: ${e.message}`); }
+  }
   // loop check: how different are first and last frame (0 = identical)
   const tmp = fs.mkdtempSync('/tmp/qa-');
   spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-frames:v', '1', '-vf', 'scale=64:-1', `${tmp}/a.png`]);

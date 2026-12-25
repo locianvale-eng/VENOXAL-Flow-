@@ -37,7 +37,7 @@ test('sceneEvents: camera kick -> sized whoosh before the landing, pins pop, cou
   const ev = sceneEvents({ type: 'geo', spec: { camera: [{ t: 0, center: [0, 50], zoom: 3 }, { t: 3, center: [-63, 45], zoom: 7, ease: 'kick', dur: 2 }], pins: [{ t: 4, at: [0, 0] }], countries: [{ name: 'Canada', t: 1 }] } }, 10);
   const kinds = ev.map((e) => `${e.kind}@${e.t.toFixed(1)}`);
   expect(kinds).toContain('move:l@11.1');   // starts at (3 - 2*0.95) + 10
-  expect(kinds).toContain('pop@14.0');
+  expect(kinds).toContain('pin@14.0');
   expect(kinds).toContain('ding@11.0');
   expect(whooshFor({ dzoom: 0.5, dist: 3 })).toBe('whoosh_s');
 });
@@ -91,7 +91,8 @@ test('C8: sounds by meaning: recordings first, never one file twice in a row, qu
   const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-'))); ensureSynthPack(lib);
   const pops = sfxEntries(lib, [0, 1, 2, 3, 4, 5].map((t) => ({ t, kind: 'pop' })));
   for (let i = 1; i < pops.length; i++) expect(pops[i].id).not.toBe(pops[i - 1].id);
-  expect(sfxEntries(lib, [{ t: 0, kind: 'bed:sea', dur: 5 }])).toEqual([]);            // no recording, no stand-in: quiet
+  expect(sfxEntries(lib, [{ t: 0, kind: 'bed:sea', dur: 5 }])[0]).toMatchObject({ id: 'sfx-synth-bed_sea', duration: 5 });   // no recording: the stand-in
+  expect(sfxEntries(lib, [{ t: 0, kind: 'cheer' }])).toEqual([]);
   const add = (id, tags, af, d) => { const file = `media/sfx/${id}.wav`; spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=440:duration=${d}`, '-af', af, pth.join(lib.root, file)]); lib.add({ id, type: 'audio', title: id, file, license: 'cc0', source: 't', creator: 't', tags: ['sfx', ...tags], duration: d }); };
   add('jet0', ['jet_flyby'], 'volume=0.05,adelay=700', 8); add('sea', ['waves'], 'volume=0.5', 3); add('horn', ['ship_horn'], 'volume=1', 2);
   const e = sfxEntries(lib, [{ t: 1, kind: 'vehicle:airliner' }, { t: 3, kind: 'vehicle:cargo_ship' }, { t: 3, kind: 'bed:sea', dur: 7 }], { end: 9 });
@@ -102,3 +103,24 @@ test('C8: sounds by meaning: recordings first, never one file twice in a row, qu
   const cut = sceneEvents({ type: 'blender', dur: 5, spec: { objects: [{ kind: 'cut', model: 'trench', parts: { floor: { label: 'Floor', t: 2 } } }] } }, 10);
   expect(cut).toContainEqual({ t: 10, kind: 'bed:under', dur: 5 }); expect(cut).toContainEqual({ t: 12, kind: 'key' });
 }, 30000);   // makes 31 sounds with ffmpeg
+
+test('fix A5: density high: two effects a second, no holes, no file twice in 5 s, big moments in layers, all of it 5 to 8 dB under the voice', async () => {
+  const { planSfx, soundMarks, sfxStats, checkSound } = await import('./lib/sfx.mjs');
+  const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-'))); ensureSynthPack(lib);
+  const add = (tag, n) => { for (let i = 0; i < n; i++) { const id = `r-${tag}-${i}`, file = `media/sfx/${id}.wav`; spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=${300 + i * 90}:duration=0.6:r=22050`, '-af', `volume=${0.2 + 0.1 * (i % 5)}`, pth.join(lib.root, file)]); lib.add({ id, type: 'audio', title: id, file, license: 'cc0', source: 't', creator: 't', tags: ['sfx', tag], duration: 0.6 }); } };
+  for (const t of ['pop', 'whoosh', 'swoosh_fast', 'ui_click', 'transition_swish', 'page_turn', 'drill']) add(t, 6);
+  const ev = [{ t: 0, kind: 'bed:wind', dur: 20 }, { t: 6, kind: 'cut' }, { t: 9, kind: 'pin' }, { t: 12, kind: 'hit' }, { t: 14.4, kind: 'drill', dur: 0.5, own: true }], phrases = [0.2, 1.3, 2.6, 4, 5.1, 7, 8.2, 10.3], total = 20, speech = [{ start: 0, end: 12.8 }];
+  const count = (density) => sfxEntries(lib, planSfx(ev, { density, total, phrases }), { end: total, speech }).filter((e) => !e.bed).length;
+  const out = sfxEntries(lib, planSfx(ev, { density: 'high', total, phrases }), { end: total, speech, voiceDb: -20 }), st = sfxStats(out, total);
+  expect(st.perSecond).toBeGreaterThanOrEqual(2); expect(st.holes).toEqual([]); expect(st.repeats).toEqual([]);
+  expect(count('low')).toBeLessThan(count('normal')); expect(count('normal')).toBeLessThan(out.length);
+  const near = (kind, t) => out.some((e) => e.kind === kind && Math.abs(e.start - t) < 0.15); expect([near('riser', 10.7), near('hit', 12), near('sub', 12), near('tail', 12.1)]).toEqual([true, true, true, true]);
+  expect(out.find((e) => e.kind === 'drill')).toMatchObject({ duration: 0.5 }); expect(out.find((e) => e.kind === 'pin').id).toMatch(/^r-pop/);   // the recording, not the synth
+  for (const e of out.filter((x) => !x.bed && x.start < 11.5)) { const m = soundMarks(lib, lib.get(e.id)), under = -20 - 20 * Math.log10(e.volume * m.loud); expect(under).toBeGreaterThan(4.9); if (e.volume * m.peak < 0.69) expect(under).toBeLessThan(8.1); }
+  expect(checkSound(lib, 'drill')).toBe(''); expect(checkSound(lib, 'stamp')).toBe(''); expect(checkSound(lib, 'kazoo')).toMatch(/not known/);
+}, 60000);
+
+test('fix A5: words that sound the same are the same; a covered word is found', async () => {
+  const { wordDiff } = await import('./lib/mixcheck.mjs'); const w = (t) => t.split(' ');
+  expect(wordDiff(w('It was Neverland. It was dirt'), w('it was never land, it was dirt'))).toEqual([]); expect(wordDiff(w('they drilled into the ice'), w('they drilled the rice'))).toEqual([{ voice: 'into', mix: '' }, { voice: 'ice', mix: 'rice' }]);
+});

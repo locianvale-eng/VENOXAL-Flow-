@@ -154,10 +154,15 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 
 ## Sound and music
 Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn and waves, a word a key click, a big camera move a big whoosh. Real recordings
-from your sound packs come first (folder names are the tags), our own pack is the stand-in, and one file never plays twice in a row.
+from your sound packs come first (folder names are the tags), our own pack is the stand-in, 
+`"sfx": {"density": "low" | "normal" | "high"}` on the story: `low` = cuts, big moves and hits; `normal` = every visible action; `high` (default for 9:16) = also every
+caption phrase, big moments in layers (riser, whoosh, hit + sub, tail) and soft details, at least 2 effects per second. Every scene gets a background (wind, sea, ice, city, engine ...)
+from its words; `"bed": "city"` on a scene chooses. Effects stay 5 to 8 dB under the voice, one file never comes twice within 5 s.
+Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6.42, "sound": "stamp"}, {"t": 28.7, "sound": "drill", "dur": 0.8}]` on the story (seconds of the
+video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
 <!-- /sounds -->
 
 Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and
