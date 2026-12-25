@@ -6,6 +6,7 @@
 import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
+import { diveZoom, flightAt, globeExtra, POLE } from './flightPath';
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
@@ -51,14 +52,14 @@ export interface MapSpec {
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** another number = other directions, angles and speeds */ seed?: number;
   /** names, flags, rulers, arrows, borders of other years ... see mapElements.ts */ elements?: MapElement[];
   /** the camera flies along a border, river or coast; zoom is worked out from its length */ ride?: { along: LineRef; t?: number; dur?: number; zoom?: number; pitch?: number; color?: string };
-  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean;
+  /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean;
   /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After;
 }
 interface Ready { near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; hi: HiRelief | null; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 /** zooms between which a dive changes from the globe to the flat map */
 const DIVE = [4.1, 4.9];
 /** near the poles the flat map is stretched (Mercator) and ends at 85 degrees: there the globe, seen from straight above, is kept until the picture is about 200 km high */
-const diveOf = (lat: number) => { const k = smooth((Math.abs(lat) - 66) / 10); return [lerp(DIVE[0], 6.6, k), lerp(DIVE[1], 7.2, k)]; };
+const diveOf = (lat: number) => { if (Math.abs(lat) > POLE) return [90, 91]; const k = smooth((Math.abs(lat) - 66) / 10); return [lerp(DIVE[0], 6.6, k), lerp(DIVE[1], 7.2, k)]; };
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
@@ -96,7 +97,7 @@ export const closeSource = (spec: MapSpec): string | null => (spec.source === fa
 /** Landsat is only used far north and south, where the ready-made map is coarse and the camera stops early */
 const LANDSAT_ZOOM: [number, number] = [6.7, 7.5];
 const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
-  if (r.near) return r.near; if (closeSource(spec) === 'landsat') return (r.near = LANDSAT_ZOOM); const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs';
+  if (r.near) return r.near; if (closeSource(spec) === 'landsat') return (r.near = LANDSAT_ZOOM); const end = Math.max(0, ...(spec.camera ?? []).map((k) => (k.t ?? 0) + 0.1)); let slow = closeSource(spec) === 'gibs' || !!spec.flight;
   for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
   return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
 };
@@ -135,7 +136,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   const given: CamKey[] = [...cams].sort((a, b) => a.t - b.t).map((k, i, all) => {
     const drift = k.drift ?? (i === all.length - 1 && kind === 'globe' && k.fit === 'world' ? { lon: 4 } : undefined);
     const rest = { t: k.t, ease: k.ease, dur: k.dur, drift, pitch: k.pitch ?? 0, bearing: k.bearing ?? 0 };
-    if (k.at) { const c = Array.isArray(k.at) ? k.at : places.get(areaKey(k.at, 'point'))!.lonLat; return { ...rest, center: [c[0] + (k.spin ?? 0), c[1]] as LL, zoom: (k.zoom ?? (dive ? globeZoom(W, H, box) : 4)) + (k.closer ?? 0) }; }
+    if (k.at) { const c = Array.isArray(k.at) ? k.at : places.get(areaKey(k.at, 'point'))!.lonLat; return { ...rest, center: [c[0] + (k.spin ?? 0), c[1]] as LL, zoom: (k.zoom ?? (dive ? diveZoom(globeZoom(W, H, box), c[1]) : 4)) + (k.closer ?? 0) }; }
     if (!k.fit || k.fit === 'world') { const z = kind === 'globe' || dive ? globeZoom(W, H, box) : Math.log2((kind === 'world' ? box.w / 5.4 : Math.max(W, H * 0.9) / (2 * Math.PI)) * 2 * Math.PI / 256) - Math.log2(Math.min(W, H) / 1080); return { ...rest, center: [kind === 'globe' || dive ? 60 : 12, kind === 'globe' || dive ? 18 : kind === 'world' ? 6 : 22] as LL, zoom: k.zoom ?? z + (k.closer ?? 0) }; }
     if (k.fit === 'ride') { const l = lines.get(spec.ride!)!, c = fitCam(kind, l, W, H, box, { pitch: k.pitch, maxZoom: 8, pad: 0.08 }); return { ...rest, center: [c.lon, c.lat] as LL, zoom: c.zoom + (k.closer ?? 0) }; }
     const refs = (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? k.fit : [k.fit]) as PlaceRef[];
@@ -158,6 +159,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   const line = spec.ride ? lines.get(spec.ride)! : null, soft = line && softLine(line), rd = spec.ride, lt = rd?.t ?? 0.8, lD = rd?.dur ?? Math.max(1.5, duration - lt - 1.6);
   const lz = rd ? rd.zoom ?? Math.max(4.4, Math.min(BASE_ZOOM[0] - 0.2, Math.log2((1080 * 40075 * Math.cos((line![line!.length >> 1][1] * Math.PI) / 180)) / (256 * Math.max(60, lengthKm(line!) / 3.2))))) : 0;
   const cam = (t: number): Cam => {
+    if (spec.flight) { const c = flightAt(given, t), k = smooth((c.zoom - diveOf(c.lat)[1]) / 1.4); return { ...c, pitch: c.pitch * k, bearing: c.bearing * k }; }   // the globe is seen from straight above, north up
     const c = camAt(keys, t);
     if (rd && soft) { const e = (t - lt) / lD, w = smooth((t - lt + 0.7) / Math.min(1.4, lD * 0.4)) * (1 - smooth((e - 0.93) / Math.max(0.05, 1.3 / lD))); if (w <= 0) return c; const p = pointOn(soft, smooth(c01(e))); return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: lerp(c.zoom, lz, w), pitch: lerp(c.pitch, rd.pitch ?? 46, w), bearing: c.bearing + 14 * w * Math.sin(e * 5) }; }
     if (ride < 0) return c; const e = (t - rt0) / rtD, w = smooth((t - rt0 + 0.25) / Math.min(1.1, rtD * 0.35)) * (1 - smooth((e - 0.84) / 0.24)); if (w <= 0) return c;
@@ -222,7 +224,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
     if (drawBefore(ctx, W, H, spec.after, t, now)) { const c = poolC('sm-next', W, H); renderMap(c, W, H, spec, t, now); ctx.save(); ctx.globalAlpha = smooth(t / MELT); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return true; }
   }
   if (!pose && spec.view === 'dive') { // far away a globe; near the ground the flat map with its mountains; both have the same scale where they change
-    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - Math.log2(Math.max(0.01, Math.cos((c.lat * Math.PI) / 180))) * smooth((c.zoom - 2) / 1.6) } };
+    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } };
     if (k <= 0) return renderMap(ctx, W, H, spec, t, far);
     if (k < 1) { const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far); renderMap(ctx, W, H, spec, t, { ...far, cam: c, kind: 'flat' }); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true; }
   }

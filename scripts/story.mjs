@@ -56,7 +56,7 @@ try {
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -180,6 +180,12 @@ const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => 
 // per-scene camera / time / transition fields -> clip fields
 // 3D shots: the models come from the library when one fits; two people who talk get their lips from the voice (sentence by sentence, in turns)
 function shotOf(order, i, len) {
+  const before = scenes[i - 1]?.visual?.spec;
+  if (order.use === 'shot.ground') {   // goes on from the last camera of the flight, picture on picture
+    const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
+    if (start) { order = { ...order, start }; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
+    return expandShot(order, len);
+  }
   const v = expandShot({ seed: seedOf(i), ...order }, len), o = v.spec.objects[0]; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
   if (order.use === 'shot.talk' || (order.use === 'shot.person' && (order.action ?? 'talk') === 'talk')) {
     const step = 0.08, n = Math.ceil(len / step) + 1, near = allWords.filter((w) => w.start < ends[i] && (w.end ?? w.start + 0.3) > starts[i]), voice = typeof story.voice === 'string' && fs.existsSync(story.voice) ? loudness(story.voice, starts[i], len, step) : null, a = Array(n).fill(0), b = Array(n).fill(0); let turn = 0; const alone = order.use === 'shot.person';
@@ -188,6 +194,7 @@ function shotOf(order, i, len) {
   }
   return v;
 }
+const { flightEnd } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/flightPath.ts', import.meta.url);
 // a scene order becomes a full spec once its length is known
 scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
 scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`Scene ${i + 1}: ${n}`); });

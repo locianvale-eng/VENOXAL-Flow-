@@ -71,3 +71,11 @@ test('pins turn into another colour and label on a spoken word', () => {
   assert.throws(() => syncLabels(expandScene(o, 6), [{ text: 'rock', start: 1 }]), /"ICE" is not spoken/); assert.match(checkOrder({ ...o, change: { colour: 'blue', t: 1 } }), /does not know colour/); assert.match(checkOrder({ ...o, pins: undefined }), /no "pins"/);
   assert.equal(expandScene({ ...o, change: { t: 3, color: 'blue' } }, 6).pins[1].change.t, 3.09);
 });
+test('B1: a flag without its own time comes in when its country is named', () => {
+  const s: any = expandScene({ use: 'map.flags', countries: ['Switzerland', { name: 'Denmark', t: 0.9 }] } as any, 5); syncLabels(s, [{ text: 'A', start: 0 }, { text: 'Switzerland', start: 2 }, { text: 'Denmark', start: 3 }]);
+  assert.equal(s.highlights[0].t, 1.75); assert.equal(s.highlights[1].t, 0.9); assert.ok(s.highlights.every((h: any) => !('onName' in h)));
+});
+test('B2: a scene on the ground near a pole is not melted into the next map', () => {
+  const pole: any = expandScene({ use: 'map.skydive', place: [-30.63, 83.665] }, 5), eu = (): any => expandScene({ use: 'map.country', place: 'Denmark' }, 4), low: any = expandScene({ use: 'map.skydive', place: 'Paris' }, 5);
+  assert.deepEqual(chainMaps([{ spec: pole, dur: 5 }, { spec: eu(), dur: 4 }]), [false, false]); assert.deepEqual(chainMaps([{ spec: low, dur: 5 }, { spec: eu(), dur: 4 }]), [false, true]);
+});

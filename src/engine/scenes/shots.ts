@@ -8,6 +8,7 @@ interface Shot { what: string; /** words for the 3D models, first = leader */ mo
 
 const GROUND = ['grass', 'desert', 'snow', 'steppe'], ACTIONS = ['idle', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute'];
 export const SHOTS: Record<string, Shot> = {
+  'shot.ground': { what: 'The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture', models: [], may: ['place', 'width', 'pitch', 'heading'], camera: [], example: { place: 'Istanbul' } },
   'shot.plane': { what: 'A plane flies past above the clouds (over: "land" = above mountains)', models: ['plane'], may: ['over'], choices: { over: ['clouds', 'land'] }, camera: [[0, 1.4, 150, 10, 0], [0.55, 2.1, 65, 9, 0], [1, 3.8, 28, 17, 0]], example: {} },
   'shot.helicopter': { what: 'A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island)', models: ['helicopter'], may: ['place'], choices: { place: ['island', 'arctic', 'desert', 'sea', 'city', 'mountain'] }, camera: [[0, 1.9, 128, 7, 0], [0.45, 2.3, 48, 13, 0], [1, 5.6, 16, 20, -0.5]], example: {} },
   'shot.ship': { what: 'A ship at sea with waves and a wake', models: ['ship'], camera: [[0, 0.95, 140, 7, 0.08], [0.45, 1.7, 70, 12, 0.05], [1, 3, 38, 27, 0]], example: {} },
@@ -25,6 +26,8 @@ export const SHOTS: Record<string, Shot> = {
   'shot.size': { what: 'Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place', models: [], may: ['area', 'what', 'ground', 'name', 'to'], choices: { what: ['island', 'iceberg'], ground: ['sea', ...GROUND] }, camera: [[0, 1, 0, 87, 0], [1, 1, 0, 87, 0]], example: { area: [30, 60], name: 'The island', to: { name: 'Next island', distance: 700 } } },
 };
 export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples'];
+import { zoomOfWidth } from './flightPath';
+import { resolvePlace } from './places';
 export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
 /** metres of a model by its word (people: how tall) */
 const SIZES: [RegExp, number][] = [[/fighter|jet|hornet/, 17], [/helicopter/, 14], [/submarine/, 110], [/caravel|galleon|viking/, 30], [/boat|canoe|trawler/, 14], [/ship|tanker|carrier/, 180], [/train|locomotive/, 75], [/truck|tank|bus/, 14], [/car|taxi|jeep/, 4.5], [/camel|horse|elephant/, 3.1], [/plane|airliner|globemaster/, 60]];
@@ -40,6 +43,7 @@ export function checkShot(o: any): string {
   const s = SHOTS[o.use]; if (!s) return '';
   if (o.overlay) return `${o.use} takes no overlay. Use "overlays" of the story scene for words.`;
   for (const [k, all] of Object.entries(s.choices ?? {})) if (o[k] !== undefined && !all.includes(o[k])) return `${o.use}: ${k} is one of ${all.join(', ')}.`;
+  if (o.use === 'shot.ground') { if (typeof o.place === 'string') try { resolvePlace(o.place, 'point'); } catch (e) { return `shot.ground: ${(e as Error).message}`; } for (const [k, a, b] of [['width', 300, 40000], ['pitch', 0, 78]] as const) if (o[k] !== undefined && !(Number(o[k]) >= a && Number(o[k]) <= b)) return `shot.ground: "${k}" is ${a} to ${b}${k === 'width' ? ' (metres across the picture)' : ' (0 = straight down)'}.`; }
   if (o.time !== undefined && !TIMES[o.time]) return `${o.use}: time is one of ${Object.keys(TIMES).join(', ')}.`;
   if ((o.model !== undefined || o.models !== undefined) && !s.models.length) return `${o.use} has no model to choose.`;
   if (o.model !== undefined && (typeof o.model !== 'string' || !o.model)) return `${o.use}: "model" is a word, such as "${s.models[0]}".`;
@@ -59,6 +63,7 @@ export function expandShot(o: any, dur: number): { type: 'blender'; spec: any; r
   const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine';
   const front = use === 'shot.person', lit = TIMES[time ?? 'day'];   // a face needs the sun in front of it
   const air = front ? { ...lit, sun: { ...lit.sun, azimuth: 330 } } : storm ? { sun: { azimuth: 150, elevation: 50, energy: 0.9 }, haze: { color: '#6f7f88', byPitch: false }, sky: ['#2f3b44', '#7d8b93'] } : wet ? { sun: { azimuth: 170, elevation: 74, energy: 2.2, color: '#9fe3ff' }, haze: { color: '#0b5570', byPitch: false }, sky: ['#2b93b0', '#0b5570'] } : TIMES[time ?? 'day'];
+  if (use === 'shot.ground') return groundShot(rest, dur, res, samples, lit);
   if (use === 'shot.size') return sizeShot(rest, dur, res, samples, lit);
   const lumpy = use === 'shot.scan' && /^(iceberg|island)$/.test(words[0]) ? words[0] : null;
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: {
@@ -73,4 +78,12 @@ function sizeShot(o: any, dur: number, res: any, samples: any, air: any): { type
   const key = (at: number, y: number, radius: number, elevation: number) => ({ t: r1(at * dur), ease: 'inOut', orbit: { target: { follow: 'hero', offset: [0, r1(y), 0] }, radius: r1(radius), azimuth: 0, elevation }, fov: 50 });
   const camera = d ? [key(0, 0, near * 0.9, 80), key(0.2, 0, near, 88), key(0.46, 0, near * 1.02, 88), key(0.72, d / 2, (d * 1.32 + size) / 0.93, 88), key(1, d / 2, (d * 1.38 + size) / 0.93, 88)] : [key(0, 0, near * 0.85, 74), key(0.3, 0, near, 88), key(1, 0, near * 1.06, 88)];
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: { ...air, haze: false, view: 'Khronos PBR Neutral', interpolate: false, objects: [{ kind: 'shot', air: air.haze.color, ...o, name: 'hero', ...(o.name ? { title: String(o.name) } : {}), area: [w, l], model: 'size', cast: [] }], camera } };
+}
+
+/** the real ground: starts at `start` (where the flight before stopped) and glides low over the place */
+function groundShot(o: any, dur: number, res: any, samples: any, air: any): { type: 'blender'; spec: any; res?: string; samples?: number } {
+  if (!o.place && !o.start) throw new Error('shot.ground needs a place (or a map.flight right before it). Example: {"use":"shot.ground","place":"Istanbul"}');
+  const at = (o.place ? (Array.isArray(o.place) ? o.place : resolvePlace(o.place, 'point').lonLat) : o.start.center) as [number, number]; if (Math.abs(at[1]) > 82.7) throw new Error('shot.ground: there are no sharp pictures and heights that far north or south (limit 82.7 degrees).');
+  const width = Number(o.width ?? 3200), first = o.start ?? { center: at, zoom: zoomOfWidth(width * 2.6, at[1]), pitch: 30, bearing: Number(o.heading ?? 0) - 35 }, last = { center: at, zoom: +zoomOfWidth(width, at[1]).toFixed(3), pitch: Number(o.pitch ?? 66), bearing: Number(o.heading ?? first.bearing + 35) }, key = (t: number, m: any) => ({ t, ease: 'inOut', map: { ...m, groundZ: 'auto' } });
+  return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: { sun: air.sun, objects: [{ kind: 'place', center: at, sizeM: Math.round(Math.max(5000, width * 2.4)), aspect: 1.4, near: false }], camera: [key(0, first), key(dur, last)] } };
 }

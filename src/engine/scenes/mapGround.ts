@@ -52,7 +52,9 @@ void main(){
     float hi=k<1.?mix(tx(uRelief,uv,gx,gy).r,hv,k):hv;
     float base=.812, sh=(hi-base); float shade=1.+kRelief*sh*(sh<0.?2.1:3.4);
     L=mix(cLand,cShade,clamp(-sh*kRelief*2.6,0.,1.)); L*=mix(1.,shade,.75);
-    if(kPhoto>0.){ vec3 ph=tx(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r; ph*=max(.4,1.+kRelief*(hi-bl)*2.2); ph=max(vec3(0.),mix(vec3(lum(ph)),ph,kSat)*kBright);
+    if(kPhoto>0.){ vec3 ph=tx(uPhoto,uv,gx,gy).rgb; float bl=textureLod(uRelief,uv,3.).r;
+      float cape=uKind==1?smoothstep(1500.,6000.,uR/u1)*smoothstep(1.32,1.42,abs(lat)):0.; if(cape>0.){ ph=mix(ph,textureLod(uPhoto,uv,3.).rgb,cape); hi=mix(hi,bl+(textureLod(uRelief,uv,1.).r-bl)*.3,cape); }   // close to the poles these pictures are coarse and spotty: soft shades until the sharp ones take over
+      ph*=max(.4,1.+kRelief*(hi-bl)*2.2); ph=max(vec3(0.),mix(vec3(lum(ph)),ph,kSat)*kBright);
       float pk=max(max(ph.r,ph.g),ph.b); float ice=smoothstep(.72,1.05,lum(ph))*smoothstep(.75,.92,min(min(ph.r,ph.g),ph.b)/max(pk,1e-3));   // snow and desert stay below white, ice shows its slopes
       ph*=(pk>.5?.5+.43*tanh((pk-.5)/.47):pk)/max(pk,1e-3); ph*=mix(1.,.9+clamp((hi-bl)*5.,-.3,.16),ice); ph=mix(ph,ph*vec3(.93,.985,1.05),ice); L=mix(L,ph,kPhoto); }
     if(kPaint>0.){ vec4 pt=texelFetch(uPaint,ivec2(s),0); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); } }
