@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { transcribeWords } from './lib/whisper.mjs';
+import { hasVision } from './lib/vision.mjs';
 import { findChromium } from './lib/chromium.mjs';
 import { Library } from './lib/library.mjs';
 import { FOUND, keysDir } from './lib/keys.mjs';
@@ -53,6 +54,7 @@ for (const [name, envVar] of Object.entries(KEY_FILES)) {
   try { transcribeWords(wav, path.join(dir, 't.json'), { lang: 'en', model: process.env.WHISPER_MODEL || 'tiny', timeout: 180000 }); row(true, 'faster-whisper', 'word timings work (2 s test file transcribed)', false); }
   catch (e) { row(false, 'faster-whisper', e.message, false); }
   fs.rmSync(dir, { recursive: true, force: true }); }
+row(hasVision(), 'OpenCV + ONNX Runtime', hasVision() ? 'tracking and cut-outs work' : 'not installed: "track" and "cutout" will not work; run: node scripts/setup-vision.mjs', false);
 // Blender (bpy) for "type":"blender" scenes / scripts/blender.mjs (optional)
 { let py = null; try { py = blenderPython(); } catch { /* not installed */ }
   const ver = py ? sh(py, ['-c', 'import bpy; print(bpy.app.version_string)'])?.trim() : null;

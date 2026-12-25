@@ -233,6 +233,19 @@ The element `name` puts words on the ground of any map. Their size is fixed in m
 Along a `river`, `coast`, `border` or `points` the letters follow the line in a soft curve on its calmest part in the picture. `stand` = 3D letters with a shadow; `sink` lets
 them rise from behind the mountains. The size is chosen for the moment of `t`; `size` multiplies it, `km` sets the length on the ground, `angle` turns it.
 
+## Texts that hold on to something in real footage (`track`)
+```json
+{ "say": "This hall is where the rocket tanks are built.", "visual": { "type": "video", "file": "hall.mp4" }, "track": [
+  { "surface": [[17,24], [95,23], [95,47], [17,49]], "text": "MICHOUD", "paint": true },
+  { "at": [70,79], "arrow": true, "text": "Test tank", "offset": [-34,16], "t": { "word": "tanks" } },
+  { "at": [75,22], "type": "circle", "r": 6 }, { "at": [30,60], "src": "flag.png", "w": 14, "dur": 2, "lost": "hide" } ] }
+```
+`at` = a point, `surface` = four corners of something flat (from the top left, clockwise), in % of the frame at the moment it appears (or at second `pick` of the scene, before any `cam` move).
+`node scripts/track.mjs clip.mp4 grid.jpg --at 1.5` draws the picture with the numbers. `type`: `text`, `arrow`, `circle`, `picture`. `offset` = where the text is, seen from the point (% of the width),
+`paint` = as if painted on the wall, `turn` = turns along, `grow: false` = keeps its size, `size` = how big the spot is that is followed (% of the width; about 6).
+Speed ramps, reverse and `cam` work with it. A hiding of up to 0.35 s is bridged. When the thing is lost, the story stops with the reason (hidden, out of the picture, a cut) and the time;
+`"lost": "hide"` lets it fade out there instead. Needs OpenCV: `node scripts/setup-vision.mjs` (part of `npm run setup:jobs`).
+
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle
 `"cameraRhythm": "kick"` in story.json (or in one scene; `"off"` switches it off; the theme `ggt` has it on) moves the camera of every `map.*` scene in

@@ -138,5 +138,3 @@ export function standOnGround(ctx: CanvasRenderingContext2D, x: TextLayout, v: M
   const col = rgb(ink.color); gl.uniform3f(G.u(p, 'uCol'), ...col); gl.uniform1i(G.u(p, 'uPart'), 1); if (sides.length) G.mesh(sides, 3, 4); gl.uniform3f(G.u(p, 'uCol'), ...(rgb(ink.color).map((q) => q * 0.16) as [number, number, number])); gl.uniform1i(G.u(p, 'uPart'), 0); G.mesh(front, 3, 4); gl.uniform3f(G.u(p, 'uCol'), ...col); gl.uniform1i(G.u(p, 'uPart'), 1); G.mesh(front, 3, 4);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(G.c, 0, 0); ctx.restore(); const m = PAD * 0.8 * (y1 - y0) * 0.4; return { x: x0 + m, y: y0 + m, w: x1 - x0 - 2 * m, h: y1 - y0 - 2 * m };
 }
-/** 0..1 how far a text is there at time t */
-export const inkAt = (t: number, from: number, until?: number) => (until === undefined ? 1 : 1 - smooth((t - until) / 0.4)) * (t > from ? 1 : 0);

@@ -169,11 +169,11 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
         files.push(path.resolve(f)); const { library, ...r2 } = o; return { ...r2, url: `/__files/${files.length - 1}${path.extname(f)}` };
       }) };
     }
-    if (a.kind === 'procedural-fx' && a.spec?.items?.some((it) => it.type === 'card' || it.type === 'logo')) {   // card images / videos -> served URLs
+    if (a.kind === 'procedural-fx' && a.spec?.items?.some((it) => it.type === 'card' || it.type === 'logo' || it.type === 'track')) {   // card images / videos -> served URLs
       const lib = new Library(path.join(root, 'library'));
       const serve = (f) => { if (/^https?:|^data:|^\/__/.test(f)) return f; if (!fs.existsSync(f)) throw new Error(`fx card: file missing: ${f}`); files.push(path.resolve(f)); return `/__files/${files.length - 1}${path.extname(f)}`; };
       rest.spec = { ...a.spec, items: a.spec.items.map((it) => {
-        if (it.type === 'logo') { const f = it.src ?? it.url; return f ? { ...it, src: undefined, url: serve(f) } : it; }
+        if (it.type === 'logo' || it.type === 'track') { const f = it.src ?? it.url; return f ? { ...it, src: undefined, url: serve(f) } : it; }
         if (it.type !== 'card') return it;
         let f = it.src ?? it.url; if (it.library) { const li = lib.get(it.library); if (!li) throw new Error(`fx card: library item "${it.library}" not found`); f = lib.filePath(li); }
         if (!f) throw new Error('fx card needs src, url or library');

@@ -22,6 +22,8 @@ import { geoSpecProblems, blenderSpecProblems } from './lib/speccheck.mjs';
 import { transcribeWords } from './lib/whisper.mjs';
 import { loadBrand, merge } from './lib/brand.mjs';
 import { buildRemap } from './lib/remap.mjs';
+import { buildTracks } from './lib/track.mjs';
+import { videoSize } from './lib/vision.mjs';
 import { placeCaption } from './lib/safezone.mjs';
 import { readStory } from './lib/storyfile.mjs';
 import { placesOf, sourcesOf } from './lib/pack.mjs';
@@ -276,6 +278,15 @@ scenes.forEach((s, i) => {
 const fxEvents = [];
 // scene `fx`: overlay graphics (photo cards, arrow/circle/underline/box, spotlight) -> one overlay clip per scene on top of the picture
 const otrack = j.project.tracks.find((t) => t.type === 'overlay');
+// scene `track`: texts, arrows, circles, pictures pinned to something in the video (scripts/lib/track.mjs)
+scenes.forEach((s, i) => {
+  if (!s.track?.length) return;
+  const id = `track${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3), clip = vtrack.clips.find((c) => c.id === `clip_scene${i + 1}`), a = j.assets[`scene${i + 1}`], file = a.library ? lib3d.filePath(lib3d.get(a.library)) : a.src, [W, H] = aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080];
+  resolveCues(s.track, starts[i]);
+  try { const { width: vw, height: vh } = videoSize(file); j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: buildTracks(s.track, { file, vw, vh, offset: clip.mediaOffset, remap: clip.remap, cam: clip.cam, dur }, W, H, `Scene ${i + 1}`, (x) => console.log(x)) }; } catch (e) { console.error(`TRACK: ${e.message}`); process.exit(1); }
+  otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
+  for (const it of j.assets[id].spec.items) fxEvents.push({ t: starts[i] + it.t, kind: { arrow: 'arrow', circle: 'ring', picture: 'card' }[it.kind] ?? 'move:s' });
+});
 scenes.forEach((s, i) => {
   if (!s.fx?.length) return;
   const id = `fx${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3);
