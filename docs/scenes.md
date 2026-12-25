@@ -271,7 +271,7 @@ Any photo or video is cut out by itself, on this computer, for free. Once: `node
 - `shadow` 0 to 1 (ground shadow) and `match` 0 to 1 (colours and light of the place, 0.75 by itself). `from`, `seconds` = which part of a video; it starts again at the end unless `"loop": false`.
 - On a map: element `{ "type": "cutout", "image": "rocket.jpg", "at": "Pad 39A", "label": "..." }`. It stands on the ground and moves with the camera.
 - In a 3D shot (`shot.*`): `"stand": [{ "src": "rocket.jpg", "h": 130 }]`, `h` in metres, `at` = `[right, towards the camera]` in metres, or a place in `shot.ground`. Blender gives it its real light and shadow.
-- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). What they make may be used commercially. Check the licence of the photo itself.
+- Models: BiRefNet-lite (MIT) for things, Robust Video Matting for people (GPL-3.0: fetched, never part of this repo). BiRefNet-lite needs about 7.5 GB of memory; with less than 8.4 GB free, U2-Net (Apache-2.0, 0.7 GB) is used by itself and the log says so. What they make may be used commercially. Check the licence of the photo itself.
 
 ## Finish: one look over the whole picture (`finish`)
 `"finish": "cinematic"` (or `"clean"`, `"documentary"`) in story.json. Every scene (maps, footage, 3D) is brought to about the same light and white, then: one colour table, soft glow on bright parts, light vignette, a hair of lens colour edge, light grain, real motion blur in fast moves (up to 6 pictures for one frame, only while something moves fast).
