@@ -94,7 +94,7 @@ export function extrasAt(moves: ChosenMove[], t: number, exact = false): Pose5 {
 export function windowAt(moves: KickMove[], win: number, t: number, exact = false): number { let u = 0; for (const m of moves) if (m.win === win && t > m.t) u += ((m.to ?? 1) - (m.from ?? 0)) * kick(t - m.t, m.gap, exact); return u; }
 
 /** windows of the camera keys of a map scene, from their times only (so the story tool can plan without a browser) */
-export function keyWindows(keys: { t: number; dur?: number; ease?: string }[]): KickWindow[] { return keys.slice(1).map((k, i) => ({ from: Math.max(keys[i].t, k.t - (k.dur ?? (k.ease === 'kick' ? 0.9 : Infinity))), to: k.t, key: i + 1 })); }
+export function keyWindows(keys: { t: number; dur?: number; ease?: string; through?: boolean }[]): KickWindow[] { let stop = keys[0]?.t ?? 0; return keys.flatMap((k, i) => { if (!i || k.through) return []; const from = Math.max(stop, k.t - (k.dur ?? (k.ease === 'kick' ? 0.9 : Infinity))); stop = k.t; return [{ from, to: k.t, key: i }]; }); }
 /** camera times when a scene goes on from the camera of the scene before */
 export function afterKeys<T extends { t: number; dur?: number; ease?: any }>(keys: T[], first: T, dur: number): T[] {
   if (keys.length > 1 && keys[0].t <= 0) return [first, ...keys.slice(1)]; const k = keys[0], go = Math.min(1.5, dur * 0.45, keys[1] ? keys[1].t * 0.6 : 99), t = Math.max(k.t, go); return [first, { ...k, t, ease: 'kick', dur: t - 0.05 }, ...keys.slice(1)];
@@ -104,12 +104,12 @@ export function followTime(spec: any): [number, number, number] | null { if (spe
 export const rideTime = (spec: any, dur: number): [number, number] => { const t = spec.ride?.t ?? 0.8; return [t, spec.ride?.dur ?? Math.max(1.5, dur - t - 1.6)]; };
 /** everything the camera of a map scene has to do, as windows. `keys` = its camera keys (already joined to the scene before) */
 export function mapWindows(spec: any, keys: { t: number; dur?: number; ease?: string }[], dur: number): KickWindow[] {
-  if (spec.flight) return [{ from: keys[0].t, to: keys.at(-1)!.t, key: -1 }];
+  if (spec.flight) return keyWindows(keys);
   const out = keyWindows(keys); if (spec.ride) { const [t, d] = rideTime(spec, dur); out.push({ from: t, to: t + d, key: -1 }); return out; }
   const f = followTime(spec); if (f) out.push({ from: Math.max(0, f[0] - 0.25), to: f[0] + 1.25, key: -2 }, { from: f[0] + f[1] * 0.86, to: f[0] + f[1] * 0.86 + 1.5, key: -3 }); return out;
 }
 /** the plan of one map spec without a browser (story.mjs: report and the seconds between scenes) */
-export function planOfSpec(spec: any, dur: number): KickMove[] { let keys = [...(spec.camera?.length ? spec.camera : [{ t: 0 }])].sort((a: any, b: any) => a.t - b.t); if (spec.after && spec.view !== 'world') keys = afterKeys(keys, { t: 0 }, dur); return planKicks(mapWindows(spec, keys, dur), dur, { beats: spec.beats, seed: spec.seed, still: spec.motion === 'still' }); }
+export function planOfSpec(spec: any, dur: number): KickMove[] { let keys = [...(spec.camera?.length ? spec.camera : [{ t: 0 }])].sort((a: any, b: any) => a.t - b.t); if ((spec.after || spec.from) && spec.view !== 'world') keys = afterKeys(keys, { t: 0 }, dur); return planKicks(mapWindows(spec, keys, dur), dur, { beats: spec.beats, seed: spec.seed, still: spec.motion === 'still' }); }
 /** moves per minute and the longest time without one, over all scenes with the rhythm; `scenes` in the order of the video */
 export function kickReport(scenes: { start: number; dur: number; moves: KickMove[] }[]): { moves: number; perMinute: number; longest: number; at: number } {
   let n = 0, longest = 0, at = 0, time = 0, last: number | null = null, end = -1;

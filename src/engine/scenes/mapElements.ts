@@ -13,9 +13,10 @@ import { pointOn } from './mapLines';
 import type { MapStyle } from './mapStyles';
 import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
+import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number] }
+export interface ElementEnv { v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -94,6 +95,8 @@ function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: n
   b.x = Math.max(16 * u, Math.min(env.v.W - b.w - 16 * u, b.x)); ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 6 * u; rr(ctx, b.x, b.y, b.w, b.h, s * 0.36); ctx.fillStyle = st.dark ? 'rgba(10,16,26,0.9)' : 'rgba(255,255,255,0.96)'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 3 * u; ctx.strokeStyle = c; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = st.dark ? '#fff' : '#17212c'; ctx.font = font(s, 800, look.display); ctx.fillText(text, b.x + b.w / 2, b.y + (sub ? s * 0.78 : b.h * 0.53)); if (sub) { ctx.font = font(s * 0.55, 600, look.body); ctx.globalAlpha *= 0.8; ctx.fillText(sub, b.x + b.w / 2, b.y + s * 1.55); } ctx.restore(); return b;
 }
+/** soft dark spot on the ground under something that stands there */
+export function blob(ctx: C, x: number, y: number, rx: number, ry: number, a: number) { ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore(); }
 function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
 
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
@@ -101,7 +104,11 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
   const put = (text: string, x: number, y: number, s: number, sub?: string) => { env.placed.push(plate(ctx, env, text, x, y, s, c, sub)); };
   ctx.save(); ctx.globalAlpha = a; ctx.lineCap = ctx.lineJoin = 'round';
-  if (e.type === 'year' || e.type === 'years') {
+  if (e.type === 'object') {
+    const q = at(e.at), m = env.object(e); if (!seen(q) || !m) { ctx.restore(); return; } const px = 200 * u * size * lerp(0.4, 1, outBack(t0 / 0.55)), air = ['plane', 'fighter', 'helicopter'].includes(e.vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(44, Math.min(76, deg)), h = (((e.heading ?? 25) + (e.spin ?? 0) * t0 - (v.kind === 'flat' ? v.cam.bearing : 0) - 90) * Math.PI) / 180;
+    const pic = vehiclePicture(m, { dir: [Math.cos(h), Math.sin(h)], tilt, t: t0, size: px }), w = px * SPAN, foot = air ? 40 * u : m.mid * Math.sin((tilt * Math.PI) / 180) * px; blob(ctx, q[0], q[1], px * 0.5, px * 0.5 * Math.max(0.3, Math.cos((tilt * Math.PI) / 180)), 0.45);
+    ctx.drawImage(pic, q[0] - w / 2, q[1] - foot - w / 2, w, w); env.placed.push({ x: q[0] - px * 0.5, y: q[1] - foot - px * 0.45, w: px, h: px * 0.9 }); if (e.label) put(e.label, q[0], q[1] + 62 * u, 32 * u);
+  } else if (e.type === 'year' || e.type === 'years') {
     let y: string; if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
     else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);
     const s = 118 * u * size, x = box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);

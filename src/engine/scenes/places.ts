@@ -70,10 +70,13 @@ function splitCountry(name: string): [string, string | undefined] {
 const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const mapUrl = (rel: string) => `${base}maps/${rel}`;
 const json = new Map<string, Promise<unknown>>();
+/** tools without a browser read the map files from the disk */
+let reader: ((rel: string) => Promise<unknown>) | null = null;
+export const readMapsWith = (f: (rel: string) => Promise<unknown>) => { reader = f; };
 async function getJson<T>(rel: string): Promise<T> {
   let p = json.get(rel);
   if (!p) {
-    p = fetch(mapUrl(rel)).then((r) => { if (!r.ok) throw new Error(`map data ${rel} is missing (HTTP ${r.status}). It belongs in public/maps/.`); return r.json(); });
+    p = reader ? reader(rel) : fetch(mapUrl(rel)).then((r) => { if (!r.ok) throw new Error(`map data ${rel} is missing (HTTP ${r.status}). It belongs in public/maps/.`); return r.json(); });
     p.catch(() => json.delete(rel));
     json.set(rel, p);
   }

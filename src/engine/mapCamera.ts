@@ -11,6 +11,7 @@ export interface CamKey {
   ease?: 'linear' | 'inOut' | 'out' | 'kick';
   dur?: number;                    // kick: duration of the move (move happens in [t-dur, t]); default 0.9
   drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number }; // per second, while holding
+  through?: boolean;               // flight: the camera passes this point without a stop
 }
 export const TILE = 256;
 /** steepest camera; from about 72 degrees on the sky shows */

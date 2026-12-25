@@ -46,7 +46,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
 | `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
-| `map.flight` | One flight without a stop from space to the ground (and on to the next place): points with place, width in metres across the picture, pitch, heading, t. "shot.ground" after it goes on in 3D | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
+| `map.flight` | One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (leaves on that spoken word); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
@@ -161,6 +161,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `point` | a big bouncing arrow at a place | `{"type":"point","at":"Singapore"}` |
 | `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
 | `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
+| `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
 | `tiny` | a place too small to see, enlarged in a glass | `{"type":"tiny","place":"Monaco"}` |
 <!-- /elements -->
 
@@ -207,6 +208,21 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
 `width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
 does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
+
+### One camera for the whole video
+A whole Short can be one single flight: one scene `map.flight` with all the words, and everything else happens inside it, each on its word.
+```json
+{ "use": "map.flight", "say": "From space, Egypt looks like a desert. But one line keeps it alive, the river Nile. Today a ship needs hours to reach Suez. On old maps ...",
+  "keys": [{ "place": "Cairo", "width": 13000000 }, { "fit": "Egypt", "word": "Egypt" }, { "follow": "line", "width": 900000, "pitch": 40 },
+           { "follow": 0, "width": 160000, "pitch": 50 }, { "fit": ["Egypt"], "word": "old", "style": "vintage" }, { "fit": ["Egypt", "Sudan"], "word": "Sudan", "style": "satellite" }],
+  "countries": [{ "name": "Sudan", "fill": "flag" }], "pins": [{ "at": "Port Said", "t": { "word": "Port" } }],
+  "elements": [{ "type": "line", "river": "Nile", "t": { "word": "river" }, "dur": 4.5 }, { "type": "object", "at": [32.55, 29.6], "vehicle": "ship", "t": { "word": "ship" } }],
+  "routes": [{ "points": ["Port Said", [32.56, 29.95]], "vehicle": "ship", "t": { "word": "Today" }, "dur": 4 }] }
+```
+- `word`: the camera leaves on this spoken word and takes 1.5 to 3.2 s (`"occ": 1` = the second time the word is said). `fit`: instead of place and width, all these places in the picture.
+- `follow`: the camera goes along with route number n or with the tip of the first `line` element, as long as it moves; the next point pulls back.
+- `style`: the map changes into this style in a circle around the target. Element `object`: a 3D vehicle or model that stands on the map.
+- Before and after `cut.*` or `shot.*` the flight dives in and comes out again by itself (transition `dive`); after `shot.ground` it goes on from the same camera.
 
 ## Themes: one style for the whole video
 ### Camera rhythm: kick and settle

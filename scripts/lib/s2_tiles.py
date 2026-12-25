@@ -61,9 +61,13 @@ def info(item):
 
 
 def by_stac(sq, years):
-    out = get(STAC, {'collections': ['sentinel-2-l2a'], 'limit': 40, 'query': {'grid:code': {'eq': 'MGRS-' + sq}, 'eo:cloud_cover': {'lt': 15}},
-                     'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
-    return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
+    def ask(more, n):
+        out = get(STAC, {'collections': ['sentinel-2-l2a'], 'limit': n, 'query': {'grid:code': {'eq': 'MGRS-' + sq}, 'eo:cloud_cover': {'lt': 15}, **more},
+                         'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
+        return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
+    # where two orbits meet, one of them sees only a corner of the square: ask for the full pictures by name, or the clearest 40 can all miss the same side
+    full = ask({'s2:nodata_pixel_percentage': {'lt': 5}}, 40); ids = {i['id'] for i in full}
+    return full + [i for i in ask({}, 40) if i['id'] not in ids]
 
 
 def by_bucket(sq, years, lat):
@@ -96,7 +100,9 @@ _stac = os.environ.get('VENOXAL_STAC') != '0'
 def scenes(root, sq, lat):
     f = os.path.join(root, 's2', 'scenes', sq + '.json')
     if os.path.exists(f):
-        try: return [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
+        try:
+            have = [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
+            if len(have) < 6 or have[0].get('v') == 3 or min(i['empty'] for i in have) < 5: return have   # else: chosen by an older version, all with the same empty side
         except ValueError: pass   # cut off by a stopped run: ask again
     this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
     global _stac
@@ -109,7 +115,9 @@ def scenes(root, sq, lat):
     best_month = 7 if lat > 23 else 1 if lat < -23 else 2 if lat > 0 else 7
     off = lambda i: min((int(i['date'][5:7]) - best_month) % 12, (best_month - int(i['date'][5:7])) % 12)
     found.sort(key=lambda i: i['cloud'] + i['empty'] * 0.35 + i['snow'] * 0.7 + max(0, off(i) - 1) * 2.5)
-    os.makedirs(os.path.dirname(f), exist_ok=True); best = found[:6]
+    # half-empty pictures of one orbit all miss the same side: two full ones always belong to the six
+    lead = found[:1] + [i for i in found[1:] if i['empty'] < 5][:2]
+    os.makedirs(os.path.dirname(f), exist_ok=True); best = [{**i, 'v': 3} for i in (lead + [i for i in found if i not in lead])[:6]]
     part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
     with open(part, 'w') as o: json.dump(best, o, indent=1)
     os.replace(part, f)   # also 'nothing here', so it is not asked again
