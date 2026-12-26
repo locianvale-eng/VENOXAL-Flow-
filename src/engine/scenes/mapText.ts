@@ -73,7 +73,7 @@ in vec2 p; in vec3 q; uniform vec2 uRes; out vec2 uv; out float a; void main(){ 
 const FS_LIE = `#version 300 es
 precision highp float; uniform sampler2D uText,uLand; uniform vec2 uRes; uniform vec3 uCol; uniform int uPart; uniform float uA; in vec2 uv; in float a; out vec4 o;
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
-void main(){ vec3 t=texture(uText,uv).rgb; float k=uPart==0?t.g*.62:uPart==1?t.r:textureLod(uText,uv,2.).b*.62; vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes; vec3 c=uCol;
+void main(){ vec3 t=texture(uText,uv).rgb; float k=uPart==0?t.g*.62:(uPart==1||uPart==3)?t.r:textureLod(uText,uv,2.).b*.62; vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes; vec3 c=uCol;
   if(uPart==1){ float B=max(.1,lum(textureLod(uLand,s,5.).rgb)), L=lum(textureLod(uLand,s,1.).rgb); c*=clamp(1.+.5*(L-B)/B,.62,1.25); k*=.95; } /* the ground is still felt under the paint */
   k*=a*uA; o=vec4(min(c,1.)*k,k); }`;
 // standing letters: p = right, towards the viewer, height (world pixels, turned with the camera)
@@ -106,7 +106,7 @@ const rgb = (c: string): [number, number, number] => { const x = document.create
 const come = (t0: number, i: number, n: number) => (t0 - (i / Math.max(1, n)) * Math.min(0.5, n * 0.05)) / 0.45;
 const N = 4, SQ = [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]];
 
-export interface TextInk { color: string; rim: string; a: number; t0: number }
+export interface TextInk { /** drawn alone: no ground shows through the paint */ alone?: boolean; color: string; rim: string; a: number; t0: number }
 /** lying text (or the shadow of standing letters) on the flat ground picture. Returns the box it takes on the screen */
 export function lieOnGround(ctx: CanvasRenderingContext2D, x: TextLayout, v: MapView, ink: TextInk, shadow?: { lean: number }): { x: number; y: number; w: number; h: number } | null {
   const data: number[] = [], n = x.glyphs.length; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -119,8 +119,8 @@ export function lieOnGround(ctx: CanvasRenderingContext2D, x: TextLayout, v: Map
     for (const q of [grid[N + 1 + 1], grid[N * (N + 1) - 2]]) { x0 = Math.min(x0, q![0]); x1 = Math.max(x1, q![0]); y0 = Math.min(y0, q![1]); y1 = Math.max(y1, q![1]); }
     for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) for (const [s, t] of SQ) { const q = grid[(j + t) * (N + 1) + k + s]!; data.push(q[0], q[1], g.u0 + (g.u1 - g.u0) * ((k + s) / N), (j + t) / N, a); } });
   if (!data.length || x1 < 0 || y1 < 0 || x0 > v.W || y0 > v.H) return null;
-  G ??= new TextGL(); const gl = G.gl, p = G.lie; G.size(v.W, v.H); gl.useProgram(p); G.text(x.pic); gl.activeTexture(gl.TEXTURE1); if (!shadow) G.mip(G.land, ctx.canvas); gl.uniform1i(G.u(p, 'uText'), 0); gl.uniform1i(G.u(p, 'uLand'), 1); gl.uniform2f(G.u(p, 'uRes'), v.W, v.H); gl.uniform1f(G.u(p, 'uA'), ink.a);
-  const part = (n2: number, c: string) => { gl.uniform1i(G!.u(p, 'uPart'), n2); gl.uniform3f(G!.u(p, 'uCol'), ...rgb(c)); G!.mesh(data, 2, 3); }; if (shadow) part(2, '#000'); else { part(0, ink.rim); part(1, ink.color); }
+  G ??= new TextGL(); const gl = G.gl, p = G.lie; G.size(v.W, v.H); gl.useProgram(p); G.text(x.pic); gl.activeTexture(gl.TEXTURE1); if (!shadow && !ink.alone) G.mip(G.land, ctx.canvas); gl.uniform1i(G.u(p, 'uText'), 0); gl.uniform1i(G.u(p, 'uLand'), 1); gl.uniform2f(G.u(p, 'uRes'), v.W, v.H); gl.uniform1f(G.u(p, 'uA'), ink.a);
+  const part = (n2: number, c: string) => { gl.uniform1i(G!.u(p, 'uPart'), n2); gl.uniform3f(G!.u(p, 'uCol'), ...rgb(c)); G!.mesh(data, 2, 3); }; if (shadow) part(2, '#000'); else { part(0, ink.rim); part(ink.alone ? 3 : 1, ink.color); }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.shadowColor = 'transparent'; ctx.drawImage(G.c, 0, 0); ctx.restore(); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 /** seen from straight above, letters lean back so that they can still be read */

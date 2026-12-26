@@ -45,7 +45,7 @@ const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { badGuide, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { badGuide, curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
@@ -65,8 +65,9 @@ if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|ho
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
+if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, guide: story.guide, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }

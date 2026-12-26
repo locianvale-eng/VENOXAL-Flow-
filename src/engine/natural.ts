@@ -5,6 +5,7 @@
  *  3. things that belong together come 90 to 220 ms apart, unevenly, and never the same entrance three times in a row.
  * Pure functions, no browser code. Without the field nothing changes, so old story files give the same picture.
  */
+import { isCurve } from './curves';
 import { rnd, type CamKey } from './mapCamera';
 import type { KickWindow } from './kick';
 
@@ -29,7 +30,7 @@ export function naturalKeys<T extends CamKey>(keys: T[], end: number): T[] {
   for (let i = 1; i < out.length; i++) {
     const a = out[i - 1], b = out[i]; if (b.through || b.ease === 'linear') continue; const need = secondsFor(a, b), stop = out[i + 1] ? Math.max(b.t, out[i + 1].t - 0.6) : Math.max(b.t, end - 0.15);
     if (b.t - a.t < need) b.t = +Math.min(stop, a.t + need).toFixed(3);
-    b.ease = 'kick'; b.dur = +Math.min(need, b.t - a.t).toFixed(3); if (i === 1 && a.t <= 0 && b.t - b.dur < 0.7) b.t = b.dur;   // the camera moves from the first picture on
+    if (!isCurve(b.ease)) b.ease = 'kick'; b.dur = +Math.min(need, b.t - a.t).toFixed(3); if (i === 1 && a.t <= 0 && b.t - b.dur < 0.7) b.t = b.dur;   // the camera moves from the first picture on
   }
   return out;
 }
