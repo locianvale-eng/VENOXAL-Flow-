@@ -58,7 +58,7 @@ export function stagger(spec: any, seed = spec?.seed ?? 0): number {
   if (spec?.scene !== 'map') return 0;
   const all: { x: Timed; t: number; n: number }[] = []; let n = 0;
   const add = (list: Timed[] | undefined, dflt: number) => (list ?? []).forEach((x) => { if (typeof (x.t ?? 0) === 'number') all.push({ x, t: x.t ?? dflt, n: n++ }); });
-  add(spec.highlights, 0); add(spec.pins, 0.4); add((spec.elements ?? []).filter((e: any) => !['year', 'countdown', 'photos', 'drain', 'sun', 'flood', 'flows'].includes(e.type)), 0.4);
+  add(spec.highlights, 0); add(spec.pins, 0.4); add((spec.elements ?? []).filter((e: any) => !['year', 'countdown', 'photos', 'drain', 'sun', 'flood', 'flows', 'block'].includes(e.type)), 0.4);
   all.sort((a, b) => a.t - b.t || a.n - b.n); let last = -1, moved = 0;
   all.forEach((a, i) => { let t = a.t; if (t - last < TOGETHER) { t = last + gapOf(seed, i); a.x.t = +t.toFixed(3); moved++; const u = (a.x as any).until; if (typeof u === 'number' && u < t + 0.4) (a.x as any).until = +(t + 0.4).toFixed(3); } last = t; });
   return moved;

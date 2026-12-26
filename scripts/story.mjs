@@ -78,7 +78,7 @@ for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; co
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
 if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, year: story.year, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }

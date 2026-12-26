@@ -1,0 +1,3 @@
+{ "title": "A piece of the Earth", "theme": "ggt", "scenes": [
+  { "use": "map.flight", "duration": 7, "keys": [ { "place": [86.92, 27.99], "width": 90000 }, { "place": [86.92, 27.97], "width": 52000, "pitch": 35 } ], "say": "Take one square of land out of the Himalayas, and you see how high Mount Everest really stands.", "elements": [ { "type": "block", "at": [86.92, 27.99], "km": 34, "t": 1.2 } ] },
+  { "use": "map.flight", "duration": 6, "transition": "dissolve", "keys": [ { "place": [-155.5, 19.6], "width": 420000 }, { "place": [-155.5, 19.6], "width": 330000 } ], "say": "This is the island of Hawaii. Its highest point stands more than four thousand metres above the sea.", "elements": [ { "type": "block", "turn": -50, "t": 0.8 } ] } ] }

@@ -48,3 +48,9 @@ test('scene, element and credit', () => {
   assert.match(realmCredit(s)!, /CC BY 4\.0/); assert.equal(realmCredit(expandScene({ use: 'map.country', place: 'India' }, 5)), null); assert.ok(realmCredit({ scene: 'map', era: 1812 }));
   assert.match(checkOrder({ use: 'map.world', places: ['India'], elements: [{ type: 'realm', place: 'Prussia' }] }) || '', /needs a year/); assert.match(checkOrder({ use: 'map.world', places: ['India'], elements: [{ type: 'realm', place: 'Prussia', from: 'soon' }] }) || '', /is a year/);
 });
+
+test('no old realm covers the whole Earth by mistake', async () => {
+  const { geoArea } = await import('d3-geo'), fs = await import('node:fs'), { loadRealm, realmShape } = await import('./realms');
+  for (const id of ['spanish-empire', 'british-empire']) { await loadRealm(id, async (r) => JSON.parse(fs.readFileSync(`public/maps/${r}`, 'utf8'))); for (let v = 0; ; v++) { const s = realmShape({ id, v }); if (!s) break; assert.ok(geoArea(s as never) < 5, `${id} ${v}`); } }
+});
+test('Prussia of 1812 is Prussia (the source calls that shape Confederation of the Rhine)', () => { assert.equal(findRealm('Prussia', 1812)?.name, 'Kingdom of Prussia'); assert.equal(findRealm('Confederation of the Rhine', 1812), null); });

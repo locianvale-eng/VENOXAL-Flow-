@@ -246,6 +246,7 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
   try { first = await open(gpu); } catch (e) { if (!gpu) throw e; gpu = false; first = await open(false); }
   const { page } = first; jobArg.fine = gpu ? 1 : fine;
   let need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
+  if (Object.values(assets).some((a) => a.spec?.era !== undefined)) (await page.evaluate((j) => window.venoxal.gaps(j), jobArg.job)).forEach((t) => console.warn(`old borders: ${t}`));
   if (need.length) { let r = ensureTiles(need), lost = new Set(r.failed);
     // no Sentinel-2 picture for a scene: Landsat instead (30 m per dot), stopping where that is still sharp
     const s2 = need.filter((k) => k.startsWith('s2/')); if (s2.length && s2.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) {

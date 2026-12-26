@@ -14,9 +14,10 @@ import { FLOOD, floodField, floodNow, FLOODS } from './earthWater';
 import { worldPicture } from './mapGround';
 import { sunNow, underSun } from './sun';
 import type { Field } from '../earthPass';
+import { blockBox, dotsPerKm, type BlockGround } from './block';
 
 const rgbOf = (c: string) => rgb(c).map((x) => x / 255);
-export const EARTH = ['drain', 'photos', 'flood', 'sun'];
+export const EARTH = ['drain', 'photos', 'flood', 'sun', 'block'];
 export const isEarth = (e: { type: string }) => EARTH.includes(e.type);
 /** seconds in which the element works */
 const span = (e: MapElement, dur: number): [number, number] => [e.t ?? 0.4, Math.min(dur, (e.until ?? dur) + 1)];
@@ -27,9 +28,14 @@ export interface EarthScene { /** where a named thing is */ point(p: unknown): L
 const shownBoxes = new WeakMap<MapElement, DegBox>();
 /** the part of the Earth seen where the camera comes to rest under an element, at most twice as wide as that */
 export function shownBox(s: EarthScene, e: MapElement): DegBox { let b = shownBoxes.get(e); if (b) return b; const [a, z] = span(e, s.dur), l: DegBox[] = []; for (let i = 0; i <= 8; i++) l.push(seenBox(s.view(a + ((z - a) * i) / 8)) as DegBox); shownBoxes.set(e, (b = boxAround(l, 2))); return b; }
+const blocks = new WeakMap<MapElement, [LL, number]>();
+/** where a block stands and how many km its side is; without `km` it fills a good part of the picture */
+function blockPlace(e: MapElement, s: EarthScene): [LL, number] { let b = blocks.get(e); if (b) return b; const v = s.view(Math.min(s.dur, (e.t ?? 0.4) + (e.dur ?? 1.5))), c: LL = (e.at === undefined ? null : s.point(e.at)) ?? [v.cam.lon, v.cam.lat]; blocks.set(e, (b = [c, e.km ?? Math.max(1, Math.min(2500, (Math.min(v.W, v.H) * 0.6) / dotsPerKm(v, c)))])); return b; }
+export function blockGround(e: MapElement, s: EarthScene, pic: CanvasImageSource): BlockGround { const [at, km] = blockPlace(e, s); return { at, km, heights: heightField(pieces(e, s)[0]), pic }; }
 /** what heights a scene reads: a fine piece around the camera and the whole world, coarse */
 function pieces(e: MapElement, s: EarthScene): Piece[] {
   let p = s.plan.get(e); if (p) return p; const [a, b] = span(e, s.dur), boxes: DegBox[] = []; for (let i = 0; i <= 8; i++) boxes.push(seenBox(s.view(a + ((b - a) * i) / 8)) as DegBox);
+  if (e.type === 'block') { const b = blockBox(...blockPlace(e, s)); s.box.set(e, b); p = [pieceOf('terrarium', b, 13, 4)]; s.plan.set(e, p); return p; }
   if (e.type === 'sun') { const b = boxAround(boxes, 1.4); s.box.set(e, b); p = b[2] - b[0] > 30 ? [] : [pieceOf('terrarium', b, 13)]; s.plan.set(e, p); return p; }
   if (e.type === 'flood') { const k = e.kind ?? 'sea', b = boxAround(boxes, k === 'tsunami' ? 3 : k === 'sea' ? 2 : 1.3), q = e.at === undefined ? null : s.point(e.at); if (q) { const lon = q[0] + Math.round(((b[0] + b[2]) / 2 - q[0]) / 360) * 360, m = (b[2] - b[0]) * 0.12; b[0] = Math.min(b[0], lon - m); b[2] = Math.max(b[2], lon + m); b[1] = Math.min(b[1], q[1] - m); b[3] = Math.max(b[3], q[1] + m); }
     s.box.set(e, b); p = k === 'tsunami' ? [b[2] - b[0] > 45 ? worldPiece('gebco') : pieceOf('gebco', b, 8)] : k === 'sea' ? [pieceOf('terrarium', b, 12), worldPiece('terrarium')] : [pieceOf('terrarium', b, 13)]; s.plan.set(e, p); return p; }
@@ -66,7 +72,7 @@ export const seaFallen = (e: { t?: number; dur?: number; until?: number; to?: nu
 /** draws all ground elements of this moment; gives back the ground to go on with */
 export function earthLayers(ground: CanvasImageSource, els: MapElement[], s: EarthScene, v: MapView, mask: HTMLCanvasElement, st: MapStyle, t: number): CanvasImageSource {
   let c: CanvasRenderingContext2D | null = null;
-  for (const e of els) { if (!isEarth(e)) continue; const [a, b] = span(e, s.dur); if (t <= a || (e.until !== undefined && t >= b)) continue;
+  for (const e of els) { if (!isEarth(e) || e.type === 'block') continue; const [a, b] = span(e, s.dur); if (t <= a || (e.until !== undefined && t >= b)) continue;
     if (e.type === 'photos') { const now = yearsAt(photoYears(e, s.dur), t), ps = pieces(e, s), A = pictureField(ps[now.a]), B = now.b === now.a ? A : pictureField(ps[now.b]); if (!A && !B) continue; c ??= layerOf(ground, v.W, v.H);
       earthPass(c, 'photos', PHOTOS, v, mask, t, { a: A, b: B, u: { uMix: now.k, uShow: smooth(c01((t - a) / 0.5)) * (e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 0.6))) } }); continue; }
     const gone = e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 0.8));

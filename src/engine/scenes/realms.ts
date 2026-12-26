@@ -23,7 +23,7 @@ export const REALM_ALIASES: Record<string, string[]> = {
   england: ['Anglo-Saxon England', 'Kingdom of England', 'Norman England', 'Commonwealth of England'], britain: ['Kingdom of England', 'Kingdom of Great Britain', 'United Kingdom'], 'great britain': ['Kingdom of Great Britain', 'United Kingdom'],
   russia: ['Grand Principality of Moscow', 'Tsardom of Russia', 'Russian Empire', 'Russian Republic'], muscovy: ['Grand Principality of Moscow'], moscow: ['Grand Principality of Moscow'], 'soviet union': ['Union of Soviet Socialist Republics'], ussr: ['Union of Soviet Socialist Republics'],
   prussia: ['Duchy of Prussia', 'Brandenburg-Prussia', 'Kingdom of Prussia'], brandenburg: ['Margraviate of Brandenburg', 'Electorate of Brandenburg', 'Brandenburg-Prussia'],
-  germany: ['East Franks', 'Kingdom of Germany', 'Holy Roman Empire', 'Confederation of the Rhine', 'German Confederation', 'North German Confederation', 'German Empire', 'Weimar Republic', 'Nazi Germany'],
+  germany: ['East Franks', 'Kingdom of Germany', 'Holy Roman Empire', 'German Confederation', 'North German Confederation', 'German Empire', 'Weimar Republic', 'Nazi Germany'],
   austria: ['Habsburg Monarchy', 'Austrian Empire', 'Austria-Hungary', 'Republic of Austria'], poland: ['Kingdom of Poland', 'Duchies of Poland', 'Polish-Lithuania Kingdom', 'Polish-Lithuanian Commonwealth', 'Second Polish Republic'], 'poland lithuania': ['Polish-Lithuania Kingdom', 'Polish-Lithuanian Commonwealth'],
   luxembourg: ['House of Luxembourg', 'Duchy of Luxembourg', 'Luxembourg'], burgundy: ['Burgundian Kingdom', 'Duchy of Burgundy'], spain: ['Kingdom of Spain', 'First Spanish Republic', 'Second Spanish Republic', 'Francoist Spain'], portugal: ['County of Portugal', 'Kingdom of Portugal', 'Portuguese Republic'],
   netherlands: ['Dutch Republic', 'Netherlands'], sweden: ['Kingdom of Sweden', 'Swedish Empire'], denmark: ['Kingdom of Denmark', 'Denmark-Norway', 'Denmark'], venice: ['Republic of Venice'], italy: ['Kingdom of Italy'], greece: ['First Hellenic Republic', 'Kingdom of Greece', 'Second Hellenic Republic'],
@@ -79,11 +79,12 @@ export const searchRealms = (q: string): string[] => { const k = key(q), c = can
 // ---- shapes, loaded on demand ----
 const shapes = new Map<string, AreaFeature[]>(), spots = new Map<string, LonLat[]>();
 const area = (r: number[][]) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
+/** (outlines pressed flat, without any area, are left out: d3 would take them for the whole Earth) */
 /** d3 wants the outline clockwise and holes the other way round */
 const wound = (rings: number[][][]) => rings.map((r, i) => (area(r) > 0 === (i === 0) ? [...r].reverse() : r));
 export async function loadRealm(id: string, getJson: <T>(rel: string) => Promise<T>): Promise<void> {
   if (shapes.has(id)) return; const t = await getJson<any>(`realms/${id}.json`), fs = (feature(t, t.objects.v) as any).features as any[];
-  spots.set(id, fs.map((f) => f.properties.at)); shapes.set(id, fs.map((f) => { const g = f.geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates ?? []).map(wound); return { type: 'Feature', properties: { name: REALMS[id][0] }, geometry: { type: 'MultiPolygon', coordinates: polys } } as AreaFeature; }));
+  spots.set(id, fs.map((f) => f.properties.at)); shapes.set(id, fs.map((f) => { const g = f.geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates ?? []).filter((c: number[][][]) => Math.abs(area(c[0])) > 1e-6).map(wound); return { type: 'Feature', properties: { name: REALMS[id][0] }, geometry: { type: 'MultiPolygon', coordinates: polys } } as AreaFeature; }));
 }
 export const realmShape = (h: Pick<RealmHit, 'id' | 'v'>): AreaFeature | undefined => shapes.get(h.id)?.[h.v];
 export const realmSpot = (h: Pick<RealmHit, 'id' | 'v'>): LonLat => spots.get(h.id)?.[h.v] ?? [0, 0];
