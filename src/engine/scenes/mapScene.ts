@@ -22,6 +22,7 @@ import { BASE_ZOOM, bbox, landPicture, shapeOf, visible } from './baseMap';
 import { planTiles, renderTiles } from '../tileRenderer';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
 import { MAP_STYLES, POLITICAL, RAMPS, type MapStyle } from './mapStyles';
+import { loadSticker, setOf } from './stickers';
 import { homesOf, mapNames, yearOf } from './mapNames';
 import { fitInside, seenMerc } from './inside';
 import { drawRealmName, layoutRealm, realmPlan, SANS } from './realmElement';
@@ -89,7 +90,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
-  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...[...(spec.pins ?? []), ...els].map((p) => p.image && loadImage(p.image, 'picture on the map'))]);
+  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...[...(spec.pins ?? []), ...els].map((p) => p.image && (p as MapElement).type !== 'sticker' && loadImage(p.image, 'picture on the map')), ...els.map((e) => e.type === 'sticker' && loadSticker(e.image ? { image: e.image } : { name: e.name }, setOf(look, e.set)))]);
   const f0 = boxOf(spec, W, H), ox = f0.x + f0.w / 2, oy = f0.y + f0.h / 2, start = spec.from ? { cam: recentre({ cam: { lon: spec.from.center[0], lat: spec.from.center[1], zoom: spec.from.zoom, pitch: spec.from.pitch, bearing: spec.from.bearing }, kind: 'flat', ox: W / 2, oy: H / 2 }, W, H, ox, oy) } : await startOf(spec.after, W, H, ox, oy);
   const lines = new Map<object, LL[]>(); for (const e of els) if (e.type === 'line' || (e.type === 'name' && !e.at && !e.inside)) lines.set(e, lineOf(e)); if (spec.ride) lines.set(spec.ride, lineOf(spec.ride.along));
   const r = layout(spec, look, style, places, homes, W, H, duration, start, lines, eraShapes); r.old = old.length + era.length > 0;

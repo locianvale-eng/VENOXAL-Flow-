@@ -308,6 +308,20 @@ the years that are known, `realms 1444` everybody who had borders in that year.
 - A year that is not in the data is an error with the known years. Nothing is guessed. The borders are simplified; in feudal times real power was more tangled than one line.
 - The credit line (Cliopatria, CC BY 4.0) goes into the credits by itself. The data is built by `scripts/maps/realms.sh`.
 
+## Stickers (`sticker`)
+211 pictures by name in two finished sets that never mix: glossy with a white edge (`ggt` and most looks) and painted wood, metal and cloth (`knowledgia`, `vintage`).
+`node scripts/scenes.mjs stickers` lists them, `stickers ship` searches. Other words work too (`lorry` = truck).
+```json
+{ "use": "map.country", "place": "India", "say": "Your passport is not allowed here.", "elements": [
+  { "type": "sticker", "name": "passport", "at": "Delhi", "badge": "hexagon", "label": "Visa", "word": "passport", "ban": "not allowed" },
+  { "type": "sticker", "name": "truck", "at": "Mumbai", "to": "Kolkata", "t": 1 }, { "type": "sticker", "name": "soldier", "at": "Jaipur", "n": 6 } ] }
+```
+- A sticker comes (`t` or `word`), lives a little by itself (a flag waves, a ship rocks, a coin turns), answers a spoken word (`react`, with `do`: jump, shake, pulse, spin, grow, fall) and goes (`until`).
+- `ban` = second or word at which it turns grey under a red ring. `badge` = in a `circle` or `hexagon`. `n` = a group. `label` = name under it.
+- `to` (and `via`) = it travels on the map and looks the way it goes. `image` = your own photo or cut-out instead of a name; with `badge` it becomes a round portrait.
+- In any scene, without a map: `"overlay": [{ "type": "sticker", "name": "coin", "at": [30, 60], "label": "Money", "ban": "money" }]` (`at` in % of the frame).
+- Sounds come by themselves (cannon, coin, stamp, "wrong" for `ban`). Licences: `public/stickers/LICENSE.txt` (MIT, nothing to credit in the video).
+
 ## Texts that hold on to something in real footage (`track`)
 ```json
 { "say": "This hall is where the rocket tanks are built.", "visual": { "type": "video", "file": "hall.mp4" }, "track": [

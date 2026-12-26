@@ -18,6 +18,7 @@ export const KIND = {
   ding: { tags: ['ding', 'bell', 'success-chime', 'notification-chime'], synth: 'ding', vol: 0.4, gap: 0.3, max: 2 },
   wrong: { tags: ['buzzer', 'error-buzzer'], synth: 'thud', vol: 0.4, gap: 0.8, max: 1.2 },
   draw: { tags: ['whoosh-air', 'air-rush', 'quill', 'pen-writing'], synth: 'whoosh_s', vol: 0.45, gap: 0.4, max: 2.5 },
+  steel: { tags: ['sword', 'sword-clash', 'metal-hit', 'metal', 'chain', 'lock'], synth: 'thud', vol: 0.5, gap: 0.4, max: 1.4 },
   stamp: { tags: ['stamp', 'rubber-stamp', 'stamp-ink'], synth: 'thud', vol: 0.65, gap: 0.3, max: 1 },
   paper: { tags: ['map-paper', 'paper', 'paper-rustle', 'page', 'page-turn', 'scroll-unroll'], synth: 'whoosh_s', vol: 0.45, gap: 0.5, max: 1.5 },
   // one sound per visible action

@@ -3,6 +3,7 @@
 // node scripts/scenes.mjs docs       -> writes the tables of docs/scenes.md anew from the catalogue
 // node scripts/scenes.mjs sheet out.png [--only map,chart.bars] [--theme ggt] -> one labelled picture of the scenes, to choose by eye
 // node scripts/scenes.mjs realms prussia -> realms of the old maps with the years that are known (a number: everybody in that year)
+// node scripts/scenes.mjs stickers [word]  -> names of the stickers
 //      ... sheet out.png --thumbs                                          -> also the small pictures of the app's Scenes screen (public/scenes)
 import fs from 'node:fs';
 import { tsImport } from 'tsx/esm/api';
@@ -19,6 +20,8 @@ if (process.argv[2] === 'docs') {
   let s = fs.readFileSync(file, 'utf8');
   for (const [k, rows] of Object.entries(tables)) { const a = `<!-- ${k} -->`, z = `<!-- /${k} -->`, i = s.indexOf(a), j = s.indexOf(z); if (i < 0 || j < 0) throw new Error(`docs/scenes.md has no ${a} ... ${z}`); s = `${s.slice(0, i + a.length)}\n${rows.join('\n')}\n${s.slice(j)}`; }
   fs.writeFileSync(file, s); console.log('docs/scenes.md written');
+} else if (process.argv[2] === 'stickers') {
+  const { searchStickers } = await tsImport('../src/engine/scenes/stickers.ts', import.meta.url); console.log(searchStickers(process.argv.slice(3).join('')).join(', ') || 'No sticker with that name.');
 } else if (process.argv[2] === 'realms') {
   const { realmsAt, searchRealms, yearText } = await tsImport('../src/engine/scenes/realms.ts', import.meta.url), q = process.argv.slice(3).join(' '), y = /^(\d{1,4})\s*(BC)?$/i.exec(q);
   const l = y ? realmsAt(y[2] ? -y[1] : +y[1]).map((h) => h.name).sort() : searchRealms(q); console.log(l.length ? (y ? `${yearText(y[2] ? -y[1] : +y[1])}: ${l.join(', ')}` : l.slice(0, 60).join('\n')) : `No realm "${q}" on the old maps.`);

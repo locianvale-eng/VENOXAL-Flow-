@@ -17,6 +17,7 @@ import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
 import { drawRealm, realmYear } from './realmElement';
 import { yearText } from './realms';
+import { drawSticker, facesRight, moment, setOf, stickerOf } from './stickers';
 import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
 import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
@@ -43,6 +44,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
     case 'countdown': case 'realm': break;
+    case 'sticker': points.push(e.at, ...many(e.via), e.to); break;
     case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     default: points.push(e.at);
   }
@@ -123,6 +125,7 @@ function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.s
 /** elements that stand on the ground and can live */
 const STANDS = ['object', 'cutout', 'flag', 'badge', 'drop', 'point'], AIR = ['plane', 'fighter', 'helicopter', 'rocket'];
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
+  if (e.type === 'sticker') return stickerElement(ctx, e, env);
   const live = STANDS.includes(e.type) ? aliveThing(e.alive ?? env.alive, seedOfText(`${e.type}${e.at}${e.t}`)) : null, gone = live && e.until !== undefined ? leaving(env.t - e.until) : null;
   const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; let a = gone ? c01(t0 / 0.3) * gone.a : show(e, t, 0.3); if (a <= 0) return;
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
@@ -191,5 +194,15 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
       ctx.beginPath(); ctx.arc(X, Y, Math.max(0.1, R), 0, 7); ctx.lineWidth = 9 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); env.placed.push({ x: X - R, y: Y - R, w: R * 2, h: R * 2 }); put(e.label ?? p.name, X, Y + R + 12 * u, 42 * u, e.sub); }
   }
   ctx.restore(); for (const f of late) f();
+}
+/** the way of a travelling sticker: 0..1 -> place */
+function wayOf(P: LL[]): (k: number) => LL { const d = P.slice(1).map((p, i) => geoDistance(P[i], p)), all = d.reduce((a, b) => a + b, 0) || 1; return (k) => { let x = c01(k) * all, i = 0; while (i < d.length - 1 && x > d[i]) x -= d[i++]; return geoInterpolate(P[i], P[i + 1])(d[i] ? Math.min(1, x / d[i]) : 0) as LL; }; }
+function stickerElement(ctx: C, e: MapElement, env: ElementEnv): void {
+  const { v, u, t, look } = env, set = setOf(look, e.set), s = stickerOf(e.image ? { image: e.image } : { name: e.name }, set), t0 = t - (e.t ?? 0.4); if (!s || t0 <= 0) return; const gone = e.until === undefined ? -1 : t - e.until; if (gone > 0.35) return;
+  const ban = moment(e.ban), re = moment(e.react), does = ban !== undefined ? 'ban' : e.do ?? 'jump', P = [e.at, ...(e.via === undefined ? [] : Array.isArray(e.via) && typeof e.via[0] !== 'number' ? e.via : [e.via]), ...(e.to === undefined ? [] : [e.to])].map((p) => env.point(p)), go = P.length > 1 ? wayOf(P) : null, d = e.dur ?? Math.max(1.2, env.dur - (e.t ?? 0.4) - 1.6), k = go ? smooth((t0 - 0.45) / d) : 0, ll = go ? go(k) : P[0], q0 = v.at(ll); if (!q0) return;
+  const q: [number, number] = [q0[0], q0[1] - env.lift(ll)], h = 165 * u * (e.size ?? 1), seed = seedOfText(`${e.name}${e.at}${e.t}`); let flip = !!e.flip; if (go) { const a = v.at(go(Math.max(0, k - 0.01))), b = v.at(go(Math.min(1, k + 0.01))); if (a && b) { const dx = b[0] - a[0]; if (Math.abs(dx) > 0.5) { flip = (dx > 0) !== facesRight(e.name) !== !!e.flip; } } }
+  const n = Math.max(1, Math.min(14, e.n ?? 1)), spots = Array.from({ length: n }, (_, i) => (i ? [Math.cos(i * 2.4) * Math.sqrt(i) * 0.44, Math.sin(i * 2.4) * Math.sqrt(i) * 0.26] : [0, 0])).map((p, i) => ({ p, i })).sort((a, b) => a.p[1] - b.p[1]), hh = n > 1 ? h * 0.72 : h, boxes = spots.map(({ p, i }) => drawSticker(ctx, s, { x: q[0] + p[0] * h, y: q[1] + p[1] * h, h: hh, set, badge: e.badge, color: e.color, flip, life: { t: t0 - i * 0.09 * (0.8 + 0.4 * ((i * 7) % 3)), gone: gone - i * 0.02, seed: seed + i * 31, react: ban !== undefined ? t - ban : re === undefined ? -1 : t - re - i * 0.05, does } }));
+  const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y)), x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h)); if (x1 < 0 || x0 > v.W) return; env.placed.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  if (e.label) { ctx.save(); ctx.globalAlpha = c01((t0 - 0.25) / 0.25) * (gone > 0 ? 1 - c01(gone / 0.25) : 1); env.placed.push(plate(ctx, env, e.label, q[0], y1 + 34 * u, 34 * u, e.color ?? env.st.hi)); ctx.restore(); }
 }
 function biggest(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; const a = g.coordinates.map((p: any) => ({ p, a: geoArea({ type: 'Polygon', coordinates: p } as never) })).sort((x: any, y: any) => y.a - x.a); return { ...f, geometry: { type: 'MultiPolygon', coordinates: a.filter((x: any) => x.a > a[0].a * 0.12).map((x: any) => x.p) } as never }; }
