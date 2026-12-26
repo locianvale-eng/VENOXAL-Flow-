@@ -332,10 +332,37 @@ the years that are known, `realms 1444` everybody who had borders in that year.
 - **Scene `map.realms`**: `"realms": ["Holy Roman Empire", "France"], "year": 1444` = one colour each, names inside; `"from": 1400, "to": 1683` = the
   realm grows and shrinks while the year runs. `frame` = what the camera shows, else the realms themselves.
 - **Element `realm`** does the same on any map: `place`, `from`, `to`, `color`, `name` (another text, or false), `year: true`.
-- **`"era": 1444`** on any map: the borders of everybody in that year instead of today's; `"labels": "countries"` writes their names. `borders: true` keeps today's borders too.
+- **`"era": 1444`** (or `"year"`, also for the whole story) on any map: the borders of everybody in that year instead of today's; `"labels": "countries"` writes their names. `borders: true` keeps today's borders too.
 - **Name inside any shape**: element `{"type": "name", "inside": "Germany", "text": "DEUTSCHLAND"}`.
 - A year that is not in the data is an error with the known years. Nothing is guessed. The borders are simplified; in feudal times real power was more tangled than one line.
 - The credit line (Cliopatria, CC BY 4.0) goes into the credits by itself. The data is built by `scripts/maps/realms.sh`.
+
+## Ground from real data, and a video that holds
+Each is one field; without it a video looks the same as before. Full list: `node scripts/scenes.mjs`, fields and example of one: `scenes.mjs flood`.
+
+**On the ground of a map** (elements; flat, tilted, globe; both styles)
+| Element | Shows | What is real | Example |
+| --- | --- | --- | --- |
+| `drain` | the sea runs dry down to `to` metres | sea floor of GEBCO; water, wetness and colours are a simulation | `examples/story-drain.json` |
+| `flood` | `kind`: `sea`, `river`, `dam`, `tsunami`; `rise` in metres, `at`, `hours` | heights are real, the water is a simulation: the picture says SIMULATION | `examples/story-flood.json` |
+| `sun` | light, shadows, night and city lights of a `date` and `hour` (`to` = until then) | calculated | `examples/story-sun.json` |
+| `flows` | `what`: `wind` (`month`) or `currents` as threads that move | measured averages (NOAA PSL; OSCAR 2012) | `examples/story-lights.json` |
+| `towers` | people as towers of light, `place` = one country | population grid 2020 (GHS-POP) | `examples/story-lights.json` |
+| `block` | a square of land rises out of the map, turns, sinks back; `at`, `km`, `turn`, `high`, `stay` | heights and picture are real, the layers on the sides are drawn; the picture says how much higher the heights are drawn | `examples/story-block.json` |
+| `photos` | the same place in several `years` | Landsat | `examples/story-years.json` |
+
+- Flight and ship lanes are not there: no data was found that a monetised video may use. Single lines: `routes`.
+- `"source": "sharpest"` in `map.flight` = the sharpest free pictures of the place (USA: 0.6 m per dot, NAIP), and the camera stops where they get soft (`examples/story-sharpest.json`).
+- `"year": 1812` on the story or a scene = every map in the borders of that year. Before the render it is said for which places on the picture no old borders are known.
+- `character` (element) = a country as a figure with a face and a mood (`examples/story-character.json`).
+- Credits for all this data are written by `credits.mjs`.
+
+**For the whole story**
+- `"guide": true`: nobody gets lost: ring before a dive, small globe, calm camera, one thing at a time, texts long enough to read.
+- `"soundPlace"`, `"air"`, `"hush"`, `"motif"`: sound from its place, air by height, silence before the biggest moment, four piano notes of the channel (`examples/story-sound.json`).
+- `"bet"`, `"hidden"`, `opens` / `closes`, `"openings"`: reasons to stay, to comment and to watch again (`examples/story-replay.json`). `node scripts/holds.mjs story.json` checks tension, loop and repeats.
+- `"viewer": true`: a test viewer looks at the draft (needs the free Gemini key; the pictures go to Google).
+- Recipe `feeling`: `impossible`, `wrong`, `mistake`, `owns`, `vanished`, `worse` (`examples/story-feeling.json`).
 
 ## Whole videos with a story in them
 Four recipes that hold the order of a good Short: odd question, small answers, a turn, the last answer at 60 to 80 %, a surprise, and a last line that leads back to the first.
