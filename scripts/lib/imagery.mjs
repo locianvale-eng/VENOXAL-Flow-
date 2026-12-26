@@ -16,6 +16,9 @@ export const IMAGERY = {
   ne: { name: 'Natural Earth', license: 'Public domain', commercial: true, credit: 'Natural Earth' },
   terrarium: { name: 'Terrain tiles', license: 'Open data', commercial: true, credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
   gebco: { name: 'GEBCO Grid (heights of the sea floor)', license: 'Public domain (https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use)', commercial: true, credit: 'Sea floor: GEBCO Compilation Group (2020) GEBCO 2020 Grid, doi:10.5285/a29c5465-b138-234d-e053-6c86abc040b9' },
+  psl: { name: 'NCEP/NCAR Reanalysis, average winds', license: 'Free to use, a mention is asked for (https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html)', commercial: true, credit: 'Wind: NCEP/NCAR Reanalysis, NOAA PSL, Boulder, Colorado, USA (https://psl.noaa.gov)' },
+  oscar: { name: 'OSCAR sea surface currents', license: 'May be used and redistributed for free (https://coastwatch.pfeg.noaa.gov/erddap/info/jplOscar/index.html)', commercial: true, credit: 'Sea currents: OSCAR, Earth & Space Research / NASA, through NOAA CoastWatch' },
+  ghspop: { name: 'GHS-POP population grid', license: 'CC BY 4.0 (https://registry.opendata.aws/ghs-pop/)', commercial: true, credit: 'Population: GHS-POP R2023A, European Commission, Joint Research Centre, CC BY 4.0 (simplified)' },
   dem: { name: 'Terrain tiles', license: 'Open data', commercial: true, credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
   eoxsim: { name: 'test tiles', license: 'test', commercial: true, credit: '' },
 };
@@ -25,7 +28,7 @@ const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gsta
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
 const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
 /** data that map elements read */
-const elementSources = (e) => ({ drain: ['gebco'], flood: [e?.kind === 'tsunami' ? 'gebco' : 'terrarium'], sun: ['terrarium'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
+const elementSources = (e) => ({ drain: ['gebco'], flood: [e?.kind === 'tsunami' ? 'gebco' : 'terrarium'], sun: ['terrarium'], flows: [e?.what === 'currents' ? 'oscar' : 'psl'], towers: ['ghspop'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];

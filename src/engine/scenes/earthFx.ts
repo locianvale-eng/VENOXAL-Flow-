@@ -24,6 +24,9 @@ let night: Field | null = null;
 /** pictures that ground elements need besides tiles */
 export async function prepareEarth(els: MapElement[]): Promise<void> { if (night || !els.some((e) => e.type === 'sun')) return; const im = await worldPicture('night'), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d')!.drawImage(im, 0, 0); night = { key: 'night', x: 0, y: 0, s: 1, w: c.width, h: c.height, pic: c }; }
 export interface EarthScene { /** where a named thing is */ point(p: unknown): LL | null; /** the camera's view at a second */ view(t: number): MapView; dur: number; /** kept for the whole scene */ plan: Map<MapElement, Piece[]>; /** the part of the Earth those pieces are for */ box: Map<MapElement, DegBox> }
+const shownBoxes = new WeakMap<MapElement, DegBox>();
+/** the part of the Earth seen where the camera comes to rest under an element, at most twice as wide as that */
+export function shownBox(s: EarthScene, e: MapElement): DegBox { let b = shownBoxes.get(e); if (b) return b; const [a, z] = span(e, s.dur), l: DegBox[] = []; for (let i = 0; i <= 8; i++) l.push(seenBox(s.view(a + ((z - a) * i) / 8)) as DegBox); shownBoxes.set(e, (b = boxAround(l, 2))); return b; }
 /** what heights a scene reads: a fine piece around the camera and the whole world, coarse */
 function pieces(e: MapElement, s: EarthScene): Piece[] {
   let p = s.plan.get(e); if (p) return p; const [a, b] = span(e, s.dur), boxes: DegBox[] = []; for (let i = 0; i <= 8; i++) boxes.push(seenBox(s.view(a + ((b - a) * i) / 8)) as DegBox);
