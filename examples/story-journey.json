@@ -1,0 +1,11 @@
+{ "recipe": "journey", "theme": "ggt", "data": {
+  "title": "The man who could not stop travelling", "who": { "name": "Ibn Battuta", "sticker": "walker" }, "start": "Tangier",
+  "hook": { "say": "In 1325 a young man left home for one short trip. He came back twenty four years later.", "text": "One trip. *24 years.*" },
+  "stops": [
+    { "to": "Cairo", "say": "He was twenty one, and he wanted to see Mecca. So he crossed the whole north of Africa.", "sticker": "camel", "q": "Where was he going?" },
+    { "to": "Mecca", "say": "He got there. The trip was done. But he did not turn around.", "sticker": { "name": "question", "word": "But" } },
+    { "to": "Delhi", "say": "He went on to India, and there the sultan made him a judge.", "sticker": { "name": "law", "word": "judge" }, "q": "What did he live on?" },
+    { "to": "Malé", "say": "He was sent to China, but the mission failed. He ended up on the Maldives, and became a judge again.", "sticker": { "name": "galleon", "word": "failed" } },
+    { "to": "Quanzhou", "say": "Only in 1345 did he reach the great harbour of Quanzhou, in China.", "sticker": { "name": "ship", "word": "harbour" }, "q": "Did he ever arrive?" } ],
+  "surprise": { "say": "In 1349 he stood in front of his own home again. The plague had taken his mother a few months before.", "at": "Tangier", "zoom": 5.4 },
+  "end": { "say": "One short trip, and twenty four years.", "text": "One *short* trip" } } }

@@ -9,7 +9,7 @@ import { GROUND_GLSL, bindHeights, heightAt, heightScale, mercY01, restHeight, t
 import { c01, font, outBack, outCubic, smooth } from './kit';
 import type { LL, MapView } from './mapView';
 
-export interface TextSpec { text: string; /** straight text: its middle */ at?: LL; /** or along this line */ line?: LL[]; /** which side of the line */ side?: 'over' | 'under' | 'on'; /** degrees, clockwise */ angle?: number; size?: number; /** length of the whole text on the ground */ km?: number; stand?: boolean; sink?: number; family: string }
+export interface TextSpec { text: string; /** straight text: its middle */ at?: LL; /** or along this line */ line?: LL[]; /** which side of the line */ side?: 'over' | 'under' | 'on'; /** degrees, clockwise */ angle?: number; size?: number; /** length of the whole text on the ground */ km?: number; stand?: boolean; sink?: number; /** space between the letters, in letter heights */ gap?: number; /** letter height in map units: the text stands on the middle of the line, whole */ em?: number; family: string }
 interface Glyph { /** left and right edge in the picture of the letters, 0..1 */ u0: number; u1: number; /** middle (Mercator 0..1) */ x: number; y: number; /** direction of the baseline */ dx: number; dy: number; /** width with its margin, in letter heights */ w: number }
 export interface TextLayout { glyphs: Glyph[]; /** letter height, Mercator 0..1 */ em: number; pic: HTMLCanvasElement; /** which way standing letters look: compass degrees */ heading: number; stand: boolean; /** how deep the letters stand in the ground, in letter heights */ sink: number; mid: [number, number] }
 const D = Math.PI / 180, PAD = 0.34, TALL = 1.2 + 2 * PAD;
@@ -41,7 +41,7 @@ export function along(line: P2[]): { L: number; at(s: number, soft: number): { p
 
 /** where every letter lies. `v` = the camera when the text is read: size, direction and the part of the line follow from what it sees */
 export function layoutText(s: TextSpec, v: MapView, box: { x: number; y: number; w: number; h: number }, picture = letterPicture): TextLayout {
-  const L = picture(s.text, s.family), gap = s.line ? 0.1 : s.stand ? 0.04 : 0.2, wide = L.adv.reduce((a, w) => a + w + gap, -gap), k = s.size ?? 1;
+  const L = picture(s.text, s.family), gap = s.gap ?? (s.line ? 0.1 : s.stand ? 0.04 : 0.2), wide = L.adv.reduce((a, w) => a + w + gap, -gap), k = s.size ?? 1;
   const scaleAt = (x: number, y: number) => { const e = 1e-5, a = v.at(fromMerc(x - e, y)), b = v.at(fromMerc(x + e, y)); return a && b ? Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]) / (2 * e)) : (2 * Math.PI * v.R); };
   const kmEm = (lat: number) => (s.km ? s.km / (40075 * Math.cos(lat * D)) / wide : 0), glyphs: Glyph[] = [];
   const put = (i: number, p: P2, d: P2) => glyphs.push({ u0: L.at[i], u1: L.at[i + 1] ?? 1, x: p[0], y: p[1], dx: d[0], dy: d[1], w: L.adv[i] + 2 * PAD });
@@ -49,9 +49,10 @@ export function layoutText(s: TextSpec, v: MapView, box: { x: number; y: number;
   if (s.line) {
     const x0 = s.line[0][0], M = s.line.map(([lo, la]) => toMerc([lo - Math.round((lo - x0) / 360) * 360, la])), q = s.line.map((p) => v.at(p)), inn = q.map((p) => !!p && p[0] > box.x && p[0] < box.x + box.w && p[1] > box.y && p[1] < box.y + box.h);
     let best = [0, M.length - 1], run = 0; { let from = -1, top = 0; for (let i = 0; i <= inn.length; i++) { if (inn[i]) { if (from < 0) { from = i; run = 0; } else run += Math.hypot(q[i]![0] - q[i - 1]![0], q[i]![1] - q[i - 1]![1]); if (run > top) { top = run; best = [from, i]; } } else from = -1; } }
+    if (s.em) best = [0, M.length - 1];
     let part = M.slice(best[0], best[1] + 1), a = v.at(fromMerc(...part[0])), b = v.at(fromMerc(...part.at(-1)!)); if (a && b && (Math.abs(b[0] - a[0]) > 0.25 * Math.abs(b[1] - a[1]) ? b[0] < a[0] : b[1] < a[1])) { M.reverse(); part = [...part].reverse(); best = [M.length - 1 - best[1], M.length - 1 - best[0]]; }
     const way = along(M), start = along(M.slice(0, best[0] + 1).length > 1 ? M.slice(0, best[0] + 1) : [M[0], M[0]]).L, seen = along(part).L, m0 = way.at(start + seen / 2, seen * 0.1).p;
-    const fixed = kmEm(fromMerc(...m0)[1]); em = (fixed || Math.min((seen * 0.72) / wide, (Math.min(v.W, v.H) * 0.085) / scaleAt(...m0))) * k;
+    const fixed = s.em ? Math.min(s.em, seen / wide) : kmEm(fromMerc(...m0)[1]); em = (fixed || Math.min((seen * 0.72) / wide, (Math.min(v.W, v.H) * 0.085) / scaleAt(...m0))) * k;
     // the letters stand on a curve beside the line; their distances are measured on that curve, so that they never touch in a bend
     const row = (middle: number, em: number) => {
       const soft = em * 2.2, off = (s.side === 'on' ? 0 : s.side === 'under' ? 0.95 : -0.85) * em, half = wide * em, steps = 160, beside = along(Array.from({ length: steps + 1 }, (_, i): P2 => { const c = way.at(middle + (i / steps - 0.5) * 2 * half, soft); return [c.p[0] - c.d[1] * off, c.p[1] + c.d[0] * off]; })), out: { p: P2; d: P2 }[] = []; let pos = beside.L / 2 - (wide * em) / 2, turn = 0, most = 0;

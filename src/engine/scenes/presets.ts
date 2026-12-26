@@ -6,10 +6,13 @@
  */
 import { curveRef } from '../curves';
 import { aliveProblem } from './alive';
-import { loadHd, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
+import { loadHd, loadRealmOf, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
+import { splitYear } from './realms';
+import { structureNotes, TEMPLATES } from './templates';
+import { stickerProblem, stickerSound } from './stickers';
 import { cardProblem } from './mapCard';
 import { repeated, repeatProblem } from './mapExtras';
 import { inNaip, NAIP_ZOOM, pointOf, sharpestFor } from './groundSource';
@@ -24,7 +27,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['curve', 'mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'guide', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['table', 'era', 'borders', 'curve', 'mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'guide', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -38,6 +41,7 @@ export const SCENES: Record<string, Entry> = {
   'map.world': { what: 'Flat world map with some countries filled in, one after another', needs: ['places'], may: [...MAP, 'color', 'show'], example: { places: ['India', 'Brazil', 'Egypt'] } },
   'map.versus': { what: 'Two countries in two colours', needs: ['a', 'b'], may: MAP, example: { a: 'India', b: 'Pakistan' } },
   'map.tour': { what: 'The camera visits several places in turn, a pin at each', needs: ['places'], may: [...MAP, 'zoom'], example: { places: ['Paris', 'Rome', 'Athens'] } },
+  'map.realms': { what: 'Realms of old maps with the true borders of their years, one colour each, names inside. from and to = they grow and shrink while the year runs; era: 1812 = also the borders of everybody else in that year', needs: ['realms'], may: [...MAP, 'from', 'to', 'year', 'frame', 'color', 'closer', 'pitch', 'until'], example: { realms: ['Ottoman Empire'], from: 1400, to: 1683 } },
   'map.globe': { what: 'The Earth turning slowly, countries may glow', needs: [], may: [...MAP, 'places'], example: { places: ['India'] } },
   'map.border': { what: 'Fly along the border between two neighbours while it lights up', needs: ['a', 'b'], may: [...MAP, 'zoom', 'pitch', 'reverse', 'color'], example: { a: 'India', b: 'Nepal' } },
   'map.river': { what: 'Fly along a river from its source, it lights up', needs: ['river'], may: [...MAP, 'zoom', 'pitch', 'reverse', 'color'], example: { river: 'Nile' } },
@@ -80,6 +84,7 @@ export const SCENES: Record<string, Entry> = {
 export const OVERLAYS: Record<string, Record<string, unknown>> = {
   name: { type: 'name', text: 'Asha Rao', sub: 'Historian', flag: 'India', t: 0.5, dur: 3 }, subscribe: { type: 'subscribe', t: 1 }, location: { type: 'location', text: 'Istanbul', sub: 'Turkey' }, source: { type: 'source', text: 'World Bank' }, handle: { type: 'handle', text: '@yourchannel', platform: 'youtube' },
   progress: { type: 'progress' }, stamp: { type: 'stamp', text: 'FALSE', t: 1.5 }, breaking: { type: 'breaking', text: 'What happened, in one line' }, number: { type: 'number', value: 3, text: 'The Nile' },
+  sticker: { type: 'sticker', name: 'passport', at: [50, 40], label: 'No visa' },
 };
 export const LOOK_LIST: Record<string, string> = { ggt: 'bright, playful, satellite (theme ggt)', knowledgia: 'relief maps, heraldic colours, serif (theme knowledgia)', midnight: 'navy and amber (default): facts, tech, money', earth: 'satellite maps: countries, nature, travel', daylight: 'bright and clean: education, health', vintage: 'old paper: history', neon: 'loud: gaming, space, future', news: 'red newsroom: current events' };
 export const MAP_STYLE_LIST = ['satellite', 'terrain', 'dark', 'night', 'vintage', 'relief', 'light', 'neon', 'political'];
@@ -88,7 +93,7 @@ export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
 /** the free scene "map" goes to the engine as it is; only the things that came later are checked */
 function checkFree(o: Order): string {
-  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
+  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card', 'realm', 'sticker', 'banner', 'scroll'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
   if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `map: ${(e as Error).message}`; } return els.length ? checkElements('map', els) : '';
 }
 /** what is wrong with an order, in words ('' = fine) */
@@ -110,7 +115,7 @@ export function checkOrder(o: Order): string {
   if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
   if (Number(o.zoom) > SHARP && !['usgs', 'naip', 'sharpest'].includes(o.source as string)) return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
-  for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`;
+  for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`; else if (v.type === 'sticker' && !v.image && stickerProblem(v.name)) return `${o.use}: ${stickerProblem(v.name)}.`;
   return '';
 }
 
@@ -162,6 +167,12 @@ export function expandScene(o: Order, dur: number, base: { /** named curve for t
     case 'map.flags': { const c = countryFills(o.countries).map((x) => x.place); return out({ camera: [{ t: 0, fit: c, closer: -0.6 }, { t: Math.min(1.8, go), fit: c, closer: 0.05 }] }); }
     case 'map.versus': return out({ camera: [{ t: 0, fit: [a, b], closer: -0.4 }, { t: Math.min(1.8, go), fit: [a, b] }], focus: 0.5, highlights: [{ place: a, t: 0.5, look: 'fill', color: '#ffb020' }, { place: b, t: 1.1, look: 'fill', color: '#3fb6ff' }] });
     case 'map.tour': { const each = dur / list.length; return out({ view: 'globe', camera: list.flatMap((p, i) => (i ? [{ t: i * each + Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5, ease: 'inOut', dur: Math.min(1.8, each * 0.8) }] : [{ t: 0, at: p, zoom: (zoom ?? 5) - 0.6 }, { t: Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5 }])), pins: list.map((p, i) => ({ at: p, t: i * each + (i ? Math.min(1, each * 0.4) : 0.3) })) }); }
+    case 'map.realms': {
+      const near = (closer ?? 0) + (o.frame ? 0 : 0.22), rs: any[] = (Array.isArray(o.realms) ? o.realms : [o.realms]).map((r: any) => (typeof r === 'string' ? { place: r } : r)), colors = [color, '#c8452f', '#2f6fb3', '#3f8f5a', '#d19a2a', '#7a4fa3', '#2a9a99'].filter(Boolean) as string[], whole = o.era, a0 = o.from as any, b0 = (o.to ?? o.year ?? whole) as any; delete rest.realms; delete rest.year; delete rest.frame;
+      const els = rs.map((r, i) => clean({ type: 'realm', color: colors[i % colors.length], from: a0 ?? (splitYear(r.place) ? undefined : b0), to: b0 !== undefined && !splitYear(r.place) ? b0 : undefined, t: 0.4 + (a0 === undefined ? i * Math.min(0.9, (dur * 0.45) / rs.length) : 0), until, year: i === 0 && (a0 !== undefined || typeof o.year === 'number') ? true : undefined, ...r }));
+      const at = (e: any, y: unknown) => (y === undefined || splitYear(e.place) ? e.place : `${e.place} ${typeof y === 'number' && y < 0 ? `${-y} BC` : y}`), first: string[] = (o.frame as string[]) ?? els.map((e) => at(e, e.from ?? e.to)), last: string[] = (o.frame as string[]) ?? els.map((e) => at(e, e.to ?? e.from)), big = o.frame ? first : [...new Set([...first, ...last])], end = a0 === undefined ? go : Math.max(go, dur * 0.8);
+      return out({ camera: [{ t: 0, fit: first, closer: near - 0.35, pitch: 0 }, { t: Math.min(1.5, go), fit: a0 === undefined ? big : first, closer: near - (a0 === undefined ? 0 : 0.15), pitch: pitch ?? 0 }, ...(a0 === undefined ? [] : [{ t: end, fit: big, closer: near, pitch: pitch ?? 0 }])], labels: o.labels ?? 'none', elements: [...els, ...((o.elements as any[]) ?? [])] });
+    }
     default: return out({ view: 'globe', camera: [{ t: 0, fit: 'world', drift: { lon: 7 } }], highlights: list.map((p, i) => ({ place: p, t: 0.6 + i * 0.5 })) });
   }
 }
@@ -248,11 +259,13 @@ export function syncLabels(spec: any, words: { text: string; start: number }[]):
   for (const h of spec.highlights ?? []) { if (h.onName && h.said !== undefined) h.t = +Math.max(0.2, h.said - 0.25).toFixed(3); delete h.onName; }   // a flag comes in with its name
   for (const p of spec.pins ?? []) p.said ??= when(typeof p.label === 'string' ? p.label : p.at) ?? when(p.at);
   turnPins(spec, when);
+  // anything on the map can come on a spoken word, and a sticker answers to one
+  for (const e of spec.elements ?? []) { const at = (w: string, what: string) => { const x = when(w); if (x === undefined) throw new Error(`element "${e.type}": the word "${w}" (${what}) is not spoken in this scene. Write it into "say", or give a second.`); return +Math.max(0, x - 0.08).toFixed(3); }; if (e.word) { e.t = at(e.word, 'word'); delete e.word; } for (const k of ['until', 'react', 'ban']) if (typeof e[k] === 'string') e[k] = at(e[k], k); }
   for (const x of [...(spec.highlights ?? []), ...(spec.pins ?? [])]) { if (x.said === undefined) delete x.said; else x.said = +x.said.toFixed(3); }
 }
 /** detailed borders and rivers, needed before a flight can follow a line */
 export const loadLines = async (orders: any[], read?: (rel: string) => Promise<unknown>) => { if (read) readMapsWith(read); if (orders.some((o) => o?.use === 'map.flight' && (o.keys ?? []).some((k: any) => k?.follow === 'line'))) await Promise.all([loadHd(), loadWater()]);
-  for (const n of orders.flatMap((o) => (o?.use === 'map.flight' ? (o.keys ?? []).flatMap((k: any) => k?.fit ?? []) : []))) { let p; try { p = resolvePlace(n, 'area'); } catch { continue; } if (p.kind === 'state') await loadStates(p.a2!); } };
+  for (const n of orders.flatMap((o) => (o?.use === 'map.flight' ? (o.keys ?? []).flatMap((k: any) => k?.fit ?? []) : []))) { let p; try { p = resolvePlace(n, 'area'); } catch { continue; } if (p.kind === 'state') await loadStates(p.a2!); if (p.realm) await loadRealmOf(p.realm); } };
 /** Blender scenes, and the transition that goes through the middle of the picture into them */
 export const isSolid = (use: any): boolean => isCut(use) || isShot(use);
 const isDive = (t: any) => (typeof t === 'string' ? t : t?.type) === 'dive';
@@ -287,6 +300,7 @@ const outro = (d: any): RecipeScene | null => (d.outro || d.outroText || d.handl
 const S = ['outro', 'outroText', 'handle'];
 export const RECIPES: Record<string, Recipe> = {
   ...STORY_RECIPES,
+  ...TEMPLATES,
   top5: { what: 'Top list, counts down to number 1 (any length). Each item: say, plus place, image or value for its picture. List the best first', look: 'midnight', needs: ['title', 'intro', 'items'], may: ['unit', 'prefix', 'recap', 'kicker', ...S],
     example: { title: 'Longest *rivers* on Earth', intro: 'These are the longest rivers on Earth.', unit: 'km', items: [{ name: 'Nile', place: 'Egypt', value: 6650, say: 'Number one, the Nile.' }, { name: 'Amazon', place: 'Brazil', value: 6400, say: 'Number two, the Amazon.' }] },
     build: (d) => { const it = d.items as any[], n = it.length, vals = it.every((x) => typeof x.value === 'number'); return [{ use: 'text.title', say: d.intro, kicker: d.kicker ?? `Top ${n}`, text: d.title }, ...it.map((x, i): RecipeScene => { const num = i + 1, overlay = [{ type: 'number', value: num, text: x.name }], say = x.say; if (x.use) { const { name, ...o } = x; return { overlay, ...o }; } if (x.image) return { use: 'text.picture', say, image: x.image, overlay }; if (x.place) return { use: 'map.country', say, place: x.place, from: 'world', title: undefined, value: x.note ?? (typeof x.value === 'number' ? fmt(x.value, d) : undefined), overlay }; if (typeof x.value === 'number') return { use: 'chart.counter', say, title: `#${num}  ${x.name}`, value: x.value, unit: d.unit, prefix: d.prefix, note: x.note }; return { use: 'text.chapter', say, number: num, text: x.name, subtitle: x.note }; }).reverse(), ...(vals && n > 1 ? [{ use: 'chart.ranking', say: d.recap ?? 'Here is the full list.', title: d.title.replace(/\*/g, ''), unit: d.unit, prefix: d.prefix, items: it.map((x) => ({ label: x.name, value: x.value })) }] : []), outro(d)]; } },
@@ -313,20 +327,20 @@ const fmt = (v: number, o: { unit?: string; prefix?: string }) => `${o.prefix ??
 
 /** recipe + data -> checked scenes with the narration in `say` */
 /** two moods: the story, then the turn (the reveal, or a scene past the middle), where the second track's drop falls */
-const RECIPE_MOOD: Record<string, [string, string]> = { border: ['mysterious', 'epic'], island: ['calm', 'epic'], formed: ['medieval', 'epic'], war: ['tense', 'march'], vanished: ['tense', 'dramatic'], wonder: ['modern', 'epic'], disaster: ['tense', 'action'], history: ['dramatic', 'epic'], country: ['happy', 'epic'], top5: ['modern', 'action'], compare: ['modern', 'epic'], news: ['tense', 'dramatic'], data: ['modern', 'modern'], quiz: ['playful', 'happy'] };
+const RECIPE_MOOD: Record<string, [string, string]> = { border: ['mysterious', 'epic'], island: ['calm', 'epic'], formed: ['medieval', 'epic'], war: ['tense', 'march'], vanished: ['tense', 'dramatic'], wonder: ['modern', 'epic'], disaster: ['tense', 'action'], history: ['dramatic', 'epic'], country: ['happy', 'epic'], top5: ['modern', 'action'], compare: ['modern', 'epic'], news: ['tense', 'dramatic'], data: ['modern', 'modern'], quiz: ['playful', 'happy'], reasons: ['playful', 'epic'], journey: ['calm', 'epic'], conquest: ['medieval', 'march'], whycountry: ['mysterious', 'epic'] };
 function recipeMusic(name: string, scenes: RecipeScene[]) { const m = RECIPE_MOOD[name], r = scenes.findIndex((s) => Array.isArray(s.sfx)), at = (r > 0 ? r : Math.floor(scenes.length * 0.6)) + 1; if (!m) return []; return scenes.length < 4 || at < 3 ? [{ mood: m[0], auto: true as const }] : [{ mood: m[0], auto: true as const }, { mood: m[1], auto: true as const, at, drop: at }]; }
 export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[]; /** advice, not errors */ notes: string[]; /** moods from the library, left out when there is no music in it */ music: { mood: string; auto: true; at?: number; drop?: number }[] } {
   const r = RECIPES[name]; if (!r) throw new Error(`Unknown recipe "${name}". Use one of: ${Object.keys(RECIPES).join(', ')}.`); const gone = r.needs.filter((k) => data?.[k] === undefined); if (gone.length) throw new Error(`Recipe ${name} needs ${gone.join(' and ')}. Example: ${JSON.stringify(r.example)}`);
   const odd = Object.keys(data).filter((k) => ![...r.needs, ...r.may, 'look'].includes(k)); if (odd.length) throw new Error(`Recipe ${name} does not know ${odd.join(', ')}. It takes: ${[...r.needs, ...r.may].join(', ')}.`);
-  const scenes = r.build(data).filter((s): s is RecipeScene => !!s).map((s) => clean(s) as RecipeScene); checkScenes(scenes, true);
+  const scenes = r.build(data).filter((s): s is RecipeScene => !!s).map((s) => clean(s) as RecipeScene); if (name in TEMPLATES) for (const s of scenes) if (/^map/.test(s.use)) s.natural ??= data.natural ?? true; checkScenes(scenes, true);
   // two maps are one flight (see chainMaps), a map and a text melt into each other; two text scenes cut, because their words would show through each other
-  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes), notes: name in STORY_RECIPES ? questionGaps(scenes) : [] };
+  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes), notes: name in TEMPLATES ? structureNotes(scenes) : name in STORY_RECIPES ? questionGaps(scenes) : [] };
 }
 /** throws one message that lists every problem, so all of them can be fixed in one go */
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { photos: 'paper', drain: 'bed:sea', name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', zone: 'move:m', ring: 'thud', card: 'paper', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+const ELEMENT_SOUND: Record<string, string> = { photos: 'paper', drain: 'bed:sea', banner: 'flag', scroll: 'paper', realm: 'move:m', name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', zone: 'move:m', ring: 'thud', card: 'paper', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
 export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));
@@ -345,9 +359,10 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (e.type === 'object') { at(t, 'move:s', 0.7); at(t + 0.35, 'thud', 0.6); if (/ship|boat|ferry|sail|tanker/.test(String(e.vehicle))) at(t, 'bed:sea', undefined, Math.min(3, dur - t)); }
       else if (e.type === 'drain') { at(t, 'bed:sea', undefined, Math.min((e.dur ?? 3.5) + 0.8, dur - t)); at(t, 'move:l', 0.7); }
+      else if (e.type === 'sticker') { at(t + 0.15, e.image ? 'pop' : stickerSound(e.name), 0.8); if (typeof e.ban === 'number') at(e.ban, 'wrong'); if (typeof e.react === 'number') at(e.react + (e.do === 'fall' ? 0.45 : 0), e.do === 'fall' ? 'thud' : 'move:s', 0.6); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }
   }
-  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'number'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
+  else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'sticker') { at(t + 0.15, o.image ? 'pop' : stickerSound(o.name), 0.8); if (typeof o.ban === 'number') at(o.ban, 'wrong'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'number'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }
   else if (s === 'chart.counter' || s === 'chart.stats') { const d = s === 'chart.stats' ? 1.3 : spec.dur ?? 2; for (let i = 0; i < 12; i++) at(0.3 + d * (i / 12) ** 1.6, 'tick'); at(0.3 + d, 'ding'); }
   else if (s === 'chart.bars' || s === 'chart.columns') for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.13, 'pop', 0.7);
   else if (s === 'chart.ranking') { for (let i = 0; i < n; i++) at((spec.t ?? 0.45) + i * 0.32, 'pop', 0.8); at((spec.t ?? 0.45) + n * 0.32, 'ding'); }

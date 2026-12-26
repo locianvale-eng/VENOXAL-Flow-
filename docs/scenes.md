@@ -23,6 +23,10 @@ Unknown places and fields give an error that suggests the right name.
 | `vanished` | Vanished place: it is struck off the map, what was there, where it went | place, hook, beats | `{"place":"Aral Sea","hook":{"say":"The fourth largest lake in the world is gone.","text":"Where did it *go?*"},"beats":[{"say":"Its rivers were turned towards cotton fields.","q":"Who took the water?","river":"Amu Darya"}],"end":{"say":"And that brings us back to where we started."}}` |
 | `wonder` | Engineering wonder: hard zoom to it, how it is built (cut: tunnel, dam ...), numbers | place, hook, beats | `{"place":"Channel Tunnel","hook":{"say":"Under this water, trains run at 160 kilometres an hour.","text":"Wait, *what?*"},"beats":[{"say":"The tunnel lies deep below the sea.","cut":"tunnel","parts":{"tunnel":"Rail tunnel","sea":"English Channel"}},{"say":"It is fifty kilometres long.","q":"How long is it?","value":50,"unit":"km"}],"end":{"say":"And that brings us back to where we started."}}` |
 | `disaster` | Disaster story: countdown, what happened hour by hour, the cause as the reveal | place, hook, beats | `{"place":"Krakatoa","hook":{"say":"Three, two, one. The loudest sound ever heard."},"beats":[{"say":"Below the island, magma had been rising for months.","cut":"volcano","parts":{"magma":"Magma chamber"}},{"say":"People heard it almost five thousand kilometres away.","q":"How far did it reach?","use":"map","camera":[{"t":0,"fit":["Krakatoa","Mauritius"]}],"elements":[{"type":"ruler","from":"Krakatoa","to":"Mauritius"}]}],"end":{"say":"And that brings us back to where we started."}}` |
+| `reasons` | "4 reasons why ...": hook, numbered reasons, the turn, the real reason last, a surprise, back to the start. reasons: list of {title, say, sticker, ban (word on which it is struck out), and a picture: use, cut, border, river, coast, from+to, frames, places, image, value, items, year+text, or place (with close or value), realms} | place, hook, reasons | `{"place":"Hawaii","hook":{"say":"Hawaii is made of islands, but almost nobody there travels by boat. Why?","text":"Islands *without* boats?"},"reasons":[{"title":"Rough water","say":"The first reason is the water between them.","sticker":"wave"},{"title":"Planes","say":"And a flight takes less than an hour.","sticker":{"name":"plane","at":"Honolulu"}}],"turn":{"say":"But that is not the real reason.","sticker":{"name":"question","at":"Honolulu"}},"end":{"say":"So there are islands everywhere, and no boats."}}` |
+| `journey` | One person's journey: the portrait travels along one line through the whole video. who: {name, image or sticker}; stops: list of {to, say, q, sticker (what stands in the way), ban, via, year}; the last stop is the answer | who, start, hook, stops | `{"who":{"name":"Marco Polo","sticker":"walker"},"start":"Venice","hook":{"say":"At seventeen he left home, and came back twenty four years later.","text":"24 years *away*"},"stops":[{"to":"Jerusalem","say":"First he sails east.","sticker":"galleon"},{"to":"Beijing","say":"Then he crosses the deserts of Asia on foot.","sticker":"camel","q":"How far did he get?"}],"end":{"say":"And at home, nobody knew his face."}}` |
+| `conquest` | "How X conquered Y": the realm grows step by step with its true old borders. realm = name in the old maps (node scripts/scenes.mjs realms <name>); leader: {name, sub, image or sticker}; steps: list of {year, say, q, against (other realms), arrow: [from, to], sticker, ban}; the last step is the answer | realm, from, hook, steps | `{"realm":"Ottoman Empire","from":1360,"leader":{"name":"Mehmed II","sub":"Sultan","sticker":"king"},"hook":{"say":"A small realm wanted the strongest city in the world. How did it win?","text":"How did they *win?*"},"steps":[{"year":1444,"say":"First it took the land around it.","sticker":{"name":"soldier","at":"Edirne","n":4}},{"year":1481,"say":"Then the great guns came.","arrow":["Edirne","Istanbul"],"sticker":{"name":"cannon","at":"Istanbul"}}],"end":{"say":"And the small realm was an empire."}}` |
+| `whycountry` | "Why is X a country?": today's small outline stays on the map while the big realms around it come and go. pieces: list of {say, q, realms + year (old borders), or any picture, sticker, ban}; reason = the real answer | country, hook, pieces, reason | `{"country":"Luxembourg","hook":{"say":"It is smaller than many cities. So why is Luxembourg a country?","text":"Why is this a *country?*"},"pieces":[{"say":"For centuries it belonged to a huge empire.","realms":["Holy Roman Empire"],"year":1400},{"say":"And its fortress was one of the strongest in Europe.","sticker":"fort"}],"reason":{"say":"Its neighbours could not agree who should have it, so nobody got it.","sticker":"treaty"},"end":{"say":"That is why this dot is still a country."}}` |
 | `top5` | Top list, counts down to number 1 (any length). Each item: say, plus place, image or value for its picture. List the best first | title, intro, items | `{"title":"Longest *rivers* on Earth","intro":"These are the longest rivers on Earth.","unit":"km","items":[{"name":"Nile","place":"Egypt","value":6650,"say":"Number one, the Nile."},{"name":"Amazon","place":"Brazil","value":6400,"say":"Number two, the Amazon."}]}` |
 | `history` | History story. Each event: year, text, say, plus place, from+to (journey), or image | title, intro, events | `{"title":"The *Titanic*","intro":"She was called unsinkable.","events":[{"year":"1912","text":"Sets sail","from":"Southampton","to":"New York","vehicle":"ship","say":"In April 1912 she left for New York."}]}` |
 | `country` | Facts about a country: globe zoom, numbers, capital, states, neighbours, extra facts (any scene order with say) | country, intro | `{"country":"Japan","intro":"Japan is made of thousands of islands.","stats":{"say":"It is home to 124 million people.","items":[{"label":"People","value":124000000},{"label":"Prefectures","value":47}]},"capital":{"city":"Tokyo","say":"Its capital is Tokyo."},"facts":[{"use":"chart.counter","value":100,"label":"active volcanoes, about","say":"It has about 100 active volcanoes."}]}` |
@@ -55,6 +59,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `map.world` | Flat world map with some countries filled in, one after another | `{"use":"map.world","places":["India","Brazil","Egypt"]}` |
 | `map.versus` | Two countries in two colours | `{"use":"map.versus","a":"India","b":"Pakistan"}` |
 | `map.tour` | The camera visits several places in turn, a pin at each | `{"use":"map.tour","places":["Paris","Rome","Athens"]}` |
+| `map.realms` | Realms of old maps with the true borders of their years, one colour each, names inside. from and to = they grow and shrink while the year runs; era: 1812 = also the borders of everybody else in that year | `{"use":"map.realms","realms":["Ottoman Empire"],"from":1400,"to":1683}` |
 | `map.globe` | The Earth turning slowly, countries may glow | `{"use":"map.globe","places":["India"]}` |
 | `map.border` | Fly along the border between two neighbours while it lights up | `{"use":"map.border","a":"India","b":"Nepal"}` |
 | `map.river` | Fly along a river from its source, it lights up | `{"use":"map.river","river":"Nile"}` |
@@ -145,8 +150,12 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains; lift: 1 = flat letters pulled up off the map; glow 0 to 1; sweep:true = a band of light | `{"type":"name","at":"Arabian Sea"}` |
-| `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), inside the shape of a country or realm ("inside"), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains; lift: 1 = flat letters pulled up off the map; glow 0 to 1; sweep:true = a band of light | `{"type":"name","at":"Arabian Sea"}` |
+| `realm` | a realm of an old map with its borders of that year; from and to = it grows and shrinks through the years; stays:true = it is there from the first moment. The name stands inside (name: text, or false); year:true shows the running year | `{"type":"realm","place":"Ottoman Empire","from":1400,"to":1683,"year":true}` |
+| `sticker` | a small picture that lives: drops in, moves a little, answers a word, leaves. name = one of 211 (node scripts/scenes.mjs stickers), or image = your photo. badge: "circle" or "hexagon"; to (and via) = it travels there, trail:true = it draws its line (before = places it came through earlier); react = a spoken word or second, do = jump, shake, pulse, spin, grow, fall or ban; ban = the word on which it is crossed out in red; n = several | `{"type":"sticker","name":"crown","at":"London","label":"The king"}` |
+| `banner` | a hanging banner with a portrait and a name; image = a photo, or sticker = one of the stickers (default king); side: left, right or center | `{"type":"banner","name":"Mehmed II","sub":"Sultan","sticker":"crown"}` |
+| `scroll` | a parchment that unrolls at the top with a year or a few words; from and to = the year runs | `{"type":"scroll","from":1444,"to":1453}` |
+| `year` | a big year at the top; from and to = it runs; scroll:true = on a parchment | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
 | `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
 | `ruler` | a measuring line; the real distance is worked out | `{"type":"ruler","from":"Mumbai","to":"Dubai"}` |
@@ -194,7 +203,7 @@ Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6
 video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `soft`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `steel`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `soft`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
 <!-- /sounds -->
 
 Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and
@@ -306,6 +315,52 @@ The element `name` puts words on the ground of any map. Their size is fixed in m
 ```
 Along a `river`, `coast`, `border` or `points` the letters follow the line in a soft curve on its calmest part in the picture. `stand` = 3D letters with a shadow; `sink` lets
 them rise from behind the mountains. The size is chosen for the moment of `t`; `size` multiplies it, `km` sets the length on the ground, `angle` turns it.
+
+## Old borders (`map.realms`, `era`)
+About 1,400 realms, empires and kingdoms from 3400 BC to 1945, each with its borders by year. `node scripts/scenes.mjs realms prussia` lists
+the years that are known, `realms 1444` everybody who had borders in that year.
+- **A place with a year** works wherever a place does: `"fit": "Prussia 1800"`, `"place": "Rome (117 AD)"`, `"Persia 500 BC"`.
+- **Scene `map.realms`**: `"realms": ["Holy Roman Empire", "France"], "year": 1444` = one colour each, names inside; `"from": 1400, "to": 1683` = the
+  realm grows and shrinks while the year runs. `frame` = what the camera shows, else the realms themselves.
+- **Element `realm`** does the same on any map: `place`, `from`, `to`, `color`, `name` (another text, or false), `year: true`.
+- **`"era": 1444`** on any map: the borders of everybody in that year instead of today's; `"labels": "countries"` writes their names. `borders: true` keeps today's borders too.
+- **Name inside any shape**: element `{"type": "name", "inside": "Germany", "text": "DEUTSCHLAND"}`.
+- A year that is not in the data is an error with the known years. Nothing is guessed. The borders are simplified; in feudal times real power was more tangled than one line.
+- The credit line (Cliopatria, CC BY 4.0) goes into the credits by itself. The data is built by `scripts/maps/realms.sh`.
+
+## Whole videos with a story in them
+Four recipes that hold the order of a good Short: odd question, small answers, a turn, the last answer at 60 to 80 %, a surprise, and a last line that leads back to the first.
+| Recipe | For | Example |
+| --- | --- | --- |
+| `reasons` | "Why is there no bridge?" numbered reasons, the real one last | `examples/story-reasons.json` |
+| `journey` | one person; the portrait travels and draws one line through the whole video | `examples/story-journey.json` |
+| `conquest` | "How X conquered Y": a realm grows by year with its true old borders, table, leader on a banner | `examples/story-conquest.json` |
+| `whycountry` | "Why is X a country?": its outline stays while the big realms come and go | `examples/story-whycountry.json` |
+
+- Every part has `say` and a picture (`place`, `use`, `cut`, `from` + `to`, `image`, `realms` + `year` ...). Extra in every part: `q` (question on the screen), `sticker` (name, object or list), `ban` (word on which it is struck out), `banner`.
+- All take `turn`, `surprise`, `end`, `title`, `seed`. `node scripts/scenes.mjs reasons` prints the fields.
+- **`seed`**: another number = other cameras, colours, entrances and sides with the same words. Without it the number comes from the words, so two videos never look the same and one story always does.
+- `story.mjs` prints tips when the shape is off: answer too early or too late, fewer than two turns, a long first sentence, a last line that does not lead back.
+
+## Stickers (`sticker`)
+211 pictures by name in two finished sets that never mix: glossy with a white edge (`ggt` and most looks) and painted wood, metal and cloth (`knowledgia`, `vintage`).
+`node scripts/scenes.mjs stickers` lists them, `stickers ship` searches. Other words work too (`lorry` = truck).
+```json
+{ "use": "map.country", "place": "India", "say": "Your passport is not allowed here.", "elements": [
+  { "type": "sticker", "name": "passport", "at": "Delhi", "badge": "hexagon", "label": "Visa", "word": "passport", "ban": "not allowed" },
+  { "type": "sticker", "name": "truck", "at": "Mumbai", "to": "Kolkata", "t": 1 }, { "type": "sticker", "name": "soldier", "at": "Jaipur", "n": 6 } ] }
+```
+- A sticker comes (`t` or `word`), lives a little by itself (a flag waves, a ship rocks, a coin turns), answers a spoken word (`react`, with `do`: jump, shake, pulse, spin, grow, fall) and goes (`until`).
+- `ban` = second or word at which it turns grey under a red ring. `badge` = in a `circle` or `hexagon`. `n` = a group. `label` = name under it.
+- `to` (and `via`) = it travels on the map and looks the way it goes. `image` = your own photo or cut-out instead of a name; with `badge` it becomes a round portrait.
+- In any scene, without a map: `"overlay": [{ "type": "sticker", "name": "coin", "at": [30, 60], "label": "Money", "ban": "money" }]` (`at` in % of the frame).
+- Sounds come by themselves (cannon, coin, stamp, "wrong" for `ban`). Licences: `public/stickers/LICENSE.txt` (MIT, nothing to credit in the video).
+
+## Table, banner, scroll
+For old stories, best with the theme `knowledgia` (in bright looks they are glossy with white edges).
+- `"table": true` on any `map.*` scene: the map lies on a wooden table; in old looks candles burn around it. Year, banner and title stay in front of it.
+- Element `banner`: `{"type": "banner", "name": "Mehmed II", "sub": "Sultan", "image": "portrait.jpg", "side": "left"}` hangs down from above and swings. Without a photo: `"sticker": "crown"`.
+- Element `scroll`: `{"type": "scroll", "from": 1444, "to": 1453}` or `"text": "Treaty of Verdun"` unrolls at the top. `map.realms` writes its year on one by itself in the look `knowledgia` (`"scroll": false` = plain).
 
 ## Texts that hold on to something in real footage (`track`)
 ```json

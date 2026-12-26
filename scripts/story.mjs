@@ -196,7 +196,7 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
 // "until": the first time that word is spoken after the thing itself came in, not somewhere earlier in the video
 const untilTime = (c, after) => { if (c.occ !== undefined) return cueTime(c); for (let k = 0; ; k++) { const w = findWord(allWords, c.word, k); if (!w) return cueTime({ ...c, occ: Math.max(0, k - 1) }); if (w.start + (c.offset ?? 0) > after) return w.start + (c.offset ?? 0); } };
-const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else if (k === 'until' && v?.word) o[k] = +(untilTime(v, o.t?.word ? cueTime(o.t) : sceneStart + (typeof o.t === 'number' ? o.t : 0)) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
+const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't' || k === 'ban' || k === 'react') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else if (k === 'until' && v?.word) o[k] = +(untilTime(v, o.t?.word ? cueTime(o.t) : sceneStart + (typeof o.t === 'number' ? o.t : 0)) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 // per-scene camera / time / transition fields -> clip fields
 // cut-outs that stand in the 3D scene: real shadow, real light
 function standIn(v, order) {
@@ -230,8 +230,9 @@ scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`S
   scenes.forEach((s, i) => { if (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map') try { fillOwn(s.visual.spec, read); } catch (e) { console.error(`Scene ${i + 1}: ${e.message}`); process.exit(1); } });
 }
 { // names the maps do not know, all of them at once and before anything is rendered
-  const { unknownPlaces } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
+  const { unknownPlaces, realmCredit } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
   const bad = scenes.flatMap((s, i) => (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' ? unknownPlaces(s.visual.spec).map((m) => `Scene ${i + 1}: ${m}`) : [])); if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
+  const old = scenes.map((s) => s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' && realmCredit(s.visual.spec)).find(Boolean); if (old) j.credits = [...new Set([...(j.credits ?? []), old])];
 }
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
@@ -348,7 +349,7 @@ const ovClip = (id, start, dur, items) => {
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: start, duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const e of sceneSounds(j.assets[id].spec, dur)) fxEvents.push({ ...e, t: start + e.t });
 };
-scenes.forEach((s, i) => { if (s.overlay?.length) { resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
+scenes.forEach((s, i) => { if (s.overlay?.length) { for (const o of s.overlay) if (o.type === 'sticker') { if (o.word) { o.t = { word: o.word }; delete o.word; } for (const k of ['ban', 'react']) if (typeof o[k] === 'string') o[k] = { word: o[k] }; } resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
 if (story.overlay?.length) { checkScenes([{ use: 'background', overlay: story.overlay }]); ovClip('overlay_all', 0, +total.toFixed(3), story.overlay); }
 // brand: logo watermark for the whole video, intro banner over the first seconds
 if (brand?.logo?.file || brand?.intro) {
