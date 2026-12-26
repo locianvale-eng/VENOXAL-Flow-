@@ -1,9 +1,10 @@
 /** What can be put on any map scene with "elements": [{"type": ...}]. Drawn by mapElements.ts; pure data. */
 export interface ElementEntry { what: string; needs: string[]; may: string[]; example: Record<string, unknown> }
 import { aliveProblem } from './alive';
-const T = ['t', 'until', 'dur', 'color', 'size', 'alive'];
+import { repeatProblem } from './mapExtras';
+const T = ['t', 'until', 'dur', 'color', 'size', 'alive', 'repeat'];
 export const ELEMENTS: Record<string, ElementEntry> = {
-  name: { what: 'big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains', needs: [], may: ['at', 'text', 'river', 'coast', 'border', 'points', 'side', 'reverse', 'stand', 'sink', 'angle', 'km'], example: { at: 'Arabian Sea' } },
+  name: { what: 'big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains; lift: 1 = flat letters pulled up off the map; glow 0 to 1; sweep:true = a band of light', needs: [], may: ['at', 'text', 'river', 'coast', 'border', 'points', 'side', 'reverse', 'stand', 'sink', 'angle', 'km', 'lift', 'glow', 'sweep'], example: { at: 'Arabian Sea' } },
   year: { what: 'a big year at the top; from and to = it runs', needs: ['to'], may: ['from'], example: { from: 1900, to: 1947 } },
   years: { what: 'borders that change by year: each frame has year and places', needs: ['frames'], may: [], example: { frames: [{ year: 1914, places: ['Austria', 'Hungary'] }, { year: 1920, places: ['Austria'] }] } },
   count: { what: 'a number that counts up, on a place or at the bottom', needs: ['to'], may: ['from', 'at', 'unit', 'prefix', 'label', 'decimals'], example: { to: 1450, unit: 'M', label: 'people', at: 'India' } },
@@ -14,7 +15,11 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   arrow: { what: 'a curved war arrow', needs: ['from', 'to'], may: ['bend', 'label'], example: { from: 'Berlin', to: 'Warsaw' } },
   hatch: { what: 'a disputed area in moving stripes', needs: ['place'], may: ['places'], example: { place: 'Western Sahara' } },
   spread: { what: 'a colour that runs over places from one point', needs: ['places'], may: ['from'], example: { places: ['Italy', 'France', 'Spain'], from: 'Rome' } },
-  line: { what: 'a glowing line: border [a, b], river, coast or points', needs: [], may: ['border', 'river', 'coast', 'points', 'reverse'], example: { border: ['India', 'Nepal'] } },
+  line: { what: 'a glowing line: border [a, b], river, coast, points, or file (GPX, KML, GeoJSON)', needs: [], may: ['border', 'river', 'coast', 'points', 'reverse', 'file', 'glow'], example: { border: ['India', 'Nepal'] } },
+  zone: { what: 'an area that grows from a point (or several) with a rough, living edge: sickness, war, ash, a language; km = how far; edge rough or soft; on: land or all', needs: ['from'], may: ['km', 'edge', 'on', 'seed'], example: { from: 'Goma', km: 180, edge: 'rough' } },
+  area: { what: 'an area out of an own file (GeoJSON or KML); only = the properties it must have; then like an entry of "countries"', needs: ['file'], may: ['only', 'name', 'fill', 'enter', 'label', 'value', 'glow', 'sweep'], example: { file: 'examples/areas.geojson', only: { zone: '+5:30' }, fill: 'lines' } },
+  ring: { what: 'the ring of a landing: opens fast on the ground and gets thin; n = how many', needs: ['at'], may: ['n', 'glow'], example: { at: 'Rome' } },
+  card: { what: 'a photo card (or only text) with a white edge, tied to its place by a line; it grows out of the end of the line', needs: ['at'], may: ['image', 'text', 'sub', 'side', 'sweep'], example: { at: 'Cairo', text: 'Cairo', sub: 'founded in 969' } },
   people: { what: 'dots of people: value / per, or n', needs: ['place'], may: ['places', 'value', 'per', 'n'], example: { place: 'Egypt', n: 110 } },
   shape: { what: 'a country moved over another place, true size kept', needs: ['place', 'over'], may: ['label'], example: { place: 'Greenland', over: 'India' } },
   circle: { what: 'a hand-drawn circle around a place', needs: ['at'], may: [], example: { at: 'Malta' } },
@@ -34,7 +39,10 @@ export function checkElements(use: string, els: any): string {
     const gone = d.needs.filter((k) => e[k] === undefined && !(k === 'place' && e.places) && !(k === 'places' && e.place)); if (gone.length) return `${use}: element "${e.type}" needs ${gone.join(' and ')}. Example: ${ex}`;
     const odd = Object.keys(e).filter((k) => k !== 'type' && ![...T, ...d.needs, ...d.may].includes(k)); if (odd.length) return `${use}: element "${e.type}" does not know ${odd.join(', ')}. It takes: ${[...d.needs, ...d.may, ...T].join(', ')}.`;
     const bad = aliveProblem(e.alive, false); if (bad) return `${use}: element "${e.type}": ${bad}`;
-    if (e.type === 'line' && !['border', 'river', 'coast', 'points'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast or points. Example: ${ex}`;
+    { const r = repeatProblem(e.repeat); if (r) return `${use}: element "${e.type}": ${r}`; if (typeof e.size === 'string' && !['screen', 'map'].includes(e.size)) return `${use}: element "${e.type}": size is a number, "screen" (stays as big as it is) or "map" (grows with the map).`; }
+    if (e.type === 'zone' && ((e.edge && !['rough', 'soft'].includes(e.edge)) || (e.on && !['land', 'all'].includes(e.on)))) return `${use}: element "zone": edge is rough or soft, on is land or all.`;
+    if (e.type === 'card') { if (!e.image && !e.text) return `${use}: element "card" needs an image or a text. Example: ${ex}`; if (e.side && !['left', 'right', 'above', 'below'].includes(e.side)) return `${use}: element "card": side is left, right, above or below.`; }
+    if (e.type === 'line' && !['border', 'river', 'coast', 'points', 'file'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast, points or file. Example: ${ex}`;
     if (e.type === 'name') { const ways = ['at', 'river', 'coast', 'border', 'points'].filter((k) => e[k]); if (ways.length !== 1) return `${use}: element "name" needs one of at, river, coast, border or points. Example: ${ex}`; if ((Array.isArray(e.at) || e.points) && !e.text) return `${use}: element "name" on coordinates needs text. Example: {"type":"name","at":[60,15],"text":"Arabian Sea"}`; if (e.stand && !e.at) return `${use}: standing letters need a place: "at".`; if (e.side && !['over', 'under', 'on'].includes(e.side)) return `${use}: element "name": side is over, under or on.`; }
     if (e.type === 'flags' && !e.over && !e.places) return `${use}: element "flags" needs places, or over and country. Example: ${ex}`;
     if (e.type === 'years' && !(Array.isArray(e.frames) && e.frames.length && e.frames.every((f: any) => f?.year !== undefined && f?.places))) return `${use}: every frame of "years" needs year and places. Example: ${ex}`;

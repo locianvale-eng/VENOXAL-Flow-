@@ -32,6 +32,9 @@ export function worldFeatures(detail: 'high' | 'low' = 'high'): CountryFeature[]
   return detail === 'low' ? cached.lo : cached.hi;
 }
 
+/** the same maps with shared borders, to join countries */
+export const worldTopo = (detail: 'high' | 'low'): any => (detail === 'low' ? countries110 : countries50);
+
 const ALIASES: Record<string, string> = aliases;
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
