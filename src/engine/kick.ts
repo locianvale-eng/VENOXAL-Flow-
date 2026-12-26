@@ -16,15 +16,16 @@ const areaAt = (t: number) => { const p = c01(t / KICK_LEN) * N, i = Math.min(N 
 /** integral of a smoothstep that runs over `w` seconds */
 const rise = (t: number, w: number) => { const x = c01(t / w); return w * (x * x * x - (x * x * x * x) / 2) + Math.max(0, t - w); };
 const way = (t: number, gap: number) => areaAt(t) + CREEP * (rise(t - 0.45, 0.7) - rise(t - Math.max(gap, 1.2), FADE));
-/** how far a move has come `t` seconds after its start (0..1), when the next one starts `gap` seconds after it */
-export function kick(t: number, gap: number, exact = false): number {
-  if (t <= 0) return 0; if (exact) return c01(areaAt((t / Math.max(0.3, gap)) * KICK_LEN) / AREA[N]);   // has to be there, and stand, when `gap` is over
+/** how far a move has come `t` seconds after its start (0..1), when the next one starts `gap` seconds after it; len = its own length (natural.ts) */
+export function kick(t: number, gap: number, exact = false, len = KICK_LEN): number {
+  if (t <= 0) return 0; if (len !== KICK_LEN) { if (exact) return c01(areaAt((t / len) * KICK_LEN) / AREA[N]); const q = len / KICK_LEN, g = Math.max(gap, 1.2), end = Math.max(g + FADE, len), w = (x: number) => q * areaAt(x / q) + CREEP * (rise(x - 0.45 * q, 0.7 * q) - rise(x - Math.max(g, 1.1 * q), FADE)); return t >= end ? 1 : w(t) / w(end); }
+  if (exact) return c01(areaAt((t / Math.max(0.3, gap)) * KICK_LEN) / AREA[N]);   // has to be there, and stand, when `gap` is over
   const end = Math.max(gap, 1.2) + FADE; return t >= Math.max(end, KICK_LEN) ? 1 : way(t, gap) / way(Math.max(end, KICK_LEN), gap);
 }
 
 export interface Beats { /** second in the scene and weight (1 = name, number or long word) of every spoken word */ words?: [number, number][]; /** seconds since the last move of the scene before */ since?: number }
-export interface KickWindow { from: number; to: number; /** camera key it leads to; -1 = flight or ride along a line; -2 = comes to a moving object, -3 = leaves it */ key: number }
-export interface KickMove { t: number; /** seconds to the next move */ gap: number; /** index into the windows, or -1 for a move of its own */ win: number; /** for a long window: the part of it that this move covers */ from?: number; to?: number }
+export interface KickWindow { from: number; to: number; /** its own length (natural motion): one move, however long */ len?: number; /** camera key it leads to; -1 = flight or ride along a line; -2 = comes to a moving object, -3 = leaves it */ key: number }
+export interface KickMove { t: number; /** its own length */ len?: number; /** seconds to the next move */ gap: number; /** index into the windows, or -1 for a move of its own */ win: number; /** for a long window: the part of it that this move covers */ from?: number; to?: number }
 /** story words -> beats. A name, a number or a long word carries a move better than "the" */
 export function beatsOf(words: { text: string; start: number }[], since?: number): Beats {
   return { words: words.map((w, i) => [+w.start.toFixed(3), /\d/.test(w.text) || (/^\p{Lu}/u.test(w.text) && i > 0 && !/[.?!]["')]*$/.test(words[i - 1].text)) ? 1 : w.text.replace(/[^\p{L}]/gu, '').length >= 6 ? 0.7 : 0] as [number, number]), ...(since !== undefined ? { since: +since.toFixed(3) } : {}) };
@@ -44,6 +45,7 @@ export function planKicks(windows: KickWindow[], end: number, o: { beats?: Beats
   };
   [...windows].map((w, i) => ({ ...w, i })).sort((x, y) => x.from - y.from).forEach((w) => {
     const L = w.to - w.from; if (L <= 0.02) return;
+    if (w.len) { const t = w.from <= 0.01 ? 0 : on(w.from - 0.25, w.from + 0.3, w.from); fill(t, false); out.push({ t, win: w.i, from: 0, to: 1, len: w.len }); prev = Math.max(t, t + w.len - 1.3); n++; return; }
     if (L <= 2.4 || w.key < -1) { const want = Math.max(w.from, w.to - 1.5), t0 = on(Math.max(w.from, want - 0.35), want + 0.3, want), t = out.length && out.at(-1)!.win >= 0 && t0 - prev < 1.2 ? prev : t0; fill(t, false);   // two things at almost the same time are one move
       out.push({ t, win: w.i, from: 0, to: 1 }); prev = t; n++; return; }
     const first = on(w.from, w.from + 0.3, w.from); fill(first, false); const at = [first];
@@ -88,10 +90,10 @@ const INTRO = 0.07;
 /** the extras at time t: every move carries the camera from the pose before to its own; overlapping moves simply add up */
 export function extrasAt(moves: ChosenMove[], t: number, exact = false): Pose5 {
   const o = { ...ZERO }, first = moves[0]?.t ?? Infinity; let a = ZERO; if (!exact) o.z = INTRO * (Math.max(0, t) - rise(t - first, 0.6));
-  for (const m of moves) { if (t <= m.t) break; const k = kick(t - m.t, m.gap, exact), b = m.to5; if (a !== b) { o.z += (b.z - a.z) * k; o.x += (b.x - a.x) * k; o.y += (b.y - a.y) * k; o.b += (b.b - a.b) * k; o.p += (b.p - a.p) * k; } a = b; } return o;
+  for (const m of moves) { if (t <= m.t) break; const k = kick(t - m.t, m.gap, exact, m.len), b = m.to5; if (a !== b) { o.z += (b.z - a.z) * k; o.x += (b.x - a.x) * k; o.y += (b.y - a.y) * k; o.b += (b.b - a.b) * k; o.p += (b.p - a.p) * k; } a = b; } return o;
 }
 /** how much of window `win` is done at time t (0..1) */
-export function windowAt(moves: KickMove[], win: number, t: number, exact = false): number { let u = 0; for (const m of moves) if (m.win === win && t > m.t) u += ((m.to ?? 1) - (m.from ?? 0)) * kick(t - m.t, m.gap, exact); return u; }
+export function windowAt(moves: KickMove[], win: number, t: number, exact = false): number { let u = 0; for (const m of moves) if (m.win === win && t > m.t) u += ((m.to ?? 1) - (m.from ?? 0)) * kick(t - m.t, m.gap, exact, m.len); return u; }
 
 /** windows of the camera keys of a map scene, from their times only (so the story tool can plan without a browser) */
 export function keyWindows(keys: { t: number; dur?: number; ease?: string; through?: boolean }[]): KickWindow[] { let stop = keys[0]?.t ?? 0; return keys.flatMap((k, i) => { if (!i || k.through) return []; const from = Math.max(stop, k.t - (k.dur ?? (k.ease === 'kick' ? 0.9 : Infinity))); stop = k.t; return [{ from, to: k.t, key: i }]; }); }

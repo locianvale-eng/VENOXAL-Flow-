@@ -138,7 +138,7 @@ Pins that change on a spoken word: `"pins":[{"at":[-30,83],"label":"1978","color
 
 ## Things on a map
 Every `map.*` scene takes `"countries": ["Switzerland", {"name": "Denmark", "fill": "flag", "enter": "wipe", "t": 1}]`: the flag fills the shape of the
-country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`.
+country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`. More fills and entrances: [New map tools](#new-map-tools).
 Without a camera all of them are framed; `map.flags` is the ready-made scene for it. In hand-written `geo` specs: `countries: [{ "name": "Denmark", "fill": "flag" }]`.
 Flags on poles and round badges move apart by themselves; what still overlaps or is cut by the edge is an error in `qa` and `look`.
 
@@ -146,7 +146,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), inside the shape of a country or realm ("inside"), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), inside the shape of a country or realm ("inside"), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains; lift: 1 = flat letters pulled up off the map; glow 0 to 1; sweep:true = a band of light | `{"type":"name","at":"Arabian Sea"}` |
 | `realm` | a realm of an old map with its borders of that year; from and to = it grows and shrinks through the years. The name stands inside (name: text, or false); year:true shows the running year | `{"type":"realm","place":"Ottoman Empire","from":1400,"to":1683,"year":true}` |
 | `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
@@ -158,7 +158,11 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `arrow` | a curved war arrow | `{"type":"arrow","from":"Berlin","to":"Warsaw"}` |
 | `hatch` | a disputed area in moving stripes | `{"type":"hatch","place":"Western Sahara"}` |
 | `spread` | a colour that runs over places from one point | `{"type":"spread","places":["Italy","France","Spain"],"from":"Rome"}` |
-| `line` | a glowing line: border [a, b], river, coast or points | `{"type":"line","border":["India","Nepal"]}` |
+| `line` | a glowing line: border [a, b], river, coast, points, or file (GPX, KML, GeoJSON) | `{"type":"line","border":["India","Nepal"]}` |
+| `zone` | an area that grows from a point (or several) with a rough, living edge: sickness, war, ash, a language; km = how far; edge rough or soft; on: land or all | `{"type":"zone","from":"Goma","km":180,"edge":"rough"}` |
+| `area` | an area out of an own file (GeoJSON or KML); only = the properties it must have; then like an entry of "countries" | `{"type":"area","file":"examples/areas.geojson","only":{"zone":"+5:30"},"fill":"lines"}` |
+| `ring` | the ring of a landing: opens fast on the ground and gets thin; n = how many | `{"type":"ring","at":"Rome"}` |
+| `card` | a photo card (or only text) with a white edge, tied to its place by a line; it grows out of the end of the line | `{"type":"card","at":"Cairo","text":"Cairo","sub":"founded in 969"}` |
 | `people` | dots of people: value / per, or n | `{"type":"people","place":"Egypt","n":110}` |
 | `shape` | a country moved over another place, true size kept | `{"type":"shape","place":"Greenland","over":"India"}` |
 | `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
@@ -170,6 +174,15 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
 | `tiny` | a place too small to see, enlarged in a glass | `{"type":"tiny","place":"Monaco"}` |
 <!-- /elements -->
+
+### New map tools
+Where each one was seen, with video time and length: [tools-geo.md](tools-geo.md). A story with all of them: `examples/story-map-tools.json`. Without these fields nothing changes.
+- **Countries** (`countries`, `highlights`): `"fill": "lines" | "dots" | "grid"` = a moving pattern; `"enter": "trace2"` (border from two ends) or `"grow"` (from the capital); `"dur"` seconds; `"glow": 0.6`; `"sweep": true` (band of light once, or the second); `{"group": ["France", "Spain"], "label": "West"}` = one outline round all; `{"file": "zones.geojson", "only": {"zone": "+5:30"}}` = an own area; `"size": "map"` = the name grows with the map.
+- **Scene**: `"mapCard": true` or `{"ground": "blueprint" | "paper" | "navy", "grid": true, "outline": 6, "shadow": 0.4, "cut": "sheet" | "land"}`; `"glow": 0.6` for all borders, lines and names; `"morphFrom": "Kenya"` or `"previous"` = the shape turns out of that country.
+- **Copies**: any element or pin takes `"repeat": {"count": 7, "step": [120, 0], "delay": 0.08}` (km east, km north), or `"ring": 300` (km), `"to": "Dubai"`, `"stepDeg": [15, 0]`, with `rows`, `jitter`, `grow`.
+- **Camera curve**: `"curve": "snap"` or `{"name": "snap", "strength": 0.8}` on a scene or the whole story: `steady`, `smooth`, `settle`, `launch`, `snap`, `overshoot`. It replaces the kick rhythm there. In the editor: Keyframe tool, one button with a small picture per curve and one slider.
+- **Transition** `ink`: the next picture spreads as an ink spot.
+- **Natural motion**: `"natural": true` on the story or a scene = zoom time from zoom size, a speed limit, things come slightly apart. `node scripts/robot.mjs story.json` (also inside `make.mjs`) names mechanical scenes before the render; `"robotCheck": false` switches it off.
 
 ## Sound and music
 Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn and waves, a word a key click, a big camera move a big whoosh. Real recordings

@@ -111,6 +111,14 @@ export function flightAt(keys: CamKey[], t: number): Cam {
   return f(t);
 }
 
+/** the parts of a flight between two stops, measured by what the eye sees: size of a part, and the second of the path at which `u` of it is done */
+export function flightLegs(keys: CamKey[]): { size: (n: number) => { size: number; zoom: number }; at: (n: number, u: number) => number } {
+  const N = 96, legs = new Map<number, { t0: number; t1: number; sum: number[]; zoom: number }>(); let from = 0;
+  keys.forEach((k, n) => { if (!n || k.through) return; const t0 = keys[from].t, t1 = k.t, sum = [0]; let zoom = 0, a = flightAt(keys, t0); from = n;
+    for (let i = 1; i <= N; i++) { const b = flightAt(keys, t0 + ((t1 - t0) * i) / N), p = lonLatToWorld(nearLon(a.lon, b.lon), a.lat, Math.min(a.zoom, b.zoom)), q = lonLatToWorld(b.lon, b.lat, Math.min(a.zoom, b.zoom)), z = Math.abs(b.zoom - a.zoom); zoom += z; sum.push(sum[i - 1] + z + (0.6 * Math.min(2000, Math.hypot(p[0] - q[0], p[1] - q[1]))) / 1080 + (0.5 * (Math.abs(b.bearing - a.bearing) + Math.abs(b.pitch - a.pitch))) / 60 + 1e-6); a = b; }
+    legs.set(n, { t0, t1, sum, zoom }); });
+  return { size: (n) => { const l = legs.get(n)!; return { size: l.sum[N], zoom: l.sum[N] }; }, at: (n, u) => { const l = legs.get(n)!, want = u * l.sum[N]; let i = 1; while (i < N && l.sum[i] < want) i++; const k = c01((want - l.sum[i - 1]) / (l.sum[i] - l.sum[i - 1])); return l.t0 + ((l.t1 - l.t0) * (i - 1 + k)) / N; } };
+}
 /** where the camera of a flight stops, seen from the middle of the screen: the first camera of the 3D scene that follows. Null when the map stays a globe */
 export function flightEnd(spec: { camera?: any[]; captions?: boolean; title?: string; subtitle?: string }, W: number, H: number): { center: LL; zoom: number; pitch: number; bearing: number } | null {
   const k = spec.camera?.at(-1), at = k && (Array.isArray(k.at) ? k.at : typeof k.at === 'string' ? resolvePlace(k.at, 'point').lonLat : null); if (!at || !(k.zoom > 8) || Math.abs(at[1]) > POLE) return null;

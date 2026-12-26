@@ -11,10 +11,10 @@ import englishNames from '../maps/cities-en.json';
 import { REGIONS, type Region } from './regions';
 import stateNames from '../maps/state-names.json';
 import { findRealm, loadRealm, realmProblem, realmShape, realmSpot, splitYear, suggestRealms, type RealmHit } from './realms';
-import { centroidOf, countryName, findCountry, worldFeatures, type LonLat } from '../geoData';
+import { centroidOf, countryName, findCountry, worldFeatures, worldTopo, type LonLat } from '../geoData';
 
 export type AreaFeature = Feature<Geometry, { name: string; a2?: string; code?: string; local?: string }>;
-export interface Place { /** region = desert, mountains, sea ...: `span` degrees round lonLat when it has no outline */ kind: 'country' | 'state' | 'city' | 'point' | 'region' | /** borders of an old year */ 'realm'; realm?: RealmHit; span?: number; water?: boolean; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number }
+export interface Place { /** region = desert, mountains, sea ...: `span` degrees round lonLat when it has no outline */ kind: 'country' | 'state' | 'city' | 'point' | 'region' | /** borders of an old year */ 'realm'; realm?: RealmHit; span?: number; water?: boolean; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number; /** a group ("France + Spain"): the codes of its countries */ members?: string[] }
 
 const STATES = stateNames as Record<string, string[]>;
 type CityRow = [string, number, number, string, number, number, string];
@@ -83,14 +83,14 @@ async function getJson<T>(rel: string): Promise<T> {
   }
   return p as Promise<T>;
 }
-const states = new Map<string, AreaFeature[]>();
+const states = new Map<string, AreaFeature[]>(), stateTopo = new Map<string, any>();
 let hd: AreaFeature[] | null = null;
 let water: { lakes: AreaFeature[]; rivers: Feature<MultiLineString, { name: string; rank: number }>[] } | null = null;
 const toFeatures = (topo: any, obj: string) => (feature(topo, topo.objects[obj]) as unknown as FeatureCollection).features;
 export async function loadStates(a2: string): Promise<void> {
   if (states.has(a2)) return;
   if (!STATES[a2]) throw new Error(`No states/provinces are available for ${countryName(a2, 'en', a2)}.`);
-  states.set(a2, (toFeatures(await getJson(`states/${a2}.json`), 'states') as AreaFeature[]).map((f) => ({ ...f, properties: { ...f.properties, a2 } })));
+  const topo = await getJson(`states/${a2}.json`); stateTopo.set(a2, topo); states.set(a2, (toFeatures(topo, 'states') as AreaFeature[]).map((f) => ({ ...f, properties: { ...f.properties, a2 } })));
 }
 let hdTopo: any = null;
 export async function loadHd(): Promise<void> { if (hd) return; const t = await getJson<any>('world-hd.json'); hdTopo = t; hd = toFeatures(t, 'countries') as AreaFeature[]; }
@@ -113,10 +113,33 @@ export function countriesAt(detail: 'low' | 'mid' | 'hd'): AreaFeature[] { retur
 
 export function hasStates(a2: string) { return !!STATES[a2]; }
 
+// ---- several places as one: "France + Spain" ----
+const merged = new Map<string, AreaFeature>();
+/** countries joined to one area, only the outer borders are left */
+function joinCountries(members: string[], detail: 'low' | 'mid' | 'hd'): AreaFeature | undefined {
+  const lv = detail === 'hd' && !hdTopo ? 'mid' : detail, key = `${lv}:${members.join()}`, got = merged.get(key); if (got) return got;
+  const topo = lv === 'hd' ? hdTopo : worldTopo(lv === 'low' ? 'low' : 'high'), feats = countriesAt(lv), ids = new Set(feats.filter((f) => members.includes(f.properties.a2 ?? '')).map((f) => f.properties.name)), gs = topo.objects.countries.geometries.filter((g: any) => members.includes(g.properties.a2) || ids.has(g.properties.name)); if (!gs.length) return undefined;
+  const f = { type: 'Feature', properties: { name: members.join(' + ') }, geometry: merge(topo, gs) } as AreaFeature; merged.set(key, f); return f;
+}
+/** the shape of a place in the detail the picture needs */
+export const groupAt = (p: Place, detail: 'low' | 'mid' | 'hd'): AreaFeature | undefined => (p.members ? joinCountries(p.members, detail) : p.feature);
+function groupPlace(name: string, homes: string[]): Place {
+  const names = name.split('+').map((x) => x.trim()).filter(Boolean), ps = names.map((n) => resolvePlace(n, 'area', homes)), centre = (f: AreaFeature): LonLat => { const g = f.geometry as any, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).map((c: any) => ({ type: 'Polygon', coordinates: c })); return geoCentroid(polys.reduce((a: any, b: any) => (geoArea(b) > geoArea(a) ? b : a))) as LonLat; };
+  if (ps.every((p) => p.kind === 'country' && p.a2)) { const members = ps.map((p) => p.a2!), f = joinCountries(members, 'hd'); if (f) return { kind: 'country', name: names.join(' + '), lonLat: centre(f), feature: f, members }; }
+  const a2 = ps[0]?.a2; if (a2 && ps.every((p) => p.kind === 'state' && p.a2 === a2)) { const topo = stateTopo.get(a2), ids = new Set(ps.map((p) => p.name)), f = topo && ({ type: 'Feature', properties: { name: names.join(' + ') }, geometry: merge(topo, topo.objects.states.geometries.filter((g: any) => ids.has(g.properties.name))) } as AreaFeature); return { kind: 'state', name: names.join(' + '), lonLat: f ? centre(f) : ps[0].lonLat, a2, feature: f || undefined }; }
+  throw new Error(`Group "${name}": give only countries, or only states of one country.`);
+}
+// ---- areas from own files (GeoJSON, KML), known by the name the story gave them ----
+const own = new Map<string, Place>();
+export function ownShapes(shapes: Record<string, any> | undefined): void {
+  for (const [name, g] of Object.entries(shapes ?? {})) { if (!g?.coordinates || own.get(placeKey(name))?.feature?.geometry === g) continue; const f = { type: 'Feature', properties: { name }, geometry: g } as AreaFeature; own.set(placeKey(name), { kind: 'region', name, lonLat: geoCentroid(f as never) as LonLat, feature: f }); }
+}
+
 const asAsked = (s: string) => (s === s.toLowerCase() ? s.replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : s.length < 4 ? s.toUpperCase() : s);
 /** Country / state / city by name, or [lon, lat]. `want` decides ties: "Delhi" is a state when highlighted, a city when pinned. */
 export function resolvePlace(p: string | LonLat, want: 'area' | 'point' = 'area', homes: string[] = []): Place {
   if (Array.isArray(p)) return { kind: 'point', name: '', lonLat: p };
+  const mine = own.get(placeKey(p)); if (mine) return mine; if (p.includes('+')) return groupPlace(p, homes);
   const old = splitYear(p), realm = old && findRealm(old.name, old.year); if (realm) return realmPlace(realm, asAsked(old.name));
   const [head, tail] = splitCountry(p), k = placeKey(head);
   const country = () => {

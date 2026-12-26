@@ -27,6 +27,8 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Finished video: `look.mjs out.mp4 --risky` = the frames most likely to be wrong on one picture. `style.mjs mine.mp4 reference.mp4` compares rhythm and sound.
 - Only the sound changed: `make.mjs story.json out/ --audio-only`. Only captions: `render.mjs job.json out.mp4 --captions-only` (seconds instead of minutes).
 - Camera rhythm of the maps: `"cameraRhythm": "kick"` (on in `ggt`) = a new fast move on a spoken word every 1.5 to 3 s; `node scripts/rhythm.mjs job.json sheet.jpg` measures it.
+- `"natural": true` (story or scene) = zoom time from zoom size, speed limit, things come slightly apart. `make.mjs` names robotic scenes before the render (`node scripts/robot.mjs story.json`): fix those first.
+- Map tools: `enter: "trace2"`, `fill: "lines"`, `group`, `mapCard`, `morphFrom`, `glow`, `sweep`, `curve`, elements `zone`, `ring`, `card`, `area` (own GeoJSON/KML/GPX), `repeat`, transition `ink`: "New map tools" in docs/scenes.md, sources in [docs/tools-geo.md](docs/tools-geo.md).
 - Whole Short in one camera flight: one `map.flight` scene, points with `word`, `fit`, `follow` (ship, line tip), `style`; into and out of 3D without a cut.
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
 - Own 3D scene from things and actions on spoken words: `shot.build` (land, cut open, drill, scan, top view). Rulers, labels, arrows on 3D things: scene field `labels`.
