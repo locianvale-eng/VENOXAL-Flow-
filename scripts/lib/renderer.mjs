@@ -141,10 +141,11 @@ export function useGpu(env = process.env, platform = process.platform) {
 }
 
 /**
+ * opts.fine: how fine the map ground is drawn without a graphics card (1 = every dot, 0.75 = about a third faster).
  * opts.scale: 1 = full export size. frame(t) gives one PNG (previews, thumbnails). For whole videos: worker() opens one more
  * browser on the same job, and its range(from, to, opts, onFrame) streams raw RGBA frames.
  */
-export async function openJob(jobIn, { scale = 1 } = {}) {
+export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
   const job = JSON.parse(JSON.stringify(jobIn));
   resolveJobAssets(job, new Library(path.join(root, 'library')));
   const errs = validateJob(job);
@@ -241,7 +242,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
   async function open(gpu) { const w = await launch(server, gpu, (e) => pageErrors.push(e.message)); browsers.add(w.browser); return w; }
   let gpu = useGpu(), first;
   try { first = await open(gpu); } catch (e) { if (!gpu) throw e; gpu = false; first = await open(false); }
-  const { page } = first;
+  const { page } = first; jobArg.fine = gpu ? 1 : fine;
   let need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
   if (need.length) { let r = ensureTiles(need), lost = new Set(r.failed);
     // no Sentinel-2 picture for a scene: Landsat instead (30 m per dot), stopping where that is still sharp
@@ -254,7 +255,7 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
     const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
     const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }
-  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale), jobArg);
+  const info = await page.evaluate((a) => window.venoxal.setup(a.job, a.scale, a.fine), jobArg);
   const asWorker = ({ page: p, browser }) => ({
     /** frames from..to-1; onFrame(chunks) gets the raw RGBA of each one (an empty list = same picture as before) and may return a promise */
     async range(from, to, o, onFrame) {
@@ -264,9 +265,9 @@ export async function openJob(jobIn, { scale = 1 } = {}) {
     close: () => { browsers.delete(browser); return browser.close().catch(() => {}); },
   });
   return {
-    job, info, pageErrors, page, gpu,
+    job, info, pageErrors, page, gpu, fine: jobArg.fine,
     frame: async (t) => Buffer.from((await page.evaluate((x) => window.venoxal.frame(x), t)).split(',')[1], 'base64'),
-    worker: async (fresh = true) => { const w = fresh ? await open(gpu) : first; if (fresh) await w.page.evaluate((a) => window.venoxal.setup(a.job, a.scale), jobArg); return asWorker(w); },
+    worker: async (fresh = true) => { const w = fresh ? await open(gpu) : first; if (fresh) await w.page.evaluate((a) => window.venoxal.setup(a.job, a.scale, a.fine), jobArg); return asWorker(w); },
     close: async () => { await Promise.all([...browsers].map((b) => b.close().catch(() => {}))); server.close(); },
   };
 }

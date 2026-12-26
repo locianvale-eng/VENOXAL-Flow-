@@ -17,7 +17,7 @@ import { badgesApart, fillWithFlag, FLAG_WAYS, poleFlagBox, standApart, type Fla
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { type ModelPose } from '../modelPose';
-import { drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
+import { groundFineness, drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
 import { BASE_ZOOM, bbox, landPicture, shapeOf, visible } from './baseMap';
 import { planTiles, renderTiles } from '../tileRenderer';
 import { DAY_SKY, finishGround, groundCam, heightAt, heightScale, prepareHeights, restHeight } from '../mapTerrain';
@@ -363,7 +363,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
 
   if (tilted) {
     ctx.restore(); const gc = groundCam(v, v.cam.zoom), relief = spec.relief ?? 1, k = heightScale(gc, relief), h0 = restHeight(gc);
-    ground = finishGround(ctx.canvas, gc, { relief, sky: st.photo || !st.dark ? DAY_SKY : { top: st.sky, horizon: mix(st.sky2, st.air, 0.55), haze: mix(st.sky2, st.air, 0.4) } });
+    ground = finishGround(ctx.canvas, gc, { relief, dots: groundFineness(), sky: st.photo || !st.dark ? DAY_SKY : { top: st.sky, horizon: mix(st.sky2, st.air, 0.55), haze: mix(st.sky2, st.air, 0.4) } });
     ctx = screen; ctx.save(); ctx.drawImage(ground, 0, 0); ctx.lineJoin = ctx.lineCap = 'round';
     if (k > 0) v = mapView(kind, v.cam, W, H, eye, (lo, la) => (heightAt(lo, la, gc) - h0) * k);
   }

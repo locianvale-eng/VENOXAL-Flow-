@@ -108,7 +108,7 @@ export function registerLibraryTools(server: McpServer, exportDir: string): void
     fs.mkdirSync(dir, { recursive: true }); if (story) fs.writeFileSync(file, JSON.stringify(story, null, 1));
     if (previewOnly) {
       await run([path.join(ROOT, 'scripts/make.mjs'), file, dir, '--sheet-only'], 30 * 60_000); const sheet = path.join(dir, 'sheet.png');
-      return { content: [{ type: 'image' as const, data: fs.readFileSync(sheet).toString('base64'), mimeType: 'image/png' }, { type: 'text' as const, text: `Preview of "${name}": ${sheet}. If it is right, call make_story_video with the same name and no story.` }] };
+      return { content: [{ type: 'image' as const, data: fs.readFileSync(path.join(dir, 'sheet-small.jpg')).toString('base64'), mimeType: 'image/jpeg' }, { type: 'text' as const, text: `Preview of "${name}" (large: ${sheet}). If it is right, call make_story_video with the same name and no story.` }] };
     }
     await run([path.join(ROOT, 'scripts/make.mjs'), file, dir, '--background'], 60_000);
     return text({ name, folder: dir, state: 'started', next: 'story_video_status shows percent and time left. The finished video also shows on the /exports page.' });

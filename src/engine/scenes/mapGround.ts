@@ -18,7 +18,7 @@ in vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2D;
 uniform sampler2D uPhoto,uOcean,uRelief,uHi,uMask,uPaint,uLights,uNear,uWide;
-uniform vec4 uHiBox; uniform vec2 uRes,uC,uLL,uSB,uP; uniform float uR,uF; uniform int uKind;
+uniform vec4 uHiBox; uniform float uFine; uniform vec2 uRes,uC,uLL,uSB,uP; uniform float uR,uF; uniform int uKind;
 uniform vec3 cLand,cShade,cSea,cShallow,cCoast,cSky,cSky2,cAir;
 uniform float kPhoto,kRelief,kCoast,kFloor,kLights,kSat,kBright,kPaper,kVig,kGrid,kDim,kHaze,kStars,kHi,kPaint;
 out vec4 o; const float PI=3.14159265359;
@@ -28,7 +28,7 @@ float vn(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h1
 vec4 tx(sampler2D m, vec2 uv, vec2 gx, vec2 gy){ vec2 z=vec2(textureSize(m,0)); gx*=z; gy*=z; return max(dot(gx,gx),dot(gy,gy))<=1.?textureLod(m,uv,0.):textureGrad(m,uv,gx/z,gy/z); }
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
 void main(){
-  vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), d=s-uC; float u1=min(uRes.x,uRes.y)/1080.;
+  vec2 s=vec2(gl_FragCoord.x,uRes.y*uFine-gl_FragCoord.y)/uFine, d=s-uC; float u1=min(uRes.x,uRes.y)/1080.;
   float lon=0.,lat=0.,edge=1.,z=1.,rr=0.; bool on=true;
   if(uKind==0){ float k=max(.03,1.+d.y/uF*uP.x/uP.y), dep=uF/k, u=d.x*dep/uF, w=d.y*dep/(uF*uP.y); vec2 q=vec2(u*uSB.y-w*uSB.x,u*uSB.x+w*uSB.y);
     lon=uLL.x+q.x/uR; float m=log(tan(PI/4.+uLL.y/2.))-q.y/uR; lat=2.*atan(exp(m))-PI/2.; }
@@ -40,11 +40,11 @@ void main(){
   vec2 bgq=(s/uRes-.5)*vec2(uRes.x/uRes.y,1.); vec3 sky=mix(cSky2,cSky,smoothstep(0.,.95,length(bgq)*1.05));
   if(kStars>0.){ vec2 g=s/(uRes.y/70.)+uLL*6.; vec2 c=floor(g); float n=h1(c); vec2 fp=fract(g)-vec2(.2+.6*h1(c+7.),.2+.6*h1(c+13.)); float r=n>.8?exp(-dot(fp,fp)*mix(700.,160.,h1(c+3.))):0.; sky+=kStars*r*mix(.3,1.,h1(c+5.)); }
   if(!on){ float g=0.; if(uKind==1){ float a=(rr-1.); g=exp(-a*9.)*.75+exp(-a*42.)*.55; } o=vec4(sky+cAir*g,1.); }
-  vec2 uv=vec2(lon/(2.*PI)+.5,.5-lat/PI); vec2 gx=dFdx(uv),gy=dFdy(uv); gx.x-=floor(gx.x+.5); gy.x-=floor(gy.x+.5); if(uKind==1){ float cap=.02; gx=clamp(gx,-cap,cap); gy=clamp(gy,-cap,cap); }
+  vec2 uv=vec2(lon/(2.*PI)+.5,.5-lat/PI); vec2 gx=dFdx(uv),gy=dFdy(uv); gx.x-=floor(gx.x+.5); gy.x-=floor(gy.x+.5); gx*=uFine; gy*=uFine; if(uKind==1){ float cap=.02; gx=clamp(gx,-cap,cap); gy=clamp(gy,-cap,cap); }
   if(!on) return;
   // Texture reads are what costs time without a graphics card, so each pixel reads only what it shows: land skips the sea floor,
   // sea skips photo and mountains, and the detailed mountains replace the coarse ones wherever they fully cover.
-  vec2 sp=s/uRes; vec4 mk=texelFetch(uMask,ivec2(s),0); float land=mk.r;
+  vec2 sp=s/uRes; vec4 mk=uFine<1.?textureLod(uMask,sp,0.):texelFetch(uMask,ivec2(s),0); float land=mk.r;
   float near=textureLod(uNear,sp,0.).r; vec3 L=vec3(0.),S=vec3(0.);
   if(land>0.){
     float k=0.,hv=0.; vec2 hq=(vec2(fract(uv.x-uHiBox.x),uv.y)-vec2(0.,uHiBox.y))/uHiBox.zw;
@@ -57,7 +57,7 @@ void main(){
       ph*=max(.4,1.+kRelief*(hi-bl)*2.2); ph=max(vec3(0.),mix(vec3(lum(ph)),ph,kSat)*kBright);
       float pk=max(max(ph.r,ph.g),ph.b); float ice=smoothstep(.72,1.05,lum(ph))*smoothstep(.75,.92,min(min(ph.r,ph.g),ph.b)/max(pk,1e-3));   // snow and desert stay below white, ice shows its slopes
       ph*=(pk>.5?.5+.43*tanh((pk-.5)/.47):pk)/max(pk,1e-3); ph*=mix(1.,.9+clamp((hi-bl)*5.,-.3,.16),ice); ph=mix(ph,ph*vec3(.93,.985,1.05),ice); L=mix(L,ph,kPhoto); }
-    if(kPaint>0.){ vec4 pt=texelFetch(uPaint,ivec2(s),0); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); } }
+    if(kPaint>0.){ vec4 pt=uFine<1.?textureLod(uPaint,sp,0.):texelFetch(uPaint,ivec2(s),0); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; vec3 lit=pc*mix(1.,shade,.6); if(kPhoto>0.) lit=mix(lit,pc*(.45+1.1*lum(L)),.35); L=mix(L,lit,pt.a); } }
   }
   if(land<1.){
     float wide=textureLod(uWide,sp,0.).r; vec3 floorC=tx(uOcean,uv,gx,gy).rgb; float dep=clamp((lum(floorC)-.05)/.30,0.,1.);
@@ -138,18 +138,22 @@ class Ground {
     const gl = this.gl; let s = this.screen[name]; if (!s) s = this.screen[name] = { t: gl.createTexture()!, w: 0, h: 0 }; gl.bindTexture(gl.TEXTURE_2D, s.t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); if (mip) gl.generateMipmap(gl.TEXTURE_2D); this.params(gl.CLAMP_TO_EDGE, mip); return s.t;
   }
   draw(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number }): HTMLCanvasElement {
-    const gl = this.gl; if (this.c.width !== v.W || this.c.height !== v.H) { this.c.width = v.W; this.c.height = v.H; } gl.viewport(0, 0, v.W, v.H);
+    const gl = this.gl; const w = Math.round(v.W * fine), h = Math.round(v.H * fine); if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; } gl.viewport(0, 0, w, h);
     const loc = (n: string) => { let l = this.u.get(n); if (l === undefined) { l = gl.getUniformLocation(this.prog, n); this.u.set(n, l); } return l; };
     const T: [string, Tex][] = [['uPhoto', st.photo && st.photo !== 'night' ? this.world(st.photo, false) : this.blank], ['uOcean', this.world('ocean', false)], ['uRelief', this.world('relief-low', true)], ['uHi', this.hi(hi)], ['uMask', this.screenTex('mask', mask, false)], ['uNear', this.screenTex('near', soft('near', mask, 10), false)], ['uWide', this.screenTex('wide', soft('wide', mask, 38), false)], ['uPaint', paint ? this.screenTex('paint', paint, false) : this.blank], ['uLights', st.lights ? this.world('night', false) : this.blank]];
     T.forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc(n), i); });
     const D = Math.PI / 180, f = (n: string, x: number) => gl.uniform1f(loc(n), x), v2 = (n: string, x: number, y: number) => gl.uniform2f(loc(n), x, y), col = (n: string, c: string) => { const [r, g, b] = rgb(c); gl.uniform3f(loc(n), r / 255, g / 255, b / 255); };
-    gl.uniform1i(loc('uKind'), v.kind === 'flat' ? 0 : v.kind === 'globe' ? 1 : 2); v2('uRes', v.W, v.H); v2('uC', v.ox, v.oy); v2('uLL', v.cam.lon * D, v.cam.lat * D); v2('uSB', v.sinB, v.cosB); v2('uP', v.sinP, v.cosP); f('uR', v.R); f('uF', v.f);
+    gl.uniform1i(loc('uKind'), v.kind === 'flat' ? 0 : v.kind === 'globe' ? 1 : 2); v2('uRes', v.W, v.H); f('uFine', h / v.H); v2('uC', v.ox, v.oy); v2('uLL', v.cam.lon * D, v.cam.lat * D); v2('uSB', v.sinB, v.cosB); v2('uP', v.sinP, v.cosP); f('uR', v.R); f('uF', v.f);
     gl.uniform4f(loc('uHiBox'), ...(hi?.box ?? [0, 0, 1, 1])); f('kHi', hi ? 1 : 0);
     col('cLand', st.land); col('cShade', st.landShade); col('cSea', st.sea); col('cShallow', st.seaShallow); col('cCoast', st.coast); col('cSky', st.sky); col('cSky2', st.sky2); col('cAir', st.air);
     f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
     f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kHaze', 0); /* haze, sky and mountains: mapTerrain.ts */
-    gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
+    gl.drawArrays(gl.TRIANGLES, 0, 3); if (fine === 1) return this.c;
+    const x = poolC('sm-ground', v.W, v.H); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'medium'; x.drawImage(this.c, 0, 0, v.W, v.H); return x.canvas;
   }
 }
-let ground: Ground | null = null;
+let ground: Ground | null = null, fine = 1;
+/** dots per side the ground is drawn with, 1 = every dot. Without a graphics card the headless render uses 0.75: lines, names and models are drawn over it in full size */
+export function setGroundFineness(k: number) { fine = Math.max(0.4, Math.min(1, k)); }
+export const groundFineness = () => fine;
 export function drawGround(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number }): HTMLCanvasElement { ground ??= new Ground(); return ground.draw(v, st, mask, paint, hi, o); }

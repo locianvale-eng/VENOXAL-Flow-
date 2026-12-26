@@ -18,6 +18,7 @@ import '@fontsource/noto-sans-devanagari/700.css';
 import { seqFrameReady } from '../engine/mapSprites';
 import { prepareGeoSpec, geoFrameReady, geoTileViews, geoMotionPx, prepareStart, prepareTiled, tileHeights, tiledViews, tileRange, usesBase, type GeoSpec } from '../engine/geoRenderer';
 import { prepareScene, type SceneSpec } from '../engine/scenes';
+import { setGroundFineness } from '../engine/scenes/mapGround';
 import { modelCheck } from './modelCheck';
 import { probe, watchTexts } from '../engine/scenes/probe';
 import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
@@ -74,7 +75,8 @@ async function plan(job: RenderJob, scale = 1): Promise<string[]> {
   return [...set];
 }
 
-async function setup(job: RenderJob, scale = 1) {
+async function setup(job: RenderJob, scale = 1, fine = 1) {
+  setGroundFineness(fine);
   project = hydrateProject(job.project);
   assets = job.assets ?? {};
   const { width, height } = getCanvasDimensions(project.exportSettings.resolution, project.exportSettings.aspectRatio, scale);
@@ -237,6 +239,9 @@ async function look(times: number[]) {
   return out;
 }
 
+/** new heights (percent) for the captions, in the order of the job: scripts/fixlook.mjs tries them out */
+function captionHeights(ys: (number | undefined)[]) { let i = 0; for (const t of project.tracks) if (t.type === 'text' && t.visible !== false) for (const c of t.clips) if (c.textStyle?.words?.length) { const y = ys[i++]; if (y !== undefined) c.textStyle.y = y; } }
+
 /** camera of the ready-made maps at `times`: speed, moves, and whether the spoken object is in the safe area (scripts/rhythm.mjs) */
 async function camera(times: number[]) {
   const out = []; for (const t of times) { await load([t, t]); const c = project.tracks.flatMap((x) => x.clips).filter((x) => t >= x.startTime && t < x.startTime + x.duration && (assets[x.assetId ?? '']?.spec as any)?.scene === 'map').at(-1); const m = c && mapMotion(assets[c.assetId!].spec as any, canvas.width, canvas.height, t - c.startTime); out.push(m ? { t, clip: c!.id, start: c!.startTime, ...m } : null); } return out;
@@ -332,4 +337,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, detail, look, camera, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, detail, look, captionHeights, camera, plan, renderRange, modelCheck, vehicleGlb };

@@ -20,7 +20,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
   { "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Ships leave Mumbai every day." },
   { "use": "chart.bars", "title": "Exports", "unit": "B", "items": [{ "label": "UAE", "value": 35 }], "say": "..." } ] }
 ```
-- Look at the preview sheet (`--sheet-only` stops there) before the full render. Wrong names or fields give one message listing every problem.
+- Look at the preview sheet (`--sheet-only` stops there) before the full render: open `sheet-small.jpg`, not `sheet.png` (a third of the usage). Wrong names or fields give one message listing every problem.
 - Numbers and dates in a video must come from a source you checked, not from memory.
 - Long videos (10 min and more) work the same way; check with `render.mjs job.json out.mp4 --draft` first. Stopped halfway: run it again, it goes on.
 - `node scripts/analyze.mjs video.mp4` (MCP `analyze_video`) measures any finished video: read the report, look at `sheet.jpg`. `look.mjs job.json` finds overlaps and cut-off text.
@@ -35,7 +35,8 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Photo or video without its background: scene field `cutout` (words can pass `behind` it), map element `cutout`, `stand` in 3D shots.
 - One look over everything: `"finish": "cinematic" | "clean" | "documentary"`, colour table `"lut": "x.cube"`. Texts stay sharp and uncoloured.
 - Living map: `"alive": true` (story, scene or object) = sway, clouds with shadows, waves, dust, splash; `snow` and element `smoke` on request.
-- Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Covered words are repaired by itself before the render (`fixsound.mjs`).
+- Quick render is the default; `--best` = map grounds with every dot and a slow encoder (final version, if wanted).
+- Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Before the render, covered words (`fixsound.mjs`) and captions lying on something (`fixlook.mjs`) are repaired by itself.
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Music: `"music": {"mood": "cinematic" | "adventure" | "mystery" | "epic"}` (real instruments); fetch pieces with `node scripts/library.mjs incompetech "<title>"` or `--mood cinematic --count 5`. Never generate music in code.

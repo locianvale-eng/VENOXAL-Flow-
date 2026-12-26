@@ -198,6 +198,13 @@ The start of the track is chosen by itself: strong beats fall on the big moments
 says which moment that is; `"breath": false` keeps the music on, `"fit": false` begins at the start of the track, `from` and `drop` always win.
 Sound check (`make.mjs`, before the render): Whisper hears the voice alone and the finished mix. Where a word is lost, exactly the sounds on it are moved a little or made quieter and it listens again, up to three times. The changes are listed;
 `"soundCheck": false` on the story switches it off, `node scripts/fixsound.mjs job.json --check` only listens.
+
+Captions are repaired in the same way (`scripts/fixlook.mjs`): when they lie on a text, a model or a place that is spoken about, the captions of that
+scene move up or down, as little as possible, one height per scene. What cannot be repaired is listed before the render. `"lookCheck": false` on the
+story switches it off, `node scripts/fixlook.mjs job.json --check` only looks.
+
+Without a graphics card the ground of the ready-made maps is drawn with 3 of 4 dots per side and enlarged; names, coast lines, models and captions keep
+every dot. `--best` draws the ground in full too.
 Only library tracks with a free licence are used; `credits.txt` lists them.
 `qa.mjs` and `inspect.mjs --job` report the distance of the music from the voice in five parts of the video (about 15 dB at the start, never closer than 9 dB), holes in the music deeper than 10 dB,
 effects and pops a second, and a track that lives below 150 Hz (a phone cannot play it).

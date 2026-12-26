@@ -2,17 +2,19 @@
 // Lets Claude SEE the video before the slow full render.
 //   node scripts/preview.mjs job.json out.png [--at 0,1.5,4] [--grid 12] [--scale 0.35] [--cols 4]
 // --safe-guide : draw the YouTube Shorts UI zones (top bar, right buttons, bottom title area) on every frame
+// --small f.jpg : also a small copy for Claude to look at (costs about a third of the big one)
 // --at   : specific timestamps (seconds)   --grid N : N evenly spaced frames   -> one contact-sheet PNG (Read it to look)
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { emptyEnds, openJob } from './lib/renderer.mjs';
+import { smallCopy } from './lib/smallcopy.mjs';
 import { SHORTS_ZONES } from './lib/safezone.mjs';
 
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] ?? '').startsWith('--'));
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
-const [jobFile, out] = pos;
+const [jobFile, out] = pos, small = opt('small');
 if (!jobFile || !out) { console.error('usage: preview.mjs job.json out.png [--at 0,1.5] [--grid 12] [--scale 0.35] [--cols 4] [--safe-guide]'); process.exit(2); }
 const r = await openJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')), { scale: Number(opt('scale') ?? 0.35) });
 const dur = r.info.duration;
@@ -29,4 +31,5 @@ else {
   const cols = Number(opt('cols') ?? Math.min(4, times.length)), rows = Math.ceil(times.length / cols);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '1', '-i', path.join(dir, 'f%03d.png'), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', out]);
 }
-console.log(`wrote ${out}\nframes (left→right, top→bottom): ${times.map((t) => t + 's').join('  ')}${r.pageErrors.length ? '\nPAGE ERRORS: ' + r.pageErrors.join('; ') : ''}`);
+if (small) smallCopy(out, small);
+console.log(`wrote ${out}${small ? ` and ${small}` : ''}\nframes (left→right, top→bottom): ${times.map((t) => t + 's').join('  ')}${r.pageErrors.length ? '\nPAGE ERRORS: ' + r.pageErrors.join('; ') : ''}`);
