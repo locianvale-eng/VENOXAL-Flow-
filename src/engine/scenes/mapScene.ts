@@ -6,6 +6,7 @@
 import { maskPlate } from '../finish';
 import { aliveMap, clouds, snowfall, waves } from './alive';
 import { groundAt, needsOf, probe } from './probe';
+import { NAIP_ZOOM } from './groundSource';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, blendCams, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
 import { diveZoom, flightAt, flightLegs, globeExtra, LANDSAT_ZOOM, POLE, type Track } from './flightPath';
@@ -69,7 +70,7 @@ export interface MapSpec {
   /** the camera flies along a border, river or coast; zoom is worked out from its length */ ride?: { along: LineRef; t?: number; dur?: number; zoom?: number; pitch?: number; color?: string };
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean; /** another scene goes on from the planned last camera (flightEnd) */ handsOver?: boolean; /** parts of the flight in which the camera goes with a moving thing */ track?: Track[];
   /** the map turns into another style at these seconds */ styles?: { t: number; style: string }[];
-  /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After; /** or: the camera of a 3D scene that this one goes on from, seen from the middle of the picture */ from?: { center: LL; zoom: number; pitch: number; bearing: number };
+  /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only, naip = 0.6 m, the 48 states, elsewhere s2; "sharpest" (in a story) = the best allowed one for the place; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'naip' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After; /** or: the camera of a 3D scene that this one goes on from, seen from the middle of the picture */ from?: { center: LL; zoom: number; pitch: number; bearing: number };
 }
 interface Ready { /** what drain, flood ... read */ earth?: EarthScene; corners: Map<object, number>; /** boxes of all names and things of the frame just drawn, for whoever asks */ asked?: Box[]; /** side of every photo card */ cards: Map<object, CardSpot>; /** edge of the sheet (mapCard) */ sheet?: LL[]; /** time along the ride, when the camera moves in kicks */ rideAt?: (t: number) => number; /** px by which what is spoken about sticks out of the safe area; wanted = without the small moves */ check?: (t: number) => { objects: number; out: number; wanted: number }; moves?: ChosenMove[]; /** places of names, chosen once so that they do not jump while the camera moves */ tags?: Map<string, any>; record?: boolean; near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; /** mountains in detail, one picture for each part of the scene that comes close */ hi: { from: number; to: number; pic: HiRelief | null }[]; objects: Map<MapElement, Vehicle3D>; texts: Map<MapElement, TextLayout>; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 /** zooms between which a dive changes from the globe to the flat map */
@@ -146,7 +147,7 @@ const nearOf = (spec: MapSpec, r: Ready): [number, number] => {
   for (let t = 0; t <= end && !slow; t += 0.05) { const z = r.cam(t).zoom; if (z > BASE_ZOOM[0] - 0.6 && z < BASE_ZOOM[1] + 1 && Math.abs(r.cam(t + 0.05).zoom - z) < 0.11) slow = true; }
   return (r.near = slow ? BASE_ZOOM : [10.1, 11]);
 };
-const tileCfg = (source: string, near: [number, number]) => ({ source, noMask: true, minZoom: near === LANDSAT_ZOOM ? 6 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
+const tileCfg = (source: string, near: [number, number]) => ({ source, noMask: true, minZoom: near === LANDSAT_ZOOM ? 6 : near === BASE_ZOOM ? 8 : 10, maxZoom: ({ s2: 14, landsat: 11, usgs: 16, naip: 18, gibs: 8 } as Record<string, number>)[source] ?? 13, under: true, asIs: source === 'landsat', grainZoom: (near[0] + near[1]) / 2 });
 const tileView = (r: Ready, W: number, H: number, t: number, p?: Pose) => makeView(recentre(p ?? { cam: r.cam(t), kind: 'flat', ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 }, W, H, W / 2, H / 2), W, H);
 /** far north and south a dive stays a globe until it is close: the same tiles, laid on that globe */
 const onGlobe = (v: View, g: MapView): View => ({ ...v, bend: { to: (lon, lat) => g.at([lon, lat]), from: (x, y) => { const p = groundAtView(g, x, y); return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? (p as LL) : null; } } });
@@ -271,7 +272,7 @@ function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<
     if (follow) { const w = at(come, t) * (1 - at(go, t)); if (w > 0) { const p = riding(t); return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: c.zoom + (kind === 'flat' ? 1 : 0.6) * w, pitch: kind === 'flat' ? lerp(c.pitch, Math.max(34, c.pitch), w) : c.pitch, bearing: c.bearing }; } }
     return c;
   };
-  const top = closeSource(spec) ? 14.5 : BASE_ZOOM[0] - 0.05;
+  const top = closeSource(spec) === 'naip' ? NAIP_ZOOM : closeSource(spec) ? 14.5 : BASE_ZOOM[0] - 0.05;
   const add = (c: Cam, o: Pose5): Cam => {
     let lon = c.lon, lat = c.lat; const zoom = o.z > 0 ? Math.max(c.zoom, Math.min(Math.max(top, c.zoom), c.zoom + o.z)) : c.zoom + o.z; if (o.x || o.y) [lon, lat] = groundAtView(mapView(kind, { ...c, zoom }, W, H, box), box.x + box.w / 2 + o.x * W, box.y + box.h / 2 + o.y * W);
     const out = { lon, lat: Math.max(-84, Math.min(84, lat)), zoom, pitch: kind === 'flat' ? Math.max(0, Math.min(Math.max(62, c.pitch), c.pitch + o.p)) : c.pitch, bearing: kind === 'flat' ? c.bearing + o.b : c.bearing }; if (Math.abs(c.lat) > 84) out.lat = c.lat;

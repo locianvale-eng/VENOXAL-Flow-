@@ -38,23 +38,25 @@ def read(item, b, size):
         with WarpedVRT(src, crs='EPSG:3857', transform=from_bounds(*b, size, size), width=size, height=size, resampling=Resampling.cubic, src_nodata=0, nodata=0) as v: return v.read((1, 2, 3))
 
 
+N, PAD = 32, 16   # dots of the colour match over one block, and beside it: neighbouring blocks then agree at their border
+
+
 def reference(root, z, bx, by, n):
-    """the same ground in the Sentinel-2 tiles of zoom 13, small"""
-    k = 2 ** (z - 13); x0, y0, side = bx / k, by / k, n / k; X, Y = int(x0), int(y0); m = max(1, math.ceil(x0 + side - 1e-9) - X, math.ceil(y0 + side - 1e-9) - Y); im = Image.new('RGB', (256 * m, 256 * m)); ok = True
+    """the same ground in the Sentinel-2 tiles of zoom 13, small and a little larger than the block; where there is none: 0"""
+    k = 2 ** (z - 13); g = n * PAD / N; x0, y0, side = (bx - g) / k, (by - g) / k, (n + 2 * g) / k; X, Y = math.floor(x0), math.floor(y0); m = max(math.ceil(x0 + side) - X, math.ceil(y0 + side) - Y); im = Image.new('RGBA', (256 * m, 256 * m))
     for i in range(m):
         for j in range(m):
             f = os.path.join(root, 's2', '13', str(X + i), f'{Y + j}.webp')
-            if os.path.exists(f): im.paste(Image.open(f).convert('RGB'), (i * 256, j * 256))
-            else: ok = False
-    return np.asarray(im.resize((32, 32), Image.BILINEAR, box=((x0 - X) * 256, (y0 - Y) * 256, (x0 - X + side) * 256, (y0 - Y + side) * 256)), np.float32) / 255 if ok else None
+            if os.path.exists(f): im.paste(Image.open(f).convert('RGB').convert('RGBA'), (i * 256, j * 256))
+    size = N + 2 * PAD; return np.asarray(im.resize((size, size), Image.BILINEAR, box=((x0 - X) * 256, (y0 - Y) * 256, (x0 - X + side) * 256, (y0 - Y + side) * 256)), np.float32) / 255
 
 
-def soft(a, r=3): return np.stack([np.asarray(Image.fromarray((c * 255).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r)), np.float32) / 255 for c in np.moveaxis(a, 2, 0)], 2)
+def soft(a, r=5): return np.stack([np.asarray(Image.fromarray((c * 255).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r)), np.float32) / 255 for c in np.moveaxis(a, 2, 0)], 2)
 
 
-def block(root, z, bx, by, n, want):
-    s = 2 * E / 2 ** z; x0, y1 = -E + bx * s, E - by * s; size = 256 * n; b = (x0, y1 - s * n, x0 + s * n, y1); (w, nn), (e, ss) = lonlat(z, bx, by), lonlat(z, bx + n, by + n)
-    out = np.zeros((3, size, size), np.uint8); hole = np.ones((size, size), bool); items = search([w, ss, e, nn]); years = set()
+def fill(items, b, size):
+    """photos of the box laid over each other, the newest on top"""
+    out = np.zeros((3, size, size), np.uint8); hole = np.ones((size, size), bool); years = set()
     for k in range(0, len(items), 6):
         if hole.mean() < .0005: break
         with ThreadPoolExecutor(6) as ex:
@@ -62,11 +64,18 @@ def block(root, z, bx, by, n, want):
                 if a is None: continue
                 m = hole & a.any(0)
                 if m.any(): out[:, m] = a[:, m]; hole &= ~m; years.add(it['properties']['datetime'][:4])
+    return out, hole, years
+
+
+def block(root, z, bx, by, n, want):
+    s = 2 * E / 2 ** z; x0, y1 = -E + bx * s, E - by * s; size = 256 * n; g = n * PAD / N; b = (x0, y1 - s * n, x0 + s * n, y1); wide = (b[0] - g * s, b[1] - g * s, b[2] + g * s, b[3] + g * s); (w, nn), (e, ss) = lonlat(z, bx - g, by - g), lonlat(z, bx + n + g, by + n + g)
+    items = search([w, ss, e, nn]); out, hole, years = fill(items, b, size)
     if hole.all(): print(f'naip: no photo at {z}/{bx}/{by}', file=sys.stderr); return
     p = np.moveaxis(out, 0, 2).astype(np.float32) / 255; ref = reference(root, z, bx, by, n)
-    if ref is not None:   # broad light and colour from Sentinel-2, every detail from the photo
-        small = np.asarray(Image.fromarray(np.moveaxis(out, 0, 2)).resize((32, 32), Image.BOX), np.float32) / 255; g = np.clip((soft(ref) + .04) / (soft(small) + .04), .5, 2.2); l = g.mean(2, keepdims=True); g = l * (g / l) ** .7
-        g = np.stack([np.asarray(Image.fromarray(c).resize((size, size), Image.BICUBIC)) for c in np.moveaxis(g, 2, 0)], 2); p = p * (1 + (g - 1) * .85)
+    if ref[..., 3].any():   # broad light and colour from Sentinel-2, every detail from the photo
+        small, gone, _ = fill(items, wide, 4 * (N + 2 * PAD)); q = lambda a: np.asarray(Image.fromarray(a).resize((N + 2 * PAD,) * 2, Image.BOX), np.float32) / 255; k = ref[..., 3:] * (1 - q((gone * 255).astype(np.uint8)))[..., None]; k = (k > .9).astype(np.float32)
+        far, near, sure = soft(ref[..., :3] * k), soft(q(np.moveaxis(small, 0, 2)) * k), soft(k); gain = np.where(sure > .05, np.clip((far + .04 * sure) / np.maximum(near + .04 * sure, 1e-3), .5, 2.2), 1); l = gain.mean(2, keepdims=True); gain = l * (gain / l) ** .7
+        at = (PAD, PAD, PAD + N, PAD + N); gain = np.stack([np.asarray(Image.fromarray(c.astype(np.float32)).resize((size, size), Image.BICUBIC, box=at)) for c in np.moveaxis(gain, 2, 0)], 2); p = p * (1 + (gain - 1) * .85)
     p = np.where(p > .75, .75 + .25 * np.tanh((p - .75) / .25), p); im = Image.fromarray(np.dstack([(p * 255 + .5).clip(0, 255), np.where(hole, 0, 255)]).astype(np.uint8))
     d = os.path.join(root, 'naip', 'years'); os.makedirs(d, exist_ok=True); open(os.path.join(d, f'{z}-{bx}-{by}.txt'), 'w').write(' '.join(sorted(years)))
     for x, y in want:

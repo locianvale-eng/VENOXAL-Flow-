@@ -12,6 +12,7 @@ import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
 import { cardProblem } from './mapCard';
 import { repeated, repeatProblem } from './mapExtras';
+import { inNaip, NAIP_ZOOM, pointOf, sharpestFor } from './groundSource';
 import { badFlight, flightCamera, LANDSAT_ZOOM, NO_S2 } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
@@ -108,7 +109,7 @@ export function checkOrder(o: Order): string {
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
   if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
-  if (Number(o.zoom) > SHARP && o.source !== 'usgs') return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
+  if (Number(o.zoom) > SHARP && !['usgs', 'naip', 'sharpest'].includes(o.source as string)) return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
   for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`;
   return '';
 }
@@ -178,6 +179,10 @@ const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos(
 function nearGround(s: any): any {
   const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), soft = lat > NO_S2 ? LANDSAT_ZOOM[0] : 8.6, notes: string[] = [];
   let o = s; const flat = s.view === undefined || s.view === 'flat' || s.view === 'dive';
+  if (s.source === 'sharpest' || s.source === 'naip') {   // the best allowed pictures for the places the camera comes close to
+    const near = cam.filter((k) => (k.zoom ?? 0) > 12 && k.at !== undefined).map((k) => pointOf(k.at)).filter((p) => p !== null), got = sharpestFor(near), end = (k: any) => { const p = pointOf(k.at); return p && got && inNaip(p) ? NAIP_ZOOM : SHARP; }; o = { ...o, source: got, camera: cam.map((k) => (k.zoom > end(k) ? { ...k, zoom: end(k) } : k)) };
+    if (near.length && s.source === 'sharpest' && !s.flight) notes.push(got ? `sharpest pictures here: NAIP aerial photos (0.6 m per dot), closest zoom ${NAIP_ZOOM}` : `sharpest allowed pictures here: Sentinel-2 (10 m per dot), closest zoom ${SHARP}`);
+  }
   if (flat && top > soft && s.style === undefined && s.source !== false) o = { ...o, style: 'satellite' };
   if (lat > 74 && flat && !s.flight && cam.length && cam.every((k) => k.at !== undefined)) o = { ...o, view: top > Math.min(8, soft) ? 'dive' : 'globe' };
   if (flat && top > soft && lat > NO_S2 && (s.source === undefined || s.source === 's2')) {

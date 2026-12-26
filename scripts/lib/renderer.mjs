@@ -11,6 +11,7 @@ import { sharpZoom } from './imagery.mjs';
 import { Library, resolveJobAssets } from './library.mjs';
 const NO_PICTURES = {
   s2: 'No close satellite picture could be loaded for this place ("s2"). Either sentinel-cogs.s3.us-west-2.amazonaws.com is blocked in the network settings, or there is only open sea here. Use a wider zoom (8 or less, no "close"), or set VENOXAL_ALLOW_BLURRY=1 to go on without it.',
+  naip: 'No aerial photo ("naip") could be loaded for this place in the United States. Allow planetarycomputer.microsoft.com and naipeuwest.blob.core.windows.net in the network settings, or use "source": "s2". VENOXAL_ALLOW_BLURRY=1 goes on without it.',
   landsat: 'No close satellite picture could be loaded for this far northern or southern place ("landsat"). Allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings, or use a wider zoom (8 or less, no "close"). VENOXAL_ALLOW_BLURRY=1 goes on without it.',
   gebco: 'The heights of the sea floor (GEBCO) could not be loaded, so nothing can be shown under the water. Allow coastwatch.pfeg.noaa.gov in the network settings, or leave out the element that needs them.',
 };
