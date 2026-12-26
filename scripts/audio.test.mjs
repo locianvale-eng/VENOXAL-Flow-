@@ -1,7 +1,7 @@
 import { test, expect, beforeAll } from 'bun:test';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildAudio, buildAudioTwoPass, musicLevelFor, musicUnderSpeech } from './lib/audio.mjs';
+import { DUCK_RATIO, SFX_BUS, buildAudio, buildAudioTwoPass, measureLevels, musicByParts, musicHoles, musicLevelFor, musicUnderSpeech } from './lib/audio.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aud-')), D = 16;
 const run = (a) => { const r = spawnSync('ffmpeg', a, { encoding: 'utf8', maxBuffer: 1 << 28 }); return (r.stderr ?? '') + (r.stdout ?? ''); };
@@ -43,4 +43,27 @@ test('fix A3: a bass-only track comes closer to the voice (10 dB); a phone still
   const B = path.join(dir, 'b.wav'), H = path.join(dir, 'h.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=70:d=20:r=48000', B]); run(['-y', '-f', 'lavfi', '-i', 'sine=f=900:d=20:r=48000', H]);
   const m = (file) => musicUnderSpeech([E[0], { file, role: 'music', start: 0 }], D, [{ start: 0, end: 4 }, { start: 6, end: 10 }], run, undefined, { phone: true });
   const bass = m(B), mid = m(H); expect(Math.abs(bass.under - 10)).toBeLessThan(2); expect(bass.phoneUnder).toBeGreaterThan(20); expect(Math.abs(mid.under - 15)).toBeLessThan(2); expect(mid.phoneUnder).toBeLessThan(20);
+}, 60000);
+
+const FX = path.join(dir, 'fx.wav');
+test('effects go through one bus, once, with their sting taken off; one effect or many, with voice and music or alone', () => {
+  run(['-y', '-f', 'lavfi', '-i', 'sine=f=3600:d=1:r=48000', '-af', 'volume=0.2', FX]);
+  for (const entries of [[{ file: FX, role: 'sfx', start: 1 }], [...E, { file: FX, role: 'sfx', start: 1 }, { file: FX, role: 'sfx', start: 5 }]]) { const f = buildAudio(entries, D).filter; expect(f.split(SFX_BUS).length).toBe(2); expect(f).toContain('[sfxraw]'); expect(f.split('[sfx]').length).toBe(3); }
+  expect(buildAudio(E, D).filter).not.toContain('sfxraw'); for (const stem of ['voice', 'music']) expect(buildAudio([...E, { file: FX, role: 'sfx', start: 1 }], D, { stem }).filter).not.toContain(SFX_BUS);
+  expect(buildAudio(E, D).filter).toContain(`ratio=${DUCK_RATIO}:attack=120:release=900:knee=6`);
+});
+test('the build of a real recording stays: 12 dB louder in the track is at least 7 dB louder in the mix', () => {
+  const B = path.join(dir, 'build.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=440:d=40:r=48000', '-af', "volume='if(lt(t,20),0.15,0.6)':eval=frame", B]);
+  const long = [{ file: V, role: 'voice', start: 0 }, { file: B, role: 'music', start: 0 }], a = buildAudio(long, 40, { loudnorm: false, levels: { voice: -20, music: { 1: -20 }, trim: {} } }), f = path.join(dir, 'built.wav'); run(['-y', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:d=40', ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, f]);
+  expect(band(f, 32, 37, music) - band(f, 12, 16, music)).toBeGreaterThan(7);
+});
+test('music distance in 5 parts and holes: a steady track has none, a drop-out is found where it is, a breath is none', () => {
+  const speech = [{ start: 0, end: 4 }, { start: 6, end: 10 }], levels = measureLevels(E, D, run), parts = musicByParts(E, D, speech, levels);
+  expect(parts.length).toBe(5); expect(Math.abs(parts[0].under - 15)).toBeLessThan(2.5); expect(parts[4].under).toBe(null); expect(musicHoles(E, D, levels)).toEqual([]);
+  const holed = (d) => musicHoles([E[0], { ...E[1], dips: [{ from: 8, to: 8.4, ...d }] }], D, levels); const [h] = holed({ gain: 0.03 }); expect(Math.abs(h.at - 8)).toBeLessThan(0.3); expect(h.depth).toBeGreaterThan(10); expect(holed({ gain: 0.4, edge: 0.2 })).toEqual([]);
+});
+test('a track that grows a lot never comes closer than 9 dB to the voice', () => {
+  const G = path.join(dir, 'grow.wav'), W = path.join(dir, 'w.wav'); run(['-y', '-f', 'lavfi', '-i', 'sine=f=440:d=40:r=48000', '-af', "volume='0.02*pow(10,t/40*1.5)':eval=frame", G]); run(['-y', '-stream_loop', '3', '-i', V, '-t', '40', W]);
+  const e = [{ file: W, role: 'voice', start: 0 }, { file: G, role: 'music', start: 0 }], speech = [0, 10, 20, 30].flatMap((x) => [{ start: x, end: x + 4 }, { start: x + 6, end: x + 10 }]), p = musicByParts(e, 40, speech, measureLevels(e, 40, run)).map((x) => x.under);
+  expect(Math.min(...p)).toBeGreaterThan(8.4); expect(p[0]).toBeGreaterThan(p[4] + 3);
 }, 60000);

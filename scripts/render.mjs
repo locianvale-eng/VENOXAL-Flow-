@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { emptyEnds, openJob } from './lib/renderer.mjs';
+import { emptyEnds, openJob, steadyRange } from './lib/renderer.mjs';
 import { collectAudio } from './lib/audio.mjs';
 import { startMixdown } from './lib/mixdown.mjs';
 import { onlyTexts, planParts, shareParts, segmentHash, segmentRanges, withoutTexts, workerCount } from './lib/segcache.mjs';
@@ -121,14 +121,15 @@ if (failure) { console.error(`render failed: ${failure.message}\nFinished parts 
 const list = path.join(dir, 'list.txt');
 fs.writeFileSync(list, parts.map((p) => `file '${path.resolve(p.file).replace(/'/g, "'\\''")}'`).join('\n'));
 const code = layers ? await drawTexts() : spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...(snd.file ? ['-i', snd.file, '-map', '0:v', '-map', '1:a', ...SOUND(duration)] : []), '-c:v', 'copy', '-metadata', `comment=${tag}`, '-movflags', '+faststart', outFile], { stdio: 'inherit' }).status;
-/** texts over the finished pictures: one browser draws only the text layer, ffmpeg lays it on top */
+/** texts over the finished pictures: one browser draws only the text layer (a new one goes on when it stops), ffmpeg lays it on top */
 async function drawTexts() {
-  const t0 = Date.now(), t = await openJob(onlyTexts(JOB), { scale }), w = await t.worker(false), tmp = `${outFile}.tmp.mp4`;
+  const t0 = Date.now(), t = await openJob(onlyTexts(JOB), { scale }), tmp = `${outFile}.tmp.mp4`;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${info.width}x${info.height}`, '-framerate', String(fps), '-i', '-', ...(snd.file ? ['-i', snd.file] : []),
     '-filter_complex', `[0:v]fps=${fps},setpts=N/${fps}/TB[a];[1:v]setpts=N/${fps}/TB[b];[a][b]overlay=format=auto:eof_action=pass[v]`, '-map', '[v]', ...(snd.file ? ['-map', '2:a', ...SOUND(duration)] : []), '-frames:v', String(total), ...VIDEO(true), '-metadata', `comment=${tag}`, '-movflags', '+faststart', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
-  let dead = false, last = [], n = 0, said = Date.now(); const done = new Promise((res) => ff.on('close', (c) => { dead = true; res(c); })); ff.stdin.on('error', () => { dead = true; });
+  let dead = false, last = [], said = Date.now(); const done = new Promise((res) => ff.on('close', (c) => { dead = true; res(c); })); ff.stdin.on('error', () => { dead = true; });
   const write = (c) => new Promise((res, rej) => (dead ? rej(new Error('ffmpeg stopped')) : ff.stdin.write(c, (e) => (e ? rej(e) : res()))));
-  try { await w.range(0, total, { fps, blur: 0, loop: 0, fullDuration: fullDur, layer: 'text' }, async (chunks) => { if (chunks.length) last = chunks; for (const c of last) await write(c); n++; if (Date.now() - said > 10000) { said = Date.now(); console.log(`texts ${Math.round((n / total) * 100)}%, about ${secs(((Date.now() - t0) / n) * (total - n))} left`); } }); } catch (e) { console.error(`texts: ${e.message}`); ff.kill('SIGKILL'); }
+  const put = async (chunks, n) => { if (chunks.length) last = chunks; for (const c of last) await write(c); if (Date.now() - said > 10000) { said = Date.now(); console.log(`texts ${Math.round(((n + 1) / total) * 100)}%, about ${secs(((Date.now() - t0) / (n + 1)) * (total - n - 1))} left`); } };
+  try { await steadyRange({ open: (fresh) => t.worker(fresh), total, options: { fps, blur: 0, loop: 0, fullDuration: fullDur, layer: 'text' }, write: put, stopped: () => dead, log: (m) => console.warn(`texts: ${m}`) }); } catch (e) { console.error(`texts: ${e.message}`); ff.kill('SIGKILL'); }
   if (!dead) ff.stdin.end(); const c = await done; await t.close(); if (c === 0) { fs.renameSync(tmp, outFile); console.log(`texts drawn over the pictures in ${secs(Date.now() - t0)}`); } else fs.rmSync(tmp, { force: true }); return c ?? 1;
 }
 if (code === 0) {

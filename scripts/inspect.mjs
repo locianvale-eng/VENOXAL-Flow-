@@ -12,7 +12,7 @@ import { detectSpeech } from './lib/sync.mjs';
 import { fileURLToPath } from 'node:url';
 import { creditProblems } from './lib/credits.mjs';
 import { Library } from './lib/library.mjs';
-import { sfxReport } from './lib/mixcheck.mjs';
+import { musicReport, sfxReport } from './lib/mixcheck.mjs';
 import { flatCells, isDrawn, placesOnPicture, stutter } from './lib/pictureCheck.mjs';
 
 const pos = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !(['--every', '--cols', '--expect', '--job'].includes(all[i - 1] ?? '')));
@@ -102,6 +102,7 @@ if (black.length) ERR.push(`black frames at ${black.join(', ')}`);
 { const st = await stutter(video); rep.push(`repeated frames in moving scenes: ${st.repeated ? `⚠ ${st.repeated} of ${st.moving}` : 'none'}`); ERR.push(...st.errors); }
 if (job) {
   const lib = new Library(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'library')); for (const p of creditProblems(job, lib)) ERR.push(`licence: ${p}`);
+  const sound = (job.audio ?? []).every((x) => fs.existsSync(x.file)) ? musicReport(job) : null; if (sound) { rep.push(`music: ${sound.info}`); NOTE.push(...sound.warn.filter((w) => !/on a phone speaker/.test(w))); }
   const f = sfxReport(job); if (f) { rep.push(`sound effects: ${f.info}`); NOTE.push(...f.warn); }
   if (!process.argv.includes('--no-place') && isDrawn(job)) try { for (const p of await placesOnPicture(job)) (p.level === 'bad' ? ERR : NOTE).push(p.text); } catch (e) { NOTE.push(`the picture could not be checked for overlaps: ${e.message.split('\n')[0]}`); }
 }

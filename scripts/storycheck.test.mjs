@@ -26,3 +26,10 @@ test('fix C5: credits written on a scene or on the story are printed with the re
   const { lines } = jobCredits(job, lib); expect(lines.filter((l) => l === 'Voice by A').length).toBe(1); expect(lines).toContain('Contains Copernicus data 2025'); expect(lines.some((l) => /Song.*B/.test(l))).toBe(true); expect(creditProblems(job, lib).join()).toMatch(/bad: licence "unknown"/);
   expect(storyProblems({ credits: 'x', scenes: [] })[0]).toMatch(/Story: "credits" is a list of lines/);
 }, 30000);
+test('"until" takes a spoken word, a ready-made map takes "overlays", and "pins" without a file does not crash', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'un-')), 's.json'), scene = (x) => ({ use: 'map.route', from: 'Mumbai', to: 'Dubai', vehicle: 'ship', duration: 6, say: 'Denmark sends a ship from here today and then Denmark waits for the ship again.', ...x });
+  fs.writeFileSync(f, JSON.stringify({ title: 't', sfx: false, music: false, scenes: [{ use: 'background', background: 'waves', duration: 3, say: 'Denmark waits here.' }, scene({ until: { word: 'again' }, countries: [{ name: 'Denmark', t: 1, until: { word: 'waits' } }], pins: [{ at: 'Muscat', t: { word: 'ship' }, until: { word: 'ship' } }], overlays: [{ type: 'year', text: '1912', t: 0.5, dur: 2 }] }), { use: 'background', background: 'waves', duration: 1, say: 'End.' }] }));
+  const r = spawnSync('node', ['scripts/story.mjs', f, `${f}.job.json`], { cwd: root, encoding: 'utf8' }); expect(r.stderr).toBe(''); expect(r.status).toBe(0);
+  const specs = []; JSON.stringify(JSON.parse(fs.readFileSync(`${f}.job.json`, 'utf8')), (k, v) => { if (v?.scene === 'map') specs.push(v); return v; }); const m = specs[0], pin = m.pins.find((p) => p.at === 'Muscat'), flag = m.highlights.find((h) => h.place === 'Denmark');
+  expect(typeof m.routes[0].until).toBe('number'); expect(m.routes[0].until).toBeGreaterThan(4); expect(flag.until).toBeGreaterThan(flag.t); expect(flag.until).toBeLessThan(6); expect(pin.until).toBeGreaterThan(pin.t); expect(pin.until).toBeLessThan(m.routes[0].until);
+}, 30000);

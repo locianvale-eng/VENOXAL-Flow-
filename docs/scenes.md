@@ -175,6 +175,8 @@ from your sound packs come first (folder names are the tags), our own pack is th
 `"sfx": {"density": "low" | "normal" | "high"}` on the story: `low` = cuts, big moves and hits; `normal` = every visible action; `high` (default for 9:16) = also every
 caption phrase, big moments in layers (riser, whoosh, hit + sub, tail) and soft details, at least 2 effects per second. Every scene gets a background (wind, sea, ice, city, engine ...)
 from its words; `"bed": "city"` on a scene chooses. Effects stay 5 to 8 dB under the voice, one file never comes twice within 5 s.
+Pops come at most once every 1.1 s (the ones between become a soft brush) and stay quiet; soft whooshes, water, wind and low hits are preferred. Scraping, scratching, scissors, knives and
+erasers are never picked by themselves: ask for them with `cues` or `sfx`. All effects pass one filter that takes the sting out of them.
 Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6.42, "sound": "stamp"}, {"t": 28.7, "sound": "drill", "dur": 0.8}]` on the story (seconds of the
 video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
@@ -189,12 +191,20 @@ Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [],
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
 music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+`cinematic`, `adventure`, `mystery` and `epic` prefer real instruments (strings, brass, woodwinds, piano, harp, marimba) and leave out synth, electronic and horror pieces; `horror` and `electronic` are moods of their own.
+`node scripts/library.mjs incompetech "The Descent"` fetches a named piece with its author, licence and credit line; `incompetech --mood cinematic --count 5` fetches five for a mood (`--list` only shows them).
 Music as a file: `"music": {"file": "The_Descent.mp3"}`. A piece of the Incompetech list gets its credit line by itself (title, maker and length are compared). Any other file needs `"credit": "Title by Name, licence, link"`, or credits, qa and the upload text warn that its licence is not known.
-The start of the track is chosen by itself: strong beats fall on the big moments (hits, landings, cuts), and the music is silent for half a second before the biggest one. `"music": {"file": "...", "big": {"word": "ice"}}`
+The start of the track is chosen by itself: strong beats fall on the big moments (hits, landings, cuts), its own build arrives at the twist in the last third of the video, and it steps back softly for a moment (never to silence) before the biggest one. `"music": {"file": "...", "big": {"word": "ice"}}`
 says which moment that is; `"breath": false` keeps the music on, `"fit": false` begins at the start of the track, `from` and `drop` always win.
 Sound check (`make.mjs`, before the render): Whisper hears the voice alone and the finished mix. Where a word is lost, exactly the sounds on it are moved a little or made quieter and it listens again, up to three times. The changes are listed;
 `"soundCheck": false` on the story switches it off, `node scripts/fixsound.mjs job.json --check` only listens.
 Only library tracks with a free licence are used; `credits.txt` lists them.
+`qa.mjs` and `inspect.mjs --job` report the distance of the music from the voice in five parts of the video (about 15 dB at the start, never closer than 9 dB), holes in the music deeper than 10 dB,
+effects and pops a second, and a track that lives below 150 Hz (a phone cannot play it).
+
+## Leaving again
+`until` on a highlight, country, pin, route or element = the second in which it goes: `4`, or a spoken word `{"word": "Denmark"}` (the first time it is said after the thing came in; `"occ": 1` counts from the start of the video).
+`{"use": "map.route", ..., "until": 5}` takes line, vehicle, label and dots away. `overlays` (year, typed, count, text) work on ready-made scenes too.
 
 ## Overlays
 `name`, `subscribe`, `location`, `source`, `handle`, `progress`, `stamp`, `breaking`, `number`. Example: `{"use": "map.country", "place": "India", "overlay": [{"type": "name", "text": "Asha Rao", "sub": "Historian"}]}`

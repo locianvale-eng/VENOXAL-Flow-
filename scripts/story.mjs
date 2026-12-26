@@ -49,7 +49,7 @@ const asked = { look: story.look, transition: story.transition, music: story.mus
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
   if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
-  checkScenes((story.scenes ?? []).filter((s) => s.use));
+  checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => s));   // overlays (year, typed, count, text) lie over every kind of scene, see below
   if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
     const own = { look: asked.look, transition: asked.transition }, bad = checkTheme(story.theme, story.recipe ? story.scenes.map((s) => ({ ...s, transition: undefined })) : story.scenes ?? [], own); if (bad) throw new Error(bad);
     const t = THEMES[story.theme]; story.look = t.look; story.transition = asked.transition ?? t.transition;
@@ -186,7 +186,9 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
   if (f) { j.project.finish = typeof f === 'string' ? { name: f } : { ...f }; if (f.lut) { const file = path.resolve(f.lut); if (!fs.existsSync(file)) { console.error(`finish: colour table not found: ${f.lut}`); process.exit(1); } j.project.finish.lut = file; } } }
 
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
-const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
+// "until": the first time that word is spoken after the thing itself came in, not somewhere earlier in the video
+const untilTime = (c, after) => { if (c.occ !== undefined) return cueTime(c); for (let k = 0; ; k++) { const w = findWord(allWords, c.word, k); if (!w) return cueTime({ ...c, occ: Math.max(0, k - 1) }); if (w.start + (c.offset ?? 0) > after) return w.start + (c.offset ?? 0); } };
+const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else if (k === 'until' && v?.word) o[k] = +(untilTime(v, o.t?.word ? cueTime(o.t) : sceneStart + (typeof o.t === 'number' ? o.t : 0)) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 // per-scene camera / time / transition fields -> clip fields
 // cut-outs that stand in the 3D scene: real shadow, real light
 function standIn(v, order) {
@@ -307,7 +309,7 @@ scenes.forEach((s, i) => {
 // scene `labels` of a Blender scene: words, arrows, rings and rulers that hold on to its things (scripts/lib/pins3d.mjs)
 { const { frameOf } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/kit.ts', import.meta.url), { captionBand } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/captionBand.ts', import.meta.url);
   scenes.forEach((s, i) => {
-    if (!s.pins) return; const id = `pins${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3), [W, H] = aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080], caps = story.captions !== false, f = frameOf(W, H, caps).box, band = captionBand(W, H, caps), safe = { x: f.x * 0.6, y: f.y, w: f.w + f.x * 0.4, h: (band ? band.y : f.y + f.h) - f.y - 8 };
+    if (!s.pins?.file) return; const id = `pins${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3), [W, H] = aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080], caps = story.captions !== false, f = frameOf(W, H, caps).box, band = captionBand(W, H, caps), safe = { x: f.x * 0.6, y: f.y, w: f.w + f.x * 0.4, h: (band ? band.y : f.y + f.h) - f.y - 8 };
     try { const items = buildPins(s.pins.list, JSON.parse(fs.readFileSync(s.pins.file, 'utf8')), dur, { W, H, safe, ends: s.pins.ends, where: `Scene ${i + 1}`, say: (x) => console.log(x) }); j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items } }; for (const x of pinSounds(items)) fxEvents.push({ ...x, t: starts[i] + x.t }); } catch (e) { console.error(`LABELS: ${e.message}`); process.exit(1); }
     otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   });

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildAudio, dipGain } from './lib/audio.mjs';
+import { DIP_FLOOR, buildAudio, dipGain } from './lib/audio.mjs';
 import { decode, mergeSfx } from './lib/mixdown.mjs';
 import { diffAt, wordDiff } from './lib/mixcheck.mjs';
 import { coveredBy, fixSound, levelIn, lostWords, MOVE_MAX, repair } from './lib/soundfix.mjs';
@@ -28,7 +28,7 @@ test('a sound at the edge of a word is moved a little, not made quieter', () => 
 });
 test('long sounds and music get quieter only on the word', async () => {
   const bed = { role: 'sfx', bed: true, file: 'bed', start: 0, volume: 1, id: 'wind' }, r = await run([voice, bed], 4); assert.equal(r.after.length, 0); assert.equal(bed.volume, 1); assert.equal(bed.dips.length, 1, 'neighbouring words share one'); assert.ok(dipGain(bed.dips, 1.2) < 0.5); assert.equal(dipGain(bed.dips, 5), 1);
-  const song = { role: 'music', file: 'song', start: 0, volume: 0.25, level: 10 }; repair([voice, song], [{ said: 'into the ice', start: 2.2, end: 3.8 }], words, pcmOf); repair([voice, song], [{ said: 'ice', start: 3.4, end: 3.8 }], words, pcmOf, 2); assert.ok(dipGain(song.dips, 3.6) < 0.25); assert.ok(dipGain(song.dips, 2.5) < 0.5, 'the second round keeps what the first one did');
+  const song = { role: 'music', file: 'song', start: 0, volume: 0.25, level: 10 }; repair([voice, song], [{ said: 'into the ice', start: 2.2, end: 3.8 }], words, pcmOf); repair([voice, song], [{ said: 'ice', start: 3.4, end: 3.8 }], words, pcmOf, 2); assert.ok(Math.abs(dipGain(song.dips, 3.6) - DIP_FLOOR) < 0.01, 'two holes together never silence the music'); assert.ok(dipGain(song.dips, 2.5) < 0.5, 'the second round keeps what the first one did');
 });
 test('at most three rounds, the best state stays, nobody is blamed without a sound', async () => {
   let n = 0; const hit = { role: 'sfx', file: 'hit', start: 1.65, volume: 1 }; const r = await fixSound({ entries: [voice, hit], voice: words, mix: (e) => e, hear: () => (n++, words.slice(1)), pcmOf }); assert.equal(r.after.length, 1); assert.equal(hit.volume, 1); assert.ok(n <= 4);

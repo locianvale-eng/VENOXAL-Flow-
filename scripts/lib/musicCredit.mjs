@@ -10,7 +10,7 @@ export const incompetechCredit = (title) => `Music: "${title}" by Kevin MacLeod 
 const plain = (s) => String(s).normalize('NFKD').toLowerCase().replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const MAKER = /\b(by )?kevin macleod\b|\bincompetech( com)?\b/g;
 let titles = null;
-const pieces = () => (titles ??= new Map(Object.entries(JSON.parse(fs.readFileSync(listFile, 'utf8')).pieces).map(([t, [seconds]]) => [plain(t), { title: t, seconds }])));
+const pieces = () => (titles ??= new Map(Object.entries(JSON.parse(fs.readFileSync(listFile, 'utf8')).pieces).map(([t, [seconds, feel = '', instruments = '', kind = '']]) => [plain(t), { title: t, seconds, feel, instruments, kind }])));
 /** the piece a name stands for: "The_Descent.mp3", "Kevin MacLeod - The Descent (1).mp3", "03 The Descent" */
 export function pieceNamed(name) {
   const p = plain(name), all = [p, p.replace(MAKER, ' ')].flatMap((x) => [x, x.replace(/ (\d|copy|final|loop|128k|192k|256k|320k|mp3)$/, ''), x.replace(/^\d{1,3} /, '')]).map(plain);

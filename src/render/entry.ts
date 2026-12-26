@@ -297,6 +297,10 @@ export interface RangeOptions {
   /** address that takes the raw frames, one POST each, in order */
   post: string;
 }
+/** a connection that breaks gets two more tries; the server knows the number of the frame and never takes it twice */
+async function post(url: string, body: Blob | null) {
+  for (let k = 0; ; k++) try { return await fetch(url, { method: 'POST', body }); } catch (e) { if (k === 2) throw e; await new Promise((res) => setTimeout(res, 150 * (k + 1))); }
+}
 /**
  * Draws frames from..to-1 and posts them as raw RGBA. No PNG in between: packing and unpacking PNGs took longer than
  * drawing most scenes. The next frame is drawn while the last one is on its way. An empty body means "same as before".
@@ -320,7 +324,7 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
     if (same) repeated++; else last = now;
     await sending; if (failed) throw failed;
     // a Blob goes out about six times faster than the bare array
-    sending = fetch(o.post, { method: 'POST', body: same ? null : new Blob([px]) }).then((r) => { if (!r.ok) failed = new Error(`frame ${i} was refused (${r.status})`); }, (e) => { failed = e as Error; });
+    sending = post(`${o.post}?n=${i}`, same ? null : new Blob([px])).then((r) => { if (!r.ok) failed = new Error(`frame ${i} was refused (${r.status})`); }, (e) => { failed = new Error(`frame ${i} did not get through: ${(e as Error).message}`); });
   }
   await sending; if (failed) throw failed;
   return { blurred, repeated };

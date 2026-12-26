@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PHONE_LIMIT_DB, collectAudio, musicUnderSpeech } from './audio.mjs';
+import { MUSIC_NEAREST_DB, PHONE_LIMIT_DB, collectAudio, measureLevels, musicByParts, musicHoles, musicLevelFor, musicUnderSpeech } from './audio.mjs';
+import { lowShareOf, lowWarning } from './music.mjs';
 import { detectSpeech } from './sync.mjs';
-import { sfxStats } from './sfx.mjs';
+import { POP_GAP, SFX_BOOST, sfxStats } from './sfx.mjs';
 import { transcribeWords } from './whisper.mjs';
 
 const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }).stderr ?? '';
@@ -14,15 +15,25 @@ const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args], 
 export const speechOf = (entries) => entries.filter((e) => e.role === 'voice' && fs.existsSync(e.file)).flatMap((v) => detectSpeech(v.file).segs.map((g) => ({ start: g.start + (v.start ?? 0) - (v.offset ?? 0), end: g.end + (v.start ?? 0) - (v.offset ?? 0) }))).filter((s) => s.end > 0).sort((a, b) => a.start - b.start);
 /** { info, warn[] } about music and voice; null when there is not both */
 export function musicReport(job) {
-  const entries = collectAudio(job), speech = speechOf(entries), m = speech.length ? musicUnderSpeech(entries, job.project.duration, speech, ff, undefined, { phone: true }) : null; if (!m) return null;
-  return { ...m, info: `music ${m.under} dB under the voice, ${m.phoneUnder} dB on a phone speaker (300 Hz to 8 kHz)`, warn: m.phoneUnder > PHONE_LIMIT_DB ? [`music is ${m.phoneUnder} dB under the voice on a phone speaker: nobody hears it there. Choose a track with more middle and high notes, or a smaller "level"`] : [] };
+  const entries = collectAudio(job), total = job.project.duration, speech = speechOf(entries), songs = entries.filter((e) => e.role === 'music'); if (!songs.length) return null;
+  const levels = speech.length ? measureLevels(entries, total, ff) : null, holes = musicHoles(entries, total, levels), warn = [];
+  for (const h of holes.slice(0, 5)) warn.push(`the music drops by ${h.depth} dB for ${h.dur} s at ${h.at} s: that sounds like a fault`); if (holes.length > 5) warn.push(`${holes.length - 5} more holes in the music`);
+  for (const e of songs) { const w = lowWarning(e.id ?? path.basename(e.file), lowShareOf(e.file, e.offset ?? 0, Math.min(total, e.duration ?? total))); if (w && !warn.includes(w)) warn.push(w); }
+  const holeText = holes.length ? `${holes.length} music holes deeper than 10 dB` : 'no music hole deeper than 10 dB', m = levels ? musicUnderSpeech(entries, total, speech, ff, levels, { phone: true }) : null; if (!m) return { holes, info: holeText, warn };
+  const parts = musicByParts(entries, total, speech, levels), said = parts.filter((p) => p.under !== null), first = said[0], want = musicLevelFor(songs[0]), near = Math.min(MUSIC_NEAREST_DB, want);
+  if (first?.from === 0 && first.under > want + 5) warn.push(`the music begins ${first.under} dB under the voice (want ${want}): too soft at the start. Choose a track with a fuller beginning, or "from"`);
+  for (const p of said) if (p.under < near - 0.5) warn.push(`the music is only ${p.under} dB under the voice from ${p.from} to ${p.to} s (want ${near} or more)`);
+  if (m.phoneUnder > PHONE_LIMIT_DB) warn.push(`music is ${m.phoneUnder} dB under the voice on a phone speaker: nobody hears it there. Choose a track with more middle and high notes, or a smaller "level"`);
+  return { ...m, parts, holes, info: `music ${m.under} dB under the voice, ${m.phoneUnder} dB on a phone speaker (300 Hz to 8 kHz); in 5 parts of the video ${parts.map((p) => p.under ?? '-').join(', ')} dB; ${holeText}`, warn };
 }
-/** effects per second, holes and repeats of a job made with "density" (story.sfx); null when it has no automatic sounds */
+/** effects per second, pops, holes and repeats of a job; null when it has no effects. How many there should be is only asked of a job made with "density" (story.sfx) */
 export function sfxReport(job) {
-  const d = job.project?.sfxDensity; if (!d) return null; const s = sfxStats(job.audio ?? [], job.project.duration), warn = [];
+  const d = job.project?.sfxDensity, s = sfxStats(job.audio ?? [], job.project.duration), warn = []; if (!d && !s.count) return null;
   if (d === 'high') { if (s.perSecond < 2) warn.push(`only ${s.perSecond} sound effects per second (want 2 with density "high")`); if (s.holes.length) warn.push(`no effect and no background for more than 1.2 s at ${s.holes.map(([a, b]) => `${a}-${b} s`).join(', ')}`); }
+  if (s.popsClose.length) warn.push(`pops less than ${POP_GAP} s after each other at ${s.popsClose.slice(0, 5).join(', ')} s`);
+  const loud = (job.audio ?? []).filter((e) => e.role === 'sfx' && e.volume > SFX_BOOST + 0.01); if (loud.length) warn.push(`${loud.length} quiet effects are made more than ${SFX_BOOST}x louder (noise comes up with them): ${loud.slice(0, 3).map((e) => e.id ?? path.basename(e.file)).join(', ')}`);
   if (s.repeats.length) warn.push(`the same sound file twice within 5 s: ${s.repeats.slice(0, 4).join(', ')}`);
-  return { ...s, info: `${s.count} sound effects, ${s.perSecond} per second (density ${d})`, warn };
+  return { ...s, info: `${s.count} sound effects, ${s.perSecond} per second, ${s.pops} pops${d ? ` (density ${d})` : ''}`, warn };
 }
 const plain = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /** words of two recordings that differ: [{voice, mix}] (longest common sequence) */

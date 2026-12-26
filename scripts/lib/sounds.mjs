@@ -1,5 +1,6 @@
 // What a sound means -> where to look for it. Folder names of the sound packs are tags, the best match first; a real recording
 // always wins, `synth` is the stand-in from our own pack (none: the moment stays quiet when no recording is there).
+// Soft sounds come first (air, water, wind, paper, low hits); pops and clicks only where something really pops in.
 //   vol: loudness, gap: seconds before the same meaning may sound again, max: seconds of the file that are used,
 //   bed: a background sound that lasts as long as the event does.
 export const KIND = {
@@ -16,19 +17,21 @@ export const KIND = {
   clock: { tags: ['clock-tick', 'ticking', 'clock-chime'], synth: 'tick', vol: 0.55, gap: 0.5, max: 0.9 },
   ding: { tags: ['ding', 'bell', 'success-chime', 'notification-chime'], synth: 'ding', vol: 0.4, gap: 0.3, max: 2 },
   wrong: { tags: ['buzzer', 'error-buzzer'], synth: 'thud', vol: 0.4, gap: 0.8, max: 1.2 },
-  draw: { tags: ['pen-writing', 'quill', 'pencil', 'scratch'], synth: 'whoosh_s', vol: 0.45, gap: 0.4, max: 2.5 },
+  draw: { tags: ['whoosh-air', 'air-rush', 'quill', 'pen-writing'], synth: 'whoosh_s', vol: 0.45, gap: 0.4, max: 2.5 },
   stamp: { tags: ['stamp', 'rubber-stamp', 'stamp-ink'], synth: 'thud', vol: 0.65, gap: 0.3, max: 1 },
   paper: { tags: ['map-paper', 'paper', 'paper-rustle', 'page', 'page-turn', 'scroll-unroll'], synth: 'whoosh_s', vol: 0.45, gap: 0.5, max: 1.5 },
   // one sound per visible action
-  number: { tags: ['digital-beep', 'notification-pop', 'ui-click'], synth: 'ding', vol: 0.45, gap: 0.2, max: 0.9 },
-  pin: { tags: ['bubble-pop', 'pop', 'button-press', 'notification-pop'], synth: 'pop', vol: 0.55, gap: 0.12, max: 0.9 },
+  number: { tags: ['success-chime', 'tinkle2', 'digital-beep', 'ui-click'], synth: 'ding', vol: 0.45, gap: 0.2, max: 0.9 },
+  pin: { tags: ['bubble-pop', 'pop', 'water-drop', 'button-press'], synth: 'pop', vol: 0.55, gap: 0.12, max: 0.9 },
   ring: { tags: ['radar-beep', 'magic-sparkle', 'notification-chime', 'ding'], synth: 'ding', vol: 0.45, gap: 0.3, max: 1.4 },
-  ruler: { tags: ['pencil', 'chalk-board', 'zipper', 'pen-writing'], synth: 'whoosh_s', vol: 0.5, gap: 0.4, max: 1.6 },
+  ruler: { tags: ['whoosh-air', 'air-rush', 'scroll-unroll', 'pen-writing'], synth: 'whoosh_s', vol: 0.5, gap: 0.4, max: 1.6 },
   card: { tags: ['card-flip', 'page-turn', 'swoosh-fast', 'paper-rustle'], synth: 'whoosh_s', vol: 0.5, gap: 0.3, max: 1.2 },
   arrow: { tags: ['arrow-whoosh', 'swoosh-fast', 'whoosh'], synth: 'whoosh_s', vol: 0.55, gap: 0.3, max: 1.2 },
-  eraser: { tags: ['chalk-board', 'sand-pour', 'paper-rustle', 'scratch'], synth: 'whoosh_s', vol: 0.5, gap: 0.4, max: 1.6 },
-  textpop: { tags: ['pop', 'bubble-pop', 'ui-click', 'mouse-click', 'button-press', 'notification-pop'], synth: 'pop', vol: 0.4, gap: 0.2, max: 0.4 },
-  detail: { tags: ['transition-swish', 'swoosh-fast', 'card-flip', 'page-turn', 'mouse-click', 'bubble-pop', 'camera-shutter', 'paper-rustle'], synth: 'whoosh_s', vol: 0.4, gap: 0.2, max: 0.8 },
+  eraser: { tags: ['sand-pour', 'whoosh-air', 'wind', 'paper-rustle'], synth: 'whoosh_s', vol: 0.5, gap: 0.4, max: 1.6 },
+  textpop: { tags: ['swoosh-short', 'transition-swish', 'whoosh-air', 'water-drop', 'page-turn'], synth: 'whoosh_s', vol: 0.4, gap: 0.2, max: 0.6 },
+  detail: { tags: ['whoosh-air', 'air-rush', 'water-drop', 'transition-swish', 'wings-flap', 'snowstep', 'bubbles', 'page-turn', 'paper-rustle'], synth: 'whoosh_s', vol: 0.4, gap: 0.2, max: 0.9, enough: 24 },
+  // instead of a pop that would follow another one too fast
+  soft: { tags: ['swoosh-short', 'whoosh-air', 'air-rush', 'water-drop', 'transition-swish'], synth: 'whoosh_s', vol: 0.4, gap: 0.2, max: 0.9, enough: 16 },
   typing: { tags: ['keyboard-typing', 'typewriter', 'keyboard'], synth: null, vol: 0.4, gap: 0.3, max: 6 },
   scan: { tags: ['computer-scan', 'scanner-beam', 'hologram', 'laser'], synth: 'riser', vol: 0.5, gap: 0.8, max: 3 },
   drill: { tags: ['drill', 'motorbike', 'motor'], synth: 'boom', vol: 0.5, gap: 0.3, max: 6 },

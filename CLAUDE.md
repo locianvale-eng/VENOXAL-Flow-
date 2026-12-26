@@ -38,6 +38,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Covered words are repaired by itself before the render (`fixsound.mjs`).
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
+- Music: `"music": {"mood": "cinematic" | "adventure" | "mystery" | "epic"}` (real instruments); fetch pieces with `node scripts/library.mjs incompetech "<title>"` or `--mood cinematic --count 5`. Never generate music in code.
 - Full reference: [docs/scenes.md](docs/scenes.md). Example: `examples/story-ready-made.json`.
 
 ## In the open editor (MCP)
