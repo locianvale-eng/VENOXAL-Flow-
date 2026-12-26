@@ -15,6 +15,8 @@ import { probe } from './probe';
 import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
+import { drawRealm, realmYear } from './realmElement';
+import { yearText } from './realms';
 import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
 import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
@@ -40,7 +42,8 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
-    case 'countdown': break;
+    case 'countdown': case 'realm': break;
+    case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     default: points.push(e.at);
   }
   const str = (x: unknown): x is string => typeof x === 'string' && !!x; return { areas: areas.filter(str), points: points.filter(str) };
@@ -67,7 +70,8 @@ const featuresOf = (env: ElementEnv, x: unknown): AreaFeature[] => (Array.isArra
 export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
   const { v, u, t, st, look } = env, t0 = t - (e.t ?? 0.4), a = show(e, t), path = v.path(ctx), c = e.color ?? st.hi; if (a <= 0) return; ctx.save();
   const trace = (fs: AreaFeature[]) => { ctx.beginPath(); for (const f of fs) path(f as never); };
-  if (e.type === 'hatch') {
+  if (e.type === 'realm') drawRealm(ctx, e, env);
+  else if (e.type === 'hatch') {
     const fs = featuresOf(env, e.places ?? e.place); ctx.globalAlpha = a; ctx.save(); trace(fs); ctx.clip(); ctx.fillStyle = alpha(c, 0.2); ctx.fill(); ctx.strokeStyle = alpha(c, 0.9); ctx.lineWidth = 7 * u; const gap = 24 * u, off = (t0 * 10 * u) % gap; ctx.beginPath(); for (let x = -v.H - gap + off; x < v.W + gap; x += gap) { ctx.moveTo(x, v.H); ctx.lineTo(x + v.H, 0); } ctx.stroke(); ctx.restore();
     trace(fs); ctx.setLineDash([18 * u, 12 * u]); ctx.lineDashOffset = -t0 * 14 * u; ctx.lineWidth = 5 * u; ctx.strokeStyle = mix(c, '#ffffff', 0.5); ctx.stroke();
   } else if (e.type === 'spread') {
@@ -97,13 +101,13 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
 /** for the automatic look check: map text is not drawn with fillText */
 const noteText = (e: MapElement, b: Box, env: ElementEnv, a: number) => probe.texts?.push({ text: nameOf(e), x: b.x / env.v.W, y: b.y / env.v.H, w: b.w / env.v.W, h: b.h / env.v.H, size: Math.min(b.h, b.w) / env.v.H, a, caption: false });
 /** the words of a map text */
-export const nameOf = (e: MapElement): string => String(e.text ?? (Array.isArray(e.at) ? '' : e.at) ?? e.river ?? e.coast ?? e.border?.join(' / ') ?? '').toUpperCase();
+export const nameOf = (e: MapElement): string => String(e.text ?? (Array.isArray(e.at) ? '' : e.at) ?? e.inside?.replace?.(/[,\s(]+\d+\s*(BCE?|AD|CE)?\)?$/i, '') ?? e.river ?? e.coast ?? e.border?.join(' / ') ?? '').toUpperCase();
 /** letters that stand on the finished ground */
 export function standingText(ctx: C, e: MapElement, env: ElementEnv, c: GroundCam, o: { relief: number; haze: string }): void {
   const x = e.type === 'name' ? env.text(e) : null, t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x?.stand || a <= 0) return;
   const b = standOnGround(ctx, x, env.v, c, { color: e.color ?? '#ffffff', rim: env.st.halo, a: e.until !== undefined ? 1 - smooth((env.t - e.until) / 0.4) : 1, t0 }, o); if (b) { env.placed.push(b); noteText(e, b, env, a); }
 }
-export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
+export const ON_GROUND = ['realm', 'hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
 
 // ---------------------------------------------------------------- standing on the map or fixed to the picture
 /** text on a rounded plate, centred at (x, y); returns its box */
@@ -134,8 +138,8 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const q = at(e.at), m = env.object(e); if (!seen(q) || !m) { ctx.restore(); return; } const px = 200 * u * size * lerp(0.4, 1, outBack(t0 / 0.55)), air = ['plane', 'fighter', 'helicopter'].includes(e.vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(44, Math.min(76, deg)), h = (((e.heading ?? 25) + (e.spin ?? 0) * t0 - (v.kind === 'flat' ? v.cam.bearing : 0) - 90) * Math.PI) / 180;
     const pic = vehiclePicture(m, { dir: [Math.cos(h), Math.sin(h)], tilt, t: t0, size: px }), w = px * SPAN, foot = air ? 40 * u : m.mid * Math.sin((tilt * Math.PI) / 180) * px; blob(ctx, q[0], q[1], px * 0.5, px * 0.5 * Math.max(0.3, Math.cos((tilt * Math.PI) / 180)), 0.45);
     ctx.drawImage(pic, q[0] - w / 2, q[1] - foot - w / 2, w, w); env.placed.push({ x: q[0] - px * 0.5, y: q[1] - foot - px * 0.45, w: px, h: px * 0.9 }); if (e.label) put(e.label, q[0], q[1] + 62 * u, 32 * u);
-  } else if (e.type === 'year' || e.type === 'years') {
-    let y: string; if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
+  } else if (e.type === 'year' || e.type === 'years' || (e.type === 'realm' && e.year)) {
+    let y: string; if (e.type === 'realm') y = yearText(realmYear(e, t0, env.dur)); else if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
     else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);
     const s = 118 * u * size, x = box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);
     const w = ctx.measureText(y).width; ctx.fillStyle = c; rr(ctx, x - (w / 2) * outCubic(t0 / 0.6), yy + s * 0.56, w * outCubic(t0 / 0.6), 9 * u, 5 * u); ctx.fill(); env.placed.push({ x: x - w / 2, y: yy - s * 0.6, w, h: s * 1.3 });

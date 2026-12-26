@@ -5,10 +5,11 @@
  * Pure data in, data out (no browser): used by scripts/story.mjs, the MCP server and the editor.
  */
 import { aliveProblem } from './alive';
-import { loadHd, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
+import { loadHd, loadRealmOf, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
+import { splitYear } from './realms';
 import { badFlight, flightCamera, LANDSAT_ZOOM, NO_S2 } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
@@ -20,7 +21,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['era', 'borders', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -34,6 +35,7 @@ export const SCENES: Record<string, Entry> = {
   'map.world': { what: 'Flat world map with some countries filled in, one after another', needs: ['places'], may: [...MAP, 'color', 'show'], example: { places: ['India', 'Brazil', 'Egypt'] } },
   'map.versus': { what: 'Two countries in two colours', needs: ['a', 'b'], may: MAP, example: { a: 'India', b: 'Pakistan' } },
   'map.tour': { what: 'The camera visits several places in turn, a pin at each', needs: ['places'], may: [...MAP, 'zoom'], example: { places: ['Paris', 'Rome', 'Athens'] } },
+  'map.realms': { what: 'Realms of old maps with the true borders of their years, one colour each, names inside. from and to = they grow and shrink while the year runs; era: 1812 = also the borders of everybody else in that year', needs: ['realms'], may: [...MAP, 'from', 'to', 'year', 'frame', 'color', 'closer', 'pitch', 'until'], example: { realms: ['Ottoman Empire'], from: 1400, to: 1683 } },
   'map.globe': { what: 'The Earth turning slowly, countries may glow', needs: [], may: [...MAP, 'places'], example: { places: ['India'] } },
   'map.border': { what: 'Fly along the border between two neighbours while it lights up', needs: ['a', 'b'], may: [...MAP, 'zoom', 'pitch', 'reverse', 'color'], example: { a: 'India', b: 'Nepal' } },
   'map.river': { what: 'Fly along a river from its source, it lights up', needs: ['river'], may: [...MAP, 'zoom', 'pitch', 'reverse', 'color'], example: { river: 'Nile' } },
@@ -145,6 +147,12 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
     case 'map.flags': { const c = countryFills(o.countries).map((x) => x.place); return out({ camera: [{ t: 0, fit: c, closer: -0.6 }, { t: Math.min(1.8, go), fit: c, closer: 0.05 }] }); }
     case 'map.versus': return out({ camera: [{ t: 0, fit: [a, b], closer: -0.4 }, { t: Math.min(1.8, go), fit: [a, b] }], focus: 0.5, highlights: [{ place: a, t: 0.5, look: 'fill', color: '#ffb020' }, { place: b, t: 1.1, look: 'fill', color: '#3fb6ff' }] });
     case 'map.tour': { const each = dur / list.length; return out({ view: 'globe', camera: list.flatMap((p, i) => (i ? [{ t: i * each + Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5, ease: 'inOut', dur: Math.min(1.8, each * 0.8) }] : [{ t: 0, at: p, zoom: (zoom ?? 5) - 0.6 }, { t: Math.min(1.2, each * 0.5), at: p, zoom: zoom ?? 5 }])), pins: list.map((p, i) => ({ at: p, t: i * each + (i ? Math.min(1, each * 0.4) : 0.3) })) }); }
+    case 'map.realms': {
+      const near = (closer ?? 0) + (o.frame ? 0 : 0.22), rs: any[] = (Array.isArray(o.realms) ? o.realms : [o.realms]).map((r: any) => (typeof r === 'string' ? { place: r } : r)), colors = [color, '#c8452f', '#2f6fb3', '#3f8f5a', '#d19a2a', '#7a4fa3', '#2a9a99'].filter(Boolean) as string[], whole = o.era, a0 = o.from as any, b0 = (o.to ?? o.year ?? whole) as any; delete rest.realms; delete rest.year; delete rest.frame;
+      const els = rs.map((r, i) => clean({ type: 'realm', color: colors[i % colors.length], from: a0 ?? (splitYear(r.place) ? undefined : b0), to: b0 !== undefined && !splitYear(r.place) ? b0 : undefined, t: 0.4 + (a0 === undefined ? i * Math.min(0.9, (dur * 0.45) / rs.length) : 0), until, year: i === 0 && (a0 !== undefined || typeof o.year === 'number') ? true : undefined, ...r }));
+      const at = (e: any, y: unknown) => (y === undefined || splitYear(e.place) ? e.place : `${e.place} ${typeof y === 'number' && y < 0 ? `${-y} BC` : y}`), first: string[] = (o.frame as string[]) ?? els.map((e) => at(e, e.from ?? e.to)), last: string[] = (o.frame as string[]) ?? els.map((e) => at(e, e.to ?? e.from)), big = o.frame ? first : [...new Set([...first, ...last])], end = a0 === undefined ? go : Math.max(go, dur * 0.8);
+      return out({ camera: [{ t: 0, fit: first, closer: near - 0.35, pitch: 0 }, { t: Math.min(1.5, go), fit: a0 === undefined ? big : first, closer: near - (a0 === undefined ? 0 : 0.15), pitch: pitch ?? 0 }, ...(a0 === undefined ? [] : [{ t: end, fit: big, closer: near, pitch: pitch ?? 0 }])], labels: o.labels ?? 'none', elements: [...els, ...((o.elements as any[]) ?? [])] });
+    }
     default: return out({ view: 'globe', camera: [{ t: 0, fit: 'world', drift: { lon: 7 } }], highlights: list.map((p, i) => ({ place: p, t: 0.6 + i * 0.5 })) });
   }
 }
@@ -206,7 +214,7 @@ export function syncLabels(spec: any, words: { text: string; start: number }[]):
 }
 /** detailed borders and rivers, needed before a flight can follow a line */
 export const loadLines = async (orders: any[], read?: (rel: string) => Promise<unknown>) => { if (read) readMapsWith(read); if (orders.some((o) => o?.use === 'map.flight' && (o.keys ?? []).some((k: any) => k?.follow === 'line'))) await Promise.all([loadHd(), loadWater()]);
-  for (const n of orders.flatMap((o) => (o?.use === 'map.flight' ? (o.keys ?? []).flatMap((k: any) => k?.fit ?? []) : []))) { let p; try { p = resolvePlace(n, 'area'); } catch { continue; } if (p.kind === 'state') await loadStates(p.a2!); } };
+  for (const n of orders.flatMap((o) => (o?.use === 'map.flight' ? (o.keys ?? []).flatMap((k: any) => k?.fit ?? []) : []))) { let p; try { p = resolvePlace(n, 'area'); } catch { continue; } if (p.kind === 'state') await loadStates(p.a2!); if (p.realm) await loadRealmOf(p.realm); } };
 /** Blender scenes, and the transition that goes through the middle of the picture into them */
 export const isSolid = (use: any): boolean => isCut(use) || isShot(use);
 const isDive = (t: any) => (typeof t === 'string' ? t : t?.type) === 'dive';
@@ -278,7 +286,7 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+const ELEMENT_SOUND: Record<string, string> = { realm: 'move:m', name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
 export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));

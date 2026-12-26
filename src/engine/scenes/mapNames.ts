@@ -2,6 +2,8 @@
 import { elementNames } from './mapElements';
 import type { MapSpec, PlaceRef } from './mapScene';
 import { resolvePlace } from './places';
+import { findRealm, realmProblem, splitYear, suggestRealms, REALM_CREDIT } from './realms';
+import { realmPlan, yearOf } from './realmElement';
 
 export const homesOf = (s: MapSpec) => { const out = new Set<string>(); for (const c of s.states ?? []) { const p = resolvePlace(c); if (p.a2) out.add(p.a2); } return [...out]; };
 const text = (x: unknown): x is string => typeof x === 'string';
@@ -15,5 +17,10 @@ export function mapNames(spec: MapSpec): { areas: string[]; points: string[] } {
 /** one sentence for each name the maps do not know */
 export function unknownPlaces(spec: MapSpec): string[] {
   const out = new Set<string>(), tried = <T,>(f: () => T): T | null => { try { return f(); } catch (e) { out.add((e as Error).message); return null; } };
-  const homes = tried(() => homesOf(spec)) ?? [], n = mapNames(spec); n.areas.forEach((x) => tried(() => resolvePlace(x, 'area', homes))); n.points.forEach((x) => tried(() => resolvePlace(x, 'point', homes))); return [...out];
+  const homes = tried(() => homesOf(spec)) ?? [], n = mapNames(spec); n.areas.forEach((x) => tried(() => resolvePlace(x, 'area', homes))); n.points.forEach((x) => tried(() => resolvePlace(x, 'point', homes)));
+  for (const e of spec.elements ?? []) if (e.type === 'realm') { const p = realmPlan(e); for (const y of [p.from, p.to]) if (!findRealm(p.name, y)) out.add(realmProblem(p.name, y) || `"${p.name}" is no realm of the old maps.${suggestRealms(p.name).length ? ` Did you mean ${suggestRealms(p.name).join(' or ')}?` : ''}`); }
+  return [...out].filter(Boolean);
 }
+/** the credit line of the old borders, when a map shows some */
+export const realmCredit = (spec: MapSpec): string | null => { const n = mapNames(spec), old = (x: string) => { const y = splitYear(x); return !!y && !!findRealm(y.name, y.year); }; return spec.era !== undefined || (spec.elements ?? []).some((e) => e.type === 'realm') || [...n.areas, ...n.points].some(old) ? REALM_CREDIT : null; };
+export { yearOf };

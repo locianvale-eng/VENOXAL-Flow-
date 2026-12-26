@@ -10,10 +10,11 @@ import moreCities from '../maps/cities-more.json';
 import englishNames from '../maps/cities-en.json';
 import { REGIONS, type Region } from './regions';
 import stateNames from '../maps/state-names.json';
+import { findRealm, loadRealm, realmProblem, realmShape, realmSpot, splitYear, suggestRealms, type RealmHit } from './realms';
 import { centroidOf, countryName, findCountry, worldFeatures, type LonLat } from '../geoData';
 
 export type AreaFeature = Feature<Geometry, { name: string; a2?: string; code?: string; local?: string }>;
-export interface Place { /** region = desert, mountains, sea ...: `span` degrees round lonLat when it has no outline */ kind: 'country' | 'state' | 'city' | 'point' | 'region'; span?: number; water?: boolean; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number }
+export interface Place { /** region = desert, mountains, sea ...: `span` degrees round lonLat when it has no outline */ kind: 'country' | 'state' | 'city' | 'point' | 'region' | /** borders of an old year */ 'realm'; realm?: RealmHit; span?: number; water?: boolean; name: string; lonLat: LonLat; a2?: string; feature?: AreaFeature; pop?: number }
 
 const STATES = stateNames as Record<string, string[]>;
 type CityRow = [string, number, number, string, number, number, string];
@@ -103,6 +104,9 @@ export function coastOf(a2: string): LonLat[][] {
   if (!hdTopo) return []; return (mesh(hdTopo, hdTopo.objects.countries, ((x: any, y: any) => x === y && x.properties.a2 === a2) as never).coordinates as LonLat[][]);
 }
 export async function loadWater(): Promise<void> { if (!water) { const t = await getJson<any>('water.json'); water = { lakes: toFeatures(t, 'lakes') as AreaFeature[], rivers: toFeatures(t, 'rivers') as never }; } }
+/** the old borders a place needs */
+export const loadRealmOf = (h: RealmHit): Promise<void> => loadRealm(h.id, getJson);
+export const realmPlace = (h: RealmHit, name = h.name): Place => ({ kind: 'realm', name, lonLat: realmSpot(h), feature: realmShape(h), realm: h });
 export const statesOf = (a2: string) => states.get(a2) ?? [];
 export const waterFeatures = () => water;
 export function countriesAt(detail: 'low' | 'mid' | 'hd'): AreaFeature[] { return detail === 'hd' && hd ? hd : (worldFeatures(detail === 'low' ? 'low' : 'high') as unknown as AreaFeature[]); }
@@ -113,6 +117,7 @@ const asAsked = (s: string) => (s === s.toLowerCase() ? s.replace(/(^|\s)\S/g, (
 /** Country / state / city by name, or [lon, lat]. `want` decides ties: "Delhi" is a state when highlighted, a city when pinned. */
 export function resolvePlace(p: string | LonLat, want: 'area' | 'point' = 'area', homes: string[] = []): Place {
   if (Array.isArray(p)) return { kind: 'point', name: '', lonLat: p };
+  const old = splitYear(p), realm = old && findRealm(old.name, old.year); if (realm) return realmPlace(realm, asAsked(old.name));
   const [head, tail] = splitCountry(p), k = placeKey(head);
   const country = () => {
     const c = findCountry(p);
@@ -135,6 +140,7 @@ export function resolvePlace(p: string | LonLat, want: 'area' | 'point' = 'area'
   // an exact country name always wins except for city-states pinned as points; then states or cities depending on the use
   const exactCountry = country(), rg = regionIdx.get(k), region = () => (rg && !tail ? regionPlace(rg) : null);
   const hit = want === 'point' ? (homes.length ? city() ?? state() ?? exactCountry ?? region() : exactCountry ?? region() ?? city() ?? state()) : exactCountry ?? region() ?? state() ?? city();
+  if (!hit && old) { const why = realmProblem(old.name, old.year); if (why) throw new Error(`Map place "${p}": ${why}`); }
   if (!hit) throw new Error(`Map place "${p}" is not known. Did you mean: ${suggestPlaces(p).join(', ') || 'a country, state or bigger city'}? You can also give [longitude, latitude].`);
   return hit;
 }
@@ -152,6 +158,7 @@ export function suggestPlaces(q: string, n = 5): string[] {
   worldFeatures('high').forEach((f) => add(f.properties.name, 0));
   Object.values(STATES).flat().forEach((s) => add(s, 0.3));
   REGIONS.forEach((g) => [g.name, ...(g.also ?? [])].forEach((n) => add(n, 0.2)));
+  const old = splitYear(q); if (old) { const w = old.name, y = q.slice(q.indexOf(w) + w.length); for (const name of suggestRealms(w)) seen.set(name + y, 0.1); }
   CITIES.slice(0, 2500).forEach((c) => add(english(c) ?? c[0], 0.4));
   return [...seen].sort((a, b) => a[1] - b[1]).slice(0, n).map((x) => x[0]);
 }
@@ -161,7 +168,7 @@ const frameCache = new Map<string, LonLat[]>();
 export function framePoints(p: Place): LonLat[] {
   if (p.span) { const s = p.span, y = (v: number) => Math.max(-88, Math.min(88, v)); return [[p.lonLat[0] - s, y(p.lonLat[1])], [p.lonLat[0] + s, y(p.lonLat[1])], [p.lonLat[0], y(p.lonLat[1] - s * 0.7)], [p.lonLat[0], y(p.lonLat[1] + s * 0.7)]]; }
   if (!p.feature) return p.kind === 'city' || p.kind === 'point' ? [p.lonLat] : [];
-  const key = `${p.kind}:${p.a2}:${p.name}`, hit = frameCache.get(key); if (hit) return hit;
+  const key = `${p.kind}:${p.realm ? `${p.realm.id}/${p.realm.v}` : p.a2}:${p.name}`, hit = frameCache.get(key); if (hit) return hit;
   const g = p.feature.geometry, polys = g.type === 'MultiPolygon' ? (g as MultiPolygon).coordinates : [(g as any).coordinates];
   const parts = polys.map((c: any) => { const gj = { type: 'Polygon', coordinates: c } as Geometry, [[x0, y0], [x1, y1]] = geoBounds(gj as any); return { ring: c[0] as LonLat[], c: geoCentroid(gj as any) as LonLat, area: Math.abs(((x1 - x0 + 360) % 360) * (y1 - y0) * Math.cos(((y0 + y1) / 2) * Math.PI / 180)) }; });
   const main = parts.reduce((a, b) => (b.area > a.area ? b : a));

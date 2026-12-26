@@ -55,6 +55,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `map.world` | Flat world map with some countries filled in, one after another | `{"use":"map.world","places":["India","Brazil","Egypt"]}` |
 | `map.versus` | Two countries in two colours | `{"use":"map.versus","a":"India","b":"Pakistan"}` |
 | `map.tour` | The camera visits several places in turn, a pin at each | `{"use":"map.tour","places":["Paris","Rome","Athens"]}` |
+| `map.realms` | Realms of old maps with the true borders of their years, one colour each, names inside. from and to = they grow and shrink while the year runs; era: 1812 = also the borders of everybody else in that year | `{"use":"map.realms","realms":["Ottoman Empire"],"from":1400,"to":1683}` |
 | `map.globe` | The Earth turning slowly, countries may glow | `{"use":"map.globe","places":["India"]}` |
 | `map.border` | Fly along the border between two neighbours while it lights up | `{"use":"map.border","a":"India","b":"Nepal"}` |
 | `map.river` | Fly along a river from its source, it lights up | `{"use":"map.river","river":"Nile"}` |
@@ -99,7 +100,6 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
-| `shot.build` | One 3D scene built from several things and actions, each on its spoken word: islands, helicopters, ships, drills, houses. Landing, cut-away, drilling, scan, top view, pull back. Full list: [Build a 3D scene](#build-a-3d-scene-shotbuild). Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","word":"landed"}],"camera":[{"look":"heli"},{"look":"island","from":"top","word":"30"}]}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
 | `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
@@ -117,6 +117,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.storm` | A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore). Blender | `{"use":"shot.storm"}` |
 | `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
 | `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
+| `shot.build` | One scene built from several things and actions, each on its spoken word. place: arctic, sea, grass, desert, snow, steppe. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: move, land, takeoff, appear, disappear, dissolve, cut, drill, scan. camera: low, side, top, orbit, follow, section, away. Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","t":2.6}],"camera":[{"look":"heli","from":"low"},{"look":"island","from":"top","t":3.4}]}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -145,7 +146,8 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), inside the shape of a country or realm ("inside"), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
+| `realm` | a realm of an old map with its borders of that year; from and to = it grows and shrinks through the years. The name stands inside (name: text, or false); year:true shows the running year | `{"type":"realm","place":"Ottoman Empire","from":1400,"to":1683,"year":true}` |
 | `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
 | `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
@@ -181,7 +183,7 @@ Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6
 video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `soft`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
 <!-- /sounds -->
 
 Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and
@@ -293,6 +295,18 @@ The element `name` puts words on the ground of any map. Their size is fixed in m
 ```
 Along a `river`, `coast`, `border` or `points` the letters follow the line in a soft curve on its calmest part in the picture. `stand` = 3D letters with a shadow; `sink` lets
 them rise from behind the mountains. The size is chosen for the moment of `t`; `size` multiplies it, `km` sets the length on the ground, `angle` turns it.
+
+## Old borders (`map.realms`, `era`)
+About 1,400 realms, empires and kingdoms from 3400 BC to 1945, each with its borders by year. `node scripts/scenes.mjs realms prussia` lists
+the years that are known, `realms 1444` everybody who had borders in that year.
+- **A place with a year** works wherever a place does: `"fit": "Prussia 1800"`, `"place": "Rome (117 AD)"`, `"Persia 500 BC"`.
+- **Scene `map.realms`**: `"realms": ["Holy Roman Empire", "France"], "year": 1444` = one colour each, names inside; `"from": 1400, "to": 1683` = the
+  realm grows and shrinks while the year runs. `frame` = what the camera shows, else the realms themselves.
+- **Element `realm`** does the same on any map: `place`, `from`, `to`, `color`, `name` (another text, or false), `year: true`.
+- **`"era": 1444`** on any map: the borders of everybody in that year instead of today's; `"labels": "countries"` writes their names. `borders: true` keeps today's borders too.
+- **Name inside any shape**: element `{"type": "name", "inside": "Germany", "text": "DEUTSCHLAND"}`.
+- A year that is not in the data is an error with the known years. Nothing is guessed. The borders are simplified; in feudal times real power was more tangled than one line.
+- The credit line (Cliopatria, CC BY 4.0) goes into the credits by itself. The data is built by `scripts/maps/realms.sh`.
 
 ## Texts that hold on to something in real footage (`track`)
 ```json
