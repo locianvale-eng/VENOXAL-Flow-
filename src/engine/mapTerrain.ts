@@ -5,6 +5,7 @@
  * The flat picture is the ground seen by the tilted camera without heights. For each pixel the view ray is followed until it
  * meets the terrain; the colour then comes from where that ground point lies in the flat picture.
  */
+import { poolC } from './maskOps';
 import { worldSize } from './mapCamera';
 import { mapUrl } from './scenes/places';
 
@@ -87,15 +88,15 @@ in vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }`;
 const CELL = 6;
 const FS = `#version 300 es
 #define CELL ${CELL}
-precision highp float; uniform sampler2D uFlat,uPaint,uGlobal,uFine; uniform vec2 uRes,uC,uP,uB,uM; uniform vec3 uFineBox; uniform float uF,uWorld,uK,uHm,uH0,uHaze,uShade; uniform bool hasFine,hasPaint,onlyPaint; uniform vec3 cTop,cHor,cHaze; out vec4 o;
+precision highp float; uniform sampler2D uFlat,uPaint,uGlobal,uFine; uniform vec2 uRes,uC,uP,uB,uM; uniform vec3 uFineBox; uniform float uDots,uF,uWorld,uK,uHm,uH0,uHaze,uShade; uniform bool hasFine,hasPaint,onlyPaint; uniform vec3 cTop,cHor,cHaze; out vec4 o;
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
 ${GROUND_GLSL}
 uniform sampler2D uStart; uniform float uCell; /* uCell > 0: first a small picture is drawn that says after how many steps the ray of each cell meets the ground */
-void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); if(uCell>0.) s=vec2(gl_FragCoord.x*uCell,uRes.y-gl_FragCoord.y*uCell); vec2 d=s-uC; float k=1.+d.y/uF*uP.x/uP.y; bool sky=k<.012; vec2 sp=s; float light=1., far=sky?1.:clamp(1./k,1.,90.);
+void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y*uDots-gl_FragCoord.y)/uDots; if(uCell>0.) s=vec2(gl_FragCoord.x*uCell,uRes.y-gl_FragCoord.y*uCell); vec2 d=s-uC; float k=1.+d.y/uF*uP.x/uP.y; bool sky=k<.012; vec2 sp=s; float light=1., far=sky?1.:clamp(1./k,1.,90.);
   if(uK>0.){ // follow the view ray: h(z) falls or rises along it, ground point (u,w) at depth z
     float a=uP.y+d.y/uF*uP.x, hm=max(1.,uHm-uH0)*uK, z0=max(uF*.02,(uF*uP.y-hm)/max(a,1e-4)), z1=sky?uF*80.:min(uF*120.,(uF*uP.y+uH0*uK)/a); if(a<=0.) z0=uF*uP.y>hm?uF*81.:uF*.05;
     if(z0<z1){ float r=pow(z1/z0,1./40.), z=z0, pz=z0; bool hit=false; vec2 q; int from=0;
-      if(uCell==0.){ ivec2 c=ivec2(gl_FragCoord.xy)/CELL, top=textureSize(uStart,0)-1; float m=1.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) m=min(m,texelFetch(uStart,clamp(c+ivec2(x,y),ivec2(0),top),0).r); from=max(0,int(m*255.+.5)-2); if(from>0){ pz=z0*pow(r,float(from-1)); z=pz*r; } }
+      if(uCell==0.){ ivec2 c=ivec2(gl_FragCoord.xy/uDots)/CELL, top=textureSize(uStart,0)-1; float m=1.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) m=min(m,texelFetch(uStart,clamp(c+ivec2(x,y),ivec2(0),top),0).r); from=max(0,int(m*255.+.5)-2); if(from>0){ pz=z0*pow(r,float(from-1)); z=pz*r; } }
       int n=41; for(int i=from;i<=40;i++){ q=vec2(d.x*z/uF,d.y*z/uF*uP.y+(uF-z)*uP.x); if(uF*uP.y-z*a<=metres(q)*uK){ hit=true; n=i; break; } pz=z; z*=r; }
       if(uCell>0.){ o=vec4(vec3(float(n)/255.),1.); return; }
       if(hit||!sky){ float lo=pz,hi=min(z,z1); if(hit) for(int i=0;i<6;i++){ float m=(lo+hi)*.5; q=vec2(d.x*m/uF,d.y*m/uF*uP.y+(uF-m)*uP.x); if(uF*uP.y-m*a<=metres(q)*uK) hi=m; else lo=m; } z=hi;
@@ -120,20 +121,21 @@ class Post {
   }
   u(n: string) { let l = this.loc.get(n); if (l === undefined) { l = this.gl.getUniformLocation(this.prog, n); this.loc.set(n, l); } return l; }
   draw(flat: HTMLCanvasElement, c: GroundCam, o: PostOptions): HTMLCanvasElement {
-    const gl = this.gl; if (this.c.width !== c.W || this.c.height !== c.H) { this.c.width = c.W; this.c.height = c.H; } gl.viewport(0, 0, c.W, c.H);
+    const gl = this.gl, dots = o.dots ?? 1, w0 = Math.round(c.W * dots), h0 = Math.round(c.H * dots); if (this.c.width !== w0 || this.c.height !== h0) { this.c.width = w0; this.c.height = h0; } gl.viewport(0, 0, w0, h0);
     gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, flat); gl.generateMipmap(gl.TEXTURE_2D);
     if (o.paint) { gl.activeTexture(gl.TEXTURE1); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, o.paint); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); }
     if (globalPic && !this.hasGlobal) { gl.activeTexture(gl.TEXTURE2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, globalPic); this.hasGlobal = true; }
     const k = globalPic ? heightScale(c, o.relief) : 0, fi = k > 0 ? fineFor(c) : null;
     if (fi && fi.key !== this.fineKey) { gl.activeTexture(gl.TEXTURE3); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, this.float ? gl.R32F : gl.R16F, fi.size, fi.size, 0, gl.RED, gl.FLOAT, fi.data); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); this.fineKey = fi.key; }
     const f = (n: string, x: number) => gl.uniform1f(this.u(n), x), v = (n: string, x: number, y: number) => gl.uniform2f(this.u(n), x, y), col = (n: string, h: string) => { const q = parseInt(h.slice(1), 16); gl.uniform3f(this.u(n), (q >> 16) / 255, ((q >> 8) & 255) / 255, (q & 255) / 255); };
-    v('uRes', c.W, c.H); v('uC', c.ox, c.oy); v('uP', c.sinP, c.cosP); v('uB', c.sinB, c.cosB); v('uM', c.mx, c.my); f('uF', c.f); f('uWorld', c.world); f('uK', k); f('uHaze', o.haze ?? 1); f('uShade', k > 0 ? 0.55 : 0);
+    v('uRes', c.W, c.H); f('uDots', h0 / c.H); v('uC', c.ox, c.oy); v('uP', c.sinP, c.cosP); v('uB', c.sinB, c.cosB); v('uM', c.mx, c.my); f('uF', c.f); f('uWorld', c.world); f('uK', k); f('uHaze', o.haze ?? 1); f('uShade', k > 0 ? 0.55 : 0);
     let hm = HMAX; if (fi && k > 0) { hm = 60; for (let i = 0; i < fi.data.length; i += 7) if (fi.data[i] > hm) hm = fi.data[i]; hm = Math.min(HMAX, hm * 1.15 + 50); if (c.sinP > 0.8) hm = Math.max(hm, 5200); } f('uHm', hm); f('uH0', k > 0 ? restHeight(c) : 0);
     if (fi) { const n = 2 ** fi.z; gl.uniform3f(this.u('uFineBox'), (((fi.x0 / n) % 1) + 1) % 1, fi.y0 / n, N / n); } gl.uniform1i(this.u('hasFine'), fi ? 1 : 0); gl.uniform1i(this.u('hasPaint'), o.paint ? 1 : 0); gl.uniform1i(this.u('onlyPaint'), o.flatOnly ? 1 : 0);
     // software graphics spend nearly all their time on following the view rays: a small first pass finds where each ray may start
     if (k > 0) { const w = Math.ceil(c.W / CELL), h = Math.ceil(c.H / CELL); if (!this.fb) this.fb = gl.createFramebuffer()!; gl.activeTexture(gl.TEXTURE4); if (this.cells !== `${w}x${h}`) { gl.deleteTexture(this.tex.start ?? null); const t = (this.tex.start = gl.createTexture()!); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); this.cells = `${w}x${h}`; }
-      gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(this.u('uStart'), 4); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex.start, 0); gl.viewport(0, 0, w, h); f('uCell', CELL); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, c.W, c.H); gl.bindTexture(gl.TEXTURE_2D, this.tex.start); } f('uCell', 0);
-    const s = o.sky ?? DAY_SKY; col('cTop', s.top); col('cHor', s.horizon); col('cHaze', s.haze); gl.drawArrays(gl.TRIANGLES, 0, 3); return this.c;
+      gl.bindTexture(gl.TEXTURE_2D, null); gl.uniform1i(this.u('uStart'), 4); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex.start, 0); gl.viewport(0, 0, w, h); f('uCell', CELL); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w0, h0); gl.bindTexture(gl.TEXTURE_2D, this.tex.start); } f('uCell', 0);
+    const s = o.sky ?? DAY_SKY; col('cTop', s.top); col('cHor', s.horizon); col('cHaze', s.haze); gl.drawArrays(gl.TRIANGLES, 0, 3); if (dots === 1) return this.c;
+    const x = poolC('terrain-full', c.W, c.H); x.imageSmoothingQuality = 'medium'; x.drawImage(this.c, 0, 0, c.W, c.H); return x.canvas;
   }
 }
 /** the same heights for another WebGL context: world on texture unit 2, fine tiles on unit 3. Returns the box of the fine ones */
@@ -144,7 +146,7 @@ export function bindHeights(gl: WebGL2RenderingContext, mem: Record<string, any>
   const fi = fineFor(c); if (!fi) return null; if (mem.key !== fi.key) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, mem.fine); gl.texImage2D(gl.TEXTURE_2D, 0, gl.getExtension('OES_texture_float_linear') ? gl.R32F : gl.R16F, fi.size, fi.size, 0, gl.RED, gl.FLOAT, fi.data); mem.key = fi.key; }
   const n = 2 ** fi.z; return [(((fi.x0 / n) % 1) + 1) % 1, fi.y0 / n, N / n];
 }
-export interface PostOptions { /** country colours, transparent elsewhere */ paint?: HTMLCanvasElement | null; relief?: number; /** 0..1, 1 = default band near the horizon */ haze?: number; /** only mix in the colours */ flatOnly?: boolean; sky?: GroundSky }
+export interface PostOptions { /** country colours, transparent elsewhere */ paint?: HTMLCanvasElement | null; relief?: number; /** 0..1, 1 = default band near the horizon */ haze?: number; /** only mix in the colours */ flatOnly?: boolean; /** dots per side this pass is drawn with (1 = every dot); the result has full size */ dots?: number; sky?: GroundSky }
 let post: Post | null = null;
 export function finishGround(flat: HTMLCanvasElement, c: GroundCam, o: PostOptions = {}): HTMLCanvasElement { post ??= new Post(); return post.draw(flat, c, o); }
 export const groundCam = (v: { W: number; H: number; f: number; sinP: number; cosP: number; sinB: number; cosB: number; cam: { lon: number; lat: number; zoom: number }; ox?: number; oy?: number }, zoom0: number): GroundCam => ({ W: v.W, H: v.H, ox: v.ox ?? v.W / 2, oy: v.oy ?? v.H / 2, f: v.f, sinP: v.sinP, cosP: v.cosP, sinB: v.sinB, cosB: v.cosB, mx: (v.cam.lon + 180) / 360, my: mercY01(v.cam.lat), world: worldSize(v.cam.zoom), lat: v.cam.lat, zoom: zoom0 });

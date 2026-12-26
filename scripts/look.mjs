@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Automatic look check:  node scripts/look.mjs job.json [video.mp4] [out folder] [--step 0.2] [--json]
+// Automatic look check:  node scripts/look.mjs job.json [video.mp4] [out folder] [--step 0.2] [--json] [--frames logs/lookfix.json]
 // Frames most likely to be wrong on one picture:  node scripts/look.mjs out.mp4 --risky [sheet.jpg]   (finds job.json beside the video)
 // Goes through the whole video and lists what looks wrong, with times and small pictures of only those frames (problems.jpg):
 //   from the renderer (5 times a second): texts on each other, a name on top of a model, texts cut off, captions under the buttons of
@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { PictureMeter, placementProblems, sharpness, unseenPlaces } from './lib/look.mjs';
 import { openJob } from './lib/renderer.mjs';
+import { pictureKey } from './lib/lookfix.mjs';
 import { jobBeside, risky } from './lib/risky.mjs';
 import { readFrames } from './lib/videoAnalysis.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--step');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && !['--step', '--frames'].includes(argv[i - 1]));
 const jobFile = pos[0], video = pos.slice(1).find((f) => /\.(mp4|mov|webm)$/i.test(f)), outDir = pos.slice(1).find((f) => f !== video) ?? path.join(path.dirname(path.resolve(jobFile ?? '.')), 'look'), json = argv.includes('--json');
 if (argv.includes('--risky')) {   // node scripts/look.mjs out.mp4 [job.json] --risky [out.jpg]
   const vid = pos.find((f) => /\.(mp4|mov|webm)$/i.test(f)), jf = pos.find((f) => /\.json$/i.test(f)) ?? (vid && jobBeside(vid)), to = pos.find((f) => /\.(jpe?g|png)$/i.test(f)) ?? (vid && vid.replace(/\.\w+$/, '-risky.jpg'));
@@ -32,9 +33,12 @@ const all = clips.map(kindAt), sceneAt = (t) => all.filter((s) => t >= s.clip.st
 const skip = (t) => clips.some((c, n) => n && t > c.startTime - 0.12 && t < c.startTime + (c.trans && c.trans.type !== 'none' ? c.trans.dur ?? 0.6 : 0) + 0.12);
 
 // ---- what is where, from the renderer ----
-const J = await openJob(job, { scale: 0.25 }), portrait = J.info.height > J.info.width, frames = [];
-try { const times = Array.from({ length: Math.floor((dur - 0.02) / step) + 1 }, (_, k) => +(k * step).toFixed(3)); let said = Date.now(); for (let k = 0; k < times.length; k += 20) { frames.push(...(await J.page.evaluate((t) => window.venoxal.look(t), times.slice(k, k + 20)))); if (!json && Date.now() - said > 10000) { said = Date.now(); console.log(`${Math.round((k / times.length) * (video ? 80 : 100))}%`); } } } finally { await J.close(); }
-found.push(...placementProblems(frames, { step, portrait, skip }));
+let portrait = true, frames = [], size = null, stepNow = step;
+{ const fi = argv.indexOf('--frames'); let n = null; if (fi >= 0) try { n = JSON.parse(fs.readFileSync(argv[fi + 1], 'utf8')); } catch { /* looked at anew */ }
+  if (n?.frames?.length && i < 0 && n.key === pictureKey(job, root)) { frames = n.frames; size = { width: n.width, height: n.height }; stepNow = n.step; }   // looked at before the render, nothing changed since
+  else { const J = await openJob(job, { scale: 0.25 }); size = J.info; try { const times = Array.from({ length: Math.floor((dur - 0.02) / step) + 1 }, (_, k) => +(k * step).toFixed(3)); let said = Date.now(); for (let k = 0; k < times.length; k += 20) { frames.push(...(await J.page.evaluate((t) => window.venoxal.look(t), times.slice(k, k + 20)))); if (!json && Date.now() - said > 10000) { said = Date.now(); console.log(`${Math.round((k / times.length) * (video ? 80 : 100))}%`); } } } finally { await J.close(); } }
+  portrait = size.height > size.width; }
+found.push(...placementProblems(frames, { step: stepNow, portrait, skip }));
 
 // ---- spoken places ----
 { const words = job.project.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips).filter((c) => c.textStyle?.words?.length).flatMap((c) => c.textStyle.words.map((w) => ({ text: w.text, t: w.start }))).sort((a, b) => a.t - b.t);
@@ -50,10 +54,10 @@ found.push(...placementProblems(frames, { step, portrait, skip }));
 // ---- the finished pictures ----
 let fps = 30; if (video) {
   const [a, b] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim().split('/').map(Number); fps = a / (b || 1) || 30;
-  const caps = frames.flatMap((f) => f.texts.filter((x) => x.caption)), band = caps.length ? [Math.min(...caps.map((c) => c.y)) - 0.02, Math.max(...caps.map((c) => c.y + c.h)) + 0.02] : null, w = 96, h = Math.round((w * J.info.height) / J.info.width / 2) * 2, m = new PictureMeter(w, h, fps, band);
+  const caps = frames.flatMap((f) => f.texts.filter((x) => x.caption)), band = caps.length ? [Math.min(...caps.map((c) => c.y)) - 0.02, Math.max(...caps.map((c) => c.y + c.h)) + 0.02] : null, w = 96, h = Math.round((w * size.height) / size.width / 2) * 2, m = new PictureMeter(w, h, fps, band);
   await readFrames(video, { fps, width: w, height: h }, (f) => m.add(f)); found.push(...m.problems(sceneAt));
   if (all.some((s) => s.near)) {
-    const W = 540, H = Math.round((W * J.info.height) / J.info.width / 2) * 2, g = new Uint8Array(W * H), blur = []; await readFrames(video, { fps: 2, width: W, height: H }, (f, n) => { const t = n / 2 + 0.25; if (!sceneAt(t)?.near || skip(t)) return; for (let k = 0, j = 0; k < g.length; k++, j += 3) g[k] = (f[j] * 77 + f[j + 1] * 150 + f[j + 2] * 29) >> 8; const at = frames[Math.min(frames.length - 1, Math.round(t / step))], s = sharpness(g, W, H, [...at.texts, ...at.models]); if (s !== null && s < 0.296) blur.push(t); });
+    const W = 540, H = Math.round((W * size.height) / size.width / 2) * 2, g = new Uint8Array(W * H), blur = []; await readFrames(video, { fps: 2, width: W, height: H }, (f, n) => { const t = n / 2 + 0.25; if (!sceneAt(t)?.near || skip(t)) return; for (let k = 0, j = 0; k < g.length; k++, j += 3) g[k] = (f[j] * 77 + f[j + 1] * 150 + f[j + 2] * 29) >> 8; const at = frames[Math.min(frames.length - 1, Math.round(t / stepNow))], s = sharpness(g, W, H, [...at.texts, ...at.models]); if (s !== null && s < 0.296) blur.push(t); });
     let run = []; for (const t of [...blur, Infinity]) { if (run.length && t - run.at(-1) > 0.6) { if (run.length > 1) found.push({ kind: 'blurry', t: run[0], until: run.at(-1), text: `the satellite picture is blurred for ${(run.at(-1) - run[0] + 0.5).toFixed(1)} s (go less close, or allow sharper sources)`, level: 'bad' }); run = []; } run.push(t); }
   }
 }
@@ -64,7 +68,7 @@ const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0
 fs.writeFileSync(path.join(outDir, 'look.json'), JSON.stringify({ problems: found.map((p) => ({ ...p, t: +p.t.toFixed(2), until: +p.until.toFixed(2) })) }, null, 1)); fs.writeFileSync(path.join(outDir, 'look.txt'), found.map(line).join('\n') + '\n');
 const sheet = path.join(outDir, 'problems.jpg'); fs.rmSync(sheet, { force: true });
 if (video && found.length) {
-  const tiles = found.slice(0, 24), W = portrait ? 216 : 384, H = Math.round((W * J.info.height) / J.info.width / 2) * 2, font = path.join(root, 'node_modules/@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff'), parts = [], files = []; void font;
+  const tiles = found.slice(0, 24), W = portrait ? 216 : 384, H = Math.round((W * size.height) / size.width / 2) * 2, font = path.join(root, 'node_modules/@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff'), parts = [], files = []; void font;
   tiles.forEach((p, n) => {
     const t = Math.min(dur - 0.1, Math.max(0, p.until - p.t > 0.3 ? (p.t + p.until) / 2 : p.t)), f = path.join(outDir, `.p${n}.png`), b = p.box, red = p.level === 'bad' ? 'red' : 'yellow';
     const rect = b ? `,drawbox=x=${Math.max(0, Math.round(b.x * W) - 3)}:y=${Math.max(0, Math.round(b.y * H) - 3)}:w=${Math.round(b.w * W) + 6}:h=${Math.round(b.h * H) + 6}:color=${red}:t=2` : '';

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Headless frame-by-frame render. Several hidden browsers draw different parts of the video at the same time.
 //   node scripts/render.mjs job.json out.mp4 [--fps N] [--max-seconds N] [--scale 0.5] [--best]
+//        [--best]                     smallest loss: slow encoder, and map grounds drawn with every dot (default 3 of 4 without a graphics card)
 //        [--draft]                    quick look: half size, 15 fps (about 8x less work)
 //        [--workers N]                browsers drawing at once (default: from cores and free memory)
 //        [--blur [N]]                 motion blur on fast camera moves (N = max sub-frames, default 8)
@@ -47,7 +48,7 @@ if (has('audio-only')) {
   console.log(code === 0 ? `done: ${outFile} (new sound, same pictures, ${secs(Date.now() - started)})` : 'ffmpeg failed'); process.exit(code || 0);
 }
 let r;
-try { r = await openJob(JOB, { scale }); } catch (e) { console.error(e.message); process.exit(1); }
+try { r = await openJob(JOB, { scale, fine: has('best') ? 1 : 0.75 }); } catch (e) { console.error(e.message); process.exit(1); }
 const { info, job } = r;
 { const empty = await emptyEnds(r); if (empty.length) { console.error(empty.join('\n')); await r.close(); process.exit(1); } }
 const fps = opt('fps') ?? (has('draft') ? 15 : info.fps);
@@ -60,7 +61,7 @@ const duration = fullDur - L, total = Math.round(duration * fps);
 const useCache = has('cache') || has('captions-only'), base = outFile.replace(/\.mp4$/i, ''), dir = base + (useCache ? '.cache' : '.parts');
 if (has('no-resume')) fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-const look = { fps, blur, scale, w: info.width, h: info.height, loop: L, best: has('best') };
+const look = { fps, blur, scale, w: info.width, h: info.height, loop: L, best: has('best'), ...(r.fine < 1 ? { fine: r.fine } : {}) };
 // with the cache the parts hold the pictures without texts; captions are drawn over them at the end, so changing a caption draws no scene again
 const layers = useCache && job.project.tracks.some((t) => t.type === 'text' && t.visible !== false && t.clips.length), pics = layers ? withoutTexts(job) : job; if (layers) look.layer = 'picture';
 const browsers = opt('workers') || workerCount(os.cpus().length, os.freemem(), info.width * info.height), plan = planParts(segmentRanges(job, duration), fps, total, opt('segment-seconds') || 5);
