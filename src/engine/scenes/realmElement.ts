@@ -46,7 +46,7 @@ function reach(v: MapView, h: RealmHit, prev: RealmHit | null): number {
 export function drawRealm(ctx: CanvasRenderingContext2D, e: MapElement, env: ElementEnv): void {
   const { v, u, t, st } = env, t0 = t - (e.t ?? 0.4), p = planOf(e); if (t0 <= 0 || !p.hits.length) return; const out = e.until !== undefined ? 1 - smooth((t - e.until) / 0.5) : 1; if (out <= 0) return;
   const s = starts(p, lengthOf(e, env.dur)), c = e.color ?? st.fills?.[0] ?? st.hi; let i = 0; while (i + 1 < s.length && t0 >= s[i + 1]) i++;
-  const h = p.hits[i], prev = i ? p.hits[i - 1] : null, room = (s[i + 1] ?? Infinity) - s[i], k = c01((t0 - s[i]) / (i ? Math.min(0.75, Math.max(0.22, room)) : 1.1)), f = realmShape(h), g = prev && realmShape(prev); if (!f) return;
+  const h = p.hits[i], prev = i ? p.hits[i - 1] : null, room = (s[i + 1] ?? Infinity) - s[i], k = !i && e.stays ? 1 : c01((t0 - s[i]) / (i ? Math.min(0.75, Math.max(0.22, room)) : 1.1)), f = realmShape(h), g = prev && realmShape(prev); if (!f) return;
   const l = poolC('sm-realm', v.W, v.H), path = v.path(l); l.lineJoin = l.lineCap = 'round'; l.fillStyle = l.strokeStyle = c;
   if (k >= 1) { l.beginPath(); path(f as never); l.fill(); }
   else {
