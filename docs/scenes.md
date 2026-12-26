@@ -335,6 +335,12 @@ the years that are known, `realms 1444` everybody who had borders in that year.
 - In any scene, without a map: `"overlay": [{ "type": "sticker", "name": "coin", "at": [30, 60], "label": "Money", "ban": "money" }]` (`at` in % of the frame).
 - Sounds come by themselves (cannon, coin, stamp, "wrong" for `ban`). Licences: `public/stickers/LICENSE.txt` (MIT, nothing to credit in the video).
 
+## Table, banner, scroll
+For old stories, best with the theme `knowledgia` (in bright looks they are glossy with white edges).
+- `"table": true` on any `map.*` scene: the map lies on a wooden table; in old looks candles burn around it. Year, banner and title stay in front of it.
+- Element `banner`: `{"type": "banner", "name": "Mehmed II", "sub": "Sultan", "image": "portrait.jpg", "side": "left"}` hangs down from above and swings. Without a photo: `"sticker": "crown"`.
+- Element `scroll`: `{"type": "scroll", "from": 1444, "to": 1453}` or `"text": "Treaty of Verdun"` unrolls at the top. `map.realms` writes its year on one by itself in the look `knowledgia` (`"scroll": false` = plain).
+
 ## Texts that hold on to something in real footage (`track`)
 ```json
 { "say": "This hall is where the rocket tanks are built.", "visual": { "type": "video", "file": "hall.mp4" }, "track": [

@@ -27,3 +27,9 @@ test('a map element and an overlay: checked by name, on a spoken word, with thei
   syncLabels(s, [{ text: 'your', start: 0 }, { text: 'passport', start: 0.5 }, { text: 'forbidden', start: 2 }]);
   assert.equal(typeof s.elements[0].ban, 'number');
 });
+test('banner, scroll and table: known to every map, wrong ones are named', () => {
+  const m = (e: any, o: any = {}) => checkOrder({ use: 'map.country', place: 'India', elements: [e], ...o });
+  assert.equal(m({ type: 'banner', name: 'Akbar', sub: 'Emperor', sticker: 'crown', side: 'right' }, { table: true }), ''); assert.match(m({ type: 'banner', name: 'A', sticker: 'unicornzz' }), /unicornzz/); assert.match(m({ type: 'banner', name: 'A', side: 'top' }), /left, right/);
+  assert.equal(m({ type: 'scroll', from: 1444, to: 1453 }), ''); assert.match(m({ type: 'scroll' }), /needs text/);
+  assert.equal(expandScene({ use: 'map.realms', realms: ['Prussia 1800'], table: true }, 5).table, true);
+});

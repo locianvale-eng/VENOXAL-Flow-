@@ -17,6 +17,7 @@ import type { LineRef } from './mapLines';
 import { pointOn } from './mapLines';
 import { drawRealm, realmYear } from './realmElement';
 import { yearText } from './realms';
+import { drawBanner, drawScroll, outOf } from './props';
 import { drawSticker, facesRight, moment, setOf, stickerOf } from './stickers';
 import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
 import type { GroundCam } from '../mapTerrain';
@@ -29,7 +30,7 @@ import { poolC } from '../maskOps';
 import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { /** side of a photo card */ spot(e: MapElement): CardSpot | undefined; /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined; /** three-blur glow of this frame, and how strong the scene wants it */ bloom: Bloom; glow?: number; /** the coasts of this frame */ coast: Path2D }
+export interface ElementEnv { /** middle and width of the room for a year at the top, beside a banner */ top?: [number, number]; /** side of a photo card */ spot(e: MapElement): CardSpot | undefined; /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined; /** three-blur glow of this frame, and how strong the scene wants it */ bloom: Bloom; glow?: number; /** the coasts of this frame */ coast: Path2D }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -46,7 +47,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
-    case 'countdown': case 'realm': break;
+    case 'countdown': case 'realm': case 'banner': case 'scroll': break;
     case 'sticker': points.push(e.at, ...many(e.via), e.to); break;
     case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     case 'zone': points.push(...many(e.from)); break;
@@ -143,10 +144,17 @@ function plate(ctx: C, env: ElementEnv, text: string, x: number, y: number, s: n
 export function blob(ctx: C, x: number, y: number, rx: number, ry: number, a: number) { ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore(); }
 function arrowHead(ctx: C, x: number, y: number, ang: number, s: number) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s, -s * 0.62); ctx.lineTo(-s * 0.74, 0); ctx.lineTo(-s, s * 0.62); ctx.closePath(); ctx.fill(); ctx.restore(); }
 
+/** the picture of a banner: a photo, a sticker, or the king */
+export const portraitOf = (e: MapElement) => (e.image ? { image: e.image as string } : { name: (e.type === 'banner' ? e.sticker ?? 'king' : e.name) as string });
+/** a year is written on a scroll: when asked, and by itself for old realms in the old look */
+const onScroll = (e: MapElement, env: ElementEnv) => (e.type === 'year' && e.scroll === true) || (e.type === 'realm' && !!e.year && (e.scroll ?? env.look.id === 'knowledgia'));
+
 /** elements that stand on the ground and can live */
 const STANDS = ['object', 'cutout', 'flag', 'badge', 'drop', 'point'], AIR = ['plane', 'fighter', 'helicopter', 'rocket'];
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
   if (e.type === 'sticker') return stickerElement(ctx, e, env);
+  if (e.type === 'banner') { const { u, box, look } = env, side = e.side ?? 'left', half = 165 * u * (e.size ?? 1), x = side === 'center' ? box.x + box.w / 2 : side === 'right' ? box.x + box.w - half : box.x + half, set = setOf(look, e.set), t0 = env.t - (e.t ?? 0.4); if (t0 > 0) env.placed.push(drawBanner(ctx, stickerOf(portraitOf(e), set), { name: e.name, sub: e.sub, color: e.color ?? (set === 'knowledgia' ? '#8f2a22' : look.accent2), set, look, u, x, y: box.y + 14 * u, size: e.size ?? 1, t: t0, gone: outOf(e, env.t), seed: seedOfText(e.name) % 7 })); return; }
+  if (e.type === 'scroll' || onScroll(e, env)) { const { u, box, look } = env, top = env.top ?? [box.x + box.w / 2, box.w], t0 = env.t - (e.t ?? 0.4); if (t0 <= 0) return; const y = (n: number) => (e.type === 'realm' ? yearText(n) : String(Math.round(n))), run = typeof e.from === 'number' && typeof e.to === 'number', text = e.type === 'realm' ? yearText(realmYear(e, t0, env.dur)) : run ? y(lerp(e.from, e.to, smooth((t0 - 0.5) / (e.dur ?? 1.8)))) : String(e.text ?? e.to ?? e.from), widest = e.type === 'realm' || run ? text.replace(/\d/g, '0') : undefined; env.placed.push(drawScroll(ctx, { text, widest, set: setOf(look, e.set), look, u, x: top[0], y: box.y + 74 * u, size: typeof e.size === 'number' ? e.size : 1, t: t0, gone: outOf(e, env.t), max: top[1] * 0.8 })); return; }
   const live = STANDS.includes(e.type) ? aliveThing(e.alive ?? env.alive, seedOfText(`${e.type}${e.at}${e.t}`)) : null, gone = live && e.until !== undefined ? leaving(env.t - e.until) : null;
   const { v, u, t, st, look, box } = env, t0 = t - (e.t ?? 0.4), c = e.color ?? (st.title && ['count', 'drop', 'point', 'countdown'].includes(e.type) ? look.accent : st.hi), size = e.size ?? 1; let a = gone ? c01(t0 / 0.3) * gone.a : show(e, t, 0.3); if (a <= 0) return;
   const at = (p: string | LL): [number, number] | null => { const ll = env.point(p), q = v.at(ll); return q ? [q[0], q[1] - env.lift(ll)] : null; }, seen = (q: [number, number] | null): q is [number, number] => !!q && q[0] > -v.W * 0.2 && q[0] < v.W * 1.2 && q[1] > -v.H * 0.1 && q[1] < v.H * 1.1;
@@ -165,7 +173,7 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
   } else if (e.type === 'year' || e.type === 'years' || (e.type === 'realm' && e.year)) {
     let y: string; if (e.type === 'realm') y = yearText(realmYear(e, t0, env.dur)); else if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
     else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);
-    const s = 118 * u * size, x = box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);
+    const s = 118 * u * size, x = env.top?.[0] ?? box.x + box.w / 2, yy = box.y + s * 0.62; ctx.font = font(s, 900, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 26 * u; ctx.lineWidth = s * 0.14; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(y, x, yy); ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.fillText(y, x, yy);
     const w = ctx.measureText(y).width; ctx.fillStyle = c; rr(ctx, x - (w / 2) * outCubic(t0 / 0.6), yy + s * 0.56, w * outCubic(t0 / 0.6), 9 * u, 5 * u); ctx.fill(); env.placed.push({ x: x - w / 2, y: yy - s * 0.6, w, h: s * 1.3 });
   } else if (e.type === 'count') {
     const val = lerp(e.from ?? 0, e.to, outCubic(t0 / (e.dur ?? 1.6))), txt = num(val, { unit: e.unit, prefix: e.prefix, decimals: e.decimals ?? (Number.isInteger(e.to) ? 0 : 1) }), q = e.at ? at(e.at) : null; if (e.at && !seen(q)) { ctx.restore(); return; }
