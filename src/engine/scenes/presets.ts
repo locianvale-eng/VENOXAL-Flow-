@@ -362,6 +362,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (e.type === 'object') { at(t, 'move:s', 0.7); at(t + 0.35, 'thud', 0.6); if (/ship|boat|ferry|sail|tanker/.test(String(e.vehicle))) at(t, 'bed:sea', undefined, Math.min(3, dur - t)); }
       else if (e.type === 'character') { at(t, 'pop'); for (const a of actsOf(e)) { const k = { push: 'thud', pull: 'draw', hide: 'move:s', shock: 'pop', angry: 'thud', laugh: 'pop' }[a.do as string]; if (k && a.t > t + 0.2) at(a.t + 0.15, k, 0.7); } }
+      else if (e.type === 'flood') { at(t, 'bed:sea', undefined, Math.min((e.dur ?? 3.5) + 0.8, dur - t)); at(t, 'move:l', 0.7); }
       else if (e.type === 'drain') { at(t, 'bed:sea', undefined, Math.min((e.dur ?? 3.5) + 0.8, dur - t)); at(t, 'move:l', 0.7); }
       else if (e.type === 'sticker') { if (!e.hidden) at(t + 0.15, e.image ? 'pop' : stickerSound(e.name), 0.8); if (typeof e.ban === 'number') at(e.ban, 'wrong'); if (typeof e.react === 'number') at(e.react + (e.do === 'fall' ? 0.45 : 0), e.do === 'fall' ? 'thud' : 'move:s', 0.6); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }

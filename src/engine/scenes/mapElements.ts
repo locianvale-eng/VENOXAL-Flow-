@@ -12,6 +12,8 @@ import { flagImage } from '../flags';
 import { FLAG_WAYS, poleFlag, poleFlagBox, type FlagWay } from '../flagShapes';
 import { bandFade } from './captionBand';
 import { photoYears, yearsAt } from './earthFx';
+import { floodText } from './earthWater';
+import { sunText } from './sun';
 import { probe } from './probe';
 import { alpha, c01, cover, font, imageOf, lerp, mix, num, outBack, outCubic, rr, smooth, type Box, type Look } from './kit';
 import type { LineRef } from './mapLines';
@@ -54,7 +56,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     case 'zone': points.push(...many(e.from)); break;
     case 'character': areas.push(e.place, e.to, ...((e.acts as any[]) ?? []).map((a) => a.to)); break;
-    case 'drain': case 'photos': break;
+    case 'drain': case 'photos': case 'sun': break;
     default: points.push(e.at);
   }
   const str = (x: unknown): x is string => typeof x === 'string' && !!x; return { areas: areas.filter(str), points: points.filter(str) };
@@ -177,6 +179,11 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const q = at(e.at), m = env.object(e); if (!seen(q) || !m) { ctx.restore(); return; } const px = 200 * u * size * lerp(0.4, 1, outBack(t0 / 0.55)), air = ['plane', 'fighter', 'helicopter'].includes(e.vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(44, Math.min(76, deg)), h = (((e.heading ?? 25) + (e.spin ?? 0) * t0 - (v.kind === 'flat' ? v.cam.bearing : 0) - 90) * Math.PI) / 180;
     const pic = vehiclePicture(m, { dir: [Math.cos(h), Math.sin(h)], tilt, t: t0, size: px }), w = px * SPAN, foot = air ? 40 * u : m.mid * Math.sin((tilt * Math.PI) / 180) * px; blob(ctx, q[0], q[1], px * 0.5, px * 0.5 * Math.max(0.3, Math.cos((tilt * Math.PI) / 180)), 0.45);
     ctx.drawImage(pic, q[0] - w / 2, q[1] - foot - w / 2, w, w); env.placed.push({ x: q[0] - px * 0.5, y: q[1] - foot - px * 0.45, w: px, h: px * 0.9 }); if (e.label) put(e.label, q[0], q[1] + 62 * u, 32 * u);
+  } else if (e.type === 'flood' || (e.type === 'sun' && (e.clock ?? e.to !== undefined))) {
+    // what is worked out and not filmed says so
+    const sim = e.type === 'flood', word = sim ? 'SIMULATION' : '', text = sim ? floodText(e, t, env.dur) : sunText(e, t, env.dur), s = 34 * u, x = box.x, y = box.y + box.h * (box.h > box.w ? 0.2 : 0.16); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(s * 0.8, 800, look.body); const a1 = word ? ctx.measureText(word).width + s * 1.1 : 0; ctx.font = font(s, 700, look.body); const w = a1 + ctx.measureText(text).width + s * 1.2;
+    ctx.fillStyle = 'rgba(10,16,26,0.78)'; rr(ctx, x, y - s, w, s * 2, s * 0.5); ctx.fill(); if (word) { ctx.fillStyle = '#ffd24a'; rr(ctx, x, y - s, a1, s * 2, s * 0.5); ctx.fill(); ctx.fillStyle = '#10161f'; ctx.font = font(s * 0.8, 800, look.body); ctx.fillText(word, x + s * 0.55, y); } ctx.fillStyle = '#fff'; ctx.font = font(s, 700, look.body); ctx.fillText(text, x + a1 + s * 0.6, y); env.placed.push({ x, y: y - s, w, h: s * 2 });
+  } else if (e.type === 'sun') { /* only light */
   } else if (e.type === 'year' || e.type === 'years' || (e.type === 'realm' && e.year) || (e.type === 'photos' && e.label !== false)) {
     let y: string; if (e.type === 'photos') { const l = photoYears(e, env.dur), n = yearsAt(l, t); y = String(l[n.k > 0.5 ? n.b : n.a].year); } else if (e.type === 'realm') y = yearText(realmYear(e, t0, env.dur)); else if (e.type === 'years') { const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length, i = Math.min(fr.length - 1, Math.floor(Math.max(0, t0) / each)); y = String(fr[i].year); }
     else y = typeof e.from === 'number' && typeof e.to === 'number' ? String(Math.round(lerp(e.from, e.to, smooth(t0 / (e.dur ?? 1.6))))) : String(e.to ?? e.from ?? e.text);

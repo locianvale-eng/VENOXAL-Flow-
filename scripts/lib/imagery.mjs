@@ -25,7 +25,7 @@ const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gsta
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
 const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
 /** data that map elements read */
-const elementSources = (e) => ({ drain: ['gebco'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
+const elementSources = (e) => ({ drain: ['gebco'], flood: [e?.kind === 'tsunami' ? 'gebco' : 'terrarium'], sun: ['terrarium'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];

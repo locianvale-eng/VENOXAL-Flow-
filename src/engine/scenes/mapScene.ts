@@ -41,7 +41,7 @@ import { afterKeys, chooseKicks, extrasAt, followTime, mapWindows, planKicks, ri
 import { centroidOf } from '../geoData';
 import { warped, type Guided, type GuideField } from '../guide';
 import { dimRest, freeCorner, leadingLight, miniGlobe, starsAt, targetRings } from './guideDraw';
-import { earthKeys, earthLayers, isEarth, type EarthScene } from './earthFx';
+import { earthKeys, earthLayers, isEarth, prepareEarth, type EarthScene } from './earthFx';
 import { breathing, naturalKeys, naturalWindows } from '../natural';
 import { biggestCities as bigCities, shortName, countriesAt, framePoints, groupAt, loadHd, loadRealmOf, realmPlace, loadStates, loadWater, resolvePlace, stateOf, statesOf, waterFeatures, placeKey, type AreaFeature, type Place } from './places';
 
@@ -98,7 +98,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   const old = [...areaNames.map((n) => tryPlace(n, 'area', homes)), ...pointNames.map((n) => tryPlace(n, 'point', homes))].flatMap((p) => (p.realm ? [p.realm] : [])).concat(els.flatMap((e) => (e.type === 'realm' ? realmPlan(e).hits : []))), era = spec.era === undefined ? [] : realmsAt(yearOf(spec.era));
   if (spec.era !== undefined && !era.length) throw new Error(`era: no borders are known for "${spec.era}". Give a year between 3400 BC and 1945.`);
   await Promise.all([...old, ...era].map(loadRealmOf)); const eraShapes = era.map((h) => realmPlace(h)).filter((p) => p.feature);
-  await Promise.all([loadHd(), loadWater(), prepareGround(style), ...stylesOf(spec).map(prepareGround), prepareHeights(), ...[...need].map(loadStates)]);
+  await Promise.all([loadHd(), loadWater(), prepareGround(style), prepareEarth(spec.elements ?? []), ...stylesOf(spec).map(prepareGround), prepareHeights(), ...[...need].map(loadStates)]);
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
@@ -172,7 +172,7 @@ export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: numbe
 }
 /** does this scene read tiles at all */
 export const needsTiles = (spec: MapSpec): boolean => !!closeSource(spec) || (spec.elements ?? []).some(isEarth);
-const earthOf = (spec: MapSpec, r: Ready, W: number, H: number): EarthScene => (r.earth ??= { dur: r.end, plan: new Map(), box: new Map(), view: (t) => { const c = r.cam(t), far = spec.view === 'dive' && !sheetOf(spec) && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); } });
+const earthOf = (spec: MapSpec, r: Ready, W: number, H: number): EarthScene => (r.earth ??= { dur: r.end, point: (p) => (Array.isArray(p) ? (p as LL) : r.places.get(areaKey(p as PlaceRef, 'point'))?.lonLat ?? null), plan: new Map(), box: new Map(), view: (t) => { const c = r.cam(t), far = spec.view === 'dive' && !sheetOf(spec) && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); } });
 /** the 3D vehicle of a route; null = the flat icon is drawn instead */
 async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
   const kind = x.vehicle ?? 'plane'; if (kind === 'dot' || kind === 'none') return null;
@@ -290,7 +290,7 @@ function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<
   };
   // what is spoken about, and since when
   const area = (n: PlaceRef): LL[] => { if (Array.isArray(n)) return [n]; const a = places.get(areaKey(n, 'area')), q = a ?? places.get(areaKey(n, 'point')); if (!q) return []; const f = a?.feature ? framePoints(a) : []; return f.length ? f.filter((_, i) => i % Math.max(1, Math.floor(f.length / 40)) === 0) : [q.lonLat]; };
-  const subjects = [...(spec.highlights ?? []).map((h) => ({ t: h.said ?? h.t ?? 0, pts: area(h.place) })), ...(spec.pins ?? []).map((p) => ({ t: p.said ?? p.t ?? 0.4, pts: [Array.isArray(p.at) ? p.at : places.get(areaKey(p.at, 'point'))!.lonLat] })), ...(spec.elements ?? []).filter((e) => !['year', 'countdown', 'photos', 'drain'].includes(e.type)).map((e) => ({ t: e.t ?? 0.4, realm: e.type === 'realm', pts: e.type === 'line' ? (lines.get(e) ?? []).filter((_, i) => i % 12 === 0) : [e.at, e.place, e.from, e.to, e.over, ...(e.places ?? [])].filter((x) => x !== undefined && typeof x !== 'number').flatMap((x) => { const pt = places.get(areaKey(x, 'point')); return Array.isArray(x) ? [x as LL] : pt ? [pt.lonLat] : area(x); }) }))].filter((x) => x.pts.length).sort((a, b) => a.t - b.t);
+  const subjects = [...(spec.highlights ?? []).map((h) => ({ t: h.said ?? h.t ?? 0, pts: area(h.place) })), ...(spec.pins ?? []).map((p) => ({ t: p.said ?? p.t ?? 0.4, pts: [Array.isArray(p.at) ? p.at : places.get(areaKey(p.at, 'point'))!.lonLat] })), ...(spec.elements ?? []).filter((e) => !['year', 'countdown', 'photos', 'drain', 'sun', 'flood'].includes(e.type)).map((e) => ({ t: e.t ?? 0.4, realm: e.type === 'realm', pts: e.type === 'line' ? (lines.get(e) ?? []).filter((_, i) => i % 12 === 0) : [e.at, e.place, e.from, e.to, e.over, ...(e.places ?? [])].filter((x) => x !== undefined && typeof x !== 'number').flatMap((x) => { const pt = places.get(areaKey(x, 'point')); return Array.isArray(x) ? [x as LL] : pt ? [pt.lonLat] : area(x); }) }))].filter((x) => x.pts.length).sort((a, b) => a.t - b.t);
   const about = (t: number): LL[] => { const tip = trk.tip(t); if (tip) return [tip]; if (follow && t > follow[0] - 0.2 && t < follow[0] + follow[1] + 0.3) return [riding(t)]; if (rd && soft && t > lt && t < lt + lD) return [pointOn(line!, smooth(c01(at(path, t))))]; const l = subjects.filter((x) => x.t <= t + 0.4); return l.length ? subjects.filter((x) => Math.abs(x.t - l[l.length - 1].t) < 0.5 || ('realm' in x && x.realm && x.t <= t)).flatMap((x) => x.pts) : []; };
   /** how far the points stick out of the safe area, in pixels; Infinity = cannot be seen */
   const out = (c: Cam, pts: LL[]) => { const far = dive && c.zoom < diveOf(c.lat)[0], v = mapView(far ? 'globe' : kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, box); let m = 0; for (const p of pts) { const q = v.at(p); if (!q) { m = Math.max(m, W); continue; } m = Math.max(m, box.x - q[0], q[0] - box.x - box.w, box.y - q[1], q[1] - box.y - box.h); } return m; };

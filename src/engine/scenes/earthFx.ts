@@ -1,6 +1,6 @@
 /**
  * Elements that change the ground of a map itself, from real data: `drain` (the sea runs dry and shows the real sea floor),
- * `photos` (the same place in other years).
+ * `photos` (the same place in other years), `flood` (water on real heights), `sun` (light and shadow of a day and an hour).
  * Each one says which tiles it needs (earthKeys) and draws one transparent layer over the ground (earthLayers).
  */
 import { boxAround, heightField, keysIn, pictureField, pieceKeys, pieceOf, worldPiece, type DegBox, type Piece } from '../earthData';
@@ -8,17 +8,28 @@ import { earthPass, layerOf } from '../earthPass';
 import { c01, rgb, smooth } from './kit';
 import type { MapElement } from './mapElements';
 import type { MapStyle } from './mapStyles';
-import { seenBox, type MapView } from './mapView';
+import { seenBox, type LL, type MapView } from './mapView';
+import { SUN } from './earthSun';
+import { FLOOD, floodField, floodNow, FLOODS } from './earthWater';
+import { worldPicture } from './mapGround';
+import { sunNow, underSun } from './sun';
+import type { Field } from '../earthPass';
 
 const rgbOf = (c: string) => rgb(c).map((x) => x / 255);
-export const EARTH = ['drain', 'photos'];
+export const EARTH = ['drain', 'photos', 'flood', 'sun'];
 export const isEarth = (e: { type: string }) => EARTH.includes(e.type);
 /** seconds in which the element works */
 const span = (e: MapElement, dur: number): [number, number] => [e.t ?? 0.4, Math.min(dur, (e.until ?? dur) + 1)];
-export interface EarthScene { /** the camera's view at a second */ view(t: number): MapView; dur: number; /** kept for the whole scene */ plan: Map<MapElement, Piece[]>; /** the part of the Earth those pieces are for */ box: Map<MapElement, DegBox> }
+let night: Field | null = null;
+/** pictures that ground elements need besides tiles */
+export async function prepareEarth(els: MapElement[]): Promise<void> { if (night || !els.some((e) => e.type === 'sun')) return; const im = await worldPicture('night'), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d')!.drawImage(im, 0, 0); night = { key: 'night', x: 0, y: 0, s: 1, w: c.width, h: c.height, pic: c }; }
+export interface EarthScene { /** where a named thing is */ point(p: unknown): LL | null; /** the camera's view at a second */ view(t: number): MapView; dur: number; /** kept for the whole scene */ plan: Map<MapElement, Piece[]>; /** the part of the Earth those pieces are for */ box: Map<MapElement, DegBox> }
 /** what heights a scene reads: a fine piece around the camera and the whole world, coarse */
 function pieces(e: MapElement, s: EarthScene): Piece[] {
   let p = s.plan.get(e); if (p) return p; const [a, b] = span(e, s.dur), boxes: DegBox[] = []; for (let i = 0; i <= 8; i++) boxes.push(seenBox(s.view(a + ((b - a) * i) / 8)) as DegBox);
+  if (e.type === 'sun') { const b = boxAround(boxes, 1.4); s.box.set(e, b); p = b[2] - b[0] > 30 ? [] : [pieceOf('terrarium', b, 13)]; s.plan.set(e, p); return p; }
+  if (e.type === 'flood') { const k = e.kind ?? 'sea', b = boxAround(boxes, k === 'tsunami' ? 3 : k === 'sea' ? 2 : 1.3), q = e.at === undefined ? null : s.point(e.at); if (q) { const lon = q[0] + Math.round(((b[0] + b[2]) / 2 - q[0]) / 360) * 360, m = (b[2] - b[0]) * 0.12; b[0] = Math.min(b[0], lon - m); b[2] = Math.max(b[2], lon + m); b[1] = Math.min(b[1], q[1] - m); b[3] = Math.max(b[3], q[1] + m); }
+    s.box.set(e, b); p = k === 'tsunami' ? [b[2] - b[0] > 45 ? worldPiece('gebco') : pieceOf('gebco', b, 8)] : k === 'sea' ? [pieceOf('terrarium', b, 12), worldPiece('terrarium')] : [pieceOf('terrarium', b, 13)]; s.plan.set(e, p); return p; }
   const near = boxAround(boxes, e.type === 'photos' ? 1.25 : 3); s.box.set(e, near); p = e.type === 'photos' ? photoYears(e, s.dur).map((y) => pieceOf(`landsat${y.year}`, near, 12, 10)) : [pieceOf('gebco', near, 8), worldPiece('gebco')]; s.plan.set(e, p); return p;
 }
 export const earthKeys = (els: MapElement[], s: EarthScene): string[] => [...new Set(els.filter(isEarth).flatMap((e) => pieces(e, s).flatMap((p) => (e.type === 'photos' ? keysIn(p, s.box.get(e)!) : pieceKeys(p)))))];
@@ -55,6 +66,10 @@ export function earthLayers(ground: CanvasImageSource, els: MapElement[], s: Ear
   for (const e of els) { if (!isEarth(e)) continue; const [a, b] = span(e, s.dur); if (t <= a || (e.until !== undefined && t >= b)) continue;
     if (e.type === 'photos') { const now = yearsAt(photoYears(e, s.dur), t), ps = pieces(e, s), A = pictureField(ps[now.a]), B = now.b === now.a ? A : pictureField(ps[now.b]); if (!A && !B) continue; c ??= layerOf(ground, v.W, v.H);
       earthPass(c, 'photos', PHOTOS, v, mask, t, { a: A, b: B, u: { uMix: now.k, uShow: smooth(c01((t - a) / 0.5)) * (e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 0.6))) } }); continue; }
+    const gone = e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 0.8));
+    if (e.type === 'sun') { const [h] = pieces(e, s).map(heightField), n = sunNow(e, t, s.dur), under = underSun(n.day, n.hour, s.view(Math.min(s.dur, (e.t ?? 0.4) + (e.dur ?? s.dur))).cam.lon, e.utc === true); c ??= layerOf(ground, v.W, v.H); earthPass(c, 'sun', SUN, v, mask, t, { near: h, a: night, u: { uUnder: [(under[0] * Math.PI) / 180, (under[1] * Math.PI) / 180], uShow: smooth(c01((t - a) / 0.8)) * gone, uLights: e.lights === false ? 0 : 1, uNearby: h ? 1 : 0 } }); continue; }
+    if (e.type === 'flood') { const at = e.at === undefined ? null : s.point(e.at), k = FLOODS.indexOf((e.kind ?? 'sea') as never), ps = pieces(e, s), A = floodField(e, ps[0], at), B = k === 0 ? floodField(e, ps[1], at) : null; if (!A && !B) continue; const now = floodNow(e, t, s.dur); if (k < 2 && now < 0.02) continue; c ??= layerOf(ground, v.W, v.H);
+      earthPass(c, 'flood', FLOOD, v, mask, t, { near: heightField(ps[0]), wide: ps[1] ? heightField(ps[1]) : null, a: A, b: B, u: { uWhat: k, uNow: now, uShow: smooth(c01((t - a) / 0.5)) * gone, uHours: k < 2 ? (e.rise ?? 1) : (e.hours ?? (k === 2 ? 3 : 8)), uMud: k === 1 || k === 2 ? 1 : 0, cSea: st.photo === 'satellite' ? [0.05, 0.25, 0.4] : rgbOf(st.seaShallow) } }); continue; }
     const [near, wide] = pieces(e, s).map(heightField); if (!near && !wide) continue; c ??= layerOf(ground, v.W, v.H);
     const fall = seaFallen(e, t), to = Math.abs(e.to ?? 11000); if (fall > 0.05) earthPass(c, 'drain', DRAIN, v, mask, t, { near, wide, u: { uLevel: fall, uGo: c01((fall / to) ** 0.4), uTint: st.photo === 'satellite' ? 0 : 0.6, cShallow: rgbOf(st.seaShallow), cLand: rgbOf(st.land) } }); }
   return c ? c.canvas : ground;
