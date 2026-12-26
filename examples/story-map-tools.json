@@ -1,0 +1,233 @@
+{
+ "title": "Map tools",
+ "aspect": "9:16",
+ "captions": false,
+ "natural": true,
+ "robotCheck": true,
+ "scenes": [
+  {
+   "use": "map",
+   "style": "relief",
+   "duration": 6,
+   "mapCard": {
+    "ground": "blueprint"
+   },
+   "camera": [
+    {
+     "t": 0,
+     "fit": [
+      "Italy",
+      "Switzerland",
+      "Austria"
+     ],
+     "closer": -0.5
+    },
+    {
+     "t": 2.4,
+     "fit": "Italy",
+     "ease": "inOut",
+     "dur": 2.2
+    }
+   ],
+   "highlights": [
+    {
+     "name": "Italy",
+     "fill": "lines",
+     "enter": "trace2",
+     "t": 0.4,
+     "dur": 1.8,
+     "glow": 0.7,
+     "sweep": true,
+     "color": "#ffb020"
+    },
+    {
+     "name": "Switzerland",
+     "fill": "dots",
+     "enter": "grow",
+     "t": 2.6,
+     "color": "#e8453c",
+     "label": false
+    },
+    {
+     "name": "Austria",
+     "fill": "grid",
+     "enter": "wipe",
+     "t": 3.1,
+     "color": "#3fb6ff",
+     "label": false
+    }
+   ]
+  },
+  {
+   "use": "map",
+   "style": "satellite",
+   "duration": 6,
+   "transition": "ink",
+   "glow": 0.6,
+   "camera": [
+    {
+     "t": 0,
+     "fit": [
+      "France",
+      "Spain"
+     ],
+     "closer": -0.4
+    },
+    {
+     "t": 2.6,
+     "fit": [
+      "France",
+      "Spain"
+     ],
+     "closer": 0.1,
+     "pitch": 38,
+     "ease": "inOut",
+     "dur": 2.4
+    }
+   ],
+   "highlights": [
+    {
+     "group": [
+      "France",
+      "Spain"
+     ],
+     "enter": "trace2",
+     "dur": 1.8,
+     "t": 0.5,
+     "color": "#ffd23f",
+     "label": "One outline"
+    }
+   ],
+   "elements": [
+    {
+     "type": "ring",
+     "at": "Barcelona",
+     "t": 2.8
+    },
+    {
+     "type": "card",
+     "at": "Barcelona",
+     "text": "Barcelona",
+     "sub": "Spain",
+     "t": 3.2,
+     "sweep": true,
+     "side": "below"
+    }
+   ]
+  },
+  {
+   "use": "map",
+   "style": "terrain",
+   "duration": 6.5,
+   "transition": "none",
+   "camera": [
+    {
+     "t": 0,
+     "fit": "Kenya",
+     "closer": -0.5
+    },
+    {
+     "t": 3,
+     "fit": "Ethiopia",
+     "closer": -0.5,
+     "ease": "inOut",
+     "dur": 2.4
+    },
+    {
+     "t": 5.6,
+     "fit": "Ethiopia",
+     "closer": -0.3,
+     "pitch": 40,
+     "ease": "inOut",
+     "dur": 2
+    }
+   ],
+   "highlights": [
+    {
+     "name": "Ethiopia",
+     "morphFrom": "Kenya",
+     "t": 0.4,
+     "dur": 2,
+     "glow": 0.8,
+     "color": "#ff7a3d"
+    }
+   ],
+   "elements": [
+    {
+     "type": "zone",
+     "from": "Mogadishu",
+     "km": 330,
+     "t": 3,
+     "color": "#c2185b"
+    },
+    {
+     "type": "name",
+     "at": [
+      47,
+      -6
+     ],
+     "text": "Indian Ocean",
+     "lift": 1,
+     "t": 3.8,
+     "sweep": true,
+     "size": 0.7
+    },
+    {
+     "type": "badge",
+     "at": "Addis Ababa",
+     "country": "Ethiopia",
+     "size": 0.55,
+     "t": 4.6,
+     "repeat": {
+      "count": 5,
+      "ring": 260,
+      "delay": 0.09
+     }
+    }
+   ]
+  },
+  {
+   "use": "map",
+   "style": "light",
+   "duration": 5,
+   "transition": "ink",
+   "camera": [
+    {
+     "t": 0,
+     "fit": "India",
+     "closer": -0.3
+    },
+    {
+     "t": 1.8,
+     "fit": "India",
+     "closer": 0.1
+    }
+   ],
+   "curve": {
+    "name": "snap",
+    "strength": 0.8
+   },
+   "elements": [
+    {
+     "type": "area",
+     "file": "examples/areas.geojson",
+     "only": {
+      "zone": "+5:30"
+     },
+     "fill": "lines",
+     "enter": "trace2",
+     "dur": 1.4,
+     "t": 0.4,
+     "label": "Own area"
+    },
+    {
+     "type": "line",
+     "file": "examples/trip.gpx",
+     "t": 1.4,
+     "glow": 0.8,
+     "color": "#e0322b"
+    }
+   ]
+  }
+ ]
+}

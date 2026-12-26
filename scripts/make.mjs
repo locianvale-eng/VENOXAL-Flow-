@@ -3,7 +3,7 @@
 //   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--audio-only] [--drive] [--verbose] [--json]
 // --drive: also out/video-drive.mp4, a copy under 7 MB to look at on the phone. The full video.mp4 stays the one for YouTube.
 // --audio-only: the pictures of out/video.mp4 stay, only the sound is mixed again (after a change of music, voice volume or effects).
-// Steps: story (Blender scenes as drafts + background render) -> preview sheet (sheet-small.jpg = the one for Claude) -> sound and captions repaired -> render (scene cache)
+// Steps: story (Blender scenes as drafts + background render) -> robot check (robot.mjs) -> preview sheet (sheet-small.jpg = the one for Claude) -> sound and captions repaired -> render (scene cache)
 //        -> inspect --strict, qa, look (every frame, look.mjs), credits, pack, thumbnail at the same time. Only a failed story, preview or render stops it (nothing to go on with);
 // every later step always runs, and one summary at the end lists what needs fixing. Prints a short line per step; the full
 // output of each step is in out/logs/. --verbose prints everything, --json prints the summary as JSON.
@@ -71,6 +71,8 @@ await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], 
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');
+// scenes that will look mechanical are named now, when changing them costs nothing
+if (!soundOnly && story.robotCheck !== false) { const rb = await step('robot check', 'robot.mjs', [out.job], { show: (t) => /^robot check: (.*)/m.exec(t)?.[1] }); if (!rb.code) { const said = rb.txt.slice(rb.txt.indexOf('robot check:')).trim().split('\n').slice(1); said.forEach((l) => say(`   ${l}`)); marked(rb.txt, '✖').forEach((l) => notes.push(`looks mechanical: ${l.replace(/:$/, '')}`)); } }
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4', '--small', out.small], { fatal: true });
 if (argv.includes('--sheet-only')) { console.log(asJson ? JSON.stringify({ ok: true, look: out.small, sheet: out.sheet, job: out.job }) : `\nlook at: ${out.small}\nlarge:   ${out.sheet}`); process.exit(0); }
 if (story.soundCheck !== false && (job.audio ?? []).some((a) => a.role === 'voice')) { const sd = await step('sound', 'fixsound.mjs', [out.job, '--work', LOGS], { show: (t) => /^sound: (.*)/m.exec(t)?.[1] }); sd.txt.split('\n').filter((l) => /^  round/.test(l)).forEach((l) => { say(`  ${l}`); notes.push(`sound repaired, ${l.trim()}`); }); }

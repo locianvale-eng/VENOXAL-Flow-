@@ -44,7 +44,7 @@ const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
@@ -62,8 +62,10 @@ try {
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
+if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -217,6 +219,10 @@ const { flightEnd } = await (await import('tsx/esm/api')).tsImport('../src/engin
 await loadLines(scenes.map((s) => s.visual?.order), async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8')));
 scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; for (const k of s.visual.order.use === 'map.flight' ? s.visual.order.keys ?? [] : []) if (k.word) { k.on = { t: { word: k.word, occ: k.occ } }; delete k.word; delete k.occ; } if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order = structuredClone(s.visual.order); for (const k of [...(o.actions ?? []), ...(o.use === 'shot.build' ? o.camera ?? [] : []), ...(o.labels ?? [])]) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } } resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order; if (o.labels?.length) s.pins = { list: o.labels, ends: (o.use === 'shot.build' ? o.camera ?? [] : []).map((c) => c.t).filter((t) => t > 0) }; } if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
 scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`Scene ${i + 1}: ${n}`); });
+{ // areas and routes from own files (GeoJSON, KML, GPX)
+  const { fillOwn } = await (await import('tsx/esm/api')).tsImport('../src/engine/geoFiles.ts', import.meta.url), near = path.dirname(path.resolve(process.argv[2])), read = (f) => { const p = [path.resolve(f), path.resolve(near, f), path.join(root, f)].find((x) => fs.existsSync(x)); if (!p) throw new Error('file not found'); return fs.readFileSync(p, 'utf8'); };
+  scenes.forEach((s, i) => { if (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map') try { fillOwn(s.visual.spec, read); } catch (e) { console.error(`Scene ${i + 1}: ${e.message}`); process.exit(1); } });
+}
 { // names the maps do not know, all of them at once and before anything is rendered
   const { unknownPlaces } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
   const bad = scenes.flatMap((s, i) => (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' ? unknownPlaces(s.visual.spec).map((m) => `Scene ${i + 1}: ${m}`) : [])); if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
@@ -241,10 +247,10 @@ const joined = chainMaps(scenes.map((s, i) => ({ spec: ['scene', 'geo'].includes
     spec.beats = beatsOf(allWords.filter((w) => w.start >= starts[i] - 0.02 && w.start < ends[i]).map((w) => ({ text: w.text, start: Math.max(0, w.start - starts[i]) })), last !== null ? Math.max(joined[i] ? 0 : 2.1, starts[i] - last) : undefined);
     const moves = planOfSpec(spec, len); done.push({ start: starts[i], dur: len, moves }); const m = moves.filter((x) => x.t < len).at(-1); last = m ? starts[i] + m.t : last; });
   if (done.length) { const r = kickReport(done); j.cameraRhythm = { ...r, starts: done.flatMap((d) => d.moves.filter((m) => m.t < d.dur).map((m) => +(d.start + m.t).toFixed(2))) }; console.log(`camera: ${r.moves} moves, ${r.perMinute} per minute, longest time without a new move ${r.longest.toFixed(1)} s (at ${r.at.toFixed(1)} s)${r.longest > 3.05 ? ' - more than the 3 s that were wanted' : ''}`); } }
-const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch', 'dive'];
+const NEW_TRANS = ['dissolve', 'whip', 'zoom', 'flash', 'dip', 'glitch', 'luma', 'punch', 'dive', 'ink'];
 const transOf = (i, s) => { const t = i && !joined[i] ? (s.transition ?? story.transition) : undefined; if (!t || t === 'none') return null; const o = typeof t === 'string' ? { type: t } : t; return NEW_TRANS.includes(o.type) ? o : null; };
 const legacyTrans = (i, s) => { if (transOf(i, s)) return 'none'; const t = i && !joined[i] ? (s.transition ?? story.transition ?? 'none') : 'none'; return typeof t === 'string' ? t : 'none'; };
-const TRANS_DUR = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3, dive: 0.8 };
+const TRANS_DUR = { dissolve: 0.5, whip: 0.45, zoom: 0.5, flash: 0.35, dip: 0.7, glitch: 0.4, luma: 0.6, punch: 0.3, dive: 0.8, ink: 1 };
 function clipFx(s, v, dur, i) {
   const f = {};
   if (s.cam) f.cam = s.cam;
@@ -253,7 +259,7 @@ function clipFx(s, v, dur, i) {
   return f;
 }
 scenes.forEach((s, i) => {
-  if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
+  if (s.visual?.spec) { resolveCues(s.visual.spec, starts[i]); naturalSpec(s.visual.spec); }
   const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
@@ -409,7 +415,7 @@ if (story.sfx !== false || cueList.length) {
   if (!DENSITIES.includes(density)) { console.error(`sfx: density "${density}" is not known. Use one of: ${DENSITIES.join(', ')}`); process.exit(1); }
   ensureSynthPack(lib);
   const events = [], auto = story.sfx !== false;
-  const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dive: 'move:l', dissolve: 'move:s' };
+  const TRANS_SFX = { whip: 'move:m', zoom: 'move:l', flash: 'boom', dip: 'move:s', glitch: 'riser', luma: 'move:m', punch: 'thud', dive: 'move:l', ink: 'move:m', dissolve: 'move:s' };
   for (const c of cueList) { const t = c.t && typeof c.t === 'object' ? cueTime(c.t) : c.at + (c.t ?? NaN), kind = c.sound ?? c.kind, bad = !Number.isFinite(t) ? `every cue needs "t" (seconds)` : !kind ? 'every cue needs "sound"' : checkSound(lib, kind); if (bad) wrong.push(`${c.where}: ${bad}`); else events.push({ t, kind, own: true, ...(c.dur ? { dur: c.dur } : {}), ...(c.gain ? { gain: c.gain } : {}) }); }
   if (auto) scenes.forEach((s, i) => {
     const tr = transOf(i, s), len = ends[i] - starts[i]; if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); if (s.sfx === false) return;

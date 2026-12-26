@@ -99,7 +99,6 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.dam` | A dam in section: lake behind it, river below, pipe to the turbines. Blender; words on: wall, lake, river, pipe | `{"use":"cut.dam","parts":{"wall":"Concrete wall","pipe":"To the turbines"}}` |
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
-| `shot.build` | One 3D scene built from several things and actions, each on its spoken word: islands, helicopters, ships, drills, houses. Landing, cut-away, drilling, scan, top view, pull back. Full list: [Build a 3D scene](#build-a-3d-scene-shotbuild). Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","word":"landed"}],"camera":[{"look":"heli"},{"look":"island","from":"top","word":"30"}]}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
 | `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
@@ -117,6 +116,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.storm` | A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore). Blender | `{"use":"shot.storm"}` |
 | `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
 | `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
+| `shot.build` | One scene built from several things and actions, each on its spoken word. place: arctic, sea, grass, desert, snow, steppe. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: move, land, takeoff, appear, disappear, dissolve, cut, drill, scan. camera: low, side, top, orbit, follow, section, away. Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","t":2.6}],"camera":[{"look":"heli","from":"low"},{"look":"island","from":"top","t":3.4}]}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -137,7 +137,7 @@ Pins that change on a spoken word: `"pins":[{"at":[-30,83],"label":"1978","color
 
 ## Things on a map
 Every `map.*` scene takes `"countries": ["Switzerland", {"name": "Denmark", "fill": "flag", "enter": "wipe", "t": 1}]`: the flag fills the shape of the
-country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`.
+country (own proportions, raised edge, white outline, the land shows through). `fill` = `flag` (default), `glow`, `fill`, `lift`, `outline` or a colour; `enter` = `pop` (default) or `wipe`. More fills and entrances: [New map tools](#new-map-tools).
 Without a camera all of them are framed; `map.flags` is the ready-made scene for it. In hand-written `geo` specs: `countries: [{ "name": "Denmark", "fill": "flag" }]`.
 Flags on poles and round badges move apart by themselves; what still overlaps or is cut by the edge is an error in `qa` and `look`.
 
@@ -145,7 +145,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 <!-- elements -->
 | Type | What it is | Example |
 | --- | --- | --- |
-| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains | `{"type":"name","at":"Arabian Sea"}` |
+| `name` | big letters that belong to the map: lying on land or sea at a place, along a river, coast, border or points (curved), or with stand:true as 3D letters with a shadow. Mountains, haze and light go over them; km = length on the ground, sink = 0 to 0.7 of the standing letters hidden in the mountains; lift: 1 = flat letters pulled up off the map; glow 0 to 1; sweep:true = a band of light | `{"type":"name","at":"Arabian Sea"}` |
 | `year` | a big year at the top; from and to = it runs | `{"type":"year","from":1900,"to":1947}` |
 | `years` | borders that change by year: each frame has year and places | `{"type":"years","frames":[{"year":1914,"places":["Austria","Hungary"]},{"year":1920,"places":["Austria"]}]}` |
 | `count` | a number that counts up, on a place or at the bottom | `{"type":"count","to":1450,"unit":"M","label":"people","at":"India"}` |
@@ -156,7 +156,11 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `arrow` | a curved war arrow | `{"type":"arrow","from":"Berlin","to":"Warsaw"}` |
 | `hatch` | a disputed area in moving stripes | `{"type":"hatch","place":"Western Sahara"}` |
 | `spread` | a colour that runs over places from one point | `{"type":"spread","places":["Italy","France","Spain"],"from":"Rome"}` |
-| `line` | a glowing line: border [a, b], river, coast or points | `{"type":"line","border":["India","Nepal"]}` |
+| `line` | a glowing line: border [a, b], river, coast, points, or file (GPX, KML, GeoJSON) | `{"type":"line","border":["India","Nepal"]}` |
+| `zone` | an area that grows from a point (or several) with a rough, living edge: sickness, war, ash, a language; km = how far; edge rough or soft; on: land or all | `{"type":"zone","from":"Goma","km":180,"edge":"rough"}` |
+| `area` | an area out of an own file (GeoJSON or KML); only = the properties it must have; then like an entry of "countries" | `{"type":"area","file":"examples/areas.geojson","only":{"zone":"+5:30"},"fill":"lines"}` |
+| `ring` | the ring of a landing: opens fast on the ground and gets thin; n = how many | `{"type":"ring","at":"Rome"}` |
+| `card` | a photo card (or only text) with a white edge, tied to its place by a line; it grows out of the end of the line | `{"type":"card","at":"Cairo","text":"Cairo","sub":"founded in 969"}` |
 | `people` | dots of people: value / per, or n | `{"type":"people","place":"Egypt","n":110}` |
 | `shape` | a country moved over another place, true size kept | `{"type":"shape","place":"Greenland","over":"India"}` |
 | `circle` | a hand-drawn circle around a place | `{"type":"circle","at":"Malta"}` |
@@ -168,6 +172,15 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
 | `tiny` | a place too small to see, enlarged in a glass | `{"type":"tiny","place":"Monaco"}` |
 <!-- /elements -->
+
+### New map tools
+Where each one was seen, with video time and length: [tools-geo.md](tools-geo.md). A story with all of them: `examples/story-map-tools.json`. Without these fields nothing changes.
+- **Countries** (`countries`, `highlights`): `"fill": "lines" | "dots" | "grid"` = a moving pattern; `"enter": "trace2"` (border from two ends) or `"grow"` (from the capital); `"dur"` seconds; `"glow": 0.6`; `"sweep": true` (band of light once, or the second); `{"group": ["France", "Spain"], "label": "West"}` = one outline round all; `{"file": "zones.geojson", "only": {"zone": "+5:30"}}` = an own area; `"size": "map"` = the name grows with the map.
+- **Scene**: `"mapCard": true` or `{"ground": "blueprint" | "paper" | "navy", "grid": true, "outline": 6, "shadow": 0.4, "cut": "sheet" | "land"}`; `"glow": 0.6` for all borders, lines and names; `"morphFrom": "Kenya"` or `"previous"` = the shape turns out of that country.
+- **Copies**: any element or pin takes `"repeat": {"count": 7, "step": [120, 0], "delay": 0.08}` (km east, km north), or `"ring": 300` (km), `"to": "Dubai"`, `"stepDeg": [15, 0]`, with `rows`, `jitter`, `grow`.
+- **Camera curve**: `"curve": "snap"` or `{"name": "snap", "strength": 0.8}` on a scene or the whole story: `steady`, `smooth`, `settle`, `launch`, `snap`, `overshoot`. It replaces the kick rhythm there. In the editor: Keyframe tool, one button with a small picture per curve and one slider.
+- **Transition** `ink`: the next picture spreads as an ink spot.
+- **Natural motion**: `"natural": true` on the story or a scene = zoom time from zoom size, a speed limit, things come slightly apart. `node scripts/robot.mjs story.json` (also inside `make.mjs`) names mechanical scenes before the render; `"robotCheck": false` switches it off.
 
 ## Sound and music
 Every scene brings its own sounds by meaning: a plane is a jet, a ship a horn and waves, a word a key click, a big camera move a big whoosh. Real recordings
@@ -181,7 +194,7 @@ Finished clips have nothing to attach sounds to, so list them: `"cues": [{"t": 6
 video) or on a scene (seconds of the scene). `sound` = a kind below or a folder name of your sound packs. `qa.mjs job.json video.mp4 --words` proves with Whisper that the words stay clear.
 `"sfx": false` keeps a scene quiet; `"sfx": "hit"` or `"sfx": [{"t": 1.2, "kind": "horn"}]` adds one (`t` may be negative: before the scene). Kinds:
 <!-- sounds -->
-`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
+`cut`, `move:s`, `move:m`, `move:l`, `pop`, `key`, `type`, `tick`, `clock`, `ding`, `wrong`, `draw`, `stamp`, `paper`, `number`, `pin`, `ring`, `ruler`, `card`, `arrow`, `eraser`, `textpop`, `detail`, `soft`, `typing`, `scan`, `drill`, `sub`, `tail`, `flag`, `thud`, `hit`, `boom`, `riser`, `drum`, `rumble`, `crack`, `thunder`, `splash`, `drop`, `sonar`, `coin`, `cheer`, `plane`, `helicopter`, `horn`, `train`, `car`, `truck`, `submarine`, `rocket`, `camel`, `horse`, `steps`, `march`, `bed:sea`, `bed:rain`, `bed:under`, `bed:wind`, `bed:ice`, `bed:desert`, `bed:lava`, `bed:cave`, `bed:water`, `bed:fire`, `bed:crowd`, `bed:battle`, `bed:forest`, `bed:city`, `bed:engine`, `bed:heli`, `bed:space`, `bed:air`
 <!-- /sounds -->
 
 Upload pack (`upload.txt`, made by `make.mjs`): three titles to choose from, description, tags and a question to pin, all from the story's own words. Name where numbers and

@@ -20,10 +20,13 @@ import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
 import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
+import { landingRing, liftedWords, photoCard, zone, type CardSpot } from './mapExtras';
+import { SWEEP, sweepBand, type Bloom } from './shapeFx';
+import { poolC } from '../maskOps';
 import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined }
+export interface ElementEnv { /** side of a photo card */ spot(e: MapElement): CardSpot | undefined; /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined; /** three-blur glow of this frame, and how strong the scene wants it */ bloom: Bloom; glow?: number; /** the coasts of this frame */ coast: Path2D }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -40,6 +43,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'tiny': areas.push(e.place); break;
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
+    case 'zone': points.push(...many(e.from)); break;
     case 'countdown': break;
     default: points.push(e.at);
   }
@@ -75,6 +79,8 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
     if (q) { let R = 0; for (const f of fs) { const b = v.path(null).bounds(f as never); for (const x of [b[0][0], b[1][0]]) for (const y of [b[0][1], b[1][1]]) R = Math.max(R, Math.hypot(x - q[0], y - q[1])); } R = Math.min(R, v.W * 3) * 1.12 * smooth(k);
       ctx.beginPath(); for (let i = 0; i <= 90; i++) { const w = (i / 90) * Math.PI * 2, r = R * (1 + 0.07 * Math.sin(w * 5 + 1) + 0.05 * Math.sin(w * 11 + 4) + 0.03 * Math.sin(w * 23)); ctx.lineTo(q[0] + Math.cos(w) * r, q[1] + Math.sin(w) * r); } ctx.fillStyle = alpha(c, 0.62 * a); ctx.fill(); if (k < 1) { ctx.shadowColor = c; ctx.shadowBlur = 24 * u; ctx.lineWidth = 7 * u; ctx.strokeStyle = mix(c, '#ffffff', 0.55); ctx.stroke(); } }
     ctx.restore(); trace(fs); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(mix(c, '#ffffff', 0.4), 0.8 * smooth(k * 1.4 - 0.3)); ctx.stroke();
+  } else if (e.type === 'zone') {
+    const from = (Array.isArray(e.from) && typeof e.from[0] !== 'number' ? e.from : [e.from]).map((p: string | LL) => env.point(p)) as LL[]; zone(ctx, v, { from, km: e.km ?? 180, t0, dur: e.dur ?? 2.6, t, color: e.color ?? '#ff3b30', a, u, seed: e.seed ?? seedOfText(`${e.from}`), soft: e.edge === 'soft', land: (e.on ?? (env.sea(from[0]) ? 'all' : 'land')) === 'land' ? env.coast : null });
   } else if (e.type === 'years') {
     const fr = e.frames as any[], each = (e.dur ?? Math.max(1, env.dur - (e.t ?? 0.4) - 0.8)) / fr.length;
     fr.forEach((f, i) => { const inn = smooth((t0 - i * each) / 0.6), out = i < fr.length - 1 ? 1 - smooth((t0 - (i + 1) * each) / 0.6) : 1, k = inn * out * (e.until !== undefined ? a : 1); if (k <= 0) return; const fc = f.color ?? c, fs = featuresOf(env, f.places); trace(fs); ctx.fillStyle = alpha(fc, 0.6 * k); ctx.fill(); ctx.shadowColor = fc; ctx.shadowBlur = 22 * u; ctx.lineWidth = 4.5 * u; ctx.strokeStyle = alpha(mix(fc, '#ffffff', 0.45), k); ctx.stroke(); ctx.shadowBlur = 0; });
@@ -82,6 +88,7 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const l = env.line(e), k = smooth(t0 / (e.dur ?? 2.4)), n = l.length; ctx.lineCap = ctx.lineJoin = 'round'; const draw = (to: number) => { ctx.beginPath(); let on = false; for (let i = 0; i <= Math.ceil(to * (n - 1)); i++) { const q = v.at(i / (n - 1) > to ? pointOn(l, to) : l[i]); if (!q) { on = false; continue; } if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } };
     ctx.globalAlpha = a; const w = (e.size ?? 1) * u; draw(1); ctx.lineWidth = 3 * w; ctx.strokeStyle = alpha(c, 0.35); ctx.stroke(); draw(k); ctx.lineWidth = 17 * w; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke(); ctx.shadowColor = c; ctx.shadowBlur = 30 * u; ctx.lineWidth = 10 * w; ctx.strokeStyle = c; ctx.stroke(); ctx.shadowBlur = 0; ctx.lineWidth = 3.4 * w; ctx.strokeStyle = mix(c, '#ffffff', 0.75); ctx.stroke();
     if (k < 1) { const q = v.at(pointOn(l, k)); if (q) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 30 * u; ctx.beginPath(); ctx.arc(q[0], q[1], 11 * w, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); } }
+    const g = e.glow ?? env.glow; if (g) { const b = env.bloom.on(g * a), n2 = Math.ceil(k * (n - 1)); b.beginPath(); let on = false; for (let i = 0; i <= n2; i++) { const q = v.at(i / (n - 1) > k ? pointOn(l, k) : l[i]); if (!q) { on = false; continue; } if (on) b.lineTo(q[0], q[1]); else b.moveTo(q[0], q[1]); on = true; } b.lineWidth = 12 * w; b.strokeStyle = c; b.lineCap = b.lineJoin = 'round'; b.stroke(); }
   } else if (e.type === 'people') {
     const fs = featuresOf(env, e.places ?? e.place), n = Math.max(1, Math.min(600, Math.round(e.n ?? (e.value && e.per ? e.value / e.per : 80)))), P = pointsIn(fs[0], n), d = e.dur ?? 2; ctx.globalAlpha = a; ctx.shadowColor = c; ctx.shadowBlur = n > 200 ? 0 : 12 * u;
     P.forEach((p, i) => { const k = outBack((t0 - (i / P.length) * d) / 0.35); if (k <= 0) return; const q = v.at(p); if (!q) return; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.1, (e.size ?? 1) * k * u * Math.max(4, 9 - n / 90)), 0, 7); ctx.fillStyle = i % 4 ? c : mix(c, '#ffffff', 0.55); ctx.fill(); });
@@ -89,10 +96,24 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
     const p = env.area(e.place), to = env.point(e.over), go = smooth((t0 - 0.5) / (e.dur ?? 1.8)), at = geoInterpolate(p.lonLat, to)(go) as LL, f = movedTo(p.feature!, p.lonLat, at); ctx.globalAlpha = a;
     trace([p.feature!]); ctx.setLineDash([12 * u, 10 * u]); ctx.lineWidth = 3 * u; ctx.strokeStyle = alpha(c, 0.8); ctx.stroke(); ctx.setLineDash([]); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 34 * u; ctx.shadowOffsetY = 14 * u; trace([f]); ctx.fillStyle = alpha(c, 0.72); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 4 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
   } else if (e.type === 'name') {
-    const x = env.text(e), ink = { color: e.color ?? st.label, rim: st.halo, a: e.until !== undefined ? 1 - smooth((t - e.until) / 0.4) : 1, t0 }; if (!x) { ctx.restore(); return; }
-    if (x.stand) lieOnGround(ctx, x, v, ink, { lean: leanOf(v.cam.pitch) }); else { const b = lieOnGround(ctx, x, v, ink); if (b) { env.placed.push(b); noteText(e, b, env, ink.a); } }
+    const x = env.text(e), ink = { color: e.color ?? st.label, rim: st.halo, a: e.until !== undefined ? 1 - smooth((t - e.until) / 0.4) : 1, t0 }; if (!x || e.lift) { ctx.restore(); return; }
+    if (x.stand) lieOnGround(ctx, x, v, ink, { lean: leanOf(v.cam.pitch) }); else { const b = lieOnGround(ctx, x, v, ink); if (b) { env.placed.push(b); noteText(e, b, env, ink.a); wordLight(e, x, b, env, ink); } }
   }
   ctx.restore();
+}
+/** glow and the band of light on words that lie on the map */
+function wordLight(e: MapElement, x: TextLayout, b: Box, env: ElementEnv, ink: { color: string; rim: string; a: number; t0: number }) {
+  const g = e.glow ?? env.glow, k = e.sweep ? ((typeof e.sweep === 'number' ? env.t - e.sweep : ink.t0 - 1.1) / SWEEP) : 0; if (!g && !(k > 0 && k < 1)) return;
+  const m = poolC('el-word', env.v.W, env.v.H); lieOnGround(m, x, env.v, ink); if (g) env.bloom.on(g * ink.a).drawImage(m.canvas, 0, 0);
+  if (k > 0 && k < 1) { const s = poolC(`el-word-light${light.length}`, env.v.W, env.v.H); sweepBand(s, b, k, 0.95); s.globalCompositeOperation = 'destination-in'; s.drawImage(m.canvas, 0, 0); s.globalCompositeOperation = 'source-over'; light.push(s.canvas); }
+}
+/** bands of light of this frame, laid over the finished ground */
+const light: HTMLCanvasElement[] = [];
+export function wordLights(ctx: C): void { ctx.save(); ctx.globalCompositeOperation = 'screen'; for (const c of light) ctx.drawImage(c, 0, 0); ctx.restore(); light.length = 0; }
+/** words pulled up off the map: a flat text with height and shadow */
+function liftedName(ctx: C, e: MapElement, env: ElementEnv): void {
+  const x = env.text(e), t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x || a <= 0) return; const color = e.color ?? '#ffffff', m = poolC('el-lift', env.v.W, env.v.H), ink = { color, rim: 'rgba(12,18,28,1)', a: 1, t0, alone: true }; const b = lieOnGround(m, x, env.v, ink); if (!b) return;
+  const h = (typeof e.lift === 'number' ? e.lift : 1) * Math.max(26 * env.u, Math.min(b.h, b.w) * 0.42) * outBack((t0 - 0.35) / 0.6); liftedWords(ctx, m.canvas, b, Math.max(0, h), a, env.u, mix(color, '#10151d', 0.62)); const up = { ...b, y: b.y - h }; env.placed.push(up); noteText(e, up, env, a); const g = e.glow ?? env.glow; if (g) { const c = env.bloom.on(g * a); c.drawImage(m.canvas, 0, -h); }
 }
 /** for the automatic look check: map text is not drawn with fillText */
 const noteText = (e: MapElement, b: Box, env: ElementEnv, a: number) => probe.texts?.push({ text: nameOf(e), x: b.x / env.v.W, y: b.y / env.v.H, w: b.w / env.v.W, h: b.h / env.v.H, size: Math.min(b.h, b.w) / env.v.H, a, caption: false });
@@ -100,10 +121,10 @@ const noteText = (e: MapElement, b: Box, env: ElementEnv, a: number) => probe.te
 export const nameOf = (e: MapElement): string => String(e.text ?? (Array.isArray(e.at) ? '' : e.at) ?? e.river ?? e.coast ?? e.border?.join(' / ') ?? '').toUpperCase();
 /** letters that stand on the finished ground */
 export function standingText(ctx: C, e: MapElement, env: ElementEnv, c: GroundCam, o: { relief: number; haze: string }): void {
-  const x = e.type === 'name' ? env.text(e) : null, t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x?.stand || a <= 0) return;
+  if (e.type === 'name' && e.lift) return liftedName(ctx, e, env); const x = e.type === 'name' ? env.text(e) : null, t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x?.stand || a <= 0) return;
   const b = standOnGround(ctx, x, env.v, c, { color: e.color ?? '#ffffff', rim: env.st.halo, a: e.until !== undefined ? 1 - smooth((env.t - e.until) / 0.4) : 1, t0 }, o); if (b) { env.placed.push(b); noteText(e, b, env, a); }
 }
-export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name'];
+export const ON_GROUND = ['hatch', 'spread', 'years', 'line', 'people', 'shape', 'name', 'zone'];
 
 // ---------------------------------------------------------------- standing on the map or fixed to the picture
 /** text on a rounded plate, centred at (x, y); returns its box */
@@ -165,6 +186,10 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
     }
   } else if (e.type === 'circle') {
     const q = at(e.at); if (seen(q)) { const R = 105 * u * size, k = smooth(t0 / 0.7); for (const j of [0, 1]) { ctx.beginPath(); const n = 70, to = c01(k * 1.25 - j * 0.25); for (let i = 0; i <= n * to; i++) { const w = -1.9 + (i / n) * 6.9, r = R * (1 + 0.035 * Math.sin(w * 2 + j * 2) + (j ? 0.05 : 0)); ctx.lineTo(q[0] + Math.cos(w) * r * 1.08, q[1] + Math.sin(w) * r * 0.94); } ctx.lineWidth = (j ? 5 : 10) * u; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * u; ctx.strokeStyle = e.color ?? '#ff3b30'; ctx.stroke(); } env.placed.push({ x: q[0] - R, y: q[1] - R, w: R * 2, h: R * 2 }); if (e.text) { ctx.globalAlpha = a * k; put(e.text, q[0], q[1] - R - 48 * u, 40 * u); } }
+  } else if (e.type === 'ring') {
+    const q = at(e.at); if (seen(q)) landingRing(ctx, v, q, t0, { color: e.color ?? '#ff3b30', u, size, n: e.n, dur: e.dur, bloom: env.bloom, glow: e.glow ?? env.glow ?? 0.5 });
+  } else if (e.type === 'card') {
+    const q = at(e.at); if (seen(q)) { const b = photoCard(ctx, v, q, { image: e.image, text: e.text, sub: e.sub, t0, a, size, u, color: c, look, side: e.side, spot: env.spot(e), box, sweep: !!e.sweep, seed: seedOfText(`${e.at}${e.image}`) }); if (b && t0 > 0.4) env.placed.push(b); }
   } else if (e.type === 'cutout') {
     const q = at(e.at), urls = (e.frames ?? []).map((f: any) => f.image), im = urls.length ? imageFor(cutoutFrame({ urls, fps: e.fps, loop: e.loop }, t0)!) : null; if (!seen(q) || !im) { ctx.restore(); return; }
     const h = 420 * u * size * Math.max(0.02, outBack(t0 / 0.5)), w = (h * im.naturalWidth) / im.naturalHeight; standCutout(ctx, im, q[0], q[1], h, { key: urls[0], shadow: e.shadow, match: e.match, flip: e.flip, sun: [0.62, -0.3] }); env.placed.push({ x: q[0] - w / 2, y: q[1] - h, w, h }); if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u);
