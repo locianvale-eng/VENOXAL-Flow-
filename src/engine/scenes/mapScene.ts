@@ -33,6 +33,8 @@ import { camAt, fitCam, globeZoom, groundAt as groundAtView, mapView, seenBox, t
 import { GRID_H, GRID_W, seaGrid, seaRoute, spread } from './seaRoute';
 import { afterKeys, chooseKicks, extrasAt, followTime, mapWindows, planKicks, rideTime, windowAt, type Beats, type ChosenMove, type Pose5 } from '../kick';
 import { centroidOf } from '../geoData';
+import { warped, type Guided, type GuideField } from '../guide';
+import { dimRest, freeCorner, leadingLight, miniGlobe, starsAt, targetRings } from './guideDraw';
 import { breathing, naturalKeys, naturalWindows } from '../natural';
 import { biggestCities as bigCities, shortName, countriesAt, framePoints, groupAt, loadHd, loadStates, loadWater, resolvePlace, stateOf, statesOf, waterFeatures, placeKey, type AreaFeature, type Place } from './places';
 
@@ -61,13 +63,14 @@ export interface MapSpec {
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
   /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** "kick": every move starts fast, lands softly and creeps on until the next one, on spoken words (kick.ts) */ cameraRhythm?: 'kick' | 'off'; /** natural motion: lengths by zoom size, speed limit, things apart (natural.ts) */ natural?: boolean; /** when the words of the scene are spoken */ beats?: Beats; /** another number = other directions, angles and speeds */ seed?: number;
+  /** nobody gets lost, dizzy or left behind (guide.ts): true, or parts switched off */ guide?: GuideField; /** worked out from `guide` when the job is written (guidePlan.ts) */ guided?: Guided;
   /** names, flags, rulers, arrows, borders of other years ... see mapElements.ts */ elements?: MapElement[];
   /** the camera flies along a border, river or coast; zoom is worked out from its length */ ride?: { along: LineRef; t?: number; dur?: number; zoom?: number; pitch?: number; color?: string };
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean; /** another scene goes on from the planned last camera (flightEnd) */ handsOver?: boolean; /** parts of the flight in which the camera goes with a moving thing */ track?: Track[];
   /** the map turns into another style at these seconds */ styles?: { t: number; style: string }[];
   /** pictures for close views (zoom over 8.6): s2 = 10 m per pixel, up to 82.7 degrees north (default), landsat = 30 m, also further north, usgs = 1 m, United States only; false = never */ source?: 's2' | 'landsat' | 'usgs' | 'eox' | false; /** the scene before: this one goes on from its camera */ after?: After; /** or: the camera of a 3D scene that this one goes on from, seen from the middle of the picture */ from?: { center: LL; zoom: number; pitch: number; bearing: number };
 }
-interface Ready { /** edge of the sheet (mapCard) */ sheet?: LL[]; /** time along the ride, when the camera moves in kicks */ rideAt?: (t: number) => number; /** px by which what is spoken about sticks out of the safe area; wanted = without the small moves */ check?: (t: number) => { objects: number; out: number; wanted: number }; moves?: ChosenMove[]; /** places of names, chosen once so that they do not jump while the camera moves */ tags?: Map<string, any>; record?: boolean; near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; /** mountains in detail, one picture for each part of the scene that comes close */ hi: { from: number; to: number; pic: HiRelief | null }[]; objects: Map<MapElement, Vehicle3D>; texts: Map<MapElement, TextLayout>; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
+interface Ready { corners: Map<object, number>; /** boxes of all names and things of the frame just drawn, for whoever asks */ asked?: Box[]; /** edge of the sheet (mapCard) */ sheet?: LL[]; /** time along the ride, when the camera moves in kicks */ rideAt?: (t: number) => number; /** px by which what is spoken about sticks out of the safe area; wanted = without the small moves */ check?: (t: number) => { objects: number; out: number; wanted: number }; moves?: ChosenMove[]; /** places of names, chosen once so that they do not jump while the camera moves */ tags?: Map<string, any>; record?: boolean; near?: [number, number]; style: MapStyle; look: Look; places: Map<string, Place>; keys: CamKey[]; cam: (t: number) => Cam; riders: (Vehicle3D | null)[]; kind: ViewKind; /** mountains in detail, one picture for each part of the scene that comes close */ hi: { from: number; to: number; pic: HiRelief | null }[]; objects: Map<MapElement, Vehicle3D>; texts: Map<MapElement, TextLayout>; W: number; H: number; box: Box; end: number; legendY: number; labelSet: { text: string; at: LL; w: number }[]; valueAreas: { f: AreaFeature; v: number; at: LL }[]; homes: string[]; pinAt: LL[]; /** lines of the elements and of the ride */ lines: Map<object, LL[]>; /** pole flags: the side and height that keeps them apart */ ways: Map<string, FlagWay>; /** round flag badges: moved by so many radii */ shifts: Map<object, [number, number]>; /** per route and leg: points over water, for ships */ sea: (LL[] | null)[][] }
 /** zooms between which a dive changes from the globe to the flat map */
 const DIVE = [4.1, 4.9];
 /** near the poles the flat map is stretched (Mercator) and ends at 85 degrees: there the globe, seen from straight above, is kept until the picture is about 200 km high */
@@ -87,7 +90,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
-  await Promise.all([...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...[...(spec.pins ?? []), ...els].map((p) => p.image && loadImage(p.image, 'picture on the map'))]);
+  await Promise.all([...(spec.guided?.signs ?? []).map((x) => x.a2 && flagReady(x.a2)), ...[...places.values()].map((p) => p.a2 && flagReady(p.a2)), ...[...(spec.pins ?? []), ...els].map((p) => p.image && loadImage(p.image, 'picture on the map'))]);
   const f0 = boxOf(spec, W, H), ox = f0.x + f0.w / 2, oy = f0.y + f0.h / 2, start = spec.from ? { cam: recentre({ cam: { lon: spec.from.center[0], lat: spec.from.center[1], zoom: spec.from.zoom, pitch: spec.from.pitch, bearing: spec.from.bearing }, kind: 'flat', ox: W / 2, oy: H / 2 }, W, H, ox, oy) } : await startOf(spec.after, W, H, ox, oy);
   const lines = new Map<object, LL[]>(); for (const e of els) if (e.type === 'line' || (e.type === 'name' && !e.at)) lines.set(e, lineOf(e)); if (spec.ride) lines.set(spec.ride, lineOf(spec.ride.along));
   const r = layout(spec, look, style, places, homes, W, H, duration, start, lines);
@@ -109,16 +112,20 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
     const at: number[] = [...(spec.highlights ?? []).filter((h) => h.label !== false).map((h) => Math.max((h.t ?? 0) + 0.35, h.said ?? 0)), ...(spec.pins ?? []).filter((p) => p.label !== false).map((p) => Math.max((p.t ?? 0.4) + 0.35, p.said ?? 0)), ...(spec.routes ?? []).filter((x) => x.label).map((x) => Math.max((x.t ?? 0.6) + (x.dur ?? 2.6) * 0.56, x.said ?? 0))].map((t) => +(t + 0.6).toFixed(2)).filter((t) => t < duration + 0.5);
     r.record = true; try { for (const t of [...new Set(at)].sort((a, b) => a - b)) renderMap(poolC('sm-record', W, H), W, H, spec, t); } finally { r.record = false; }
   }
+  miniCorners(spec, r, W, H);
 }
+/** corner of the small globe: chosen once, where no name stands */
+function miniCorners(spec: MapSpec, r: Ready, W: number, H: number): void { for (const m of spec.guided?.mini ?? []) { if (r.corners.has(m)) continue; r.asked = []; renderMap(poolC('sm-record', W, H), W, H, spec, (m.t + m.until) / 2); r.corners.set(m, freeCorner(r.box, Math.min(W, H) / 1080, r.asked)); r.asked = undefined; } }
 /** the camera of a map scene without drawing it: works without a browser (robot check). `start` = the camera the scene before stopped with */
-export async function planMap(given: MapSpec, W: number, H: number, duration: number, start: { cam: Cam } | null = null): Promise<{ cam: (t: number) => Cam; moves?: ChosenMove[]; kind: ViewKind; check?: Ready['check'] }> {
+export async function planMap(given: MapSpec, W: number, H: number, duration: number, start: { cam: Cam } | null = null): Promise<{ cam: (t: number) => Cam; moves?: ChosenMove[]; kind: ViewKind; check?: Ready['check']; /** screen place of a point on the Earth, and the way back */ view: (t: number) => { at: (p: LL) => [number, number] | null; ground: (x: number, y: number) => LL }; spot: (p: PlaceRef) => LL | undefined }> {
   const { after, from, ...rest } = given, spec: MapSpec = { ...rest, labels: 'none' }, homes = homesOf(spec), { areas, points } = mapNames(spec), need = new Set(homes), places = new Map<string, Place>();
   for (const [list, want] of [[areas, 'area'], [points, 'point']] as const) for (const n of list) { const p = resolvePlace(n, want, homes); if (p.kind === 'state') need.add(want === 'area' ? stateOf(n, homes)?.a2 ?? p.a2! : p.a2!); }
   await Promise.all([loadHd(), loadWater(), ...[...need].map(loadStates)]);
   for (const n of areas) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes)); for (const n of points) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
   const lines = new Map<object, LL[]>(); for (const e of spec.elements ?? []) if (e.type === 'line' || (e.type === 'name' && !e.at)) lines.set(e, lineOf(e)); if (spec.ride) lines.set(spec.ride, lineOf(spec.ride.along));
   if (!start && from) start = { cam: { lon: from.center[0], lat: from.center[1], zoom: from.zoom, pitch: from.pitch, bearing: from.bearing } };
-  const look = lookOf(spec.look), r = layout(spec, look, MAP_STYLES[spec.style ?? look.map], places, homes, W, H, duration, start, lines); return { cam: r.cam, moves: r.moves, kind: r.kind, check: r.check };
+  const look = lookOf(spec.look), r = layout(spec, look, MAP_STYLES[spec.style ?? look.map], places, homes, W, H, duration, start, lines); const view = (t: number) => { const c = r.cam(t), far = spec.view === 'dive' && c.zoom < diveOf(c.lat)[0], v = mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); return { at: (p: LL) => v.at(p), ground: (x: number, y: number) => groundAtView(v, x, y) }; };
+  return { cam: r.cam, moves: r.moves, kind: r.kind, check: r.check, view, spot: (p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))?.lonLat ?? places.get(areaKey(p, 'area'))?.lonLat) };
 }
 /** the map styles a scene changes into */
 const stylesOf = (spec: MapSpec): MapStyle[] => (spec.styles ?? []).map((s) => { const st = MAP_STYLES[s.style]; if (!st) throw new Error(`Unknown map style "${s.style}". Use one of: ${Object.keys(MAP_STYLES).join(', ')}.`); return st; });
@@ -211,10 +218,11 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   };
   return finish(cam);
   function finish(plan: (t: number) => Cam, extra: Partial<Ready> = {}): Ready {
+  if (spec.guided?.warp) { const plain = plan, w = spec.guided.warp; plan = (t) => plain(warped(w, t)); }
   const cam = aboveCaptions(spec, plan, kind, places, W, H, duration, box, !!start);
   const last = given[given.length - 1], end = Math.max(duration, last.t), v = mapView(kind, camAt(given, Math.min(end, last.t + 0.01)), W, H, box);
   const valueAreas = Object.entries(spec.values?.data ?? {}).sort((a, b) => sizeOf(places.get(areaKey(b[0], 'area'))!) - sizeOf(places.get(areaKey(a[0], 'area'))!)).map(([n, val]) => { const p = places.get(areaKey(n, 'area'))!; if (!p.feature) throw new Error(`Map values need countries or states, but "${n}" is a ${p.kind}.`); return { f: p.feature, v: val, at: p.lonLat }; });
-  return { ways: new Map(), shifts: new Map(), style, look, places, keys: given, cam, riders: [], kind, hi: [], objects: new Map(), texts: new Map(), W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, lines, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)), ...extra };
+  return { corners: new Map(), ways: new Map(), shifts: new Map(), style, look, places, keys: given, cam, riders: [], kind, hi: [], objects: new Map(), texts: new Map(), W, H, box, end, legendY, labelSet: chooseLabels(spec, v, fr.u, homes, look), valueAreas, homes, sea, lines, pinAt: [...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((x) => x.points)].map((p) => (Array.isArray(p) ? p : places.get(areaKey(p, 'point'))!.lonLat)), ...extra, ...(spec.guided || spec.guide ? { cam } : {}) };
   }
 }
 /** the same camera, moved a little while a place is spoken about that would stand behind the captions */
@@ -375,6 +383,7 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   // elements: `lying` ones on the land, the others later, over everything that stands on it
   const band = captionBand(W, H, spec.captions !== false), placed: Box[] = [], moving: Box[] = band ? [band] : [], els = spec.elements ?? [];   // names fade where the captions stand
   const poles = polesOf(spec, r).flatMap(({ key, at, s, t: t0 }) => { const q = t > t0 ? v.at(at) : null; return q ? [{ key, ...poleFlagBox(q[0], q[1] - liftOf(spec, r, at, t, 26 * u), s * u, r.ways.get(key)) }] : []; });
+  const G = r.record ? undefined : spec.guided, star = starsAt(G, t), starBoxes: [Box, number][] = [], starred = (id: string, draw: () => void) => { const k = star.get(id), n = placed.length; draw(); if (k) for (const b of placed.slice(n)) starBoxes.push([b, k]); };
   const life = aliveMap(spec.alive), openSea = (p: LL) => groundAt(seaMask(true), GRID_W, GRID_H, p) === 'sea';
   const env: ElementEnv = { band, sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e), bloom, glow: spec.glow, coast: outlines };
   // size "map": grows with the map; 1 = as big as usual once the camera has arrived
@@ -414,11 +423,14 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const onTop: (() => void)[] = [];   // vehicles stand on their stops, never under them
   for (const rt of spec.routes ?? []) route(ctx, v, r, spec, rt, t, u, st, look, moving, onTop);
   const written = new Set(els.filter((e) => e.type === 'name' && t > (e.t ?? 0.4) - 0.3 && (e.until === undefined || t < e.until)).map((e) => placeKey(nameOf(e))));   // a name that already lies on the map needs no label
-  for (const x of his) if (x.h.label !== false && !written.has(placeKey(typeof x.h.label === 'string' ? x.h.label : x.p.name))) nameTag(ctx, v, spec, x, t, u * scaled({ size: x.h.size, t: x.h.said ?? x.h.t }), look, st, r, placed, liftH, moving);
-  for (const p of spec.pins ?? []) { const k = u * scaled(p); if (p.ring) { const ll = Array.isArray(p.at) ? p.at : r.places.get(areaKey(p.at, 'point'))!.lonLat, q = v.at(ll), t1 = t - (p.t ?? 0.4) - 0.3; if (q && t1 > 0) landingRing(ctx, v, [q[0], q[1] - liftOf(spec, r, ll, t, liftH)], t1, { color: typeof p.ring === 'string' ? p.ring : p.color ?? '#ff3b30', u: k, size: 1, bloom: undefined }); } pin(ctx, v, r, spec, p, t, k, st, look, placed, liftH, moving); }
+  for (const x of his) if (x.h.label !== false && !written.has(placeKey(typeof x.h.label === 'string' ? x.h.label : x.p.name))) starred(`h${(spec.highlights ?? []).indexOf(x.h)}`, () => nameTag(ctx, v, spec, x, t, u * scaled({ size: x.h.size, t: x.h.said ?? x.h.t }), look, st, r, placed, liftH, moving));
+  for (const p of spec.pins ?? []) { const k = u * scaled(p); if (p.ring) { const ll = Array.isArray(p.at) ? p.at : r.places.get(areaKey(p.at, 'point'))!.lonLat, q = v.at(ll), t1 = t - (p.t ?? 0.4) - 0.3; if (q && t1 > 0) landingRing(ctx, v, [q[0], q[1] - liftOf(spec, r, ll, t, liftH)], t1, { color: typeof p.ring === 'string' ? p.ring : p.color ?? '#ff3b30', u: k, size: 1, bloom: undefined }); } starred(`p${spec.pins!.indexOf(p)}`, () => pin(ctx, v, r, spec, p, t, k, st, look, placed, liftH, moving)); }
   for (const f of onTop) f();
-  for (const e of els) if (!ON_GROUND.includes(e.type) || e.type === 'years') topElement(ctx, ...sized(e));
+  els.forEach((e, i) => { if (!ON_GROUND.includes(e.type) || e.type === 'years') starred(`e${i}`, () => topElement(ctx, ...sized(e))); });
   bloom.flush(ctx);
+  if (star.size) dimRest(ctx, W, H, u, Math.max(...star.values()), (c) => starShape(c, spec, r, v, his, star, starBoxes, u, t, liftH));
+  if (G) { targetRings(ctx, v, G, t, u, st); leadingLight(ctx, v, G, t, u, st); for (const s of G.signs ?? []) sign(ctx, v, s, t, u, st, look, placed, r); for (const m of G.mini ?? []) { const c = m.corner ?? r.corners.get(m); if (c !== undefined) miniGlobe(ctx, m, t, r.box, u, st, c); } }
+  if (r.asked) r.asked.push(...placed, ...moving);
   if (life?.snow) snowfall(ctx, W, H, t, life.snow, life.seed);
   const tags = placed;
   // names on the map
@@ -433,6 +445,24 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
     const cx = fr.box.x + fr.box.w / 2, ink = st.title ?? (st.dark ? '#ffffff' : st.label); drawLines(ctx, f, cx, fr.box.y, { align: 'center', color: ink, family: look.display, weight: 800, reveal: tt / 0.6, hot: ti.hot, hotColor: st.title ? look.accent : st.hi });
     if (spec.subtitle) { ctx.font = font(32 * u, 600, look.body); ctx.textAlign = 'center'; ctx.fillStyle = alpha(ink, 0.8); ctx.fillText(spec.subtitle, cx, fr.box.y + f.h + 40 * u); } }
   ctx.restore(); return true;
+}
+
+/** the outline of what is the star now: the country, or a soft round spot under a pin or a thing, and its name */
+function starShape(c: CanvasRenderingContext2D, spec: MapSpec, r: Ready, v: MapView, his: Hi[], star: Map<string, number>, boxes: [Box, number][], u: number, t: number, liftH: number) {
+  c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineJoin = c.lineCap = 'round'; const path = v.path(c), foot = (p: PlaceRef): [number, number] | null => { const l = Array.isArray(p) ? p : (r.places.get(areaKey(p, 'point')) ?? r.places.get(areaKey(p, 'area')))?.lonLat, q = l && v.at(l); return q ? [q[0], q[1] - liftOf(spec, r, l!, t, liftH)] : null; }, spotAt = (q: [number, number] | null, R: number) => { if (!q) return; c.beginPath(); c.ellipse(q[0], q[1] - R * 0.3, R, R, 0, 0, 7); c.fill(); };
+  const area = (f: AreaFeature | undefined) => { if (!f) return; c.beginPath(); path(f as never); c.fill(); c.lineWidth = 26 * u; c.stroke(); };
+  for (const [id, k] of star) { c.globalAlpha = k; const i = Number(id.slice(1)), kind = id[0];
+    if (kind === 'h') { const h = spec.highlights?.[i], x = his.find((q) => q.h === h); if (x) area(x.f); }
+    else if (kind === 'p') spotAt(foot(spec.pins![i].at), 130 * u);
+    else { const e = spec.elements?.[i]; if (!e) continue; for (const n of e.type === 'zone' ? [] : [e.place, ...(e.places ?? [])]) { const p = n && r.places.get(areaKey(n, 'area')); if (p?.feature) area(p.feature); else if (n) spotAt(foot(n), 150 * u); }
+      const a = e.from !== undefined && typeof e.from !== 'number' ? foot(e.from) : null, b = e.to !== undefined && typeof e.to !== 'number' ? foot(e.to) : null; if (a && b) { const bow = e.type === 'arrow' ? (e.bend ?? 0.28) * Math.hypot(b[0] - a[0], b[1] - a[1]) : 0, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; c.beginPath(); c.moveTo(a[0], a[1]); c.quadraticCurveTo((a[0] + b[0]) / 2 + ((b[1] - a[1]) / L) * bow * 2, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / L) * bow * 2, b[0], b[1]); c.lineWidth = 150 * u; c.stroke(); }
+      const ref = e.at ?? e.country; if (ref !== undefined) { const lay = e.type === 'name' ? r.texts.get(e) : undefined; spotAt(foot(ref), (lay ? 210 : 170) * u * (typeof e.size === 'number' ? Math.max(0.7, Math.min(2.5, e.size)) : 1)); } } }
+  for (const [b, k] of boxes) { c.globalAlpha = k; rr(c, b.x - 24 * u, b.y - 24 * u, b.w + 48 * u, b.h + 48 * u, 24 * u); c.fill(); }
+}
+/** small sign after a landing where neither a coast nor a border is in view: flag, place and country */
+function sign(ctx: CanvasRenderingContext2D, v: MapView, s: NonNullable<Guided['signs']>[number], t: number, u: number, st: MapStyle, look: Look, placed: Box[], r: Ready) {
+  const a = smooth((t - s.t) / 0.25) * (1 - smooth((t - s.until + 0.3) / 0.3)); if (a <= 0) return; const q = v.at(s.at); if (!q) return; const flag = s.a2 ? flagImage(s.a2) : null, m = tagBox(ctx, s.text, undefined, flag, look, u, 0.94), b = spot(v, r, placed, q[0], q[1], m.w, m.h, 60 * u, ''); if (!b) return;
+  placed.push(b); ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 14 * u); drawTag(ctx, b, s.text, undefined, flag, look, st, u, st.hi, 0.94, m); ctx.restore();
 }
 
 const hashOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);

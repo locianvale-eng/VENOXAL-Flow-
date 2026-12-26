@@ -22,7 +22,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'guide', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -95,6 +95,7 @@ export function checkOrder(o: Order): string {
   for (const c of [o.change, ...((Array.isArray(o.pins) ? o.pins : []) as any[]).map((p) => p?.change)]) if (c !== undefined) { const e = badChange(c); if (e) return `${o.use}: ${e}.`; } if (o.change && !(o.pins as any[])?.length) return `${o.use}: change turns the pins of the scene, and there are no "pins".`;
   if (o.alive !== undefined) { const bad = aliveProblem(o.alive, true); if (bad) return `${o.use}: ${bad}`; }
   if (o.cameraRhythm !== undefined && !['kick', 'off'].includes(o.cameraRhythm as string)) return `${o.use}: cameraRhythm is "kick" or "off".`;
+  { const e = badGuide(o.guide); if (e) return `${o.use}: ${e}`; }
   if (o.natural !== undefined && typeof o.natural !== 'boolean') return `${o.use}: natural is true or false.`;
   { const bad = cardProblem(o.mapCard) || (o.glow !== undefined && !(typeof o.glow === 'number' && o.glow >= 0 && o.glow <= 1) ? 'glow is a number from 0 to 1' : '') || (Array.isArray(o.pins) ? (o.pins as any[]).map((p) => repeatProblem(p?.repeat)).find(Boolean) : '') || Object.entries((o.shapes ?? {}) as Record<string, any>).filter(([, x]) => !x?.file && !x?.coordinates).map(([n]) => `shapes: "${n}" needs a file. Example: {"${n}":{"file":"areas.geojson","only":{"zone":"+5:30"}}}`)[0]; if (bad) return `${o.use}: ${bad}.`; }
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
@@ -111,7 +112,9 @@ const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export { THEMES, checkTheme } from './themes';
 export { naturalSpec } from '../natural';
-export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
+export { badGuide } from '../guide';
+import { badGuide, type GuideField } from '../guide';
+export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** guided eye, see ../guide.ts */ guide?: GuideField; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, ...rhythmOf(o, base), ...f, scene: 'map', ...common });
@@ -154,8 +157,8 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
   }
 }
 /** the rhythm wins over the calm or still camera a scene would have by itself, but not over the word of the user */
-function rhythmOf(o: Order, base: { motion?: string; cameraRhythm?: string; natural?: boolean }, x: any = {}): any {
-  const natural = o.natural ?? base.natural, own = natural && base.motion === undefined ? 'kick' : undefined, kick = (o.cameraRhythm ?? (o.motion === undefined ? base.cameraRhythm ?? own : undefined)) === 'kick', n = natural ? { natural: true } : {}; return kick ? { ...n, cameraRhythm: 'kick', motion: undefined } : { ...n, motion: x.motion ?? base.motion };
+function rhythmOf(o: Order, base: { motion?: string; cameraRhythm?: string; natural?: boolean; guide?: GuideField }, x: any = {}): any {
+  const natural = o.natural ?? base.natural, own = natural && base.motion === undefined ? 'kick' : undefined, kick = (o.cameraRhythm ?? (o.motion === undefined ? base.cameraRhythm ?? own : undefined)) === 'kick', guide = o.guide ?? base.guide, n = { ...(natural ? { natural: true } : {}), ...(guide ? { guide } : {}) }; return kick ? { ...n, cameraRhythm: 'kick', motion: undefined } : { ...n, motion: x.motion ?? base.motion };
 }
 /** closest zoom at which Landsat (30 m per dot) is sharp: one dot covers at most two screen dots */
 const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180) * 2) / 30) * 10) / 10;

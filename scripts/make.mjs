@@ -67,7 +67,8 @@ function step(name, script, args, { fatal = false, show } = {}) {
 const bullets = (txt, head) => { const m = new RegExp(`${head}[^\\n]*\\n((?:\\s+[-•✖⚠✗].*\\n?)+)`).exec(txt); return m ? m[1].trim().split('\n').map((l) => l.replace(/^\s*[-•✖⚠✗]+\s*/, '').trim()).filter(Boolean) : []; };
 const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(mark)).map((l) => l.trim().slice(1).trim());
 
-await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+const st0 = await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) => { say(`   ${l}`); if (l.startsWith('✖')) notes.push(l.slice(2)); });
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');

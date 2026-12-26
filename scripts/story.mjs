@@ -33,6 +33,7 @@ import { fitMusic } from './lib/musicfit.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
+import { guideJob, unwarped } from './lib/guide.mjs';
 import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
@@ -44,7 +45,7 @@ const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { badGuide, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
@@ -62,9 +63,10 @@ try {
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+{ const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, guide: story.guide, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -405,6 +407,9 @@ if (story.music) {
   if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Import a music pack: node scripts/library.mjs import-zip pack.zip');
 }
 
+// "guide": the camera is calmed and the marks for the eye are worked out before the sounds, so that a whoosh comes with its move
+{ const g = await guideJob(j); if (g.scenes) { console.log(`guide: ${g.scenes} map scenes planned${g.slowed ? `, camera calmed in ${g.slowed}` : ''}${g.notes.some((n) => n.level === 'bad') ? `, ${g.notes.filter((n) => n.level === 'bad').length} to fix` : ''}`); for (const n of g.notes) console.log(`${n.level === 'bad' ? '✖' : '·'} guide, scene ${n.scene}, ${n.t.toFixed(1)} s (${n.part}): ${n.text}`); } }
+
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 // density: "low" | "normal" | "high" (default for Shorts); own sounds: "sfx" on a scene, "cues": [{t, sound, dur?}] on a scene or on the story
 let sfxCount = 0, sfxNote = '', allEvents = [];
@@ -419,7 +424,7 @@ if (story.sfx !== false || cueList.length) {
   if (auto) scenes.forEach((s, i) => {
     const tr = transOf(i, s), len = ends[i] - starts[i]; if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); if (s.sfx === false) return;
     for (const x of [].concat(s.sfx ?? [])) { const e = typeof x === 'string' ? { t: 0.1, kind: x } : { ...x, kind: x.kind ?? x.sound }; const bad = checkSound(lib, e.kind); if (bad) { wrong.push(`scene ${i + 1}: ${bad}`); continue; } events.push({ ...e, own: true, t: Math.max(0, starts[i] + (e.t ?? 0.1)) }); }
-    const ev = s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => ({ ...e, t: starts[i] + e.t, ...(e.land !== undefined ? { land: starts[i] + e.land } : {}) })) : sceneEvents({ ...s.visual, dur: len }, starts[i]); events.push(...ev);
+    const ev = s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => { const w = s.visual.spec?.guided?.warp, at = (t) => starts[i] + (/^(move|land)/.test(e.kind) || t === e.land ? unwarped(w, t) : t); return { ...e, t: at(e.t), ...(e.land !== undefined ? { land: at(e.land) } : {}) }; }) : sceneEvents({ ...s.visual, dur: len }, starts[i]); events.push(...ev);
     // every place has a background: what the scene itself brings, else what its words say, else wind over a map and still air behind a chart
     if (density !== 'low' && !ev.some((e) => e.kind.startsWith('bed:') && (e.dur ?? 0) > len * 0.7)) { const map = s.visual?.type === 'geo' || s.visual?.spec?.scene === 'map', o = s.visual?.order ?? s; events.push({ t: starts[i], kind: bedFor(`${o.bed ?? s.bed ?? ''} ${JSON.stringify([o.place, o.places, o.at, o.country, o.title, o.text, o.use])} ${s.narration ?? ''}`) ?? (map ? 'bed:wind' : 'bed:air'), dur: len }); }
   });

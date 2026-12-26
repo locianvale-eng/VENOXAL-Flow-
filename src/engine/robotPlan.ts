@@ -2,3 +2,5 @@
 export { planMap } from './scenes/mapScene';
 export { readMapsWith } from './scenes/places';
 export { cameraAtKeys } from './mapCamera';
+export { guideScene } from './guidePlan';
+export { badGuide } from './guide';
