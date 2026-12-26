@@ -36,6 +36,10 @@ import { splitPhrases } from './lib/captions.mjs';
 import { guideJob, unwarped } from './lib/guide.mjs';
 import { spawnSync } from 'node:child_process';
 import { airOf, hushEntries, hushEvents, hushTime, mapPlaces, placeEvents } from './lib/soundspace.mjs';
+import { placeBet, placeHidden, replayProblem } from './lib/replay.mjs';
+import { openingProblem, openingScene } from './lib/openings.mjs';
+import { questionsOf } from './lib/tension.mjs';
+import { freshSeed, readUsed, usedFile } from './lib/used.mjs';
 import { badMotif, keyOf, motifEntries } from './lib/motif.mjs';
 import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, soundMarks, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
@@ -48,11 +52,13 @@ const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { badGuide, curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { badGuide, curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, choiceMarks, isTemplate, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
+  if (story.data?.seed === 'fresh') { if (!isTemplate(story.recipe)) throw new Error('"seed": "fresh" works with the story templates: reasons, journey, conquest, whycountry, feeling.'); story.data = { ...story.data, seed: freshSeed(readUsed(usedFile(root)), story.title ?? story.data.title ?? path.basename(inFile), choiceMarks) }; console.log(`seed: ${story.data.seed}, the least like the last videos`); }
   if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
+  { const e = openingProblem(story); if (e) throw new Error(e); if (story.opening && story.scenes?.length) { const { opens } = story.scenes[0]; story.scenes[0] = { ...openingScene(story.opening, story), ...(opens ? { opens } : {}) }; } }
   checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => s));   // overlays (year, typed, count, text) lie over every kind of scene, see below
   if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
     const own = { look: asked.look, transition: asked.transition }, bad = checkTheme(story.theme, story.recipe ? story.scenes.map((s) => ({ ...s, transition: undefined })) : story.scenes ?? [], own); if (bad) throw new Error(bad);
@@ -65,7 +71,8 @@ try {
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
-for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, opens, closes, ...order } = s; s.visual = { type: 'scene', order }; }
+{ const e = replayProblem(story); if (e) { console.error(e); process.exit(1); } }
 { const e = badMotif(story.motif) || ['soundPlace', 'air'].map((k) => (story[k] !== undefined && typeof story[k] !== 'boolean' ? `${k} is true or false.` : '')).find(Boolean) || (story.hush !== undefined && typeof story.hush !== 'boolean' && !(story.hush && (story.hush.word || Number.isFinite(story.hush.t))) ? 'hush is true or {"word": "gone"} (the word the silence comes before).' : ''); if (e) { console.error(e); process.exit(1); } }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
@@ -169,6 +176,8 @@ for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 if (scenes.at(-1).duration && !(allFixed && !story.voice)) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
 const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
+if (story.bet) try { const t = placeBet(story.bet, scenes, starts, ends, sentenceTimes, cueTime); console.log(`bet: offered at ${t.toFixed(1)} s (${Math.round((t / total) * 100)} %), answered in the last scene`); } catch (e) { console.error(e.message); process.exit(1); }
+
 // ---- job ----
 const j = base;
 const vtrack = j.project.tracks.find((t) => t.type === 'video');
@@ -182,7 +191,8 @@ j.project.duration = +total.toFixed(4);
 j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title', ...(sc.use ? { use: sc.use } : {}) }));   // for review.mjs / pack.mjs
 // what is inside finished clips cannot be seen from the job: the story says it (credits.mjs prints the lines and checks the library ids)
 { const all = [story, ...scenes], lines = [...new Set(all.flatMap((x) => x.credits ?? []))], ids = [...new Set(all.flatMap((x) => x.creditIds ?? []))]; if (lines.length) j.credits = lines; if (ids.length) j.creditIds = ids; }
-j.about = { recipe: story.recipe, places: placesOf(scenes), sources: sourcesOf(story) };
+{ const q = questionsOf(scenes, starts, ends, sentenceTimes); if (q.bad.length) { console.error(q.bad.join('\n')); process.exit(1); } if (q.questions.length) j.questions = q.questions; }
+j.about = { recipe: story.recipe, seed: typeof story.data?.seed === 'number' ? story.data.seed : undefined, places: placesOf(scenes), sources: sourcesOf(story) };
 if (story.loop) j.project.loop = story.loop;   // true | seconds | {xfade}: last part crossfades into the first (render.mjs)
 j.project.segments = starts.slice(1).map((t) => +t.toFixed(3)); // scene boundaries: render.mjs --cache re-renders only changed scenes
 j.project.filterIntensity = 0;
@@ -413,6 +423,7 @@ if (story.music) {
   if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Import a music pack: node scripts/library.mjs import-zip pack.zip');
 }
 
+if (story.hidden) { const h = await placeHidden(j, story.hidden); console.log(h.text); if (!h.ok) process.exit(1); }
 // "guide": the camera is calmed and the marks for the eye are worked out before the sounds, so that a whoosh comes with its move
 { const g = await guideJob(j); if (g.scenes) { console.log(`guide: ${g.scenes} map scenes planned${g.slowed ? `, camera calmed in ${g.slowed}` : ''}${g.notes.some((n) => n.level === 'bad') ? `, ${g.notes.filter((n) => n.level === 'bad').length} to fix` : ''}`); for (const n of g.notes) console.log(`${n.level === 'bad' ? '✖' : '·'} guide, scene ${n.scene}, ${n.t.toFixed(1)} s (${n.part}): ${n.text}`); } }
 

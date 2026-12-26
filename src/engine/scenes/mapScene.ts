@@ -531,8 +531,16 @@ function bigParts(f: AreaFeature, deg: number): AreaFeature {
 function mainPart(f: AreaFeature): AreaFeature { const g = f.geometry as any; if (g.type !== 'MultiPolygon') return f; let best = g.coordinates[0], a = -1; for (const p of g.coordinates) { const b = bbox({ geometry: { coordinates: p } }), s = (b[2] - b[0]) * (b[3] - b[1]); if (s > a) { a = s; best = p; } } return { ...f, geometry: { type: 'Polygon', coordinates: best } as any }; }
 /** land (1) and water (0) on the half-degree grid of the ship routes */
 const masks = new Map<boolean, Uint8Array>();
+/** the same land without a canvas (the checks before the render run in Node): every row is filled between the edges it crosses */
+function landRows(): Uint8Array {
+  const land = new Uint8Array(GRID_W * GRID_H), pr = geoEquirectangular().scale(GRID_W / (2 * Math.PI)).translate([GRID_W / 2, GRID_H / 2]).precision(0.1);
+  for (const f of countriesAt('mid')) { const rows: number[][] = []; let x0 = 0, y0 = 0, sx = 0, sy = 0; const edge = (x: number, y: number) => { const [ax, ay, bx, by] = y0 < y ? [x0, y0, x, y] : [x, y, x0, y0]; for (let r = Math.max(0, Math.ceil(ay - 0.5)); r + 0.5 < by && r < GRID_H; r++) (rows[r] ??= []).push(ax + ((bx - ax) * (r + 0.5 - ay)) / (by - ay)); x0 = x; y0 = y; };
+    geoPath(pr, { beginPath() {}, arc() {}, moveTo(x: number, y: number) { x0 = sx = x; y0 = sy = y; }, lineTo: edge, closePath() { edge(sx, sy); } } as never)(f as never);
+    rows.forEach((l, r) => { l.sort((a, b) => a - b); for (let i = 1; i < l.length; i += 2) for (let x = Math.max(0, Math.ceil(l[i - 1] - 0.5)); x + 0.5 < l[i] && x < GRID_W; x++) land[r * GRID_W + x] = 1; }); }
+  return land;
+}
 function seaMask(canals: boolean): Uint8Array {
-  let g = masks.get(canals); if (g) return g; const c = document.createElement('canvas'); c.width = GRID_W; c.height = GRID_H; const x = c.getContext('2d')!, p = geoPath(geoEquirectangular().scale(GRID_W / (2 * Math.PI)).translate([GRID_W / 2, GRID_H / 2]).precision(0.1), x);
+  let g = masks.get(canals); if (g) return g; if (typeof document === 'undefined') { masks.set(canals, (g = seaGrid(landRows(), canals))); return g; } const c = document.createElement('canvas'); c.width = GRID_W; c.height = GRID_H; const x = c.getContext('2d')!, p = geoPath(geoEquirectangular().scale(GRID_W / (2 * Math.PI)).translate([GRID_W / 2, GRID_H / 2]).precision(0.1), x);
   x.beginPath(); for (const f of countriesAt('mid')) p(f as never); x.fill(); const d = x.getImageData(0, 0, GRID_W, GRID_H).data, land = new Uint8Array(GRID_W * GRID_H); for (let i = 0; i < land.length; i++) land[i] = d[i * 4 + 3] > 110 ? 1 : 0; masks.set(canals, (g = seaGrid(land, canals))); return g;
 }
 const plains = new WeakMap<object, MapElement>();

@@ -19,6 +19,8 @@ export function choices(seed: number) {
     ink: (i: number, old = false) => (old ? OLD_INK : INK)[sets][i % 3], enter: (i: number) => ['pop', 'wipe', 'trace2', 'grow'][(pick(4, 4) + i) % 4], badge: (pick(2, 5) ? 'hexagon' : 'circle') as 'hexagon' | 'circle', does: (i: number) => ['jump', 'pulse', 'shake', 'spin'][(pick(4, 6) + i) % 4], side: (pick(2, 7) ? 'right' : 'left') as 'left' | 'right', table: pick(3, 8) > 0,
   };
 }
+/** what a seed decides, as a list that two seeds can be compared by (scripts/lib/used.mjs) */
+export function choiceMarks(seed: number): (string | number)[] { const p = choices(seed), cam = (i: number) => JSON.stringify(p.camera('x', i)); return [cam(0), cam(1), cam(2), p.ink(0), p.enter(0), p.badge, p.does(0), p.side, String(p.table)]; }
 type Pick = ReturnType<typeof choices>;
 const onMap = (s: RecipeScene) => /^(map|hook|end)/.test(s.use), list = (x: any): any[] => (x === undefined ? [] : Array.isArray(x) ? x : [x]);
 const REAL = [{ t: -1.9, kind: 'riser', dur: 1.95 }, { t: 0, kind: 'hit' }];

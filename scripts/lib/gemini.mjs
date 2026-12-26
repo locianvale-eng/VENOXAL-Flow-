@@ -7,6 +7,15 @@ export const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
 export const FALLBACK_TTS_MODELS = ['gemini-2.5-pro-preview-tts', 'gemini-2.5-flash-preview-tts'];
 export const DEFAULT_VOICE = 'Puck'; // channel voice
 
+/** question + pictures -> answer in words or JSON. The alias always is the current free Flash model; own choice: GEMINI_TEXT_MODEL */
+export const DEFAULT_TEXT_MODEL = 'gemini-flash-latest';
+export async function ask({ text, images = [], json = false, model }, { f = fetch, env = process.env } = {}) {
+  const key = env.GEMINI_API_KEY; if (!key) throw new Error('GEMINI_API_KEY not set'); const m = model || env.GEMINI_TEXT_MODEL || DEFAULT_TEXT_MODEL;
+  const r = await f(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data.toString('base64') } })), { text }] }], ...(json ? { generationConfig: { responseMimeType: 'application/json' } } : {}) }) });
+  const d = await r.json(); if (!r.ok) throw new Error(`Gemini ${m}: HTTP ${r.status} ${d?.error?.message ?? ''}`); const t = (d.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join(''); if (!t) throw new Error(`Gemini ${m} gave no answer`);
+  if (!json) return t; try { const o = JSON.parse(t.replace(/^```(json)?|```$/g, '')); return Array.isArray(o) ? o[0] : o; } catch { throw new Error(`Gemini ${m} answered no JSON`); }
+}
+
 async function call(model, body, { f = fetch, env = process.env }) {
   const key = env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY not set. Get a free key at aistudio.google.com/apikey and put it in .env');
