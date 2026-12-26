@@ -1,3 +1,5 @@
+import type { CurveRef } from '../engine/curves';
+
 export type AppView =
   | 'home'
   | 'video-editor'
@@ -153,8 +155,8 @@ export interface KeyframeTransform {
   scale: number; // 0.2 to 3.0
   rotation: number; // -180 to 180 deg
   opacity: number; // 0 to 1
-  /** How to move to the next keyframe: 'smooth' (eased, the default) or 'linear' (steady; used by auto reframe's dense camera paths). */
-  ease?: 'smooth' | 'linear';
+  /** How to move to the next keyframe: 'smooth' (eased, the default) or 'linear' (steady; used by auto reframe's dense camera paths), or a named curve with a strength, like 'snap@0.8' (engine/curves.ts). */
+  ease?: 'smooth' | 'linear' | CurveRef;
 }
 
 export interface CameraCurveNode {

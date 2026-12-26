@@ -8,6 +8,7 @@ import type {
   TimelineTrack,
   TrackType,
 } from '../types/studio';
+import { curveAt, isCurve } from './curves';
 
 const MIN_CLIP_DURATION = 0.25;
 const MAX_HISTORY_SIZE = 50;
@@ -183,7 +184,7 @@ export function evaluateClipTransform(
       const span = Math.max(1e-5, b.time - a.time);
       const rawT = (relativeTime - a.time) / span;
       // Smoothstep cubic easing for cinematic keyframe motion; steady for dense camera paths.
-      const t = a.ease === 'linear' ? rawT : rawT * rawT * (3 - 2 * rawT);
+      const t = a.ease === 'linear' ? rawT : isCurve(a.ease) ? curveAt(a.ease, rawT) : rawT * rawT * (3 - 2 * rawT);
       return {
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,

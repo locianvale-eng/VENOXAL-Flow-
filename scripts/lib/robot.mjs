@@ -8,8 +8,8 @@ const name = (x) => (Array.isArray(x) ? x.map((n) => (typeof n === 'number' ? +n
 export function arrivals(spec) {
   const out = [], add = (t, what, way, until) => out.push({ t: +Number(t).toFixed(3), what, way, ...(typeof until === 'number' ? { until } : {}) });
   for (const h of spec.highlights ?? []) add(h.t ?? 0, name(h.place), `country:${h.enter ?? (h.look === 'flag' ? 'pop' : h.look ?? 'glow')}`, h.until);
-  for (const p of spec.pins ?? []) add(p.t ?? 0.4, `pin ${name(p.label || p.at)}`, 'pin', p.until);
-  for (const e of spec.elements ?? []) if (!['year', 'countdown'].includes(e.type)) add(e.t ?? 0.4, `${e.type}${e.text || e.name || e.place || e.at ? ` ${name(e.text ?? e.name ?? e.place ?? e.at)}` : ''}`, e.type, e.until);
+  for (const p of spec.pins ?? []) if (!p.copy) add(p.t ?? 0.4, `pin ${name(p.label || p.at)}`, 'pin', p.until);
+  for (const e of spec.elements ?? []) if (!['year', 'countdown'].includes(e.type) && !e.copy) add(e.t ?? 0.4, `${e.type}${e.text || e.name || e.place || e.at ? ` ${name(e.text ?? e.name ?? e.place ?? e.at)}` : ''}`, e.type, e.until);
   for (const r of spec.routes ?? []) add(r.t ?? 0.6, `route ${name(r.points?.[0] ?? '')} to ${name(r.points?.at(-1) ?? '')}`, 'route', r.until);
   return out.filter((a) => Number.isFinite(a.t)).sort((a, b) => a.t - b.t);
 }

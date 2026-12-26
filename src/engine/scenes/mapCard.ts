@@ -2,7 +2,7 @@
  * The map as a sheet that lies on a blueprint, paper or navy ground: white edge, soft shadow, a double grid that moves slower
  * than the map. `cut: "land"` cuts the land itself out instead of a sheet. Pure functions of time.
  */
-import { maskEdge, poolC } from '../maskOps';
+import { poolC } from '../maskOps';
 import { alpha } from './kit';
 import { groundAt, type LL, type MapView } from './mapView';
 
@@ -29,10 +29,10 @@ export function sheetRing(views: MapView[], box: { x: number; y: number; w: numb
   let W = Infinity, S = Infinity, E = -Infinity, N = -Infinity; for (const v of views) { const m = 0.03 * Math.min(v.W, v.H), a = groundAt(v, Math.max(m, box.x - 0.01 * v.W), box.y - 0.02 * v.H), b = groundAt(v, Math.min(v.W - m, box.x + box.w + 0.01 * v.W), box.y + box.h + 0.02 * v.H); W = Math.min(W, a[0]); E = Math.max(E, b[0]); N = Math.max(N, a[1]); S = Math.min(S, b[1]); }
   const c: LL[] = [[W, N], [E, N], [E, S], [W, S]]; return c.flatMap((a, i) => { const b = c[(i + 1) % 4]; return Array.from({ length: 24 }, (_, k): LL => [a[0] + ((b[0] - a[0]) * k) / 24, a[1] + ((b[1] - a[1]) * k) / 24]); });
 }
-/** lays the map on its table: `cut` draws the shape that stays; `land` is the alpha of the land when the land itself is cut out */
-export function layCard(ctx: C, map: HTMLCanvasElement, W: number, H: number, u: number, card: MapCard, cut: ((c: C) => void) | null, land: HTMLCanvasElement | null): void {
-  const w = (card.outline ?? 6) * u, sh = card.shadow ?? 0.4, m = poolC('mc-map', W, H); m.drawImage(map, 0, 0); m.globalCompositeOperation = 'destination-in'; if (cut) { m.beginPath(); cut(m); m.fillStyle = '#000'; m.fill(); } else if (land) m.drawImage(land, 0, 0); m.globalCompositeOperation = 'source-over';
+/** lays the map on its table: `cut` draws the shape that stays; `land` is the shape of the land when the land itself is cut out */
+export function layCard(ctx: C, map: HTMLCanvasElement, W: number, H: number, u: number, card: MapCard, cut: ((c: C) => void) | null, land: Path2D | null): void {
+  const w = (card.outline ?? 6) * u, sh = card.shadow ?? 0.4, m = poolC('mc-map', W, H); m.drawImage(map, 0, 0); m.globalCompositeOperation = 'destination-in'; if (cut) { m.beginPath(); cut(m); m.fillStyle = '#000'; m.fill(); } else if (land) { m.fillStyle = '#000'; m.fill(land); } m.globalCompositeOperation = 'source-over';
   if (sh > 0) { const q = poolC('mc-shadow', Math.ceil(W / 4), Math.ceil(H / 4)); q.filter = `blur(${(7 * u).toFixed(2)}px)`; q.drawImage(m.canvas, 0, 0, q.canvas.width, q.canvas.height); q.filter = 'none'; q.globalCompositeOperation = 'source-in'; q.fillStyle = '#000'; q.fillRect(0, 0, q.canvas.width, q.canvas.height); ctx.save(); ctx.globalAlpha = Math.min(1, sh * 1.3); ctx.drawImage(q.canvas, 14 * u, 24 * u, W, H); ctx.restore(); }
   if (cut) { ctx.drawImage(m.canvas, 0, 0); ctx.save(); ctx.lineJoin = 'round'; ctx.beginPath(); cut(ctx); ctx.lineWidth = w * 2; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.restore(); }
-  else { if (w > 0) { const e = maskEdge(m.canvas, w * 2, 'mc-edge'), c = poolC('mc-white', W, H); c.drawImage(e, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'source-over'; ctx.drawImage(c.canvas, 0, 0); } ctx.drawImage(m.canvas, 0, 0); }
+  else { if (w > 0 && land) { ctx.save(); ctx.lineJoin = 'bevel'; ctx.lineWidth = w * 2; ctx.strokeStyle = '#ffffff'; ctx.stroke(land); ctx.restore(); } ctx.drawImage(m.canvas, 0, 0); }
 }

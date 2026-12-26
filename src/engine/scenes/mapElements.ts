@@ -20,13 +20,13 @@ import type { GroundCam } from '../mapTerrain';
 import type { MapStyle } from './mapStyles';
 import type { LL, MapView } from './mapView';
 import type { AreaFeature, Place } from './places';
-import { landingRing, liftedWords, photoCard, zone } from './mapExtras';
+import { landingRing, liftedWords, photoCard, zone, type CardSpot } from './mapExtras';
 import { SWEEP, sweepBand, type Bloom } from './shapeFx';
 import { poolC } from '../maskOps';
 import { SPAN, vehiclePicture, type Vehicle3D } from '../vehicles3d';
 
 export interface MapElement extends LineRef { type: string; t?: number; until?: number; dur?: number; color?: string; size?: number; [field: string]: any }
-export interface ElementEnv { /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined; /** three-blur glow of this frame, and how strong the scene wants it */ bloom: Bloom; glow?: number; /** the coasts of this frame */ coast: Path2D }
+export interface ElementEnv { /** side of a photo card */ spot(e: MapElement): CardSpot | undefined; /** the strip of the captions, kept free */ band?: Box | null; /** open water at a place */ sea(p: LL): boolean; /** the scene's own "alive" */ alive?: boolean; v: MapView; u: number; t: number; dur: number; look: Look; st: MapStyle; box: Box; placed: Box[]; moving: Box[]; /** px a place is lifted */ lift(p: LL): number; area(n: string): Place; point(n: string | LL): LL; line(e: MapElement): LL[]; /** the finished ground, for the magnifier */ ground: HTMLCanvasElement; /** how flag i of an element stands, so that flags keep apart */ way(e: MapElement, i: number): FlagWay; /** round badges: moved from their place by so many radii */ shift(e: MapElement): [number, number]; /** the 3D model of an element of type "object" */ object(e: MapElement): Vehicle3D | undefined; /** where the letters of a map text lie */ text(e: MapElement): TextLayout | undefined; /** three-blur glow of this frame, and how strong the scene wants it */ bloom: Bloom; glow?: number; /** the coasts of this frame */ coast: Path2D }
 type C = CanvasRenderingContext2D;
 const D = Math.PI / 180;
 
@@ -105,14 +105,14 @@ export function groundElement(ctx: C, e: MapElement, env: ElementEnv): void {
 function wordLight(e: MapElement, x: TextLayout, b: Box, env: ElementEnv, ink: { color: string; rim: string; a: number; t0: number }) {
   const g = e.glow ?? env.glow, k = e.sweep ? ((typeof e.sweep === 'number' ? env.t - e.sweep : ink.t0 - 1.1) / SWEEP) : 0; if (!g && !(k > 0 && k < 1)) return;
   const m = poolC('el-word', env.v.W, env.v.H); lieOnGround(m, x, env.v, ink); if (g) env.bloom.on(g * ink.a).drawImage(m.canvas, 0, 0);
-  if (k > 0 && k < 1) { const s = poolC('el-word-light', env.v.W, env.v.H); sweepBand(s, b, k, 0.95); s.globalCompositeOperation = 'destination-in'; s.drawImage(m.canvas, 0, 0); s.globalCompositeOperation = 'source-over'; light.push(s.canvas); }
+  if (k > 0 && k < 1) { const s = poolC(`el-word-light${light.length}`, env.v.W, env.v.H); sweepBand(s, b, k, 0.95); s.globalCompositeOperation = 'destination-in'; s.drawImage(m.canvas, 0, 0); s.globalCompositeOperation = 'source-over'; light.push(s.canvas); }
 }
 /** bands of light of this frame, laid over the finished ground */
 const light: HTMLCanvasElement[] = [];
 export function wordLights(ctx: C): void { ctx.save(); ctx.globalCompositeOperation = 'screen'; for (const c of light) ctx.drawImage(c, 0, 0); ctx.restore(); light.length = 0; }
 /** words pulled up off the map: a flat text with height and shadow */
 function liftedName(ctx: C, e: MapElement, env: ElementEnv): void {
-  const x = env.text(e), t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x || a <= 0) return; const color = e.color ?? '#ffffff', m = poolC('el-lift', env.v.W, env.v.H), ink = { color, rim: env.st.halo, a: 1, t0 }; const b = lieOnGround(m, x, env.v, ink); if (!b) return;
+  const x = env.text(e), t0 = env.t - (e.t ?? 0.4), a = show(e, env.t); if (!x || a <= 0) return; const color = e.color ?? '#ffffff', m = poolC('el-lift', env.v.W, env.v.H), ink = { color, rim: 'rgba(12,18,28,1)', a: 1, t0, alone: true }; const b = lieOnGround(m, x, env.v, ink); if (!b) return;
   const h = (typeof e.lift === 'number' ? e.lift : 1) * Math.max(26 * env.u, Math.min(b.h, b.w) * 0.42) * outBack((t0 - 0.35) / 0.6); liftedWords(ctx, m.canvas, b, Math.max(0, h), a, env.u, mix(color, '#10151d', 0.62)); const up = { ...b, y: b.y - h }; env.placed.push(up); noteText(e, up, env, a); const g = e.glow ?? env.glow; if (g) { const c = env.bloom.on(g * a); c.drawImage(m.canvas, 0, -h); }
 }
 /** for the automatic look check: map text is not drawn with fillText */
@@ -189,7 +189,7 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
   } else if (e.type === 'ring') {
     const q = at(e.at); if (seen(q)) landingRing(ctx, v, q, t0, { color: e.color ?? '#ff3b30', u, size, n: e.n, dur: e.dur, bloom: env.bloom, glow: e.glow ?? env.glow ?? 0.5 });
   } else if (e.type === 'card') {
-    const q = at(e.at); if (seen(q)) { const b = photoCard(ctx, v, q, { image: e.image, text: e.text, sub: e.sub, t0, a, size, u, color: c, look, side: e.side, box, sweep: !!e.sweep, seed: seedOfText(`${e.at}${e.image}`) }); if (b && t0 > 0.4) env.placed.push(b); }
+    const q = at(e.at); if (seen(q)) { const b = photoCard(ctx, v, q, { image: e.image, text: e.text, sub: e.sub, t0, a, size, u, color: c, look, side: e.side, spot: env.spot(e), box, sweep: !!e.sweep, seed: seedOfText(`${e.at}${e.image}`) }); if (b && t0 > 0.4) env.placed.push(b); }
   } else if (e.type === 'cutout') {
     const q = at(e.at), urls = (e.frames ?? []).map((f: any) => f.image), im = urls.length ? imageFor(cutoutFrame({ urls, fps: e.fps, loop: e.loop }, t0)!) : null; if (!seen(q) || !im) { ctx.restore(); return; }
     const h = 420 * u * size * Math.max(0.02, outBack(t0 / 0.5)), w = (h * im.naturalWidth) / im.naturalHeight; standCutout(ctx, im, q[0], q[1], h, { key: urls[0], shadow: e.shadow, match: e.match, flip: e.flip, sun: [0.62, -0.3] }); env.placed.push({ x: q[0] - w / 2, y: q[1] - h, w, h }); if (e.label) put(e.label, q[0], q[1] + 48 * u, 32 * u);

@@ -3,12 +3,14 @@
  * Pure functions of time -> deterministic. Vertical FOV 36.87deg => focal length f = 1.5 * H (2880 px for 1920 px).
  * Convention: at pitch 0 one world pixel (at the camera zoom) == one screen pixel, centre of screen = camera.lon/lat.
  */
+import { curveAt, isCurve, type CurveRef } from './curves';
+
 export type LonLat = [number, number];
 export interface Cam { lon: number; lat: number; zoom: number; pitch: number; bearing: number }
 export interface CamKey {
   t: number;                       // arrival time (seconds)
   center: LonLat; zoom?: number; pitch?: number; bearing?: number;
-  ease?: 'linear' | 'inOut' | 'out' | 'kick';
+  ease?: 'linear' | 'inOut' | 'out' | 'kick' | CurveRef;
   dur?: number;                    // kick: duration of the move (move happens in [t-dur, t]); default 0.9
   drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number }; // per second, while holding
   through?: boolean;               // flight: the camera passes this point without a stop
@@ -106,7 +108,7 @@ const KICK: number[] = (() => {
 })();
 export function easeKick(u: number): number { u = clamp(u, 0, 1); const p = u * 256, i = Math.min(255, Math.floor(p)); return KICK[i] + (KICK[i + 1] - KICK[i]) * (p - i); }
 const easeInOut = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-export function applyEase(kind: CamKey['ease'], u: number) { u = clamp(u, 0, 1); return kind === 'kick' ? easeKick(u) : kind === 'inOut' ? easeInOut(u) : kind === 'out' ? 1 - Math.pow(1 - u, 3) : u; }
+export function applyEase(kind: CamKey['ease'], u: number) { u = clamp(u, 0, 1); if (isCurve(kind)) return curveAt(kind, u); return kind === 'kick' ? easeKick(u) : kind === 'inOut' ? easeInOut(u) : kind === 'out' ? 1 - Math.pow(1 - u, 3) : u; }
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const angDiff = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
 
@@ -134,7 +136,7 @@ export function cameraAtKeys(keys: CamKey[], t: number): Cam {
     const A = keys[i - 1], B = keys[i];
     if (t > B.t) continue;
     const kind = B.ease ?? 'inOut';
-    const start = kind === 'kick' ? Math.max(A.t, B.t - (B.dur ?? 0.9)) : A.t;
+    const start = kind === 'kick' || (B.dur !== undefined && isCurve(kind)) ? Math.max(A.t, B.t - (B.dur ?? 0.9)) : A.t;
     if (t <= start) return held(A, t - A.t);
     const a = held(A, start - A.t), b = held(B, 0); b.lon = nearLon(b.lon, a.lon);
     return blendCams(a, b, applyEase(kind, (t - start) / Math.max(1e-6, B.t - start)));

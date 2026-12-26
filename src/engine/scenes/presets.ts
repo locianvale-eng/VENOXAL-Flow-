@@ -4,6 +4,7 @@
  *   {"recipe":"top5","data":{...}}                                      -> all scenes of a video
  * Pure data in, data out (no browser): used by scripts/story.mjs, the MCP server and the editor.
  */
+import { curveRef } from '../curves';
 import { aliveProblem } from './alive';
 import { loadHd, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
@@ -22,7 +23,7 @@ export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
 const COMMON = ['use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
-const MAP = ['mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
+const MAP = ['curve', 'mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
@@ -84,9 +85,14 @@ export const MAP_STYLE_LIST = ['satellite', 'terrain', 'dark', 'night', 'vintage
 export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper', 'rays', 'waves', 'stars', 'dots', 'plain'];
 
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
+/** the free scene "map" goes to the engine as it is; only the things that came later are checked */
+function checkFree(o: Order): string {
+  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
+  if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `map: ${(e as Error).message}`; } return els.length ? checkElements('map', els) : '';
+}
 /** what is wrong with an order, in words ('' = fine) */
 export function checkOrder(o: Order): string {
-  if (o.use === 'map') return ''; const e = SCENES[o.use]; if (!e) { const n = near(String(o.use), Object.keys(SCENES)); return `Unknown scene "${o.use}". ${n.length ? `Did you mean ${n.join(' or ')}?` : `Use one of: ${Object.keys(SCENES).join(', ')}.`}`; }
+  if (o.use === 'map') return checkFree(o); const e = SCENES[o.use]; if (!e) { const n = near(String(o.use), Object.keys(SCENES)); return `Unknown scene "${o.use}". ${n.length ? `Did you mean ${n.join(' or ')}?` : `Use one of: ${Object.keys(SCENES).join(', ')}.`}`; }
   const gone = e.needs.filter((k) => o[k] === undefined || o[k] === '' || (Array.isArray(o[k]) && !o[k].length)); if (gone.length) return `${o.use} needs ${gone.join(' and ')}. Example: ${JSON.stringify({ use: o.use, ...e.example })}`;
   const known = [...COMMON, ...e.needs, ...(e.may ?? [])], odd = Object.keys(o).filter((k) => !known.includes(k)); if (odd.length) return `${o.use} does not know ${odd.join(', ')}. It takes: ${[...e.needs, ...(e.may ?? [])].join(', ')}.`;
   if (o.look && !LOOK_LIST[o.look]) return `Unknown look "${o.look}". Use one of: ${Object.keys(LOOK_LIST).join(', ')}.`; if (o.style && !MAP_STYLE_LIST.includes(o.style)) return `Unknown map style "${o.style}". Use one of: ${MAP_STYLE_LIST.join(', ')}.`;
@@ -95,6 +101,7 @@ export function checkOrder(o: Order): string {
   for (const c of [o.change, ...((Array.isArray(o.pins) ? o.pins : []) as any[]).map((p) => p?.change)]) if (c !== undefined) { const e = badChange(c); if (e) return `${o.use}: ${e}.`; } if (o.change && !(o.pins as any[])?.length) return `${o.use}: change turns the pins of the scene, and there are no "pins".`;
   if (o.alive !== undefined) { const bad = aliveProblem(o.alive, true); if (bad) return `${o.use}: ${bad}`; }
   if (o.cameraRhythm !== undefined && !['kick', 'off'].includes(o.cameraRhythm as string)) return `${o.use}: cameraRhythm is "kick" or "off".`;
+  if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `${o.use}: ${(e as Error).message}`; }
   if (o.natural !== undefined && typeof o.natural !== 'boolean') return `${o.use}: natural is true or false.`;
   { const bad = cardProblem(o.mapCard) || (o.glow !== undefined && !(typeof o.glow === 'number' && o.glow >= 0 && o.glow <= 1) ? 'glow is a number from 0 to 1' : '') || (Array.isArray(o.pins) ? (o.pins as any[]).map((p) => repeatProblem(p?.repeat)).find(Boolean) : '') || Object.entries((o.shapes ?? {}) as Record<string, any>).filter(([, x]) => !x?.file && !x?.coordinates).map(([n]) => `shapes: "${n}" needs a file. Example: {"${n}":{"file":"areas.geojson","only":{"zone":"+5:30"}}}`)[0]; if (bad) return `${o.use}: ${bad}.`; }
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
@@ -111,7 +118,8 @@ const SHARP = 14.6;
 /** order -> full scene spec for a scene of `dur` seconds */
 export { THEMES, checkTheme } from './themes';
 export { naturalSpec } from '../natural';
-export function expandScene(o: Order, dur: number, base: { look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
+export { curveRef } from '../curves';
+export function expandScene(o: Order, dur: number, base: { /** named curve for the camera moves (curves.ts) */ curve?: unknown; look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, ...rhythmOf(o, base), ...f, scene: 'map', ...common });
@@ -154,7 +162,8 @@ export function expandScene(o: Order, dur: number, base: { look?: string; captio
   }
 }
 /** the rhythm wins over the calm or still camera a scene would have by itself, but not over the word of the user */
-function rhythmOf(o: Order, base: { motion?: string; cameraRhythm?: string; natural?: boolean }, x: any = {}): any {
+function rhythmOf(o: Order, base: { curve?: unknown; motion?: string; cameraRhythm?: string; natural?: boolean }, x: any = {}): any {
+  const curve = o.curve ?? base.curve; if (curve !== undefined) return { ...(o.natural ?? base.natural ? { natural: true } : {}), curve, motion: o.motion ?? 'calm' };
   const natural = o.natural ?? base.natural, own = natural && base.motion === undefined ? 'kick' : undefined, kick = (o.cameraRhythm ?? (o.motion === undefined ? base.cameraRhythm ?? own : undefined)) === 'kick', n = natural ? { natural: true } : {}; return kick ? { ...n, cameraRhythm: 'kick', motion: undefined } : { ...n, motion: x.motion ?? base.motion };
 }
 /** closest zoom at which Landsat (30 m per dot) is sharp: one dot covers at most two screen dots */
@@ -198,9 +207,13 @@ function plainThings(s: any): any {
   if (o.elements) { const els = o.elements.filter((e: any) => e.type !== 'area').flatMap((e: any, i: number) => repeated(e, find, (s.seed ?? 1) + i * 7)); if (els.length || !areas.length) o.elements = els; else delete o.elements; }
   if (o.pins) o.pins = o.pins.flatMap((p: any, i: number) => repeated(p, find, (s.seed ?? 1) + 90 + i * 7)); return o;
 }
+/** highlights may be written like countries: a name, { name, fill }, { group } or { file } */
+const friendly = (h: any) => typeof h === 'string' || (h && (h.place === undefined || h.fill !== undefined));
 /** puts `countries` among the highlights (the same country counts once) and shows them all when no camera is given */
 function withCountries(given: any): any {
-  const { countries, morphFrom, ...s } = plainThings(given), shapes = { ...(s.shapes ?? {}) };
+  const { countries, morphFrom, curve, ...s } = plainThings(given), shapes = { ...(s.shapes ?? {}) };
+  if (Array.isArray(s.highlights) && s.highlights.some(friendly)) { s.highlights = s.highlights.map((h: any) => (friendly(h) ? countryFills([{ fill: 'glow', ...(typeof h === 'string' ? { name: h } : h) }], shapes)[0] : h)); if (Object.keys(shapes).length) s.shapes = shapes; }
+  if (curve !== undefined && s.camera) { const ease = curveRef(curve); s.camera = s.camera.map((k: any, i: number) => (!i || k.through || k.ease === 'linear' ? k : { ...k, ease })); }
   if (s.pins) s.pins = s.pins.map((p: any) => ({ ...p })); if (s.change && !s.change.word) turnPins(s);
   if (morphFrom && s.highlights?.[0] && !countries) s.highlights = [{ ...s.highlights[0], morphFrom, t: Math.min(s.highlights[0].t ?? 0, 0.3) }, ...s.highlights.slice(1)]; if (!countries) return nearGround(clean(s)); const add: any[] = countryFills(countries, shapes).map((c, i) => ({ ...c, ...(c.t === undefined ? { onName: true } : {}), t: c.t ?? (s.highlights?.find((h: any) => h.place === c.place)?.t ?? 0.6 + i * 0.6) }));
   if (morphFrom && add[0]) { add[0].morphFrom ??= morphFrom; add[0].t = Math.min(add[0].t, 0.3); delete add[0].onName; } if (Object.keys(shapes).length) s.shapes = shapes; const highlights = [...(s.highlights ?? []).filter((h: any) => !add.some((c) => c.place === h.place)), ...add]; return nearGround(clean({ ...s, highlights, camera: s.camera ?? [{ t: 0, fit: add.map((c) => c.place) }] }));

@@ -27,6 +27,7 @@ import type {
   TextStyle,
   TimelineClip,
 } from '../types/studio';
+import { CURVES, CURVE_STRENGTH, curvePath, readCurve, type CurveName } from '../engine/curves';
 import { AUDIO_ROLES } from '../engine/audioRole';
 import { Clip3DPanel } from './Clip3DPanel';
 import { SPEED_CURVE_PRESETS } from '../engine/timelineEngine';
@@ -265,6 +266,7 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
       rotation: 0,
       opacity: 1,
     };
+  const activeCurve = readCurve(activeKf.ease);
 
   return (
     <div
@@ -563,6 +565,50 @@ export const ToolContextDrawer: React.FC<ToolContextDrawerProps> = ({
                 />
               </div>
             ))}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Curve to the next keyframe">
+            {(Object.keys(CURVES) as CurveName[]).map((name) => (
+              <button
+                key={name}
+                type="button"
+                title={CURVES[name]}
+                aria-pressed={activeCurve?.name === name}
+                onClick={() => handleUpdateKeyframeProp({ ease: `${name}@${activeCurve?.strength ?? CURVE_STRENGTH}` })}
+                className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] ${
+                  activeCurve?.name === name
+                    ? 'bg-[#262B38] border-[#FF4D33] text-white'
+                    : 'bg-[#181B21] border-[#262A34] text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <svg width="48" height="32" viewBox="0 0 48 32" aria-hidden="true" className="mx-auto">
+                  <path
+                    d={curvePath(`${name}@${activeCurve?.name === name ? activeCurve.strength : CURVE_STRENGTH}`, 48, 32)}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span>{name}</span>
+              </button>
+            ))}
+            {activeCurve && activeCurve.name !== 'steady' && (
+              <label className="shrink-0 w-32 bg-[#181B21] border border-[#262A34] rounded-lg px-2.5 py-1.5 text-[10px] text-[#94A3B8]">
+                <span className="flex justify-between">
+                  Strength <span className="font-mono text-white">{Math.round(activeCurve.strength * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={activeCurve.strength}
+                  onChange={(e) => handleUpdateKeyframeProp({ ease: `${activeCurve.name}@${parseFloat(e.target.value)}` })}
+                  className="w-full studio-slider"
+                />
+              </label>
+            )}
           </div>
         </div>
       )}
