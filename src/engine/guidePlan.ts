@@ -30,7 +30,7 @@ export function things(spec: MapSpec): { id: string; t: number; until?: number; 
   const out: ReturnType<typeof things> = [];
   (spec.highlights ?? []).forEach((h, i) => out.push({ id: `h${i}`, t: Math.max(h.t ?? 0, h.said ?? 0), until: h.until, name: String(h.place), ref: h.place }));
   (spec.pins ?? []).forEach((p, i) => out.push({ id: `p${i}`, t: Math.max(p.t ?? 0.4, p.said ?? 0), until: p.until, name: typeof p.at === 'string' ? p.at : String(p.label || 'place'), ref: p.at }));
-  (spec.elements ?? []).forEach((e, i) => { const ref = e.at ?? e.place ?? e.places?.[0] ?? (e.type === 'arrow' || e.type === 'ruler' ? e.to : undefined) ?? e.country; if (ref !== undefined && !['year', 'years', 'countdown', 'people'].includes(e.type) && !(typeof ref === 'number')) out.push({ id: `e${i}`, t: e.t ?? 0.4, until: e.until, name: `${e.type} ${Array.isArray(ref) ? '' : ref}`.trim(), ref }); });
+  (spec.elements ?? []).forEach((e, i) => { const ref = e.at ?? e.place ?? e.places?.[0] ?? (e.type === 'arrow' || e.type === 'ruler' ? e.to : undefined) ?? e.country; if (ref !== undefined && !['year', 'years', 'countdown', 'photos', 'people'].includes(e.type) && !(typeof ref === 'number')) out.push({ id: `e${i}`, t: e.t ?? 0.4, until: e.until, name: `${e.type} ${Array.isArray(ref) ? '' : ref}`.trim(), ref }); });
   return out.filter((x) => Number.isFinite(x.t)).sort((a, b) => a.t - b.t);
 }
 /** seconds in which the camera goes with something that moves (it must not be shifted against it) */

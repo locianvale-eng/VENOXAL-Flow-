@@ -14,6 +14,8 @@ export function pieceOf(source: string, b: DegBox, maxZoom: number, n = 8): Piec
 }
 const WORLD = 3;
 export const worldPiece = (source: string): Piece => ({ source, z: WORLD, x0: 0, y0: 0, n: 2 ** WORLD });
+/** only the tiles of a piece that lie in a box */
+export const keysIn = (p: Piece, b: DegBox): string[] => { const k = 2 ** p.z, all = pieceKeys(p), x0 = ((b[0] + 180) / 360) * k, x1 = ((b[2] + 180) / 360) * k, y0 = my(b[3]) * k, y1 = my(b[1]) * k; return all.filter((_, i) => { const y = p.y0 + Math.floor(i / p.n), x = p.x0 + (i % p.n); return y + 1 > y0 && y < y1 && [-k, 0, k].some((s) => x + s + 1 > x0 && x + s < x1); }); };
 export const pieceKeys = (p: Piece): string[] => { const k = 2 ** p.z; return Array.from({ length: p.n * p.n }, (_, i) => `${p.source}/${p.z}/${(((p.x0 + (i % p.n)) % k) + k) % k}/${p.y0 + Math.floor(i / p.n)}`); };
 const name = (p: Piece) => `${p.source}/${p.z}/${p.x0}/${p.y0}/${p.n}`, frac = (x: number) => x - Math.floor(x);
 const cache = new Map<string, Field>();

@@ -254,6 +254,9 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
     }
     // no picture at all would show an empty sea or a blurred blob: say so instead
     for (const src of Object.keys(NO_PICTURES)) { const all = need.filter((k) => k.startsWith(src + '/')); if (all.length && all.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) throw new Error(NO_PICTURES[src]); }
+    { const by = {}; for (const k of need) { const y = /^landsat(\d{4})\//.exec(k)?.[1]; if (y) (by[y] ??= [0, 0])[lost.has(k) ? 1 : 0]++; }   // years of the element "photos"
+      const none = Object.keys(by).filter((y) => !by[y][0]); if (none.length) throw new Error(`Landsat has no clear picture of this place for ${none.join(', ')} (one year before and after counted too). Take other years in "photos", or allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings.`);
+      for (const [y, [a, b]] of Object.entries(by)) if (b) console.warn(`${y}: Landsat shows only ${Math.round((a / (a + b)) * 100)} % of the picture, the rest stays the map of today`); }
     if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
     const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
     const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }

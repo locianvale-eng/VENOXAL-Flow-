@@ -25,7 +25,7 @@ const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gsta
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
 const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
 /** data that map elements read */
-const elementSources = (e) => ({ drain: ['gebco'] })[e?.type] ?? [];
+const elementSources = (e) => ({ drain: ['gebco'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];
@@ -44,7 +44,7 @@ export function imageryProblem(source, { link = false } = {}) {
   const r = REFUSED.find(([re]) => re.test(source));
   if (r) return `${r[1]} pictures are not allowed in a published video; use "eox", "s2" or a ready-made map`;
   if (link) return null;
-  const s = IMAGERY[source];
+  const s = IMAGERY[/^landsat\d{4}$/.test(source) ? 'landsat' : source];
   if (!s) { const near = closest(source, Object.keys(IMAGERY)); return `unknown map source "${source}"${near.length ? `, did you mean "${near[0]}"?` : ` (known: ${Object.keys(IMAGERY).filter((k) => IMAGERY[k].commercial && k !== 'eoxsim').join(', ')})`}`; }
   return s.commercial ? null : `${s.name} is ${s.license}: not allowed in a monetised video; ${s.instead}`;
 }
@@ -54,7 +54,7 @@ function yearsOf(job) {
   const pts = Object.values(job.assets ?? {}).flatMap((a) => [...(a.spec?.camera ?? [])].flatMap?.((k) => [k.center, k.at]) ?? []).filter((p) => Array.isArray(p) && typeof p[0] === 'number');
   const y = [...new Set(pts.flatMap(([lon, lat]) => s2Dates(lon, lat)).map((d) => d.slice(0, 4)))].sort(), now = new Date().getFullYear(); return y.length === pts.length && y.length ? y.join(', ') : `${now - 3}-${now - 1}`;
 }
-export const imageryCredits = (job) => [...new Set(imageryUsed(job).filter((x) => !x.link).map((x) => IMAGERY[x.source]?.credit).filter(Boolean))].map((c) => (c.includes('[year]') ? c.replace('[year]', yearsOf(job)) : c));
+export const imageryCredits = (job) => [...new Set(imageryUsed(job).filter((x) => !x.link).map((x) => IMAGERY[/^landsat\d{4}$/.test(x.source) ? 'landsat' : x.source]?.credit).filter(Boolean))].map((c) => (c.includes('[year]') ? c.replace('[year]', yearsOf(job)) : c));
 
 /** Real size of one picture dot in metres. */
 export const METRES = { s2: 10, eox: 10, usgs: 1, naip: 0.6, landsat: 30, gibs: 500 };

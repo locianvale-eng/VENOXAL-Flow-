@@ -14,6 +14,8 @@ export const SOURCES = {
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
+  // the same place in other years (landsat1984 ... ), see landsat_years.py
+  ...Object.fromEntries(Array.from({ length: new Date().getFullYear() - 1983 }, (_, i) => [`landsat${1984 + i}`, { url: null, python: 'landsat_years.py', ext: 'webp', year: 1984 + i, minZoom: 5, maxZoom: 12, metres: 30 }])),
   // United States, aerial photos of the farm ministry, 0.6 m per dot; zoom 13 and wider are the Sentinel-2 tiles, so that both fit together
   naip: { url: null, python: 'naip_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 18, metres: 0.6 },
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
@@ -69,6 +71,7 @@ export function ensureTiles(keys) {
     ensureTiles([...wide.map((q) => `s2/${q.join('/')}`), ...under]);
     for (const q of wide) { const from = tilePath(`s2/${q.join('/')}`), to = tilePath(`naip/${q.join('/')}`); if (fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } }
   }
+  const old = keys.filter((k) => SOURCES[k.split('/')[0]]?.year && Number(k.split('/')[1]) > 8 && !fs.existsSync(tilePath(k))); if (old.length) ensureTiles([...new Set(old.map((k) => `s2/${k.split('/').slice(1).join('/')}`))]);   // the colours of today
   const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
   if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }
@@ -78,7 +81,7 @@ export function ensureTiles(keys) {
   }
   const read = keys.filter((k) => SOURCES[k.split('/')[0]]?.python && !fs.existsSync(tilePath(k)));
   if (read.length) { // neighbouring tiles together, two readers at a time
-    console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); (by[`${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${z}/${x}/${y}`); }
+    console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); const yr = SOURCES[src].year; (by[yr ? `${src} ${z}` : `${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${yr ? `${yr}/` : ''}${z}/${x}/${y}`); }
     const jobs = Object.entries(by).sort().map(([g, l]) => ({ py: SOURCES[g.split(' ')[0]].python, l })), py = geoPython(), list = path.join(os.tmpdir(), `sat-${process.pid}.txt`);
     fs.writeFileSync(list, jobs.map((j) => [path.join(root, 'scripts/lib', j.py), tilesDir, ...j.l].join('\0')).join('\n'));
     spawnSync(process.execPath, ['-e', `const {spawn}=require('child_process');const q=require('fs').readFileSync(${JSON.stringify(list)},'utf8').split('\\n').filter(Boolean);let bad=0;const next=()=>{const l=q.shift();if(!l)return;const c=spawn(${JSON.stringify(py)},l.split('\\0'),{stdio:['ignore','ignore','pipe']});let e='';c.stderr.on('data',d=>e+=d);c.on('close',s=>{if(s&&!bad++)console.error('satellite tiles:',e.trim().split('\\n').pop());next()})};next();next();next()`], { stdio: 'inherit' });

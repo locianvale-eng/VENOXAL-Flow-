@@ -1,8 +1,9 @@
 /**
- * Elements that change the ground of a map itself, from real data: `drain` (the sea runs dry and shows the real sea floor).
+ * Elements that change the ground of a map itself, from real data: `drain` (the sea runs dry and shows the real sea floor),
+ * `photos` (the same place in other years).
  * Each one says which tiles it needs (earthKeys) and draws one transparent layer over the ground (earthLayers).
  */
-import { boxAround, heightField, pieceKeys, pieceOf, worldPiece, type DegBox, type Piece } from '../earthData';
+import { boxAround, heightField, keysIn, pictureField, pieceKeys, pieceOf, worldPiece, type DegBox, type Piece } from '../earthData';
 import { earthPass, layerOf } from '../earthPass';
 import { c01, rgb, smooth } from './kit';
 import type { MapElement } from './mapElements';
@@ -10,17 +11,17 @@ import type { MapStyle } from './mapStyles';
 import { seenBox, type MapView } from './mapView';
 
 const rgbOf = (c: string) => rgb(c).map((x) => x / 255);
-export const EARTH = ['drain'];
+export const EARTH = ['drain', 'photos'];
 export const isEarth = (e: { type: string }) => EARTH.includes(e.type);
 /** seconds in which the element works */
 const span = (e: MapElement, dur: number): [number, number] => [e.t ?? 0.4, Math.min(dur, (e.until ?? dur) + 1)];
-export interface EarthScene { /** the camera's view at a second */ view(t: number): MapView; dur: number; /** kept for the whole scene */ plan: Map<MapElement, Piece[]> }
+export interface EarthScene { /** the camera's view at a second */ view(t: number): MapView; dur: number; /** kept for the whole scene */ plan: Map<MapElement, Piece[]>; /** the part of the Earth those pieces are for */ box: Map<MapElement, DegBox> }
 /** what heights a scene reads: a fine piece around the camera and the whole world, coarse */
 function pieces(e: MapElement, s: EarthScene): Piece[] {
   let p = s.plan.get(e); if (p) return p; const [a, b] = span(e, s.dur), boxes: DegBox[] = []; for (let i = 0; i <= 8; i++) boxes.push(seenBox(s.view(a + ((b - a) * i) / 8)) as DegBox);
-  p = [pieceOf('gebco', boxAround(boxes), 8), worldPiece('gebco')]; s.plan.set(e, p); return p;
+  const near = boxAround(boxes, e.type === 'photos' ? 1.25 : 3); s.box.set(e, near); p = e.type === 'photos' ? photoYears(e, s.dur).map((y) => pieceOf(`landsat${y.year}`, near, 12, 10)) : [pieceOf('gebco', near, 8), worldPiece('gebco')]; s.plan.set(e, p); return p;
 }
-export const earthKeys = (els: MapElement[], s: EarthScene): string[] => [...new Set(els.filter(isEarth).flatMap((e) => pieces(e, s).flatMap(pieceKeys)))];
+export const earthKeys = (els: MapElement[], s: EarthScene): string[] => [...new Set(els.filter(isEarth).flatMap((e) => pieces(e, s).flatMap((p) => (e.type === 'photos' ? keysIn(p, s.box.get(e)!) : pieceKeys(p)))))];
 
 const DRAIN = `uniform float uLevel,uGo,uTint; uniform vec3 cShallow,cLand;
 vec3 bed(float d){ vec3 c=mix(vec3(.82,.74,.57),vec3(.66,.56,.43),smoothstep(0.,180.,d)); c=mix(c,vec3(.44,.39,.36),smoothstep(180.,2400.,d)); c=mix(c,vec3(.27,.27,.31),smoothstep(2400.,5200.,d)); return mix(c,vec3(.12,.13,.2),smoothstep(5200.,9000.,d)); }
@@ -34,6 +35,17 @@ void main(){ o=vec4(0.); if(!place()) return; float sea=1.-land(); if(sea<=0.||a
   float edge=(1.-smoothstep(0.,2.2*uU,abs(h-lv)/per))*smoothstep(.0,.04,uGo)*(1.-smoothstep(.97,1.,uGo)*.6); w=mix(w,vec3(.93,.97,1.),edge*.75); wa=max(wa,edge*.75);
   vec4 water=vec4(w*wa,wa), floor_=vec4(c,1.); o=mix(water,floor_,dry)*sea*smoothstep(0.,.03,uGo); }`;
 
+/** the years of `photos` with the second each one is there; given times stay, the others share the rest */
+export function photoYears(e: { t?: number; dur?: number; until?: number; years?: unknown }, dur: number): { year: number; t: number }[] {
+  const l = (e.years as (number | { year: number; t?: number })[]).map((y) => (typeof y === 'number' ? { year: y, t: undefined } : { year: y.year, t: y.t })), a = e.t ?? 0.4, all = e.dur ?? Math.max(1, (e.until ?? dur) - a), out: { year: number; t: number }[] = [];
+  l.forEach((y, i) => { let j = i; while (j < l.length && l[j].t === undefined) j++; const before = i ? out[i - 1].t : a, end = j < l.length ? l[j].t! : a + all, n = i ? j - i + 1 : j - i; out.push({ year: y.year, t: y.t ?? (i ? before + (end - before) / Math.max(1, n) : a) }); }); return out;
+}
+/** which two years are seen at a second, and how far the second one has come */
+export function yearsAt(l: { year: number; t: number }[], t: number): { a: number; b: number; k: number } { let i = 0; while (i + 1 < l.length && t >= l[i + 1].t) i++; const k = i ? smooth(c01((t - l[i].t) / 0.55)) : 1; return k < 1 ? { a: i - 1, b: i, k } : { a: i, b: i, k: 0 }; }
+const PHOTOS = `uniform float uMix,uShow;
+vec4 pic(sampler2D s, vec3 b){ vec2 t=vec2(fract(mc.x-b.x),mc.y-b.y)/b.z; if(t.x>1.||t.y>1.||t.y<0.) return vec4(0.); vec2 e=min(t,1.-t); return texture(s,t)*smoothstep(0.,.07,min(e.x,e.y)); }
+void main(){ o=vec4(0.); bool on=place(); vec4 a=hasA?pic(uA,uABox):vec4(0.), b=hasB?pic(uB,uBBox):vec4(0.); if(!on) return; if(!hasA) a=b; if(!hasB) b=a; o=mix(a,b,uMix)*uShow; }`;
+
 /** metres the sea has fallen; the shallow shelf first and slowly, the deep sea faster */
 export const seaFallen = (e: { t?: number; dur?: number; until?: number; to?: number }, t: number): number => { const to = Math.abs(e.to ?? 11000), k = smooth(c01((t - (e.t ?? 0.4)) / (e.dur ?? 3.5))) * (e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 1))); return to * k ** (to > 1500 ? 2.6 : 1.3); };
 
@@ -41,6 +53,8 @@ export const seaFallen = (e: { t?: number; dur?: number; until?: number; to?: nu
 export function earthLayers(ground: CanvasImageSource, els: MapElement[], s: EarthScene, v: MapView, mask: HTMLCanvasElement, st: MapStyle, t: number): CanvasImageSource {
   let c: CanvasRenderingContext2D | null = null;
   for (const e of els) { if (!isEarth(e)) continue; const [a, b] = span(e, s.dur); if (t <= a || (e.until !== undefined && t >= b)) continue;
+    if (e.type === 'photos') { const now = yearsAt(photoYears(e, s.dur), t), ps = pieces(e, s), A = pictureField(ps[now.a]), B = now.b === now.a ? A : pictureField(ps[now.b]); if (!A && !B) continue; c ??= layerOf(ground, v.W, v.H);
+      earthPass(c, 'photos', PHOTOS, v, mask, t, { a: A, b: B, u: { uMix: now.k, uShow: smooth(c01((t - a) / 0.5)) * (e.until === undefined ? 1 : 1 - smooth(c01((t - e.until) / 0.6))) } }); continue; }
     const [near, wide] = pieces(e, s).map(heightField); if (!near && !wide) continue; c ??= layerOf(ground, v.W, v.H);
     const fall = seaFallen(e, t), to = Math.abs(e.to ?? 11000); if (fall > 0.05) earthPass(c, 'drain', DRAIN, v, mask, t, { near, wide, u: { uLevel: fall, uGo: c01((fall / to) ** 0.4), uTint: st.photo === 'satellite' ? 0 : 0.6, cShallow: rgbOf(st.seaShallow), cLand: rgbOf(st.land) } }); }
   return c ? c.canvas : ground;
