@@ -74,7 +74,7 @@ function candle(ctx: C, x: number, y: number, s: number, t: number, seed: number
   for (const [r, col] of [[1, '#ff9a2e'], [0.68, '#ffd35c'], [0.36, '#fffbe8']] as [number, string][]) { const q = s * 0.13 * r, l = s * 0.44 * r * f; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(lean * l, -l); ctx.bezierCurveTo(q * 1.1 + lean * l * 0.5, -l * 0.5, q * 1.3, 0, 0, s * 0.03); ctx.bezierCurveTo(-q * 1.3, 0, -q * 1.1 + lean * l * 0.5, -l * 0.5, lean * l, -l); ctx.fill(); } ctx.restore();
 }
 /** lays the finished map picture on a table */
-export function layOnTable(ctx: C, map: HTMLCanvasElement, W: number, H: number, t: number, set: StickerSet): void {
+export function layOnTable(ctx: C, map: HTMLCanvasElement, W: number, H: number, t: number, set: StickerSet, /** a title stands at the top: no candles there */ title = false): void {
   const u = Math.min(W, H) / 1080, old = set === 'knowledgia', q = sheetOn(W, H), cx = W / 2, rows = Math.ceil(q.h), kx = map.width / W, edge = 16 * u, flick = 1 + 0.025 * Math.sin(t * 9) + 0.02 * Math.sin(t * 13.7);
   ctx.save(); ctx.drawImage(woodOf(W, H, old), 0, 0);
   const side = (g: number) => { ctx.beginPath(); ctx.moveTo(cx - q.high / 2 - g, q.top - g * 0.7); ctx.lineTo(cx + q.high / 2 + g, q.top - g * 0.7); ctx.lineTo(cx + q.low / 2 + g, q.top + q.h + g); ctx.lineTo(cx - q.low / 2 - g, q.top + q.h + g); ctx.closePath(); };
@@ -83,7 +83,7 @@ export function layOnTable(ctx: C, map: HTMLCanvasElement, W: number, H: number,
   // row by row: narrow at the back, wide in front, as the eye sees a sheet on a table
   const a = q.high, b = q.low; for (let i = 0; i < rows; i++) { const f = i / rows, w = lerp(a, b, f), v = (f * b) / (a + f * (b - a)) * 0.55 + f * 0.45, v1 = (((i + 1) / rows) * b) / (a + ((i + 1) / rows) * (b - a)) * 0.55 + ((i + 1) / rows) * 0.45; ctx.drawImage(map, 0, (q.sy + v * q.sh) * kx, map.width, Math.max(1, (v1 - v) * q.sh * kx), cx - w / 2, q.top + i, w, 1.6); }
   if (old) { const g = ctx.createRadialGradient(cx, q.top + q.h * 0.3, W * 0.1, cx, H * 0.5, Math.hypot(W, H) * 0.56); g.addColorStop(0, `rgba(255,196,110,${0.1 * flick})`); g.addColorStop(0.55, 'rgba(30,14,4,0.12)'); g.addColorStop(1, 'rgba(10,4,0,0.78)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    const tall = H > W, s = (tall ? 150 : 130) * u; candle(ctx, tall ? W * 0.1 : W * 0.055, tall ? H * 0.135 : H * 0.4, s, t, 1); candle(ctx, tall ? W * 0.9 : W * 0.945, tall ? H * 0.125 : H * 0.36, s * 0.9, t, 5); if (tall) candle(ctx, W * 0.1, H * 0.97, s * 1.15, t, 9); }
+    const tall = H > W, s = (tall ? 150 : 130) * u; if (!tall || !title) candle(ctx, tall ? W * 0.1 : W * 0.055, tall ? H * 0.135 : H * 0.4, s, t, 1); if (!tall || !title) candle(ctx, tall ? W * 0.9 : W * 0.945, tall ? H * 0.125 : H * 0.36, s * 0.9, t, 5); if (tall) { candle(ctx, W * 0.1, H * 0.97, s * 1.15, t, 9); if (title) candle(ctx, W * 0.9, H * 0.965, s * 1.05, t, 5); } }
   ctx.restore();
 }
 export const outOf = (e: { until?: unknown }, t: number) => (typeof e.until === 'number' ? t - e.until : -1);

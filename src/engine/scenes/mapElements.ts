@@ -48,7 +48,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
     case 'countdown': case 'realm': case 'banner': case 'scroll': break;
-    case 'sticker': points.push(e.at, ...many(e.via), e.to); break;
+    case 'sticker': points.push(e.at, ...many(e.via), e.to, ...many(e.before)); break;
     case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     case 'zone': points.push(...many(e.from)); break;
     default: points.push(e.at);
@@ -230,10 +230,17 @@ export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
 }
 /** the way of a travelling sticker: 0..1 -> place */
 function wayOf(P: LL[]): (k: number) => LL { const d = P.slice(1).map((p, i) => geoDistance(P[i], p)), all = d.reduce((a, b) => a + b, 0) || 1; return (k) => { let x = c01(k) * all, i = 0; while (i < d.length - 1 && x > d[i]) x -= d[i++]; return geoInterpolate(P[i], P[i + 1])(d[i] ? Math.min(1, x / d[i]) : 0) as LL; }; }
+/** the line a travelling sticker leaves behind, with a dot at every place it came through */
+function trail(ctx: C, e: MapElement, env: ElementEnv, P: LL[], k: number, a: number): void {
+  const { v, u } = env, old: LL[] = (Array.isArray(e.before) && typeof e.before[0] !== 'number' ? e.before : e.before ? [e.before] : []).map((p: string | LL) => env.point(p)), pts: LL[] = [], line = (Q: LL[], to: number) => { if (Q.length < 2) return; const w = wayOf(Q), n = 24 * (Q.length - 1); for (let i = 0; i <= n; i++) pts.push(w((i / n) * to)); };
+  line([...old, P[0]], 1); line(P, k); if (pts.length < 2) return; ctx.save(); ctx.globalAlpha *= a; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); let on = false; for (const p of pts) { const q = v.at(p); if (!q) { on = false; continue; } const y = q[1] - env.lift(p); if (on) ctx.lineTo(q[0], y); else ctx.moveTo(q[0], y); on = true; }
+  ctx.strokeStyle = 'rgba(6,10,18,0.55)'; ctx.lineWidth = 17 * u; ctx.stroke(); ctx.strokeStyle = e.color ?? '#ffd21f'; ctx.lineWidth = 10 * u; ctx.stroke();
+  for (const p of [...old, P[0]]) { const q = v.at(p); if (!q) continue; ctx.beginPath(); ctx.arc(q[0], q[1] - env.lift(p), 12 * u, 0, 7); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 5 * u; ctx.strokeStyle = 'rgba(6,10,18,0.75)'; ctx.stroke(); } ctx.restore();
+}
 function stickerElement(ctx: C, e: MapElement, env: ElementEnv): void {
   const { v, u, t, look } = env, set = setOf(look, e.set), s = stickerOf(e.image ? { image: e.image } : { name: e.name }, set), t0 = t - (e.t ?? 0.4); if (!s || t0 <= 0) return; const gone = e.until === undefined ? -1 : t - e.until; if (gone > 0.35) return;
   const ban = moment(e.ban), re = moment(e.react), does = ban !== undefined ? 'ban' : e.do ?? 'jump', P = [e.at, ...(e.via === undefined ? [] : Array.isArray(e.via) && typeof e.via[0] !== 'number' ? e.via : [e.via]), ...(e.to === undefined ? [] : [e.to])].map((p) => env.point(p)), go = P.length > 1 ? wayOf(P) : null, d = e.dur ?? Math.max(1.2, env.dur - (e.t ?? 0.4) - 1.6), k = go ? smooth((t0 - 0.45) / d) : 0, ll = go ? go(k) : P[0], q0 = v.at(ll); if (!q0) return;
-  const q: [number, number] = [q0[0], q0[1] - env.lift(ll)], h = 165 * u * (e.size ?? 1), seed = seedOfText(`${e.name}${e.at}${e.t}`); let flip = !!e.flip; if (go) { const a = v.at(go(Math.max(0, k - 0.01))), b = v.at(go(Math.min(1, k + 0.01))); if (a && b) { const dx = b[0] - a[0]; if (Math.abs(dx) > 0.5) { flip = (dx > 0) !== facesRight(e.name) !== !!e.flip; } } }
+  const q: [number, number] = [q0[0], q0[1] - env.lift(ll)], h = 165 * u * (e.size ?? 1), seed = seedOfText(`${e.name}${e.at}${e.t}`); let flip = !!e.flip; if (e.trail) trail(ctx, e, env, P, go ? k : 1, c01(t0 / 0.25) * (gone > 0 ? 1 - c01(gone / 0.3) : 1)); if (e.offset) { q[0] += e.offset[0] * h * 0.85; q[1] += e.offset[1] * h * 0.85; } if (go) { const a = v.at(go(Math.max(0, k - 0.01))), b = v.at(go(Math.min(1, k + 0.01))); if (a && b) { const dx = b[0] - a[0]; if (Math.abs(dx) > 0.5) { flip = !e.image && (dx > 0) !== facesRight(e.name) !== !!e.flip; } } }
   const n = Math.max(1, Math.min(14, e.n ?? 1)), spots = Array.from({ length: n }, (_, i) => (i ? [Math.cos(i * 2.4) * Math.sqrt(i) * 0.44, Math.sin(i * 2.4) * Math.sqrt(i) * 0.26] : [0, 0])).map((p, i) => ({ p, i })).sort((a, b) => a.p[1] - b.p[1]), hh = n > 1 ? h * 0.72 : h, boxes = spots.map(({ p, i }) => drawSticker(ctx, s, { x: q[0] + p[0] * h, y: q[1] + p[1] * h, h: hh, set, badge: e.badge, color: e.color, flip, life: { t: t0 - i * 0.09 * (0.8 + 0.4 * ((i * 7) % 3)), gone: gone - i * 0.02, seed: seed + i * 31, react: ban !== undefined ? t - ban : re === undefined ? -1 : t - re - i * 0.05, does } }));
   const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y)), x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h)); if (x1 < 0 || x0 > v.W) return; env.placed.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   if (e.label) { ctx.save(); ctx.globalAlpha = c01((t0 - 0.25) / 0.25) * (gone > 0 ? 1 - c01(gone / 0.25) : 1); env.placed.push(plate(ctx, env, e.label, q[0], y1 + 34 * u, 34 * u, e.color ?? env.st.hi)); ctx.restore(); }

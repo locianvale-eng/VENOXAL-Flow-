@@ -11,6 +11,7 @@ import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { checkElements } from './elementList';
 import { splitYear } from './realms';
+import { structureNotes, TEMPLATES } from './templates';
 import { stickerProblem, stickerSound } from './stickers';
 import { cardProblem } from './mapCard';
 import { repeated, repeatProblem } from './mapExtras';
@@ -91,7 +92,7 @@ export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
 /** the free scene "map" goes to the engine as it is; only the things that came later are checked */
 function checkFree(o: Order): string {
-  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
+  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card', 'realm', 'sticker', 'banner', 'scroll'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
   if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `map: ${(e as Error).message}`; } return els.length ? checkElements('map', els) : '';
 }
 /** what is wrong with an order, in words ('' = fine) */
@@ -291,6 +292,7 @@ const outro = (d: any): RecipeScene | null => (d.outro || d.outroText || d.handl
 const S = ['outro', 'outroText', 'handle'];
 export const RECIPES: Record<string, Recipe> = {
   ...STORY_RECIPES,
+  ...TEMPLATES,
   top5: { what: 'Top list, counts down to number 1 (any length). Each item: say, plus place, image or value for its picture. List the best first', look: 'midnight', needs: ['title', 'intro', 'items'], may: ['unit', 'prefix', 'recap', 'kicker', ...S],
     example: { title: 'Longest *rivers* on Earth', intro: 'These are the longest rivers on Earth.', unit: 'km', items: [{ name: 'Nile', place: 'Egypt', value: 6650, say: 'Number one, the Nile.' }, { name: 'Amazon', place: 'Brazil', value: 6400, say: 'Number two, the Amazon.' }] },
     build: (d) => { const it = d.items as any[], n = it.length, vals = it.every((x) => typeof x.value === 'number'); return [{ use: 'text.title', say: d.intro, kicker: d.kicker ?? `Top ${n}`, text: d.title }, ...it.map((x, i): RecipeScene => { const num = i + 1, overlay = [{ type: 'number', value: num, text: x.name }], say = x.say; if (x.use) { const { name, ...o } = x; return { overlay, ...o }; } if (x.image) return { use: 'text.picture', say, image: x.image, overlay }; if (x.place) return { use: 'map.country', say, place: x.place, from: 'world', title: undefined, value: x.note ?? (typeof x.value === 'number' ? fmt(x.value, d) : undefined), overlay }; if (typeof x.value === 'number') return { use: 'chart.counter', say, title: `#${num}  ${x.name}`, value: x.value, unit: d.unit, prefix: d.prefix, note: x.note }; return { use: 'text.chapter', say, number: num, text: x.name, subtitle: x.note }; }).reverse(), ...(vals && n > 1 ? [{ use: 'chart.ranking', say: d.recap ?? 'Here is the full list.', title: d.title.replace(/\*/g, ''), unit: d.unit, prefix: d.prefix, items: it.map((x) => ({ label: x.name, value: x.value })) }] : []), outro(d)]; } },
@@ -317,14 +319,14 @@ const fmt = (v: number, o: { unit?: string; prefix?: string }) => `${o.prefix ??
 
 /** recipe + data -> checked scenes with the narration in `say` */
 /** two moods: the story, then the turn (the reveal, or a scene past the middle), where the second track's drop falls */
-const RECIPE_MOOD: Record<string, [string, string]> = { border: ['mysterious', 'epic'], island: ['calm', 'epic'], formed: ['medieval', 'epic'], war: ['tense', 'march'], vanished: ['tense', 'dramatic'], wonder: ['modern', 'epic'], disaster: ['tense', 'action'], history: ['dramatic', 'epic'], country: ['happy', 'epic'], top5: ['modern', 'action'], compare: ['modern', 'epic'], news: ['tense', 'dramatic'], data: ['modern', 'modern'], quiz: ['playful', 'happy'] };
+const RECIPE_MOOD: Record<string, [string, string]> = { border: ['mysterious', 'epic'], island: ['calm', 'epic'], formed: ['medieval', 'epic'], war: ['tense', 'march'], vanished: ['tense', 'dramatic'], wonder: ['modern', 'epic'], disaster: ['tense', 'action'], history: ['dramatic', 'epic'], country: ['happy', 'epic'], top5: ['modern', 'action'], compare: ['modern', 'epic'], news: ['tense', 'dramatic'], data: ['modern', 'modern'], quiz: ['playful', 'happy'], reasons: ['playful', 'epic'], journey: ['calm', 'epic'], conquest: ['medieval', 'march'], whycountry: ['mysterious', 'epic'] };
 function recipeMusic(name: string, scenes: RecipeScene[]) { const m = RECIPE_MOOD[name], r = scenes.findIndex((s) => Array.isArray(s.sfx)), at = (r > 0 ? r : Math.floor(scenes.length * 0.6)) + 1; if (!m) return []; return scenes.length < 4 || at < 3 ? [{ mood: m[0], auto: true as const }] : [{ mood: m[0], auto: true as const }, { mood: m[1], auto: true as const, at, drop: at }]; }
 export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[]; /** advice, not errors */ notes: string[]; /** moods from the library, left out when there is no music in it */ music: { mood: string; auto: true; at?: number; drop?: number }[] } {
   const r = RECIPES[name]; if (!r) throw new Error(`Unknown recipe "${name}". Use one of: ${Object.keys(RECIPES).join(', ')}.`); const gone = r.needs.filter((k) => data?.[k] === undefined); if (gone.length) throw new Error(`Recipe ${name} needs ${gone.join(' and ')}. Example: ${JSON.stringify(r.example)}`);
   const odd = Object.keys(data).filter((k) => ![...r.needs, ...r.may, 'look'].includes(k)); if (odd.length) throw new Error(`Recipe ${name} does not know ${odd.join(', ')}. It takes: ${[...r.needs, ...r.may].join(', ')}.`);
   const scenes = r.build(data).filter((s): s is RecipeScene => !!s).map((s) => clean(s) as RecipeScene); checkScenes(scenes, true);
   // two maps are one flight (see chainMaps), a map and a text melt into each other; two text scenes cut, because their words would show through each other
-  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes), notes: name in STORY_RECIPES ? questionGaps(scenes) : [] };
+  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes), notes: name in TEMPLATES ? structureNotes(scenes) : name in STORY_RECIPES ? questionGaps(scenes) : [] };
 }
 /** throws one message that lists every problem, so all of them can be fixed in one go */
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }

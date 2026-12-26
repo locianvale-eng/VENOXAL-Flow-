@@ -340,7 +340,7 @@ const OFF_MAP = ['year', 'years', 'realm', 'scroll', 'banner', 'countdown'];
 export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number, pose?: Pose, only?: MapStyle): boolean {
   if (!spec.table || pose || only || apart) return paintMap(ctx, W, H, spec, t, pose, only);
   const c = poolC('sm-table', W, H), mine: Apart = { spec, list: new Map() }; apart = mine; try { if (!paintMap(c, W, H, spec, t)) return false; } finally { apart = null; }
-  layOnTable(ctx, c.canvas, W, H, t, setOf(lookOf(spec.look))); for (const f of mine.list.values()) { ctx.save(); f(ctx); ctx.restore(); } return true;
+  layOnTable(ctx, c.canvas, W, H, t, setOf(lookOf(spec.look)), !!spec.title); for (const f of mine.list.values()) { ctx.save(); f(ctx); ctx.restore(); } return true;
 }
 function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number, pose?: Pose, only?: MapStyle): boolean {
   const r = ready.get(spec)?.get(`${W}x${H}`); if (!r) return false;

@@ -1,0 +1,11 @@
+{ "recipe": "conquest", "theme": "knowledgia", "data": {
+  "title": "How the Ottomans took Constantinople", "realm": "Ottoman Empire", "from": 1360, "table": true,
+  "hook": { "say": "For centuries no enemy from the east could take this city. Then a ruler aged twenty one did it in one spring.", "text": "How do you take *this city?*", "sticker": { "name": "fort", "at": "Istanbul", "word": "city" } },
+  "leader": { "name": "Mehmed II", "sub": "Sultan", "sticker": "king", "word": "Mehmed" },
+  "steps": [
+    { "year": 1444, "say": "For a hundred years the Ottomans took everything around it. Mehmed inherited an empire with a hole in the middle.", "against": ["Byzantine Empire 1444"] },
+    { "year": 1452, "say": "But the hole had walls that had stopped army after army, and a chain across its harbour.", "frame": ["Edirne", "Bursa"], "sticker": [{ "name": "wall", "at": "Istanbul", "word": "walls" }, { "name": "chains", "at": [29.6, 41.35], "word": "chain" }] },
+    { "year": 1453, "say": "So he brought guns bigger than anyone had seen, and in one night his men pulled about seventy ships over land, behind the chain.", "frame": ["Edirne", "Bursa"], "arrow": ["Edirne", "Istanbul"], "sticker": [{ "name": "cannon", "at": [28.1, 41.3], "word": "guns" }, { "name": "galleon", "at": [29.3, 41.5], "to": "Istanbul", "word": "ships" }] } ],
+  "turn": { "say": "But walls and a chain were not enough. Why?", "frame": ["Edirne", "Bursa"], "sticker": { "name": "question", "at": "Istanbul" } },
+  "surprise": { "say": "On the twenty ninth of May 1453 the city fell. And the empire did not stop there.", "year": 1481 },
+  "end": { "say": "One spring, and the city with the walls was its capital." } } }

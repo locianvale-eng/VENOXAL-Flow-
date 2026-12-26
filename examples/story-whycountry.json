@@ -1,0 +1,11 @@
+{ "recipe": "whycountry", "theme": "knowledgia", "data": {
+  "title": "Why is Lesotho a country?", "country": "Lesotho",
+  "hook": { "say": "This country has only one neighbour, on every side. So why is Lesotho not simply a part of South Africa?", "text": "A country *inside* a country?" },
+  "pieces": [
+    { "say": "Two hundred years ago a king gathered his people on these mountains.", "banner": { "name": "Moshoeshoe I", "sub": "King", "sticker": "king", "word": "king" }, "sticker": { "name": "mountain", "at": "Lesotho", "word": "mountains" }, "q": "Who was *here* first?" },
+    { "say": "Then farmers from the west took his best land. But he did something clever. He asked for help from very far away.", "year": 1868, "sticker": { "name": "letterseal", "at": "London", "to": "Lesotho", "word": "asked" }, "camera": [{ "t": 0, "fit": "Lesotho" }, { "t": 2.5, "fit": ["London", "Lesotho"] }] },
+    { "say": "In 1868 Britain took it under its protection, and soon handed it to the Cape Colony.", "realms": ["British Cape Colony"], "year": 1875, "frame": ["South Africa"] } ],
+  "turn": { "say": "But the Cape wanted their guns, and the people of the mountains fought back.", "sticker": { "name": "musket", "at": "Lesotho", "ban": "fought" } },
+  "reason": { "say": "The Cape gave up. From 1884 Lesotho was ruled from London again, and not from its neighbour. That kept it apart.", "sticker": { "name": "treaty", "at": "Lesotho", "word": "London" } },
+  "surprise": { "say": "In 1966 it became independent, and today it is still a kingdom.", "sticker": { "name": "crown", "at": "Lesotho", "word": "kingdom" }, "year": 1966 },
+  "end": { "say": "One neighbour on every side, and still a country." } } }
