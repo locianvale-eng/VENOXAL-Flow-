@@ -9,6 +9,7 @@ const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm'
 
 /** One short name for every way a licence is written: "CC BY 4.0", "CC Attribution" (Sketchfab), a creativecommons.org link, ... */
 export function licenseSlug(text) {
+  if (text === IOWA) return 'iowa';
   let s = String(text || '').trim().toLowerCase();
   const url = /creativecommons\.org\/(licenses|publicdomain)\/([a-z-]+)/.exec(s);
   if (url) return url[1] === 'licenses' ? url[2] : url[2] === 'zero' ? 'cc0' : url[2] === 'mark' ? 'pdm' : 'unknown';
@@ -21,10 +22,12 @@ export function licenseSlug(text) {
   if (['cczero', 'cczero-pdm', 'pdm-cczero', '0', 'zero'].includes(k)) return 'cc0';
   return { pdm: 'pdm', publicdomain: 'pdm' }[k] ?? k;
 }
+/** the words of the recording studio itself (https://theremin.music.uiowa.edu/MIS.html, read 2026-12-26), for its single notes only */
+export const IOWA = 'University of Iowa Musical Instrument Samples: free for any projects, without restrictions';
 /** Licence safety. risk: none (no conditions) | attribution (must credit) | share-alike | blocked (NC/ND/unknown). */
 export function classifyLicense(text) {
   const s = licenseSlug(text);
-  if (['cc0', 'pdm', 'pixabay', 'pexels', 'polyhaven', 'ai-generated'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
+  if (['cc0', 'pdm', 'pixabay', 'pexels', 'polyhaven', 'ai-generated', 'iowa'].includes(s)) return { risk: 'none', commercial_ok: true, attribution_required: false };
   if (s === 'by') return { risk: 'attribution', commercial_ok: true, attribution_required: true };
   if (s === 'by-sa') return { risk: 'share-alike', commercial_ok: true, attribution_required: true };
   return { risk: 'blocked', commercial_ok: false, attribution_required: true };

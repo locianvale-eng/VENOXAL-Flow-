@@ -34,7 +34,10 @@ import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
 import { guideJob, unwarped } from './lib/guide.mjs';
-import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, voiceLevel } from './lib/sfx.mjs';
+import { spawnSync } from 'node:child_process';
+import { airOf, hushEntries, hushEvents, hushTime, mapPlaces, placeEvents } from './lib/soundspace.mjs';
+import { badMotif, keyOf, motifEntries } from './lib/motif.mjs';
+import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, soundMarks, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,6 +66,7 @@ try {
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+{ const e = badMotif(story.motif) || ['soundPlace', 'air'].map((k) => (story[k] !== undefined && typeof story[k] !== 'boolean' ? `${k} is true or false.` : '')).find(Boolean) || (story.hush !== undefined && typeof story.hush !== 'boolean' && !(story.hush && (story.hush.word || Number.isFinite(story.hush.t))) ? 'hush is true or {"word": "gone"} (the word the silence comes before).' : ''); if (e) { console.error(e); process.exit(1); } }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
 if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
@@ -413,7 +417,7 @@ if (story.music) {
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 // density: "low" | "normal" | "high" (default for Shorts); own sounds: "sfx" on a scene, "cues": [{t, sound, dur?}] on a scene or on the story
-let sfxCount = 0, sfxNote = '', allEvents = [];
+let sfxCount = 0, sfxNote = '', allEvents = [], hush = null, motifAt = null; const heard = story.sfx !== false && (story.soundPlace || story.air) ? await mapPlaces(j) : [];
 const cueList = [...(story.cues ?? []).map((c) => ({ ...c, at: 0, where: 'cues' })), ...scenes.flatMap((s, i) => (s.cues ?? []).map((c) => ({ ...c, at: starts[i], where: `scene ${i + 1}: cues` })))];
 if (story.sfx !== false || cueList.length) {
   const lib = new Library(path.join(root, 'library')), opt = typeof story.sfx === 'object' && !Array.isArray(story.sfx) ? story.sfx : {}, density = opt.density ?? (aspect === '9:16' ? 'high' : 'normal'), wrong = [];
@@ -427,21 +431,30 @@ if (story.sfx !== false || cueList.length) {
     for (const x of [].concat(s.sfx ?? [])) { const e = typeof x === 'string' ? { t: 0.1, kind: x } : { ...x, kind: x.kind ?? x.sound }; const bad = checkSound(lib, e.kind); if (bad) { wrong.push(`scene ${i + 1}: ${bad}`); continue; } events.push({ ...e, own: true, t: Math.max(0, starts[i] + (e.t ?? 0.1)) }); }
     const ev = s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => { const w = s.visual.spec?.guided?.warp, at = (t) => starts[i] + (/^(move|land)/.test(e.kind) || t === e.land ? unwarped(w, t) : t); return { ...e, t: at(e.t), ...(e.land !== undefined ? { land: at(e.land) } : {}) }; }) : sceneEvents({ ...s.visual, dur: len }, starts[i]); events.push(...ev);
     // every place has a background: what the scene itself brings, else what its words say, else wind over a map and still air behind a chart
-    if (density !== 'low' && !ev.some((e) => e.kind.startsWith('bed:') && (e.dur ?? 0) > len * 0.7)) { const map = s.visual?.type === 'geo' || s.visual?.spec?.scene === 'map', o = s.visual?.order ?? s; events.push({ t: starts[i], kind: bedFor(`${o.bed ?? s.bed ?? ''} ${JSON.stringify([o.place, o.places, o.at, o.country, o.title, o.text, o.use])} ${s.narration ?? ''}`) ?? (map ? 'bed:wind' : 'bed:air'), dur: len }); }
+    const above = story.air && heard.find((m) => m.n === i + 1); if (above) { const o = s.visual?.order ?? s; for (const e of ev) if (e.kind.startsWith('bed:') && (e.dur ?? 0) > len * 0.7) events.splice(events.indexOf(e), 1); events.push(...airOf(above, bedFor(`${o.bed ?? s.bed ?? ''} ${JSON.stringify([o.place, o.places, o.at, o.country, o.title, o.text])} ${s.narration ?? ''}`) ?? 'bed:forest')); }
+    else if (density !== 'low' && !ev.some((e) => e.kind.startsWith('bed:') && (e.dur ?? 0) > len * 0.7)) { const map = s.visual?.type === 'geo' || s.visual?.spec?.scene === 'map', o = s.visual?.order ?? s; events.push({ t: starts[i], kind: bedFor(`${o.bed ?? s.bed ?? ''} ${JSON.stringify([o.place, o.places, o.at, o.country, o.title, o.text, o.use])} ${s.narration ?? ''}`) ?? (map ? 'bed:wind' : 'bed:air'), dur: len }); }
   });
   if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
   if (auto) events.push(...overlayEvents, ...fxEvents);
+  if (story.soundPlace && heard.length) console.log(`soundPlace: ${placeEvents(events, heard)} sounds have their side of the picture`);
+  if (story.hush || story.motif) { hush = hushTime(story.hush, { events, starts, total, wordTime: cueTime }); if (hush === null) console.log('hush: no moment stands out enough; name one: "hush": {"word": "..."}'); }
   allEvents = events; const caps = ttrack.clips.filter((c) => c.id.startsWith('cap_')).map((c) => c.startTime), speech = allWords.length && typeof story.voice === 'string' ? detectSpeech(story.voice).segs : [];
   const plan = auto ? planSfx(events, { density, total, phrases: caps, words: allWords.map((w) => w.start), big: events.filter((e) => e.land !== undefined).map((e) => e.land) }) : events;
-  const entries = sfxEntries(lib, plan, { volume: opt.volume ?? 1, seed: storySeed % 97, end: total, speech, voiceDb: speech.length ? voiceLevel(story.voice, speech, story.voiceVolume ?? 1) : -20 });
+  const voiceDb = speech.length ? voiceLevel(story.voice, speech, story.voiceVolume ?? 1) : -20, entries = sfxEntries(lib, hush !== null && story.hush ? hushEvents(plan, hush) : plan, { volume: opt.volume ?? 1, seed: storySeed % 97, end: total, speech, voiceDb });
+  if (hush !== null && story.hush) { hushEntries(entries, hush); console.log(`hush: silence before ${hush.toFixed(1)} s, then one deep soft hit`); }
+  if (hush !== null && story.motif) motifAt = { lib, voiceDb };
   j.audio.push(...entries); const st = sfxStats(entries, total); sfxCount = st.count; sfxNote = ` (${st.perSecond} per second, ${density})`; j.project.sfxDensity = auto ? density : 'low';
   if (auto && !entries.some((e) => !String(e.id).startsWith('sfx-synth-'))) console.log('tip: only the built-in synth sounds are there. Real recordings: node scripts/packs.mjs need story.json');
 }
 
 if (story.music && j.audio.some((a) => a.role === 'music')) {   // strong beats on the big moments, a breath before the biggest ("big": {"word"} chooses it, "fit": false and "breath": false switch it off)
-  const parts = musicParts(story.music), b = parts.find((m) => m.big !== undefined)?.big; fitMusic(j.audio, { events: allEvents, starts, total, parts, big: b === undefined ? null : typeof b === 'number' ? starts[b - 1] ?? null : b.t !== undefined ? Number(b.t) : cueTime(b), log: (m) => console.log(m) });
+  const parts = musicParts(story.music), b = parts.find((m) => m.big !== undefined)?.big ?? (hush !== null ? { t: hush } : undefined); fitMusic(j.audio, { events: allEvents, starts, total, parts, big: b === undefined ? null : typeof b === 'number' ? starts[b - 1] ?? null : b.t !== undefined ? Number(b.t) : cueTime(b), log: (m) => console.log(m) });
 }
 
+if (motifAt) {   // after the music has found its place: the notes take its key
+  const m = j.audio.find((a) => a.role === 'music' && (a.start ?? 0) <= hush && hush < (a.start ?? 0) + (a.duration ?? Infinity)); let key = null; if (m) { const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(Math.max(0, (m.offset ?? 0) + hush - (m.start ?? 0) - 12)), '-t', '24', '-i', m.file, '-ac', '1', '-ar', '11025', '-f', 's16le', '-'], { maxBuffer: 1 << 26 }); if (r.stdout?.length > 50000) key = keyOf(r.stdout, 11025); }
+  j.audio.push(...motifEntries(motifAt.lib, story.motif, hush, { voiceDb: motifAt.voiceDb, key, marks: soundMarks, log: (x) => console.log(x) }));
+}
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));
 console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}${sfxCount ? `, ${sfxCount} sfx${sfxNote}` : ''}`);
 starts.forEach((s, i) => console.log(`  scene ${i + 1}: ${s.toFixed(2)}–${ends[i].toFixed(2)}  ${(scenes[i].visual?.type ?? 'title')}`));
