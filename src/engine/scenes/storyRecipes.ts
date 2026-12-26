@@ -4,7 +4,7 @@
  */
 import type { Recipe, RecipeScene } from './presets';
 
-const VISUAL = 'use, cut, border, river, coast, from+to, frames, places, image, value, items, year+text, or place (with close or value)';
+export const VISUAL = 'use, cut, border, river, coast, from+to, frames, places, image, value, items, year+text, or place (with close or value)';
 /** the picture for a beat, from the fields it has */
 export function beatScene(b: any, d: { place?: string; war?: boolean } = {}): RecipeScene {
   const { q, year, ...x } = b, top = { title: q ?? x.title, ...(year !== undefined && !x.text ? { elements: [...(x.elements ?? []), { type: 'year', to: year }] } : {}) };

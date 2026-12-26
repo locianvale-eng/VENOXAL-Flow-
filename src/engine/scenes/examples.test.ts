@@ -8,6 +8,7 @@ const PLACE_KEYS = ['place', 'at', 'from', 'to', 'points', 'fit', 'a', 'b', 'of'
 function placesIn(x: any, key = ''): string[] {
   if (typeof x === 'string') return PLACE_KEYS.includes(key) ? [x] : [];
   if (Array.isArray(x)) return x.flatMap((y) => placesIn(y, key));
+  if (x?.type === 'realm') return [];   // a realm has its years: realms.test.ts
   return x && typeof x === 'object' ? Object.entries(x).flatMap(([k, y]) => placesIn(y, k)) : [];
 }
 const known = (name: string, order: any) => { const specs: any[] = []; JSON.stringify(order, (_, v) => { if (v && typeof v === 'object' && v.scene === 'map') specs.push(v); return v; });
