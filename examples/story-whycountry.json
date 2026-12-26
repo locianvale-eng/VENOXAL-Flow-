@@ -1,6 +1,6 @@
 { "recipe": "whycountry", "theme": "knowledgia", "data": {
   "title": "Why is Lesotho a country?", "country": "Lesotho",
-  "hook": { "say": "This country has only one neighbour, on every side. So why is Lesotho not simply a part of South Africa?", "text": "A country *inside* a country?" },
+  "hook": { "say": "This country has only one neighbour, on every side. So why is Lesotho not simply a part of South Africa?", "text": "A country *inside* a country?", "sticker": { "name": "question", "at": "Lesotho", "word": "why", "badge": "circle" } },
   "pieces": [
     { "say": "Two hundred years ago a king gathered his people on these mountains.", "banner": { "name": "Moshoeshoe I", "sub": "King", "sticker": "king", "word": "king" }, "sticker": { "name": "mountain", "at": "Lesotho", "word": "mountains" }, "q": "Who was *here* first?" },
     { "say": "Then farmers from the west took his best land. But he did something clever. He asked for help from very far away.", "year": 1868, "sticker": { "name": "letterseal", "at": "London", "to": "Lesotho", "word": "asked" }, "camera": [{ "t": 0, "fit": "Lesotho" }, { "t": 2.5, "fit": ["London", "Lesotho"] }] },

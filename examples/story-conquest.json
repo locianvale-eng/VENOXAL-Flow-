@@ -7,5 +7,5 @@
     { "year": 1452, "say": "But the hole had walls that had stopped army after army, and a chain across its harbour.", "frame": ["Edirne", "Bursa"], "sticker": [{ "name": "wall", "at": "Istanbul", "word": "walls" }, { "name": "chains", "at": [29.6, 41.35], "word": "chain" }] },
     { "year": 1453, "say": "So he brought guns bigger than anyone had seen, and in one night his men pulled about seventy ships over land, behind the chain.", "frame": ["Edirne", "Bursa"], "arrow": ["Edirne", "Istanbul"], "sticker": [{ "name": "cannon", "at": [28.1, 41.3], "word": "guns" }, { "name": "galleon", "at": [29.3, 41.5], "to": "Istanbul", "word": "ships" }] } ],
   "turn": { "say": "But walls and a chain were not enough. Why?", "frame": ["Edirne", "Bursa"], "sticker": { "name": "question", "at": "Istanbul" } },
-  "surprise": { "say": "On the twenty ninth of May 1453 the city fell. And the empire did not stop there.", "year": 1481 },
+  "surprise": { "say": "On the twenty ninth of May 1453 the city fell. And the empire did not stop there.", "year": 1481, "sticker": { "name": "crown", "at": "Istanbul", "word": "fell" } },
   "end": { "say": "One spring, and the city with the walls was its capital." } } }
