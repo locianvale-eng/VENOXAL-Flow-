@@ -44,7 +44,7 @@ const story = readStory(inFile);
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
@@ -62,8 +62,9 @@ try {
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
 for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, ...order } = s; s.visual = { type: 'scene', order }; }
+if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -253,7 +254,7 @@ function clipFx(s, v, dur, i) {
   return f;
 }
 scenes.forEach((s, i) => {
-  if (s.visual?.spec) resolveCues(s.visual.spec, starts[i]);
+  if (s.visual?.spec) { resolveCues(s.visual.spec, starts[i]); naturalSpec(s.visual.spec); }
   const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender

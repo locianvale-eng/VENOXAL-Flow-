@@ -20,7 +20,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -42,7 +42,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -64,7 +64,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -85,7 +85,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -107,7 +107,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -128,7 +128,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -149,7 +149,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -171,7 +171,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -193,7 +193,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -214,7 +214,122 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "sub",
+        "low"
+      ],
+      "id": "sfx-synth-sub",
+      "type": "audio",
+      "title": "Synth sub",
+      "file": "media/sfx/sfx-synth-sub.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 1.4,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "tail"
+      ],
+      "id": "sfx-synth-tail",
+      "type": "audio",
+      "title": "Synth tail",
+      "file": "media/sfx/sfx-synth-tail.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 2.77,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "bed"
+      ],
+      "id": "sfx-synth-bed_air",
+      "type": "audio",
+      "title": "Synth bed_air",
+      "file": "media/sfx/sfx-synth-bed_air.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 12,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "bed"
+      ],
+      "id": "sfx-synth-bed_wind",
+      "type": "audio",
+      "title": "Synth bed_wind",
+      "file": "media/sfx/sfx-synth-bed_wind.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 12,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "bed"
+      ],
+      "id": "sfx-synth-bed_sea",
+      "type": "audio",
+      "title": "Synth bed_sea",
+      "file": "media/sfx/sfx-synth-bed_sea.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 12,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
+    },
+    {
+      "tags": [
+        "sfx",
+        "bed"
+      ],
+      "id": "sfx-synth-bed_under",
+      "type": "audio",
+      "title": "Synth bed_under",
+      "file": "media/sfx/sfx-synth-bed_under.wav",
+      "license": "cc0",
+      "source": "self-made (ffmpeg synth)",
+      "creator": "Venoxal Flow",
+      "duration": 12,
+      "check": "synth",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -234,7 +349,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -255,7 +370,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -276,7 +391,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -298,7 +413,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -320,7 +435,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -342,7 +457,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -364,7 +479,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -385,7 +500,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -406,7 +521,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -428,7 +543,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -450,7 +565,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -471,7 +586,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -492,7 +607,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -513,7 +628,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -534,7 +649,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -556,7 +671,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -578,7 +693,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -598,7 +713,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -618,7 +733,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -640,7 +755,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     },
     {
       "tags": [
@@ -662,7 +777,7 @@
       "risk": "none",
       "commercial_ok": true,
       "attribution_required": false,
-      "added": "2026-12-24"
+      "added": "2026-12-26"
     }
   ]
 }

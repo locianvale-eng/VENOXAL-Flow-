@@ -8,7 +8,7 @@ import { aliveMap, clouds, snowfall, waves } from './alive';
 import { groundAt, needsOf, probe } from './probe';
 import { geoContains, geoEquirectangular, geoInterpolate, geoPath } from 'd3-geo';
 import { autoMoves, blendCams, makeView, nearLon, type Cam, type CamKey, type Motion, type View } from '../mapCamera';
-import { diveZoom, flightAt, globeExtra, LANDSAT_ZOOM, POLE, type Track } from './flightPath';
+import { diveZoom, flightAt, flightLegs, globeExtra, LANDSAT_ZOOM, POLE, type Track } from './flightPath';
 import { addFlyer, drawBefore, MELT, recentre, startOf, type After, type Pose } from '../flight';
 import { poolC } from '../maskOps';
 import { flagImage, flagReady } from '../flags';
@@ -30,6 +30,7 @@ import { camAt, fitCam, globeZoom, groundAt as groundAtView, mapView, seenBox, t
 import { GRID_H, GRID_W, seaGrid, seaRoute, spread } from './seaRoute';
 import { afterKeys, chooseKicks, extrasAt, followTime, mapWindows, planKicks, rideTime, windowAt, type Beats, type ChosenMove, type Pose5 } from '../kick';
 import { centroidOf } from '../geoData';
+import { breathing, naturalKeys, naturalWindows } from '../natural';
 import { biggestCities as bigCities, shortName, countriesAt, framePoints, loadHd, loadStates, loadWater, resolvePlace, stateOf, statesOf, waterFeatures, placeKey, type AreaFeature, type Place } from './places';
 
 export type PlaceRef = string | LL;
@@ -55,7 +56,7 @@ export interface MapSpec {
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
   /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
   /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
-  /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** "kick": every move starts fast, lands softly and creeps on until the next one, on spoken words (kick.ts) */ cameraRhythm?: 'kick' | 'off'; /** when the words of the scene are spoken */ beats?: Beats; /** another number = other directions, angles and speeds */ seed?: number;
+  /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** "kick": every move starts fast, lands softly and creeps on until the next one, on spoken words (kick.ts) */ cameraRhythm?: 'kick' | 'off'; /** natural motion: lengths by zoom size, speed limit, things apart (natural.ts) */ natural?: boolean; /** when the words of the scene are spoken */ beats?: Beats; /** another number = other directions, angles and speeds */ seed?: number;
   /** names, flags, rulers, arrows, borders of other years ... see mapElements.ts */ elements?: MapElement[];
   /** the camera flies along a border, river or coast; zoom is worked out from its length */ ride?: { along: LineRef; t?: number; dur?: number; zoom?: number; pitch?: number; color?: string };
   /** the camera flies along with what moves on the routes (default true) */ follow?: boolean; /** the keys are one flight without a stop between them (map.flight) */ flight?: boolean; /** another scene goes on from the planned last camera (flightEnd) */ handsOver?: boolean; /** parts of the flight in which the camera goes with a moving thing */ track?: Track[];
@@ -104,6 +105,16 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
     const at: number[] = [...(spec.highlights ?? []).filter((h) => h.label !== false).map((h) => Math.max((h.t ?? 0) + 0.35, h.said ?? 0)), ...(spec.pins ?? []).filter((p) => p.label !== false).map((p) => Math.max((p.t ?? 0.4) + 0.35, p.said ?? 0)), ...(spec.routes ?? []).filter((x) => x.label).map((x) => Math.max((x.t ?? 0.6) + (x.dur ?? 2.6) * 0.56, x.said ?? 0))].map((t) => +(t + 0.6).toFixed(2)).filter((t) => t < duration + 0.5);
     r.record = true; try { for (const t of [...new Set(at)].sort((a, b) => a - b)) renderMap(poolC('sm-record', W, H), W, H, spec, t); } finally { r.record = false; }
   }
+}
+/** the camera of a map scene without drawing it: works without a browser (robot check). `start` = the camera the scene before stopped with */
+export async function planMap(given: MapSpec, W: number, H: number, duration: number, start: { cam: Cam } | null = null): Promise<{ cam: (t: number) => Cam; moves?: ChosenMove[]; kind: ViewKind; check?: Ready['check'] }> {
+  const { after, from, ...rest } = given, spec: MapSpec = { ...rest, labels: 'none' }, homes = homesOf(spec), { areas, points } = mapNames(spec), need = new Set(homes), places = new Map<string, Place>();
+  for (const [list, want] of [[areas, 'area'], [points, 'point']] as const) for (const n of list) { const p = resolvePlace(n, want, homes); if (p.kind === 'state') need.add(want === 'area' ? stateOf(n, homes)!.a2 : p.a2!); }
+  await Promise.all([loadHd(), loadWater(), ...[...need].map(loadStates)]);
+  for (const n of areas) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes)); for (const n of points) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
+  const lines = new Map<object, LL[]>(); for (const e of spec.elements ?? []) if (e.type === 'line' || (e.type === 'name' && !e.at)) lines.set(e, lineOf(e)); if (spec.ride) lines.set(spec.ride, lineOf(spec.ride.along));
+  if (!start && from) start = { cam: { lon: from.center[0], lat: from.center[1], zoom: from.zoom, pitch: from.pitch, bearing: from.bearing } };
+  const look = lookOf(spec.look), r = layout(spec, look, MAP_STYLES[spec.style ?? look.map], places, homes, W, H, duration, start, lines); return { cam: r.cam, moves: r.moves, kind: r.kind, check: r.check };
 }
 /** the map styles a scene changes into */
 const stylesOf = (spec: MapSpec): MapStyle[] => (spec.styles ?? []).map((s) => { const st = MAP_STYLES[s.style]; if (!st) throw new Error(`Unknown map style "${s.style}". Use one of: ${Object.keys(MAP_STYLES).join(', ')}.`); return st; });
@@ -180,7 +191,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   // the camera flies along with the first thing that moves, then pulls back to show the whole way
   const ride = spec.follow === false || spec.motion === 'still' || kind === 'world' ? -1 : (spec.routes ?? []).findIndex((x) => (x.vehicle ?? 'plane') !== 'none' && routeTime(x)[1] >= 1.4);
   const [rt0, rtD] = ride >= 0 ? routeTime(spec.routes![ride]) : [0, 0], busy: [number, number][] = ride >= 0 ? [[rt0 - 0.2, rt0 + rtD * 1.05 + 0.3]] : [];
-  const keys = autoMoves(given, Math.max(600, duration), { motion: (kind === 'world' || spec.ride) && !spec.motion ? 'calm' : spec.motion, seed: spec.seed ?? hashOf(JSON.stringify([spec.camera, spec.highlights?.[0]?.place])) % 997, tilt: kind === 'flat', zoom: cams.some((k) => k.at) ? 0.34 : 0.2, busy });
+  const keys = autoMoves(spec.natural ? naturalKeys(given, duration) : given, Math.max(600, duration), { motion: (kind === 'world' || spec.ride) && !spec.motion ? 'calm' : spec.motion, seed: spec.seed ?? hashOf(JSON.stringify([spec.camera, spec.highlights?.[0]?.place])) % 997, tilt: kind === 'flat', zoom: cams.some((k) => k.at) ? 0.34 : 0.2, busy });
   const line = spec.ride ? lines.get(spec.ride)! : null, soft = line && softLine(line), rd = spec.ride, lt = rd?.t ?? 0.8, lD = rd?.dur ?? Math.max(1.5, duration - lt - 1.6);
   const lz = rd ? rd.zoom ?? Math.max(4.4, Math.min(BASE_ZOOM[0] - 0.2, Math.log2((1080 * 40075 * Math.cos((line![line!.length >> 1][1] * Math.PI) / 180)) / (256 * Math.max(60, lengthKm(line!) / 3.2))))) : 0;
   const cam = (t: number): Cam => {
@@ -220,7 +231,7 @@ function tracker(spec: MapSpec, ptsOf: (rt: MapRoute) => LL[], sea: (LL[] | null
 }
 /** the camera of a scene with the rhythm "kick": its own way (keys, flight, ride, a moving object) in kicks, plus small moves in between */
 function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<string, Place>, homes: string[], W: number, H: number, duration: number, box: Box, ptsOf: (rt: MapRoute) => LL[], sea: (LL[] | null)[][], lines: Map<object, LL[]>) {
-  const still = spec.motion === 'still', dive = spec.view === 'dive', wins = mapWindows(spec, given, duration), seed = spec.seed ?? hashOf(JSON.stringify([spec.camera, spec.highlights?.[0]?.place])) % 997, plan = planKicks(wins, Math.max(duration, 0.1), { beats: spec.beats, seed, still });
+  const still = spec.motion === 'still', dive = spec.view === 'dive', legs = spec.natural && spec.flight ? flightLegs(given) : null, wins0 = mapWindows(spec, given, duration), wins = spec.natural ? naturalWindows(given, wins0, duration, { flight: legs?.size, fixed: (k) => (spec.track ?? []).some((x) => Math.abs(x.t + x.dur - k.t) < 0.02) }) : wins0, seed = spec.seed ?? hashOf(JSON.stringify([spec.camera, spec.highlights?.[0]?.place])) % 997, plan = planKicks(wins, Math.max(duration, 0.1), { beats: spec.beats, seed, still });
   const at = (i: number, t: number) => windowAt(plan, i, t, still), keyWins = wins.map((w, i) => ({ w, i })).filter((x) => x.w.key > 0).sort((a, b) => a.w.key - b.w.key), special = (k: number) => wins.findIndex((w) => w.key === k);
   const held = (k: CamKey, s: number): Cam => { const d = k.drift ?? {}; return { lon: k.center[0] + (d.lon ?? 0) * s, lat: k.center[1] + (d.lat ?? 0) * s, zoom: (k.zoom ?? 3) + (d.zoom ?? 0) * s, pitch: (k.pitch ?? 0) + (d.pitch ?? 0) * s, bearing: (k.bearing ?? 0) + (d.bearing ?? 0) * s }; };
   const startOfKey = (n: number) => { const x = keyWins.find((q) => q.w.key === n); return x ? plan.find((m) => m.win === x.i)?.t ?? x.w.from : given[n].t; };
@@ -235,7 +246,7 @@ function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<
   const follow = followTime(spec), come = special(-2), go = special(-3), riding = (t: number) => along(ptsOf(spec.routes![follow![2]]), sea[follow![2]], c01(smooth((t - follow![0]) / follow![1]) + 0.02));
   const trk = tracker(spec, ptsOf, sea, lines);
   const base = (t: number): Cam => {
-    if (spec.flight) { let s = given[0].t, stop = s; for (const { w, i } of keyWins) { const to = given[w.key].t; s += (to - stop) * at(i, t); stop = to; } return trk.cam(flightAt(given, s), t); }
+    if (spec.flight) { let s = given[0].t, stop = s; for (const { w, i } of keyWins) { const to = given[w.key].t, u = at(i, t); s += legs && w.len ? (u > 0 ? legs.at(w.key, Math.min(1, u)) - stop : 0) : (to - stop) * u; stop = to; } return trk.cam(flightAt(given, s), t); }
     const c = onKeys(t);
     if (rd && soft) { const e = at(path, t), w = smooth(e / 0.4) * (1 - smooth((e - 0.66) / 0.34)); if (w <= 0) return c; const p = pointOn(soft, smooth(c01(e))); return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: lerp(c.zoom, lz, w), pitch: lerp(c.pitch, rd.pitch ?? 46, w), bearing: c.bearing }; }
     if (follow) { const w = at(come, t) * (1 - at(go, t)); if (w > 0) { const p = riding(t); return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: c.zoom + (kind === 'flat' ? 1 : 0.6) * w, pitch: kind === 'flat' ? lerp(c.pitch, Math.max(34, c.pitch), w) : c.pitch, bearing: c.bearing }; } }
@@ -254,7 +265,8 @@ function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<
   /** how far the points stick out of the safe area, in pixels; Infinity = cannot be seen */
   const out = (c: Cam, pts: LL[]) => { const far = dive && c.zoom < diveOf(c.lat)[0], v = mapView(far ? 'globe' : kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, box); let m = 0; for (const p of pts) { const q = v.at(p); if (!q) { m = Math.max(m, W); continue; } m = Math.max(m, box.x - q[0], q[0] - box.x - box.w, box.y - q[1], q[1] - box.y - box.h); } return m; };
   const moves = chooseKicks(plan, { seed, still, tilt: kind === 'flat', world: kind === 'world', pitch: (t) => base(t).pitch, shift: (a, b, t) => { const c = base(t), v = mapView(kind, add(c, a), W, H, box), w = mapView(kind, add(c, b), W, H, box); let s = 0, n = 0; for (const x of [0.2, 0.5, 0.8]) for (const y of [0.25, 0.5, 0.75]) { const q = w.at(groundAtView(v, x * W, y * H)); if (q) { s += Math.min(W, Math.hypot(q[0] - x * W, q[1] - y * H)); n++; } } return n ? s / n / W : 0; }, safe: (o, t) => { const pts = about(t); if (!pts.length) return true; const c = base(t); return out(add(c, o), pts) <= Math.max(4, out(c, pts)) + 1; } });
-  return { cam: (t: number) => add(base(t), extrasAt(moves, t, still)), moves, rideAt, tags: new Map<string, any>(), check: (t: number) => { const pts = about(t), c = add(base(t), extrasAt(moves, t, still)); return { objects: pts.length, out: pts.length ? Math.max(0, out(c, pts)) : 0, wanted: pts.length ? Math.max(0, out(base(t), pts)) : 0 }; } };
+  const extra = (t: number): Pose5 => { const e = extrasAt(moves, t, still); if (!spec.natural || still) return e; const w = breathing(t, seed); return { z: e.z + w.z, x: e.x + w.x, y: e.y + w.y, b: e.b + w.b, p: e.p }; };
+  return { cam: (t: number) => add(base(t), extra(t)), moves, rideAt, tags: new Map<string, any>(), check: (t: number) => { const pts = about(t), c = add(base(t), extra(t)); return { objects: pts.length, out: pts.length ? Math.max(0, out(c, pts)) : 0, wanted: pts.length ? Math.max(0, out(base(t), pts)) : 0 }; } };
 }
 
 /** every flag on a pole of this scene, in the order in which they are drawn; s = size at 1080 px */
