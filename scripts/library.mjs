@@ -7,6 +7,8 @@
 //   add <file> --type T --title "..." --license cc0 --source "where from" [--creator X] [--tags a,b] [--url U]   add your own file
 //   import-zip <zip | folder> [--licenses licenses.json] [--prefix p]   unpack GLB/OGG/Opus/WebP/... and record each file's licence + credit (folder names -> tags)
 //        licenses.json: {"file.glb": {"name","author","license","url","credit"}}; files without an entry or with NC/ND licences are skipped
+//   incompetech "<title>" ["<title>" ...]   download these pieces by Kevin MacLeod, with author, CC BY 4.0 licence and credit line
+//   incompetech --mood cinematic|adventure|mystery|epic [--count 5] [--list]   orchestral pieces for a mood (--list = only show them)
 //   repair-licenses [--dry] [--lists folder|file.json]   sounds that an old import gave a wrong author: music by its title (incompetech.com), Freesound
 //        effects by the number in their name (licence lists in --lists, else freesound.org with your key). Not found = "unknown", refused by qa and pack
 //   verify                                  fail if any item has missing/blocked licence, missing or changed file
@@ -66,6 +68,11 @@ else if (cmd === 'credits') {
   for (const d of done.filter((x) => x.kind !== 'freesound')) console.log(`${d.kind.padEnd(9)} ${d.id}: ${d.was} -> ${d.now}`);
   if (!flags.dry && done.length) { fs.copyFileSync(lib.indexFile, `${lib.indexFile}.before-repair`); lib.save(); }
   console.log(`${flags.dry ? 'would correct' : 'corrected'} ${done.length} of ${lib.items.length} entries: ${n('music').length} music tracks (Kevin MacLeod, CC BY 4.0), ${n('freesound').length} Freesound effects, ${n('unknown').length} unknown (refused by qa and pack)`);
+} else if (cmd === 'incompetech') {
+  const I = await import('./lib/incompetech.mjs'), M = await import('./lib/music.mjs'); if (!pos.length && !flags.mood) die('usage: incompetech "<title>" ... | incompetech --mood cinematic|adventure|mystery|epic [--count 5] [--list]');
+  const list = await I.allPieces(), mood = String(flags.mood ?? ''), got = []; try { got.push(...(mood ? I.piecesFor(list, mood, lib).slice(0, Number(flags.count ?? 5)) : pos.map((t) => I.findPiece(list, t)))); } catch (e) { die(e.message); } if (!got.length) die('nothing new for this mood');
+  for (const p of got) { if (flags.list) { console.log(`${p.title}  (${p.length.replace(/^00:/, '')}, ${p.feel}; ${p.instruments})`); continue; } const r = await I.addPiece(lib, p), w = M.lowWarning(r.id, M.musicMarks(lib, r).low); console.log(`added ${row(r)}\n  ${r.attribution}`); if (w) console.log(`  WARNING ${w}`); }
+  if (mood && !flags.list) console.log(`tracks for "${mood}" in the library: ${M.moodPool(lib, mood).length}`);
 } else if (cmd === 'import-zip') {
   const { importZip } = await import('./lib/importZip.mjs');
   const [zip] = pos; if (!zip) die('usage: import-zip <file.zip | folder> [--licenses licenses.json|credits.json] [--prefix name] [--allow-sa]');
@@ -101,4 +108,4 @@ else if (cmd === 'credits') {
       console.log('saved', row(rec)); await poses([rec]);
     }
   } else console.log('\n(add --pick 1,2 to download and record these)');
-} else die(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).join('\n').replace(/^\/\/ ?/gm, ''));
+} else die(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 18).join('\n').replace(/^\/\/ ?/gm, ''));

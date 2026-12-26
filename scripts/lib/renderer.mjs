@@ -70,13 +70,37 @@ export async function emptyEnds(r) {
   return out;
 }
 
+/**
+ * Frames 0..total-1 from one browser after the other, in stretches: when one fails, a new browser goes on at exactly the frame that is missing.
+ * open(fresh) -> worker, write(chunks, n) takes frame n and is never called twice for the same one. stopped() = no use trying again.
+ */
+export async function steadyRange({ open, total, options, write, step = 600, tries = 3, stopped = () => false, log = () => {} }) {
+  let n = 0, turn = 0, fails = 0, w = null, busy = Promise.resolve();
+  try {
+    while (n < total) {
+      const mine = ++turn;
+      try {
+        w ??= await open(turn > 1);
+        await w.range(n, Math.min(total, n + step), options, (chunks) => (mine !== turn ? Promise.reject(new Error('too late')) : (busy = (async () => { await write(chunks, n); n++; })())));
+        fails = 0;
+      } catch (e) {
+        turn++; await busy.catch(() => {}); await w?.close(); w = null;
+        if (stopped() || ++fails >= tries) throw e; log(`stopped at frame ${n}: ${String(e.message).split('\n')[0]}. Going on from there in a new browser.`);
+      }
+    }
+  } finally { await w?.close(); }
+}
 /** serves the built app and `files` (as /__files/<index>.<ext>); `sinks` take the frames that a page posts */
-function serve(files, sinks = new Map()) {
-  return http.createServer((req, res) => {
+export function serve(files, sinks = new Map()) {
+  const taken = new Map();   // the last frame of each stream: { n, done }. A page that lost the connection sends the same one again
+  const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url.startsWith('/__frame/')) {
-      const sink = sinks.get(req.url.slice(9)); if (!sink) { res.writeHead(410); return res.end(); }
+      const [id, n] = req.url.slice(9).split('?n='), sink = sinks.get(id); if (!sink) { res.writeHead(410); return res.end(); }
       const parts = []; req.on('data', (d) => parts.push(d));
-      req.on('end', () => Promise.resolve(sink(parts)).then(() => { res.writeHead(200); res.end(); }, () => { res.writeHead(500); res.end(); }));
+      req.on('end', () => {
+        const old = taken.get(id), done = n !== undefined && old?.n === n ? old.done : (async () => sink(parts))(); for (const k of taken.keys()) if (!sinks.has(k)) taken.delete(k); taken.set(id, { n, done });
+        done.then(() => { res.writeHead(200); res.end(); }, () => { res.writeHead(500); res.end(); });
+      });
       return;
     }
     const u = decodeURIComponent(req.url.split('?')[0]);
@@ -92,7 +116,10 @@ function serve(files, sinks = new Map()) {
     }
     res.writeHead(200, { 'Content-Type': ct, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
     fs.createReadStream(f).pipe(res);
-  }).listen(0);
+  });
+  // no time limits: Node closes a quiet connection after 5 s, and a frame sent in that moment is lost ("Failed to fetch")
+  server.keepAliveTimeout = 0; server.requestTimeout = 0; server.headersTimeout = 0;
+  return server.listen(0);
 }
 const software = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 async function launch(server, gpu, onError) {

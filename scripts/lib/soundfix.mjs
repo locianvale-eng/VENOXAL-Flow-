@@ -48,8 +48,8 @@ export function repair(entries, lost, words, pcmOf, round = 1) {
     for (const e of guilty) {
       const pcm = pcmOf(e), n = nameOf(e);
       // holes add up: a second round never opens what the first one closed
-      if (long(e, pcm)) { const from = r3(Math.max(0, w.start - 0.08)), to = r3(w.end + 0.08); e.dips = [...(e.dips ?? []), { from, to, gain: 0.45, why: 'word' }]; said.push({ word: label, what: `${n} ${Math.round(-db(dipGain(e.dips, (w.start + w.end) / 2)))} dB quieter there` }); continue; }
-      if (done.has(e)) continue; done.add(e); const d = round === 1 ? moveTo(e, pcm, words) : null;
+      if (long(e, pcm)) { const from = r3(Math.max(0, w.start - 0.08)), to = r3(w.end + 0.08); e.dips = [...(e.dips ?? []), { from, to, gain: 0.45, edge: 0.15, why: 'word' }]; said.push({ word: label, what: `${n} ${Math.round(-db(dipGain(e.dips, (w.start + w.end) / 2)))} dB quieter there` }); continue; }
+      if (done.has(e)) continue; done.add(e); /* a pop stays: moved, it could come too near to the next one */ const d = round === 1 && !e.pop ? moveTo(e, pcm, words) : null;
       if (d !== null) { e.start = r3(e.start + d); said.push({ word: label, what: `${n} moved ${Math.abs(d).toFixed(2)} s ${d > 0 ? 'later' : 'earlier'}` }); } else { e.volume = r3((e.volume ?? 1) * 0.5); said.push({ word: label, what: `${n} (${(e.start ?? 0).toFixed(1)} s) 6 dB quieter` }); }
     }
   }

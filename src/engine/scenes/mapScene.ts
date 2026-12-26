@@ -43,7 +43,7 @@ export function nearPart(lists: LL[][]): LL[] {
 const SIDES = ['#ffb020', '#3fb6ff'];
 export interface MapCamKey { t: number; /** frame these places as large as possible */ fit?: PlaceRef | PlaceRef[]; at?: PlaceRef; zoom?: number; /** degrees east of the place the camera looks at: the globe turns while it comes nearer */ spin?: number; /** move closer (+) or further (-) than the fit */ closer?: number; pitch?: number; bearing?: number; ease?: CamKey['ease']; dur?: number; drift?: CamKey['drift']; through?: boolean }
 export interface MapHighlight { place: string; t?: number; until?: number; color?: string; look?: 'glow' | 'fill' | 'lift' | 'outline' | 'flag'; label?: string | boolean; value?: string; /** look "flag": how it comes in (default pop) */ enter?: 'pop' | 'wipe'; /** second in which the name is spoken: the label waits for it */ said?: number }
-export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { name?: string; url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
+export interface MapRoute { points: PlaceRef[]; t?: number; dur?: number; /** second in which line, vehicle and label are gone again */ until?: number; vehicle?: Vehicle | 'dot' | 'none'; /** a 3D model instead of the built-in vehicle: the job tools turn a library id, tag or file into { url, pose } */ model?: string | { name?: string; url: string; pose?: ModelPose; clip?: string | number }; /** size on the screen, 1 = usual */ size?: number; color?: string; line?: 'arc' | 'straight' | 'dashed'; label?: string; said?: number; stops?: boolean; /** ships: may use the Suez and Panama canals (default true) */ canals?: boolean }
 export interface MapPin { at: PlaceRef; t?: number; until?: number; label?: string | boolean; said?: number; sub?: string; color?: string; style?: 'pin' | 'pulse' | 'dot' | 'flag'; image?: string; change?: MapChange }
 /** what a pin turns into when `word` is spoken (or at second `t`) */
 export interface MapChange { word?: string; t?: number; color?: string; label?: string; sub?: string }
@@ -532,7 +532,7 @@ function pin(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec,
 }
 
 function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpec, rt: MapRoute, t: number, u: number, st: MapStyle, look: Look, placed: Box[], onTop: (() => void)[]) {
-  const t0 = rt.t ?? 0.6, dur = rt.dur ?? 2.6, k = smooth((t - t0) / dur); if (t < t0 - 0.3) return;
+  const t0 = rt.t ?? 0.6, dur = rt.dur ?? 2.6, k = smooth((t - t0) / dur), out = rt.until !== undefined ? 1 - smooth((t - rt.until) / 0.4) : 1; if (t < t0 - 0.3 || out <= 0) return;
   const pts = rt.points.map((p) => (Array.isArray(p) ? p : r.places.get(areaKey(p, 'point'))!.lonLat)), c = rt.color ?? st.hi, vehicle = rt.vehicle ?? 'plane', N = 72;
   const arc = (rt.line ?? (vehicle === 'plane' ? 'arc' : 'straight')) === 'arc';
   type S = { g: [number, number] | null; p: [number, number] | null }; const S: S[] = [];
@@ -541,7 +541,7 @@ function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpe
     for (let j = i ? 1 : 0; j <= N; j++) { const e = j / N, g = v.at(it(e) as LL), up = Math.sin(Math.PI * e) * hgt; S.push({ g, p: g ? (v.kind === 'globe' ? [g[0] + ((g[0] - v.ox) / v.R) * up * 1.2, g[1] + ((g[1] - v.oy) / v.R) * up * 1.2 - up * 0.35] : [g[0], g[1] - up]) : null }); }
   }
   const line = (key: 'g' | 'p', to: number) => { ctx.beginPath(); let on = false; const n = to * (S.length - 1); for (let i = 0; i <= Math.ceil(n); i++) { const a = S[Math.min(i, S.length - 1)][key]; let q = a; if (i > n && a && S[i - 1][key]) { const b = S[i - 1][key]!, f = n - (i - 1); q = [lerp(b[0], a[0], f), lerp(b[1], a[1], f)]; } if (!q) { on = false; continue; } if (on) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); on = true; } };
-  ctx.save(); ctx.globalAlpha = c01((t - t0 + 0.3) / 0.3);
+  ctx.save(); ctx.globalAlpha = c01((t - t0 + 0.3) / 0.3) * out;
   line('p', 1); ctx.setLineDash([4 * u, 14 * u]); ctx.lineWidth = 4 * u; ctx.strokeStyle = st.dark ? 'rgba(255,255,255,0.42)' : 'rgba(20,30,45,0.4)'; ctx.stroke(); ctx.setLineDash([]);
   if (k > 0) {
     if (arc) { line('g', k); ctx.lineWidth = 6 * u; ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.stroke(); }
@@ -573,7 +573,7 @@ function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpe
     }
   }
   ctx.restore();
-  if (rt.label) { const m = S[Math.floor(S.length / 2)].p, la = labelAlpha(spec, t, t0 + dur * 0.56, rt.said); if (m && la > 0) { const tb = tagBox(ctx, rt.label, undefined, null, look, u, 0.9), bx = spot(v, r, placed, m[0], m[1], tb.w, tb.h, 34 * u, `r${(spec.routes ?? []).indexOf(rt)}`); if (!bx) return; placed.push(bx); ctx.save(); ctx.globalAlpha = la * clearOf(bx, placed.filter((q) => q !== bx), u); drawTag(ctx, bx, rt.label, undefined, null, look, st, u, c, 0.9, tb); ctx.restore(); } }
+  if (rt.label) { const m = S[Math.floor(S.length / 2)].p, la = labelAlpha(spec, t, t0 + dur * 0.56, rt.said) * out; if (m && la > 0) { const tb = tagBox(ctx, rt.label, undefined, null, look, u, 0.9), bx = spot(v, r, placed, m[0], m[1], tb.w, tb.h, 34 * u, `r${(spec.routes ?? []).indexOf(rt)}`); if (!bx) return; placed.push(bx); ctx.save(); ctx.globalAlpha = la * clearOf(bx, placed.filter((q) => q !== bx), u); drawTag(ctx, bx, rt.label, undefined, null, look, st, u, c, 0.9, tb); ctx.restore(); } }
 }
 
 /** foam behind a ship: two widening lines and a bright strip, along the way it came */

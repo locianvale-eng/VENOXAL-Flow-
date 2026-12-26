@@ -43,7 +43,7 @@ export interface GeoCountry {
   /** zoom range over which the (coarse) polygon fades out so it never shows its straight edges against the sharp satellite (default [9.5, 11]) */
   fadeZoom?: [number, number];
 }
-export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number; color?: string; width?: number; dashed?: boolean; arrow?: boolean; label?: string; straight?: boolean }
+export interface GeoRoute { points: (LonLat | string)[]; t: number; dur: number; /** second in which it is gone again */ until?: number; color?: string; width?: number; dashed?: boolean; arrow?: boolean; label?: string; straight?: boolean }
 export interface GeoPin { at: LonLat | string; t: number; label?: string; color?: string; flag?: boolean; size?: number; lang?: 'en' | 'hi' }
 export interface GeoLabel { at: LonLat | string; text: string; t: number; dur?: number; size?: number; color?: string }
 export interface GeoTheme { water: string; land: string; border: string; highlight: string; text: string; graticule?: string }
@@ -449,7 +449,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
   // routes
   for (const r of spec.routes ?? []) {
     const p = clamp01((t - r.t) / Math.max(0.01, r.dur));
-    if (p <= 0) continue;
+    const out = r.until !== undefined ? 1 - clamp01((t - r.until) / 0.4) : 1; if (p <= 0 || out <= 0) continue;
     const pts = r.points.map(resolvePoint);
     const samples: LonLat[] = [];
     const segs = pts.length - 1;
@@ -460,6 +460,7 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     const upto = Math.max(2, Math.round(1 + ease('inOut', p) * (samples.length - 1)));
     const drawn = samples.slice(0, upto);
     const col = r.color ?? theme.highlight, w = (r.width ?? 5) * px;
+    ctx.save(); ctx.globalAlpha *= out;
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath(); path({ type: 'LineString', coordinates: drawn });
     ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = w + 4 * px; ctx.stroke();
@@ -467,7 +468,8 @@ export function renderGeoScene(ctx: CanvasRenderingContext2D, width: number, hei
     ctx.restore();
     const head = proj(drawn[drawn.length - 1]);
     if (head && (r.arrow ?? true)) { ctx.beginPath(); ctx.arc(head[0], head[1], w * 1.5, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2 * px; ctx.strokeStyle = '#fff'; ctx.stroke(); }
-    if (r.label && head && p >= 1) pill(ctx, placed, r.label, head[0], head[1] - w * 2.5, 26 * px, theme, null, clamp01((t - r.t - r.dur) / 0.3), col);
+    if (r.label && head && p >= 1) pill(ctx, placed, r.label, head[0], head[1] - w * 2.5, 26 * px, theme, null, clamp01((t - r.t - r.dur) / 0.3) * out, col);
+    ctx.restore();
   }
 
   // glowing lines (draw-on, morph) and ground decals

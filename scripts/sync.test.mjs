@@ -111,7 +111,7 @@ test('C8: sounds by meaning: recordings first, never one file twice in a row, qu
 }, 30000);   // makes 31 sounds with ffmpeg
 
 test('fix A5: density high: two effects a second, no holes, no file twice in 5 s, big moments in layers, all of it 5 to 8 dB under the voice', async () => {
-  const { planSfx, soundMarks, sfxStats, checkSound } = await import('./lib/sfx.mjs');
+  const { planSfx, soundMarks, sfxStats, checkSound, LABEL_PEAK_DB, SFX_BOOST, SFX_PEAK_DB } = await import('./lib/sfx.mjs'), amp = (db) => 10 ** (db / 20);
   const lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-'))); ensureSynthPack(lib);
   const add = (tag, n) => { for (let i = 0; i < n; i++) { const id = `r-${tag}-${i}`, file = `media/sfx/${id}.wav`; spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=${300 + i * 90}:duration=0.6:r=22050`, '-af', `volume=${0.2 + 0.1 * (i % 5)}`, pth.join(lib.root, file)]); lib.add({ id, type: 'audio', title: id, file, license: 'cc0', source: 't', creator: 't', tags: ['sfx', tag], duration: 0.6 }); } };
   for (const t of ['pop', 'whoosh', 'swoosh_fast', 'ui_click', 'transition_swish', 'page_turn', 'drill']) add(t, 6);
@@ -122,9 +122,23 @@ test('fix A5: density high: two effects a second, no holes, no file twice in 5 s
   expect(count('low')).toBeLessThan(count('normal')); expect(count('normal')).toBeLessThan(out.length);
   const near = (kind, t) => out.some((e) => e.kind === kind && Math.abs(e.start - t) < 0.15); expect([near('riser', 10.7), near('hit', 12), near('sub', 12), near('tail', 12.1)]).toEqual([true, true, true, true]);
   expect(out.find((e) => e.kind === 'drill')).toMatchObject({ duration: 0.5 }); expect(out.find((e) => e.kind === 'pin').id).toMatch(/^r-pop/);   // the recording, not the synth
-  for (const e of out.filter((x) => !x.bed && x.start < 11.5)) { const m = soundMarks(lib, lib.get(e.id)), under = -20 - 20 * Math.log10(e.volume * m.loud); expect(under).toBeGreaterThan(4.9); if (e.volume * m.peak < 0.69) expect(under).toBeLessThan(8.1); }
+  for (const e of out.filter((x) => !x.bed && x.start < 11.5)) { const m = soundMarks(lib, lib.get(e.id)), under = -20 - 20 * Math.log10(e.volume * m.loud); const top = amp(e.pop || /^(textpop|key)$/.test(e.kind) ? LABEL_PEAK_DB : SFX_PEAK_DB); expect(under).toBeGreaterThan(4.9); expect(e.volume * m.hit).toBeLessThan(top * 1.02); if (e.volume * m.hit < top * 0.98 && e.volume < SFX_BOOST) expect(under).toBeLessThan(8.1); }
+  expect(st.pops).toBeGreaterThan(0); expect(st.popsClose).toEqual([]);
+  // 12 pins in 3 seconds: a pop at most every 1.1 s, soft air for the others
+  const many = sfxEntries(lib, Array.from({ length: 12 }, (_, i) => ({ t: 1 + i * 0.25, kind: 'pin' })), { end: 9 }), pops = many.filter((e) => e.pop).map((e) => e.start); expect(many.length).toBeGreaterThan(9); expect(pops.length).toBe(3); for (let i = 1; i < pops.length; i++) expect(pops[i] - pops[i - 1]).toBeGreaterThan(1.09);
+  // a scene that asks for its pops gets them, and the automatic ones keep away from it
+  const own = sfxEntries(lib, [{ t: 2, kind: 'pop' }, { t: 2.6, kind: 'pop', own: true }], { end: 9 }); expect(own.map((e) => !!e.pop)).toEqual([false, true]);
   expect(checkSound(lib, 'drill')).toBe(''); expect(checkSound(lib, 'stamp')).toBe(''); expect(checkSound(lib, 'kazoo')).toMatch(/not known/);
 }, 60000);
+
+test('sounds that hurt: scraping, piezo, scissors, knife, eraser and scratch only when a scene asks; quiet recordings at most 2x louder', async () => {
+  const { HARSH, POPPY, soundMarks } = await import('./lib/sfx.mjs'), lib = new Library(fsx.mkdtempSync(pth.join(os.tmpdir(), 'sfx-')));
+  const add = (id, title, tag, vol) => { const file = `media/sfx/${id}.wav`; fsx.mkdirSync(pth.join(lib.root, 'media/sfx'), { recursive: true }); spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=440:duration=0.6:r=22050', '-af', `volume=${vol}`, pth.join(lib.root, file)]); lib.add({ id, type: 'audio', title, file, license: 'cc0', source: 't', creator: 't', tags: ['sfx', tag], duration: 0.6 }); };
+  add('a', '1234_Scissors_Cut.ogg', 'whoosh', 1); add('b', 'knife scraping', 'whoosh', 1); add('c', 'soft air', 'whoosh', 0.02); add('d', 'Beer can opening', 'air_rush', 1);
+  expect(sfxEntries(lib, [0, 6, 12, 18].map((t) => ({ t: t + 1, kind: 'cut' }))).map((e) => e.id)).toEqual(['c', 'c', 'c', 'c']); expect(sfxEntries(lib, [1, 2, 3].map((t) => ({ t, kind: 'cut', own: true }))).map((e) => e.id).sort()).toEqual(['a', 'b', 'c']);
+  const [q] = sfxEntries(lib, [{ t: 1, kind: 'cut' }]); expect(q.volume).toBe(2); expect(soundMarks(lib, lib.get('c')).peak).toBeLessThan(0.01);
+  for (const w of ['-eraser-', '-chalk-scratching-', '-piezo-']) expect(HARSH.test(w)).toBe(true); expect(HARSH.test('-skyscraper-')).toBe(false); expect(POPPY.test('-pill-bottle-')).toBe(true); expect(POPPY.test('-popular-')).toBe(false);
+}, 20000);
 
 test('fix A5: words that sound the same are the same; a covered word is found', async () => {
   const { wordDiff } = await import('./lib/mixcheck.mjs'); const w = (t) => t.split(' ');

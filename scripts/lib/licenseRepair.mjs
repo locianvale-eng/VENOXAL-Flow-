@@ -14,7 +14,7 @@ const FEEL = [[/suspense|unnerving|eerie/i, 'suspense'], [/epic|intense/i, 'epic
 
 let saved = null;
 export function savedPieces() { return (saved ??= tablesOf(JSON.parse(fs.readFileSync(path.join(root, 'library/incompetech.json'), 'utf8')).pieces)); }
-function tablesOf(pieces) { const m = new Map(); for (const [title, [seconds, feel]] of Object.entries(pieces)) m.set(key(title), { title, seconds, feel }); return m; }
+function tablesOf(pieces) { const m = new Map(); for (const [title, [seconds, feel, instruments = '', kind = '']] of Object.entries(pieces)) m.set(key(title), { title, seconds, feel, instruments, kind }); return m; }
 /** the live list (new pieces), else the saved one */
 export async function livePieces(f = fetch) {
   try {
