@@ -19,6 +19,7 @@ import { pointOn } from './mapLines';
 import { drawRealm, realmYear } from './realmElement';
 import { yearText } from './realms';
 import { drawBanner, drawScroll, outOf } from './props';
+import { drawCharacter } from './character';
 import { drawSticker, facesRight, moment, setOf, stickerOf } from './stickers';
 import { leanOf, lieOnGround, standOnGround, type TextLayout } from './mapText';
 import type { GroundCam } from '../mapTerrain';
@@ -52,6 +53,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'sticker': points.push(e.at, ...many(e.via), e.to, ...many(e.before)); break;
     case 'name': if (e.inside) areas.push(e.inside); else points.push(e.at); break;
     case 'zone': points.push(...many(e.from)); break;
+    case 'character': areas.push(e.place, e.to, ...((e.acts as any[]) ?? []).map((a) => a.to)); break;
     case 'drain': case 'photos': break;
     default: points.push(e.at);
   }
@@ -153,7 +155,10 @@ const onScroll = (e: MapElement, env: ElementEnv) => (e.type === 'year' && e.scr
 
 /** elements that stand on the ground and can live */
 const STANDS = ['object', 'cutout', 'flag', 'badge', 'drop', 'point'], AIR = ['plane', 'fighter', 'helicopter', 'rocket'];
+/** all countries with a face */
+export function characters(ctx: C, part: 'body' | 'face', list: [MapElement, ElementEnv][]): void { for (const [e, env] of list) drawCharacter(ctx, e, env, part); }
 export function topElement(ctx: C, e: MapElement, env: ElementEnv): void {
+  if (e.type === 'character') return;   // drawn before and after the others: characters()
   if (e.type === 'sticker') return stickerElement(ctx, e, env);
   if (e.type === 'banner') { const { u, box, look } = env, side = e.side ?? 'left', half = 165 * u * (e.size ?? 1), x = side === 'center' ? box.x + box.w / 2 : side === 'right' ? box.x + box.w - half : box.x + half, set = setOf(look, e.set), t0 = env.t - (e.t ?? 0.4); if (t0 > 0) env.placed.push(drawBanner(ctx, stickerOf(portraitOf(e), set), { name: e.name, sub: e.sub, color: e.color ?? (set === 'knowledgia' ? '#8f2a22' : look.accent2), set, look, u, x, y: box.y + 14 * u, size: e.size ?? 1, t: t0, gone: outOf(e, env.t), seed: seedOfText(e.name) % 7 })); return; }
   if (e.type === 'scroll' || onScroll(e, env)) { const { u, box, look } = env, top = env.top ?? [box.x + box.w / 2, box.w], t0 = env.t - (e.t ?? 0.4); if (t0 <= 0) return; const y = (n: number) => (e.type === 'realm' ? yearText(n) : String(Math.round(n))), run = typeof e.from === 'number' && typeof e.to === 'number', text = e.type === 'realm' ? yearText(realmYear(e, t0, env.dur)) : run ? y(lerp(e.from, e.to, smooth((t0 - 0.5) / (e.dur ?? 1.8)))) : String(e.text ?? e.to ?? e.from), widest = e.type === 'realm' || run ? text.replace(/\d/g, '0') : undefined; env.placed.push(drawScroll(ctx, { text, widest, set: setOf(look, e.set), look, u, x: top[0], y: box.y + 74 * u, size: typeof e.size === 'number' ? e.size : 1, t: t0, gone: outOf(e, env.t), max: top[1] * 0.8 })); return; }

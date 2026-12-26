@@ -32,7 +32,7 @@ import { realmsAt } from './realms';
 import { Bloom, drawPattern, ENTER_DUR, fillAfterTrace, morphRing, PATTERNS, reached, ringPath, SWEEP, sweepBand, traceBorder, type Pattern } from './shapeFx';
 import { cardSpot, landingRing, type CardSpot } from './mapExtras';
 import { cardOf, cardTable, layCard, sheetRing } from './mapCard';
-import { groundElement, portraitOf, ON_GROUND, topElement, nameOf, standingText, wordLights, type ElementEnv, type MapElement } from './mapElements';
+import { characters, groundElement, portraitOf, ON_GROUND, topElement, nameOf, standingText, wordLights, type ElementEnv, type MapElement } from './mapElements';
 import { lengthKm, lineOf, pointOn, softLine, type LineRef } from './mapLines';
 import { layoutText, type TextLayout } from './mapText';
 import { camAt, fitCam, globeZoom, groundAt as groundAtView, mapView, seenBox, type LL, type MapView, type ViewKind } from './mapView';
@@ -461,6 +461,7 @@ function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Map
   for (const x of his) if (x.h.label !== false && !written.has(placeKey(typeof x.h.label === 'string' ? x.h.label : x.p.name))) starred(`h${(spec.highlights ?? []).indexOf(x.h)}`, () => nameTag(ctx, v, spec, x, t, u * scaled({ size: x.h.size, t: x.h.said ?? x.h.t }), look, st, r, placed, liftH, moving));
   for (const p of spec.pins ?? []) { const k = u * scaled(p); if (p.ring) { const ll = Array.isArray(p.at) ? p.at : r.places.get(areaKey(p.at, 'point'))!.lonLat, q = v.at(ll), t1 = t - (p.t ?? 0.4) - 0.3; if (q && t1 > 0) landingRing(ctx, v, [q[0], q[1] - liftOf(spec, r, ll, t, liftH)], t1, { color: typeof p.ring === 'string' ? p.ring : p.color ?? '#ff3b30', u: k, size: 1, bloom: undefined }); } starred(`p${spec.pins!.indexOf(p)}`, () => pin(ctx, v, r, spec, p, t, k, st, look, placed, liftH, moving)); }
   for (const f of onTop) f();
+  const faces = els.flatMap((e): [MapElement, ElementEnv][] => (e.type === 'character' ? [[e, env]] : [])); characters(ctx, 'body', faces); characters(ctx, 'face', faces);
   els.forEach((e, i) => { if (!ON_GROUND.includes(e.type) || e.type === 'years' || (e.type === 'realm' && e.year)) starred(`e${i}`, () => { if (apart?.spec === spec && OFF_MAP.includes(e.type)) apart.list.set(e, (c) => topElement(c, ...sized(e))); else topElement(ctx, ...sized(e)); }); });
   bloom.flush(ctx);
   if (star.size) dimRest(ctx, W, H, u, Math.max(...star.values()), (c) => starShape(c, spec, r, v, his, star, starBoxes, u, t, liftH));

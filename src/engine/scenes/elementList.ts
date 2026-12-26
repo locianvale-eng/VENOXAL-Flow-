@@ -1,6 +1,7 @@
 /** What can be put on any map scene with "elements": [{"type": ...}]. Drawn by mapElements.ts; pure data. */
 export interface ElementEntry { what: string; needs: string[]; may: string[]; example: Record<string, unknown> }
 import { aliveProblem } from './alive';
+import { ACTS, characterProblem } from './character';
 import { splitYear } from './realms';
 import { DO, stickerProblem } from './stickers';
 import { repeatProblem } from './mapExtras';
@@ -38,6 +39,7 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   object: { what: 'a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second', needs: ['at'], may: ['vehicle', 'model', 'heading', 'spin', 'label'], example: { at: 'Suez', vehicle: 'ship', heading: 20 } },
   drain: { what: 'the sea runs dry and shows the real sea floor (GEBCO heights): land bridges, trenches, shelves; to = metres the sea falls (120 = ice age; without it everything), dur = seconds, until = the water comes back. The heights are real, the draining is a simulation', needs: [], may: ['to'], example: { to: 200, dur: 3 } },
   photos: { what: 'the same place in other years: satellite pictures of Landsat, 1984 to today, 30 m per dot, that change on the map while the camera flies; years = list, one may be {"year": 2005, "t": {"word": "five"}}; dur = seconds for all; label false = no year on screen. Each picture is the middle of the year and the years beside it, without clouds', needs: ['years'], may: ['label'], example: { years: [1986, 2000, 2023] } },
+  character: { what: `a country as a soft body with eyes and thin arms: do = ${ACTS.join(', ')}; push and pull need "to" (the neighbour), look may have it; acts = several one after the other, each on a word: [{"do":"push","to":"France","word":"pushes"}]`, needs: ['place'], may: ['do', 'to', 'acts'], example: { place: 'Germany', do: 'push', to: 'France' } },
   tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
 };
 /** what is wrong with the elements of an order ('' = fine) */
@@ -50,6 +52,7 @@ export function checkElements(use: string, els: any): string {
     const bad = aliveProblem(e.alive, false); if (bad) return `${use}: element "${e.type}": ${bad}`;
     { const r = repeatProblem(e.repeat); if (r) return `${use}: element "${e.type}": ${r}`; if (typeof e.size === 'string' && !['screen', 'map'].includes(e.size)) return `${use}: element "${e.type}": size is a number, "screen" (stays as big as it is) or "map" (grows with the map).`; }
     if (e.type === 'zone' && ((e.edge && !['rough', 'soft'].includes(e.edge)) || (e.on && !['land', 'all'].includes(e.on)))) return `${use}: element "zone": edge is rough or soft, on is land or all.`;
+    if (e.type === 'character') { const p = characterProblem(e); if (p) return `${use}: element "character": ${p}.`; }
     if (e.type === 'drain' && e.to !== undefined && !(Math.abs(e.to) >= 1 && Math.abs(e.to) <= 11000)) return `${use}: element "drain": to is how many metres the sea falls, 1 to 11000.`;
     if (e.type === 'photos') { const l = Array.isArray(e.years) ? e.years.map((y: any) => (typeof y === 'object' ? y?.year : y)) : [], now = new Date().getFullYear(); if (!l.length || l.some((y: unknown) => !Number.isInteger(y) || (y as number) < 1984 || (y as number) > now)) return `${use}: element "photos": years is a list of years from 1984 to ${now} (Landsat has no such pictures before). Example: ${ex}`; }
     if (e.type === 'card') { if (!e.image && !e.text) return `${use}: element "card" needs an image or a text. Example: ${ex}`; if (e.side && !['left', 'right', 'above', 'below'].includes(e.side)) return `${use}: element "card": side is left, right, above or below.`; }

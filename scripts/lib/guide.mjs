@@ -6,7 +6,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '../..');
 let engine;
 export async function planEngine() {
-  if (!engine) { const { tsImport } = await import('tsx/esm/api'); engine = await tsImport('../../src/engine/robotPlan.ts', import.meta.url); engine.readMapsWith(async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8'))); }
+  if (!engine) { engine = process.versions.bun ? await import('../../src/engine/robotPlan.ts') : await (await import('tsx/esm/api')).tsImport('../../src/engine/robotPlan.ts', import.meta.url); engine.readMapsWith(async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8'))); }
   return engine;
 }
 export const sizeOfJob = (job) => { const shape = job.project?.exportSettings?.aspectRatio; return [shape === '16:9' ? 1920 : 1080, shape === '16:9' || shape === '1:1' ? 1080 : 1920]; };

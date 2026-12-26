@@ -1,0 +1,11 @@
+{ "title": "When Germany looked at France", "theme": "ggt", "scenes": [
+  { "use": "map", "camera": [{ "t": 0, "fit": ["Germany", "France"], "closer": -0.5 }, { "t": 1.4, "fit": ["Germany", "France", "Spain"] }], "say": "Two neighbours look at each other. One pushes, the other one sweats, and Spain sleeps through all of it.",
+    "elements": [
+      { "type": "character", "place": "Germany", "to": "France", "do": "look", "acts": [{ "do": "push", "word": "pushes" }], "t": 0.3 },
+      { "type": "character", "place": "France", "to": "Germany", "do": "look", "acts": [{ "do": "sweat", "word": "sweats" }], "t": 0.6 },
+      { "type": "character", "place": "Spain", "do": "sleep", "t": 0.9 } ] },
+  { "use": "map", "camera": [{ "t": 0, "fit": ["Italy", "Poland", "Ukraine"], "closer": -0.6 }, { "t": 1.2, "fit": ["Italy", "Poland", "Ukraine"] }], "say": "Somebody hides, somebody pulls the border, and somebody laughs.",
+    "elements": [
+      { "type": "character", "place": "Italy", "do": "hide", "t": 0.3 },
+      { "type": "character", "place": "Poland", "to": "Ukraine", "do": "pull", "t": 0.5 },
+      { "type": "character", "place": "Ukraine", "do": "shock", "to": "Poland", "acts": [{ "do": "laugh", "word": "laughs" }], "t": 0.7 } ] } ] }

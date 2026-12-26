@@ -9,9 +9,10 @@ import { aliveProblem } from './alive';
 import { loadHd, loadRealmOf, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
+import { actsOf } from './character';
 import { checkElements } from './elementList';
 import { splitYear } from './realms';
-import { structureNotes, TEMPLATES } from './templates';
+import { FEELINGS, structureNotes, TEMPLATES } from './templates';
 import { stickerProblem, stickerSound } from './stickers';
 import { cardProblem } from './mapCard';
 import { repeated, repeatProblem } from './mapExtras';
@@ -93,7 +94,7 @@ export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
 /** the free scene "map" goes to the engine as it is; only the things that came later are checked */
 function checkFree(o: Order): string {
-  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card', 'realm', 'sticker', 'banner', 'scroll'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
+  const els = Array.isArray(o.elements) ? (o.elements as any[]).filter((e) => ['zone', 'area', 'ring', 'card', 'realm', 'sticker', 'banner', 'scroll', 'character'].includes(e?.type) || e?.repeat) : [], bad = cardProblem(o.mapCard); if (bad) return `map: ${bad}`;
   if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `map: ${(e as Error).message}`; } return els.length ? checkElements('map', els) : '';
 }
 /** what is wrong with an order, in words ('' = fine) */
@@ -260,7 +261,7 @@ export function syncLabels(spec: any, words: { text: string; start: number }[]):
   for (const p of spec.pins ?? []) p.said ??= when(typeof p.label === 'string' ? p.label : p.at) ?? when(p.at);
   turnPins(spec, when);
   // anything on the map can come on a spoken word, and a sticker answers to one
-  for (const e of spec.elements ?? []) { const at = (w: string, what: string) => { const x = when(w); if (x === undefined) throw new Error(`element "${e.type}": the word "${w}" (${what}) is not spoken in this scene. Write it into "say", or give a second.`); return +Math.max(0, x - 0.08).toFixed(3); }; if (e.word) { e.t = at(e.word, 'word'); delete e.word; } for (const k of ['until', 'react', 'ban']) if (typeof e[k] === 'string') e[k] = at(e[k], k); }
+  for (const e of spec.elements ?? []) { const at = (w: string, what: string) => { const x = when(w); if (x === undefined) throw new Error(`element "${e.type}": the word "${w}" (${what}) is not spoken in this scene. Write it into "say", or give a second.`); return +Math.max(0, x - 0.08).toFixed(3); }; if (e.word) { e.t = at(e.word, 'word'); delete e.word; } for (const k of ['until', 'react', 'ban']) if (typeof e[k] === 'string') e[k] = at(e[k], k); if (e.type === 'character') for (const a of e.acts ?? []) if (a.word) { a.t = at(a.word, 'act'); delete a.word; } }
   for (const x of [...(spec.highlights ?? []), ...(spec.pins ?? [])]) { if (x.said === undefined) delete x.said; else x.said = +x.said.toFixed(3); }
 }
 /** detailed borders and rivers, needed before a flight can follow a line */
@@ -328,15 +329,15 @@ const fmt = (v: number, o: { unit?: string; prefix?: string }) => `${o.prefix ??
 /** recipe + data -> checked scenes with the narration in `say` */
 /** two moods: the story, then the turn (the reveal, or a scene past the middle), where the second track's drop falls */
 const RECIPE_MOOD: Record<string, [string, string]> = { border: ['mysterious', 'epic'], island: ['calm', 'epic'], formed: ['medieval', 'epic'], war: ['tense', 'march'], vanished: ['tense', 'dramatic'], wonder: ['modern', 'epic'], disaster: ['tense', 'action'], history: ['dramatic', 'epic'], country: ['happy', 'epic'], top5: ['modern', 'action'], compare: ['modern', 'epic'], news: ['tense', 'dramatic'], data: ['modern', 'modern'], quiz: ['playful', 'happy'], reasons: ['playful', 'epic'], journey: ['calm', 'epic'], conquest: ['medieval', 'march'], whycountry: ['mysterious', 'epic'] };
-function recipeMusic(name: string, scenes: RecipeScene[]) { const m = RECIPE_MOOD[name], r = scenes.findIndex((s) => Array.isArray(s.sfx)), at = (r > 0 ? r : Math.floor(scenes.length * 0.6)) + 1; if (!m) return []; return scenes.length < 4 || at < 3 ? [{ mood: m[0], auto: true as const }] : [{ mood: m[0], auto: true as const }, { mood: m[1], auto: true as const, at, drop: at }]; }
+function recipeMusic(name: string, scenes: RecipeScene[], data?: any) { const m = name === 'feeling' ? FEELINGS[data?.feeling]?.music : RECIPE_MOOD[name], r = scenes.findIndex((s) => Array.isArray(s.sfx)), at = (r > 0 ? r : Math.floor(scenes.length * 0.6)) + 1; if (!m) return []; return scenes.length < 4 || at < 3 ? [{ mood: m[0], auto: true as const }] : [{ mood: m[0], auto: true as const }, { mood: m[1], auto: true as const, at, drop: at }]; }
 export { choiceMarks } from './templates';
 export const isTemplate = (name: unknown): boolean => typeof name === 'string' && name in TEMPLATES;
-export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[]; /** advice, not errors */ notes: string[]; /** moods from the library, left out when there is no music in it */ music: { mood: string; auto: true; at?: number; drop?: number }[] } {
+export function buildRecipe(name: string, data: any): { look: string; title: string; scenes: RecipeScene[]; /** advice, not errors */ notes: string[]; /** moods from the library, left out when there is no music in it */ music: { mood: string; auto: true; at?: number; drop?: number }[]; story: Record<string, unknown> } {
   const r = RECIPES[name]; if (!r) throw new Error(`Unknown recipe "${name}". Use one of: ${Object.keys(RECIPES).join(', ')}.`); const gone = r.needs.filter((k) => data?.[k] === undefined); if (gone.length) throw new Error(`Recipe ${name} needs ${gone.join(' and ')}. Example: ${JSON.stringify(r.example)}`);
   const odd = Object.keys(data).filter((k) => ![...r.needs, ...r.may, 'look'].includes(k)); if (odd.length) throw new Error(`Recipe ${name} does not know ${odd.join(', ')}. It takes: ${[...r.needs, ...r.may].join(', ')}.`);
   const scenes = r.build(data).filter((s): s is RecipeScene => !!s).map((s) => clean(s) as RecipeScene); if (name in TEMPLATES) for (const s of scenes) if (/^map/.test(s.use)) s.natural ??= data.natural ?? true; checkScenes(scenes, true);
   // two maps are one flight (see chainMaps), a map and a text melt into each other; two text scenes cut, because their words would show through each other
-  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes), notes: name in TEMPLATES ? structureNotes(scenes) : name in STORY_RECIPES ? questionGaps(scenes) : [] };
+  const map = (s: Order) => /^(map|hook|end)/.test(s.use); scenes.forEach((s, i) => { if (i) if (!(map(s) && map(scenes[i - 1]))) s.transition ??= map(s) || map(scenes[i - 1]) ? 'dissolve' : 'none'; }); return { look: data.look ?? r.look, title: String(data.title ?? data.headline ?? (data.country ? `${data.country} facts` : data.place ?? `${data.a} vs ${data.b}`)).replace(/\*/g, ''), scenes, music: recipeMusic(name, scenes, data), /** fields of the story that this recipe switches on */ story: name === 'feeling' ? { hush: true } : {}, notes: name in TEMPLATES ? structureNotes(scenes) : name in STORY_RECIPES ? questionGaps(scenes) : [] };
 }
 /** throws one message that lists every problem, so all of them can be fixed in one go */
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
@@ -360,6 +361,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'countdown') { const m = e.from ?? 3, each = (e.dur ?? m) / m; for (let i = 0; i < m; i++) at(t + i * each, 'clock'); at(t + m * each, 'hit'); }
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (e.type === 'object') { at(t, 'move:s', 0.7); at(t + 0.35, 'thud', 0.6); if (/ship|boat|ferry|sail|tanker/.test(String(e.vehicle))) at(t, 'bed:sea', undefined, Math.min(3, dur - t)); }
+      else if (e.type === 'character') { at(t, 'pop'); for (const a of actsOf(e)) { const k = { push: 'thud', pull: 'draw', hide: 'move:s', shock: 'pop', angry: 'thud', laugh: 'pop' }[a.do as string]; if (k && a.t > t + 0.2) at(a.t + 0.15, k, 0.7); } }
       else if (e.type === 'drain') { at(t, 'bed:sea', undefined, Math.min((e.dur ?? 3.5) + 0.8, dur - t)); at(t, 'move:l', 0.7); }
       else if (e.type === 'sticker') { if (!e.hidden) at(t + 0.15, e.image ? 'pop' : stickerSound(e.name), 0.8); if (typeof e.ban === 'number') at(e.ban, 'wrong'); if (typeof e.react === 'number') at(e.react + (e.do === 'fall' ? 0.45 : 0), e.do === 'fall' ? 'thud' : 'move:s', 0.6); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }

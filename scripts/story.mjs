@@ -57,7 +57,7 @@ const asked = { look: story.look, transition: story.transition, music: story.mus
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
   if (story.data?.seed === 'fresh') { if (!isTemplate(story.recipe)) throw new Error('"seed": "fresh" works with the story templates: reasons, journey, conquest, whycountry, feeling.'); story.data = { ...story.data, seed: freshSeed(readUsed(usedFile(root)), story.title ?? story.data.title ?? path.basename(inFile), choiceMarks) }; console.log(`seed: ${story.data.seed}, the least like the last videos`); }
-  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
+  if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; for (const [k, v] of Object.entries(r.story)) story[k] ??= v; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
   { const e = openingProblem(story); if (e) throw new Error(e); if (story.opening && story.scenes?.length) { const { opens } = story.scenes[0]; story.scenes[0] = { ...openingScene(story.opening, story), ...(opens ? { opens } : {}) }; } }
   checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => s));   // overlays (year, typed, count, text) lie over every kind of scene, see below
   if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
