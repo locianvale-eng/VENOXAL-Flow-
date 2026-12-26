@@ -62,10 +62,12 @@ export function preloadTiles(keys: string[]): Promise<number> {
     const im = new Image();
     im.onload = () => { images.set(k, im); res(); };
     im.onerror = () => { images.set(k, null); missing++; res(); };
-    im.src = `/__tiles/${k}.${/^(s2|landsat)\//.test(k) ? 'webp' : 'jpg'}`;
+    im.src = `/__tiles/${k}.${/^(s2|naip|landsat\d*)\//.test(k) ? 'webp' : /^(gebco|terrarium)\//.test(k) ? 'png' : 'jpg'}`;
   }));
   return Promise.all(jobs).then(() => missing);
 }
+/** a loaded tile, or null */
+export const tileImage = (key: string): HTMLImageElement | null => { const im = images.get(key); return im && im.naturalWidth ? im : null; };
 /** nearest loaded ancestor of tile t (up to 5 levels up): the image + the sub-rect (in 0..1 of the ancestor) that t covers */
 function ancestorOf(source: string, t: TileKey): { im: HTMLImageElement; u0: number; v0: number; s: number } | null {
   for (let d = 1; d <= 5 && t.z - d >= 0; d++) {

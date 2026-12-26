@@ -321,7 +321,7 @@ export function buildRecipe(name: string, data: any): { look: string; title: str
 export function checkScenes(scenes: Order[], needSay = false): void { const bad = scenes.flatMap((s, i) => { const e = checkOrder(s) || (needSay && !s.say ? `${s.use} has no "say" (the words spoken over it).` : ''); return e ? [`Scene ${i + 1}: ${e}`] : []; }); if (bad.length) throw new Error(bad.join('\n')); }
 
 /** sounds of the things on a map: kinds of scripts/lib/sounds.mjs */
-const ELEMENT_SOUND: Record<string, string> = { name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', zone: 'move:m', ring: 'thud', card: 'paper', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
+const ELEMENT_SOUND: Record<string, string> = { drain: 'bed:sea', name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', zone: 'move:m', ring: 'thud', card: 'paper', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
 export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));
@@ -339,6 +339,7 @@ export function sceneSounds(spec: any, dur: number): SceneSound[] {
       else if (e.type === 'countdown') { const m = e.from ?? 3, each = (e.dur ?? m) / m; for (let i = 0; i < m; i++) at(t + i * each, 'clock'); at(t + m * each, 'hit'); }
       else if (e.type === 'drop') { at(t, 'move:s', 0.7); at(t + 0.42, 'thud'); }
       else if (e.type === 'object') { at(t, 'move:s', 0.7); at(t + 0.35, 'thud', 0.6); if (/ship|boat|ferry|sail|tanker/.test(String(e.vehicle))) at(t, 'bed:sea', undefined, Math.min(3, dur - t)); }
+      else if (e.type === 'drain') { at(t, 'bed:sea', undefined, Math.min((e.dur ?? 3.5) + 0.8, dur - t)); at(t, 'move:l', 0.7); }
       else if (ELEMENT_SOUND[e.type]) at(t, ELEMENT_SOUND[e.type], 0.85, e.type === 'people' || e.type === 'spread' ? 2.5 : undefined); }
   }
   else if (s === 'overlay') for (const o of spec.items) { const t = o.t ?? 0; if (o.type === 'subscribe') { at(t, 'pop'); at(t + 1.15, 'type', 1.8); at(t + 1.2, 'ding'); } else if (o.type === 'stamp') at(t + 0.12, 'stamp'); else if (o.type === 'number') at(t, 'number'); else if (o.type === 'breaking') at(t, 'move:m'); else if (['name', 'location', 'handle'].includes(o.type)) at(t, 'key'); }

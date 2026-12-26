@@ -30,7 +30,7 @@ import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, re
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
-import { closeSource, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
+import { needsTiles, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
 import { hydrateProject } from '../engine/projectStorage';
 
 export interface RenderJob {
@@ -69,7 +69,7 @@ async function plan(job: RenderJob, scale = 1): Promise<string[]> {
   const set = new Set<string>();
   for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-geo' && a.spec) { await prepareStart(a.spec as GeoSpec, width, height); tileKeys(a, width, height).forEach((k) => set.add(k)); const g = a.spec as GeoSpec | undefined; if (g?.basemap?.source) tileHeights(g, geoTileViews(g, a.duration, width, height)).forEach((k) => set.add(k)); }
   for (const a of Object.values(job.assets ?? {})) { // ready-made maps that come close
-    const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || !closeSource(m)) continue;
+    const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || !needsTiles(m)) continue;
     await prepareMap(m, width, height, a.duration); mapTileKeys(m, width, height, a.duration).forEach((k) => set.add(k));
   }
   return [...set];

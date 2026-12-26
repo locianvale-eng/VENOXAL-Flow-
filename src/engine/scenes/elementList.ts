@@ -29,6 +29,7 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
   countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
   object: { what: 'a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second', needs: ['at'], may: ['vehicle', 'model', 'heading', 'spin', 'label'], example: { at: 'Suez', vehicle: 'ship', heading: 20 } },
+  drain: { what: 'the sea runs dry and shows the real sea floor (GEBCO heights): land bridges, trenches, shelves; to = metres the sea falls (120 = ice age; without it everything), dur = seconds, until = the water comes back. The heights are real, the draining is a simulation', needs: [], may: ['to'], example: { to: 200, dur: 3 } },
   tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
 };
 /** what is wrong with the elements of an order ('' = fine) */
@@ -41,6 +42,7 @@ export function checkElements(use: string, els: any): string {
     const bad = aliveProblem(e.alive, false); if (bad) return `${use}: element "${e.type}": ${bad}`;
     { const r = repeatProblem(e.repeat); if (r) return `${use}: element "${e.type}": ${r}`; if (typeof e.size === 'string' && !['screen', 'map'].includes(e.size)) return `${use}: element "${e.type}": size is a number, "screen" (stays as big as it is) or "map" (grows with the map).`; }
     if (e.type === 'zone' && ((e.edge && !['rough', 'soft'].includes(e.edge)) || (e.on && !['land', 'all'].includes(e.on)))) return `${use}: element "zone": edge is rough or soft, on is land or all.`;
+    if (e.type === 'drain' && e.to !== undefined && !(Math.abs(e.to) >= 1 && Math.abs(e.to) <= 11000)) return `${use}: element "drain": to is how many metres the sea falls, 1 to 11000.`;
     if (e.type === 'card') { if (!e.image && !e.text) return `${use}: element "card" needs an image or a text. Example: ${ex}`; if (e.side && !['left', 'right', 'above', 'below'].includes(e.side)) return `${use}: element "card": side is left, right, above or below.`; }
     if (e.type === 'line' && !['border', 'river', 'coast', 'points', 'file'].some((k) => e[k])) return `${use}: element "line" needs border, river, coast, points or file. Example: ${ex}`;
     if (e.type === 'name') { const ways = ['at', 'river', 'coast', 'border', 'points'].filter((k) => e[k]); if (ways.length !== 1) return `${use}: element "name" needs one of at, river, coast, border or points. Example: ${ex}`; if ((Array.isArray(e.at) || e.points) && !e.text) return `${use}: element "name" on coordinates needs text. Example: {"type":"name","at":[60,15],"text":"Arabian Sea"}`; if (e.stand && !e.at) return `${use}: standing letters need a place: "at".`; if (e.side && !['over', 'under', 'on'].includes(e.side)) return `${use}: element "name": side is over, under or on.`; }

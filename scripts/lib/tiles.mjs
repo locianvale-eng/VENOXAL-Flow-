@@ -14,8 +14,12 @@ export const SOURCES = {
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
+  // United States, aerial photos of the farm ministry, 0.6 m per dot; zoom 13 and wider are the Sentinel-2 tiles, so that both fit together
+  naip: { url: null, python: 'naip_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 18, metres: 0.6 },
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
   terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15 },
+  // heights with the real sea floor (GEBCO, public domain, 450 m), same colour code as terrarium
+  gebco: { url: null, python: 'gebco_tiles.py', ext: 'png', maxZoom: 8 },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
   dem: { url: null, from: 'terrarium', maxZoom: 15 },
   // TEST-only: dem + painted urban roofs / inland ponds (scripts/dev/make-eoxsim.py), to check the open-sea mask offline
@@ -59,6 +63,12 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
 /** keys: "source/z/x/y". Each missing tile is tried up to 3 times with backoff (1 s, 3 s). Returns {fetched, failed:[key]}.
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
+  const photo = keys.filter((k) => k.startsWith('naip/') && !fs.existsSync(tilePath(k)));
+  if (photo.length) {   // NAIP begins at zoom 14: before that the Sentinel-2 tiles, which also give the photos their colours
+    const zxy = photo.map((k) => k.split('/').slice(1).map(Number)), wide = zxy.filter(([z]) => z < 14), under = [...new Set(zxy.filter(([z]) => z > 13).flatMap(([z, x, y]) => { const d = 2 ** (z - 13), out = []; for (let i = 0; i < Math.max(1, Math.ceil(4 / d)); i++) for (let j = 0; j < Math.max(1, Math.ceil(4 / d)); j++) out.push(`s2/13/${Math.floor((x - (x % 4)) / d) + i}/${Math.floor((y - (y % 4)) / d) + j}`); return out; }))];
+    ensureTiles([...wide.map((q) => `s2/${q.join('/')}`), ...under]);
+    for (const q of wide) { const from = tilePath(`s2/${q.join('/')}`), to = tilePath(`naip/${q.join('/')}`); if (fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } }
+  }
   const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
   if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }

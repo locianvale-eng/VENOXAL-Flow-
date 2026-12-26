@@ -12,8 +12,10 @@ export const IMAGERY = {
   landsat: { name: 'Landsat (USGS)', license: 'Public domain', commercial: true, credit: 'Landsat image courtesy of the U.S. Geological Survey' },
   gibs: { name: 'NASA GIBS', license: 'Public domain (NASA)', commercial: true, credit: 'Imagery: NASA EOSDIS GIBS' },
   usgs: { name: 'USGS The National Map aerial photos (United States)', license: 'Public domain (U.S. Geological Survey)', commercial: true, credit: 'Map services and data available from U.S. Geological Survey, National Geospatial Program' },
+  naip: { name: 'NAIP aerial photos (United States)', license: 'Public domain (U.S. Department of Agriculture; https://www.usgs.gov/media/images/tnmcorps-naip-imagery-layer)', commercial: true, credit: 'Aerial photos: USDA Farm Production and Conservation - Business Center, Geospatial Enterprise Operations (NAIP)' },
   ne: { name: 'Natural Earth', license: 'Public domain', commercial: true, credit: 'Natural Earth' },
   terrarium: { name: 'Terrain tiles', license: 'Open data', commercial: true, credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
+  gebco: { name: 'GEBCO Grid (heights of the sea floor)', license: 'Public domain (https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use)', commercial: true, credit: 'Sea floor: GEBCO Compilation Group (2020) GEBCO 2020 Grid, doi:10.5285/a29c5465-b138-234d-e053-6c86abc040b9' },
   dem: { name: 'Terrain tiles', license: 'Open data', commercial: true, credit: 'Terrain tiles: Mapzen/AWS Open Data (SRTM, GMTED, ETOPO1, NOAA and others)' },
   eoxsim: { name: 'test tiles', license: 'test', commercial: true, credit: '' },
 };
@@ -22,11 +24,14 @@ const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gsta
 
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
 const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
+/** data that map elements read */
+const elementSources = (e) => ({ drain: ['gebco'] })[e?.type] ?? [];
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];
   for (const [id, a] of Object.entries(job.assets ?? {})) {
-    if (a.spec?.scene === 'map' && closeMap(a.spec)) out.push({ where: `assets.${id}`, source: a.spec.source ?? 's2' });
+    if (a.spec?.scene === 'map' && closeMap(a.spec)) out.push({ where: `assets.${id}`, source: a.spec.source ?? 's2' }, ...(a.spec.source === 'naip' ? [{ where: `assets.${id}`, source: 's2' }] : []));
+    if (a.spec?.scene === 'map') for (const e of a.spec.elements ?? []) for (const s of elementSources(e)) out.push({ where: `assets.${id}`, source: s });
     const bm = a.spec?.basemap; if (bm?.source) out.push({ where: `assets.${id}`, source: bm.source });
     for (const u of [bm?.url, a.src]) if (typeof u === 'string' && /^https?:/.test(u)) out.push({ where: `assets.${id}`, source: u, link: true });
     for (const s of a.credits?.imagery ?? []) out.push({ where: `assets.${id}`, source: s });
@@ -52,18 +57,18 @@ function yearsOf(job) {
 export const imageryCredits = (job) => [...new Set(imageryUsed(job).filter((x) => !x.link).map((x) => IMAGERY[x.source]?.credit).filter(Boolean))].map((c) => (c.includes('[year]') ? c.replace('[year]', yearsOf(job)) : c));
 
 /** Real size of one picture dot in metres. */
-export const METRES = { s2: 10, eox: 10, usgs: 1, landsat: 30, gibs: 500 };
+export const METRES = { s2: 10, eox: 10, usgs: 1, naip: 0.6, landsat: 30, gibs: 500 };
 /** Closest zoom at which a source still looks sharp on a 1080 px wide video: one picture dot covers at most 2 screen dots. */
 export function sharpZoom(source, lat) {
-  const top = { usgs: 17 }[source] ?? 99, m = METRES[source]; if (!m) return 99;
+  const top = { usgs: 17, naip: 18.4 }[source] ?? 99, m = METRES[source]; if (!m) return 99;
   return Math.floor(Math.min(top, Math.log2((156543.03 * Math.cos((lat * Math.PI) / 180) * 2) / m)) * 10) / 10;
 }
-/** Rough outline of where the USGS photos exist (48 states, Hawaii, Puerto Rico; most of Alaska is not in the service). */
+/** Rough outline of where the USGS photos exist (48 states, Hawaii, Puerto Rico; NAIP has only some of the islands; most of Alaska is in neither). */
 const US = [[-124.8, 24.4, -66.9, 49.4], [-160.3, 18.9, -154.8, 22.3], [-67.3, 17.9, -65.2, 18.6]];
 /** Sources for a point, best first. */
 export function sourcesAt(lon, lat, { inUS = true } = {}) {
   const us = inUS && US.some((b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3]);
-  return [...(us ? ['usgs'] : []), ...(lat > 82.7 || lat < -80 ? ['landsat', 'gibs'] : ['s2', 'eox'])];
+  return [...(us ? ['naip', 'usgs'] : []), ...(lat > 82.7 || lat < -80 ? ['landsat', 'gibs'] : ['s2', 'eox'])];
 }
 /** Camera keys of a satellite scene that come closer than its pictures are sharp. */
 export function tooClose(spec, where = 'spec') {

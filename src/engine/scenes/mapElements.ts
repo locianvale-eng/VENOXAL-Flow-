@@ -44,7 +44,7 @@ export function elementNames(e: MapElement): { areas: string[]; points: string[]
     case 'drop': areas.push(e.country); points.push(e.at); break;
     case 'smoke': case 'cutout': points.push(e.at); break;
     case 'zone': points.push(...many(e.from)); break;
-    case 'countdown': break;
+    case 'countdown': case 'drain': break;
     default: points.push(e.at);
   }
   const str = (x: unknown): x is string => typeof x === 'string' && !!x; return { areas: areas.filter(str), points: points.filter(str) };
