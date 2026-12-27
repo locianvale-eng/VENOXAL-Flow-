@@ -10,7 +10,7 @@ s.time.sleep = lambda n: None
 s.scenes = lambda root, sq, lat: [{'id': sq, 'url': sq}]
 s.colour = lambda root, sc: (np.ones((s.G, s.G, 3), np.float32), np.array([31., 29., 34., 32.]))
 calls = {}
-def warp(url, box, w, h):
+def warp(url, box, w, h, ice=False):
     calls[url] = calls.get(url, 0) + 1
     if ${broken} < 0 and calls[url] == 1 or url.endswith('VV') and ${broken} > 0: raise OSError('connection lost')
     k = np.zeros((h, w), np.float32); k[:, :w // 2] = url.endswith('VV'); k[:, w // 2:] = 0 if url.endswith('VV') else 1

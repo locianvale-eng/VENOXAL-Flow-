@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
 import { PictureMeter, placementProblems, readingProblems, sharpness, unseenPlaces } from './lib/look.mjs';
 import { openJob } from './lib/renderer.mjs';
+import { CLOSE, dirtySea, seaProblems } from './lib/pictureFaults.mjs';
 import { pictureKey } from './lib/lookfix.mjs';
 import { jobBeside, risky } from './lib/risky.mjs';
 import { readFrames } from './lib/videoAnalysis.mjs';
@@ -59,9 +60,11 @@ let fps = 30; if (video) {
   const [a, b] = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim().split('/').map(Number); fps = a / (b || 1) || 30;
   const caps = frames.flatMap((f) => f.texts.filter((x) => x.caption)), band = caps.length ? [Math.min(...caps.map((c) => c.y)) - 0.02, Math.max(...caps.map((c) => c.y + c.h)) + 0.02] : null, w = 96, h = Math.round((w * size.height) / size.width / 2) * 2, m = new PictureMeter(w, h, fps, band);
   await readFrames(video, { fps, width: w, height: h }, (f) => m.add(f)); found.push(...m.problems(sceneAt));
-  if (all.some((s) => s.near)) {
-    const W = 540, H = Math.round((W * size.height) / size.width / 2) * 2, g = new Uint8Array(W * H), blur = []; await readFrames(video, { fps: 2, width: W, height: H }, (f, n) => { const t = n / 2 + 0.25; if (!sceneAt(t)?.near || skip(t)) return; for (let k = 0, j = 0; k < g.length; k++, j += 3) g[k] = (f[j] * 77 + f[j + 1] * 150 + f[j + 2] * 29) >> 8; const at = frames[Math.min(frames.length - 1, Math.round(t / stepNow))], s = sharpness(g, W, H, [...at.texts, ...at.models]); if (s !== null && s < 0.296) blur.push(t); });
-    let run = []; for (const t of [...blur, Infinity]) { if (run.length && t - run.at(-1) > 0.6) { if (run.length > 1) found.push({ kind: 'blurry', t: run[0], until: run.at(-1), text: `the satellite picture is blurred for ${(run.at(-1) - run[0] + 0.5).toFixed(1)} s (go less close, or allow sharper sources)`, level: 'bad' }); run = []; } run.push(t); }
+  const frameAt = (t) => frames[Math.min(frames.length - 1, Math.round(t / stepNow))], close = (t) => sceneAt(t)?.near || (frameAt(t)?.ground?.zoom ?? 0) > CLOSE;
+  if (frames.some((f) => f.ground?.sea?.length)) { const w2 = 90, h2 = Math.round((w2 * size.height) / size.width / 2) * 2, notes = []; await readFrames(video, { fps: 1 / stepNow, width: w2, height: h2 }, (f, n) => { const t = n * stepNow, at = frames[n]; if (!at?.ground?.sea?.length || skip(t)) return; notes.push({ t, ...dirtySea(f, w2, h2, at.ground.sea, [...at.texts, ...at.models, ...(at.flags ?? []), ...(at.stickers ?? [])]) }); }); found.push(...seaProblems(notes, stepNow)); }
+  if (all.some((s) => s.near) || frames.some((f) => (f.ground?.zoom ?? 0) > CLOSE)) {
+    const W = 540, H = Math.round((W * size.height) / size.width / 2) * 2, g = new Uint8Array(W * H), blur = []; await readFrames(video, { fps: 4, width: W, height: H }, (f, n) => { const t = n / 4 + 0.125; if (!close(t) || skip(t)) return; for (let k = 0, j = 0; k < g.length; k++, j += 3) g[k] = (f[j] * 77 + f[j + 1] * 150 + f[j + 2] * 29) >> 8; const at = frames[Math.min(frames.length - 1, Math.round(t / stepNow))], s = sharpness(g, W, H, [...at.texts, ...at.models]); if (s !== null && s < 0.296) blur.push(t); });
+    let run = []; for (const t of [...blur, Infinity]) { if (run.length && t - run.at(-1) > 0.35) { if (run.length > 1) found.push({ kind: 'blurry', t: run[0], until: run.at(-1), text: `the satellite picture is blurred for ${(run.at(-1) - run[0] + 0.25).toFixed(1)} s (go less close, or allow sharper sources)`, level: 'bad' }); run = []; } run.push(t); }
   }
 }
 

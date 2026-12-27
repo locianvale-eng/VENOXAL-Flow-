@@ -1,5 +1,5 @@
 // Shared headless renderer: opens a job in Chromium and returns frame(t) -> PNG Buffer.
-import { ensureTiles, pruneTiles, tilePath } from './tiles.mjs';
+import { ensureTiles, yearTrouble, pruneTiles, tilePath } from './tiles.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -9,6 +9,15 @@ import { chromium } from 'playwright-core';
 import { validateJob } from '../validate.mjs';
 import { sharpZoom } from './imagery.mjs';
 import { Library, resolveJobAssets } from './library.mjs';
+/** the element "photos" without pictures: say what really happened */
+export function noYears(years, why = yearTrouble) {
+  const by = {}; for (const y of years) { const w = why(y); (by[w.kind] ??= { years: [], said: w.said }).years.push(y); }
+  const text = { memory: (y) => `The computer ran out of memory while it read the Landsat pictures of ${y}. Close other programs and run the same command again (finished years are kept), or show a smaller area in "photos".`,
+    network: (y, s) => `The Landsat pictures of ${y} could not be downloaded (${s}). Allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings, or try again later.`,
+    broken: (y, s) => `The reader of the Landsat pictures stopped with an error for ${y}: ${s}`,
+    none: (y) => `Landsat has no clear picture of this place for ${y} (one year before and after counted too). Take other years in "photos".` };
+  return Object.entries(by).map(([k, v]) => text[k](v.years.join(', '), v.said)).join('\n');
+}
 const NO_PICTURES = {
   s2: 'No close satellite picture could be loaded for this place ("s2"). Either sentinel-cogs.s3.us-west-2.amazonaws.com is blocked in the network settings, or there is only open sea here. Use a wider zoom (8 or less, no "close"), or set VENOXAL_ALLOW_BLURRY=1 to go on without it.',
   naip: 'No aerial photo ("naip") could be loaded for this place in the United States. Allow planetarycomputer.microsoft.com and naipeuwest.blob.core.windows.net in the network settings, or use "source": "s2". VENOXAL_ALLOW_BLURRY=1 goes on without it.',
@@ -256,7 +265,7 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
     // no picture at all would show an empty sea or a blurred blob: say so instead
     for (const src of Object.keys(NO_PICTURES)) { const all = need.filter((k) => k.startsWith(src + '/')); if (all.length && all.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) throw new Error(NO_PICTURES[src]); }
     { const by = {}; for (const k of need) { const y = /^landsat(\d{4})\//.exec(k)?.[1]; if (y) (by[y] ??= [0, 0])[lost.has(k) ? 1 : 0]++; }   // years of the element "photos"
-      const none = Object.keys(by).filter((y) => !by[y][0]); if (none.length) throw new Error(`Landsat has no clear picture of this place for ${none.join(', ')} (one year before and after counted too). Take other years in "photos", or allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings.`);
+      const none = Object.keys(by).filter((y) => !by[y][0]); if (none.length) throw new Error(noYears(none));
       for (const [y, [a, b]] of Object.entries(by)) if (b) console.warn(`${y}: Landsat shows only ${Math.round((a / (a + b)) * 100)} % of the picture, the rest stays the map of today`); }
     if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
     const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used

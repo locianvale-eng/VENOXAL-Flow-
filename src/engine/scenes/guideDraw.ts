@@ -9,8 +9,10 @@ import { countriesAt } from './places';
 
 type C = CanvasRenderingContext2D;
 const inOut = (t: number, a: number, b: number, i: number, o: number) => c01((t - a) / i) * (1 - c01((t - b + o) / o));
-/** one grey veil does both: a middle tone falls to about 60 % of its brightness and loses about a fifth of its colour */
-export const VEIL = 0.47;
+/** a thin grey veil: a middle tone loses about a tenth, white 13 % of its brightness. Never more than 15 % */
+export const VEIL = 0.15;
+/** how much of the veil lies on the picture: it comes softly once and stays, so the picture never gets dark and bright again */
+export const veilAt = (g: Guided | undefined, t: number): number => (g?.veil === undefined ? 0 : g.veil < 0 ? 1 : smooth((t - g.veil) / 0.9));
 
 export function targetRings(ctx: C, v: MapView, g: Guided, t: number, u: number, st: MapStyle): void {
   for (const r of g.rings ?? []) { const a = inOut(t, r.t, r.until, 0.12, 0.35), q = a > 0 ? v.at(r.at) : null; if (!q) continue; const k = outCubic((t - r.t) / 0.32), R = lerp(190, 62, k) * u * (1 + 0.05 * Math.sin((t - r.t) * 14)), flat = v.kind === 'flat' ? Math.max(0.4, v.cosP) : 1, c = st.hi;
@@ -40,9 +42,9 @@ export function miniGlobe(ctx: C, m: NonNullable<Guided['mini']>[number], t: num
 
 /** which things are the star now, each with 0..1 */
 export function starsAt(g: Guided | undefined, t: number): Map<string, number> {
-  const out = new Map<string, number>(); (g?.stars ?? []).forEach((s, i, all) => { const next = all[i + 1], handed = next && next.t - s.until < 0.25, a = smooth((t - s.t + (i && s.t - all[i - 1].until < 0.25 ? 0.1 : 0)) / 0.35) * (1 - smooth((t - s.until - (handed ? 0.05 : 0)) / (handed ? 0.35 : 0.5))); if (a > 0) for (const x of s.items) out.set(x, Math.max(a, out.get(x) ?? 0)); }); return out;
+  const out = new Map<string, number>(); for (const s of g?.stars ?? []) { const a = smooth((t - s.t + 0.1) / 0.35) * (1 - smooth((t - s.until) / 0.9)); if (a > 0) for (const x of s.items) out.set(x, Math.max(a, out.get(x) ?? 0)); } return out;
 }
-/** everything but the star darker and paler. `cut` draws the star's shapes (screen coordinates) */
+/** everything but the stars a little darker. `cut` draws the star's shapes (screen coordinates) */
 export function dimRest(ctx: C, W: number, H: number, u: number, k: number, cut: (c: C) => void): void {
   if (k <= 0.01) return; const n = 6, w = Math.ceil(W / n), h = Math.ceil(H / n), m = poolC('gd-dim', w, h); m.save(); m.setTransform(1, 0, 0, 1, 0, 0); m.globalCompositeOperation = 'source-over'; m.globalAlpha = 1; m.fillStyle = '#1a1c20'; m.fillRect(0, 0, w, h); m.globalCompositeOperation = 'destination-out'; m.filter = `blur(${Math.max(1, (22 * u) / n).toFixed(1)}px)`; m.scale(1 / n, 1 / n); cut(m); m.restore();
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = VEIL * k; ctx.drawImage(m.canvas, 0, 0, W, H); ctx.restore();

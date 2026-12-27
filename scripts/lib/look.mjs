@@ -1,5 +1,6 @@
 // The rules of the automatic look check (scripts/look.mjs). Input: what is where (from the renderer) and small frames (from the video).
 // Every rule gives [{ kind, t, until, text, box?, level }]: level "bad" = fix it, "note" = look at it. Boxes are fractions of the frame.
+import { stickerHits } from './placeCheck.mjs';
 import { SHORTS_ZONES } from './safezone.mjs';
 
 const area = (b) => b.w * b.h, over = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -36,6 +37,7 @@ export function placementProblems(frames, { step, portrait = true, skip = () => 
       if (a.caption && portrait) { const z = SHORTS_ZONES.find((q) => over(a, q) > 0.05 * area(a)); if (z) add('caption zone', z.name, `the captions reach into the ${z.name} of YouTube Shorts`, a); }
       for (const m of M) { const core = { x: m.x + m.w * 0.18, y: m.y + m.h * 0.18, w: m.w * 0.64, h: m.h * 0.64 }; if (over(a, core) > 0.12 * Math.min(area(a), area(core))) add('text on model', `${a.text}|${m.name}`, `"${short(a.text)}" lies on the ${m.name}`, join(a, m)); }
     });
+    for (const x of stickerHits(f.stickers, L.filter((q) => q.caption && q.a >= 0.6))) add(x.kind, x.key, x.text, x.box);
     for (const m of M) if ((m.needs === 'sea' && m.on === 'land') || (m.needs === 'land' && m.on === 'sea')) add('wrong ground', m.name, `the ${m.name} moves over ${m.on === 'sea' ? 'water' : 'land'}`, m);
     // flags: never on each other, never under a name that is not their own, never cut by the edge
     const all = (f.flags ?? []).filter((q) => q.a > 0.5), F = all.filter((q) => q.kind !== 'area'), solid = F.filter((q) => q.kind !== 'fill'), caps = L.filter((x) => x.caption && x.a >= 0.6);

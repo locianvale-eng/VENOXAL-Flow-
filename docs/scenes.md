@@ -51,7 +51,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
 | `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
-| `map.flight` | One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (leaves on that spoken word); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
+| `map.flight` | One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (arrives on that spoken word; "leave": true = leaves on it); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.states` | A country with all its states; some can glow | `{"use":"map.states","country":"India","places":["Kerala","Goa"]}` |
 | `map.state` | Zoom from a country into one of its states and lift it up | `{"use":"map.state","country":"India","state":"Kerala","value":"35 million people"}` |
@@ -319,7 +319,7 @@ A whole Short can be one single flight: one scene `map.flight` with all the word
   "elements": [{ "type": "line", "river": "Nile", "t": { "word": "river" }, "dur": 4.5 }, { "type": "object", "at": [32.55, 29.6], "vehicle": "ship", "t": { "word": "ship" } }],
   "routes": [{ "points": ["Port Said", [32.56, 29.95]], "vehicle": "ship", "t": { "word": "Today" }, "dur": 4 }] }
 ```
-- `word`: the camera leaves on this spoken word and takes 1.5 to 3.2 s (`"occ": 1` = the second time the word is said). `fit`: instead of place and width, all these places in the picture.
+- `word`: the camera arrives on this spoken word; it leaves 1.5 to 3.2 s earlier. `"leave": true` = it leaves on the word instead. After another map scene the flight begins at once with the first point (`"occ": 1` = the second time the word is said). `fit`: instead of place and width, all these places in the picture.
 - `follow`: the camera goes along with route number n or with the tip of the first `line` element, as long as it moves; the next point pulls back.
 - `style`: the map changes into this style in a circle around the target. Element `object`: a 3D vehicle or model that stands on the map.
 - Before and after `cut.*` or `shot.*` the flight dives in and comes out again by itself (transition `dive`); after `shot.ground` it goes on from the same camera.
@@ -366,7 +366,10 @@ Each is one field; without it a video looks the same as before. Full list: `node
 - Credits for all this data are written by `credits.mjs`.
 
 **For the whole story**
-- `"guide": true`: nobody gets lost: ring before a dive, small globe, calm camera, one thing at a time, texts long enough to read.
+- Small islands (up to about 330 km): `map.place`, `hook.zoom` and the recipe `feeling` fly down to the satellite picture by themselves; `zoom`, `camera` or `"source": false` switches that off.
+- Satellite pictures near a sea: clear days are chosen by the land, clouds come from another day, open water is one even sea (ESA WorldCover 2021, CC BY 4.0, names the coast). `"look": "knowledgia"`: `map.flight` is drawn as relief.
+- The robot check also names spoken places that are not in the picture within 0.5 s or too small to see; the look check names stickers on each other or under the captions, blurred close pictures and dirty sea.
+- `"guide": true`: nobody gets lost: ring before a dive, small globe, calm camera, one thing at a time, texts long enough to read. What the sentence is not about is at most 15 % darker, evenly through the whole scene.
 - `"soundPlace"`, `"air"`, `"hush"`, `"motif"`: sound from its place, air by height, silence before the biggest moment, four piano notes of the channel (`examples/story-sound.json`).
 - `"bet"`, `"hidden"`, `opens` / `closes`, `"openings"`: reasons to stay, to comment and to watch again (`examples/story-replay.json`). `node scripts/holds.mjs story.json` checks tension, loop and repeats.
 - `"viewer": true`: a test viewer looks at the draft (needs the free Gemini key; the pictures go to Google).

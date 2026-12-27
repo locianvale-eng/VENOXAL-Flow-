@@ -62,7 +62,7 @@ export function preloadTiles(keys: string[]): Promise<number> {
     const im = new Image();
     im.onload = () => { images.set(k, im); res(); };
     im.onerror = () => { images.set(k, null); missing++; res(); };
-    im.src = `/__tiles/${k}.${/^(s2|naip|landsat\d*)\//.test(k) ? 'webp' : /^(gebco|terrarium)\//.test(k) ? 'png' : 'jpg'}`;
+    im.src = `/__tiles/${k}.${/^(s2|naip|landsat\d*)\//.test(k) ? 'webp' : /^(gebco|terrarium|blackmarble)\//.test(k) ? 'png' : 'jpg'}`;
   }));
   return Promise.all(jobs).then(() => missing);
 }
@@ -139,7 +139,7 @@ void main(){
     float cloud = smoothstep(0.13, 0.22, l) * (1.0 - smoothstep(0.09, 0.17, grey)) * smoothstep(0.55, 0.8, s6.a) * u_under;
     float gone = max(u_under * big * (1.0 - smoothstep(0.03, 0.07, l)), max(open * max(smoothstep(0.05, 0.3, wp), 1.0 - smoothstep(0.05, 0.12, l)), cloud));
     // where the coarse map below has land by mistake (a fjord, a harbour) the picture is right: keep its water
-    if (u_far >= 0.0 && gone > 0.0) gone *= 1.0 - texture(u_land, vec2(v_p.x, 1.0 - v_p.y)).r;
+    if (u_far >= 0.0 && gone > 0.0) gone *= 1.0 - smoothstep(0.0, 0.2, texture(u_land, vec2(v_p.x, 1.0 - v_p.y)).r);
     // more than about 10 km from any land: sun glint, cloud banks and picture edges go, green islands and reefs stay
     float lost = u_far < 0.0 || grey >= 0.24 ? 0.0 : (1.0 - smoothstep(0.004, 0.05, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), max(0.0, u_far + lodK)).r)) * (1.0 - smoothstep(0.14, 0.24, grey));
     keep = 1.0 - max(gone, lost);
@@ -169,6 +169,9 @@ void main(){
   }
   // the wide-area colour of the land comes from the ready-made map, all detail from the picture: no colour jump when flying in
   if (u_match > 0.0) { vec4 lo = textureLod(u_t, v_p, LO(7.0)); vec3 gl = textureLod(u_gnd, vec2(v_p.x, 1.0 - v_p.y), LO(7.0)).rgb; g *= mix(vec3(1.0), clamp((gl + 0.02) / (lo.rgb / max(lo.a, 0.05) + 0.02), 0.5, 1.7), u_match * (1.0 - s6.a) * (1.0 - k)); }
+  // water of the picture where the coarse map has land by mistake: the colour of the sea round it, or the wrong outline shows as a dark shape
+  if (u_match > 0.0 && u_far >= 0.0 && big * wp > 0.05) { float wrong = smoothstep(0.0, 0.2, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), 1.0).r) * smoothstep(0.05, 0.3, wp) * big * (1.0 - smoothstep(0.05, 0.12, g.r));
+    if (wrong > 0.02) { vec4 near = vec4(0.0); float W = min(u_res.x, u_res.y); for (int n = 0; n < 24; n++) { float an = float(n) * 0.7854 + float(n / 8) * 0.39; vec2 q = v_p + vec2(cos(an), sin(an)) * W * (0.05 + 0.09 * float(n / 8)) / u_res, p = vec2(q.x, 1.0 - q.y); float w = max(0.0, 1.0 - 3.0 * textureLod(u_land, p, LO(2.0)).r) / (1.0 + 2.0 * float(n / 8)); near += vec4(textureLod(u_gnd, p, LO(3.0)).rgb * w, w); } if (near.a > 0.05) g = mix(g, near.rgb / near.a, wrong * 0.92); } }
   // deep narrow water (canals, rivers) stays blue, not black; bright sand gets a soft shoulder, not burnt-out white (ready-made scenes only)
   if (u_under > 0.0 && u_asis < 0.5) { g += vec3(0.012, 0.06, 0.085) * (1.0 - smoothstep(0.0, 0.14, max(g.r, max(g.g, g.b)))); float top = max(g.r, max(g.g, g.b)); if (top > 0.6) g *= (0.6 + 0.24 * (1.0 - exp((0.6 - top) / 0.24))) / top; }
   g *= (1.0 - u_dim);

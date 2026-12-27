@@ -4,7 +4,7 @@
  *  mini    a thumb-sized globe with a dot when the next place lies on another continent
  *  comfort zoom, way and turn of 2 s are added up; too much is slowed down, a sudden turn back gets a rest
  *  path    the next thing comes near the last one, or a moving light leads the eye there
- *  star    while something new is on, all the rest is darker and paler
+ *  star    what is spoken about in this sentence stays as it is, all the rest is a little darker (at most 15 %), evenly to the end of the scene
  *  read    every text stands long enough to be read
  * "guide": { "star": false } switches one part off. Pure functions, no browser code; without the field nothing changes.
  * The plan is made once when the job is written (scripts/lib/guide.mjs) and kept in spec.guided; drawing: scenes/guideDraw.ts.
@@ -18,7 +18,7 @@ export interface Guided {
   /** seconds of the scene -> seconds of the planned camera, straight lines in between */ warp?: [number, number][];
   rings?: { at: LL; t: number; until: number }[]; /** small sign after a landing where nothing known is in view */ signs?: { at: LL; text: string; a2?: string; t: number; until: number }[];
   mini?: { from: LL; to: LL; t: number; until: number; corner?: number }[]; leads?: { from: LL; to: LL; t: number; until: number }[];
-  stars?: { items: string[]; t: number; until: number }[];
+  stars?: { items: string[]; t: number; until: number }[]; /** second from which the rest is a little darker, until the end of the scene; below zero: already in the scene before */ veil?: number;
 }
 /** what is wrong with the field ('' = fine) */
 export function badGuide(g: unknown): string {

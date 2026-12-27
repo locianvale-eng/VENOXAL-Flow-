@@ -7,10 +7,16 @@ export const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
 export const FALLBACK_TTS_MODELS = ['gemini-2.5-pro-preview-tts', 'gemini-2.5-flash-preview-tts'];
 export const DEFAULT_VOICE = 'Puck'; // channel voice
 
-/** question + pictures -> answer in words or JSON. The alias always is the current free Flash model; own choice: GEMINI_TEXT_MODEL */
+/** question + pictures -> answer in words or JSON. The alias always is the current free Flash model; own choice: GEMINI_TEXT_MODEL.
+ *  Every model has its own free quota (aistudio.google.com/docs/pricing, read 2026-12-27): when one has none left, or is gone or busy, the next is asked. */
+export const FALLBACK_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite'];
 export const DEFAULT_TEXT_MODEL = 'gemini-flash-latest';
 export async function ask({ text, images = [], json = false, model }, { f = fetch, env = process.env } = {}) {
-  const key = env.GEMINI_API_KEY; if (!key) throw new Error('GEMINI_API_KEY not set'); const m = model || env.GEMINI_TEXT_MODEL || DEFAULT_TEXT_MODEL;
+  const key = env.GEMINI_API_KEY; if (!key) throw new Error('GEMINI_API_KEY not set'); const list = model ? [model] : [...new Set([env.GEMINI_TEXT_MODEL, DEFAULT_TEXT_MODEL, ...FALLBACK_TEXT_MODELS].filter(Boolean))], no = [];
+  for (const m of list) { try { return await askOne({ text, images, json, m, key, f }); } catch (e) { if (!/HTTP (404|429|500|503)|HTTP 400 .*(not found|not supported)|gave no answer|answered no JSON/i.test(e.message) || list.length === 1) throw e; no.push([m, e.message]); } }
+  const empty = no.filter(([, e]) => /HTTP 429/.test(e)).length; throw new Error(empty === no.length ? `all ${no.length} free Gemini models have no quota left today, try again tomorrow` : `no Gemini model answered (${no.map(([m, e]) => `${m}: ${/HTTP \d+/.exec(e)?.[0] ?? 'no answer'}`).join(', ')})`);
+}
+async function askOne({ text, images, json, m, key, f }) {
   const r = await f(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data.toString('base64') } })), { text }] }], ...(json ? { generationConfig: { responseMimeType: 'application/json' } } : {}) }) });
   const d = await r.json(); if (!r.ok) throw new Error(`Gemini ${m}: HTTP ${r.status} ${d?.error?.message ?? ''}`); const t = (d.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join(''); if (!t) throw new Error(`Gemini ${m} gave no answer`);
   if (!json) return t; try { const o = JSON.parse(t.replace(/^```(json)?|```$/g, '')); return Array.isArray(o) ? o[0] : o; } catch { throw new Error(`Gemini ${m} answered no JSON`); }

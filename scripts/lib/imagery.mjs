@@ -8,8 +8,9 @@ const NC = Object.fromEntries([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025].m
 export const IMAGERY = {
   eox: { name: 'EOX Sentinel-2 cloudless 2016', license: 'CC BY 4.0', commercial: true, credit: `${EOX(2016)} — CC BY 4.0` },
   ...NC,
-  s2: { name: 'Sentinel-2 L2A (Copernicus, AWS Open Data)', license: 'Copernicus free and open data', commercial: true, credit: 'Contains modified Copernicus Sentinel data [year]' },
+  s2: { name: 'Sentinel-2 L2A (Copernicus, AWS Open Data)', license: 'Copernicus free and open data', commercial: true, credit: 'Contains modified Copernicus Sentinel data [year]; coasts: © ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0)' },
   landsat: { name: 'Landsat (USGS)', license: 'Public domain', commercial: true, credit: 'Landsat image courtesy of the U.S. Geological Survey' },
+  blackmarble: { name: 'NASA Black Marble 2016 (city lights)', license: 'Public domain (NASA)', commercial: true, credit: 'City lights: NASA Black Marble, NASA EOSDIS GIBS' },
   gibs: { name: 'NASA GIBS', license: 'Public domain (NASA)', commercial: true, credit: 'Imagery: NASA EOSDIS GIBS' },
   usgs: { name: 'USGS The National Map aerial photos (United States)', license: 'Public domain (U.S. Geological Survey)', commercial: true, credit: 'Map services and data available from U.S. Geological Survey, National Geospatial Program' },
   naip: { name: 'NAIP aerial photos (United States)', license: 'Public domain (U.S. Department of Agriculture; https://www.usgs.gov/media/images/tnmcorps-naip-imagery-layer)', commercial: true, credit: 'Aerial photos: USDA Farm Production and Conservation - Business Center, Geospatial Enterprise Operations (NAIP)' },
@@ -28,7 +29,7 @@ const REFUSED = [[/maptiler\.com|^maptiler/i, 'MapTiler'], [/(google(apis)?|gsta
 /** a ready-made map uses satellite pictures only where its camera comes close (see closeSource in mapScene.ts, LANDSAT_ZOOM in flightPath.ts) */
 const closeMap = (s) => { const from = s.source === 'landsat' ? 5.4 : 8.6; return s.source !== false && s.view !== 'globe' && ((s.ride?.zoom ?? 0) > from || (s.camera ?? []).some((k) => (k.zoom ?? 0) + (k.closer ?? 0) > from)); };
 /** data that map elements read */
-const elementSources = (e) => ({ drain: ['gebco'], flood: [e?.kind === 'tsunami' ? 'gebco' : 'terrarium'], sun: ['terrarium'], block: ['terrarium'], flows: [e?.what === 'currents' ? 'oscar' : 'psl'], towers: ['ghspop'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
+const elementSources = (e) => ({ drain: ['gebco'], flood: [e?.kind === 'tsunami' ? 'gebco' : 'terrarium'], sun: e?.lights === false ? ['terrarium'] : ['terrarium', 'blackmarble'], block: ['terrarium'], flows: [e?.what === 'currents' ? 'oscar' : 'psl'], towers: ['ghspop'], photos: (e?.years ?? []).map((y) => `landsat${y?.year ?? y}`) })[e?.type] ?? [];
 /** Every imagery source a job uses: [{where, source}] (geo basemaps, Blender drapes, links). */
 export function imageryUsed(job) {
   const out = [];

@@ -15,9 +15,11 @@ export const TOP_SPEED = 4.2;
 export const PEAK = 1.86;
 type Look = Pick<CamKey, 'center' | 'zoom' | 'pitch' | 'bearing'>;
 
+/** how much of the rise between far places is still needed: a move that changes the height a lot has the overview by itself, and a rise on top would only make it late */
+export const riseLeft = (dz: number): number => { const x = Math.max(0, Math.min(1, (Math.abs(dz) - 2) / 3)); return 1 - x * x * (3 - 2 * x); };
 /** size of a camera move in doublings: the zoom, the rise between far places, and a part for the way and the turn */
 export function moveSize(a: Look, b: Look): { size: number; zoom: number } {
-  const za = a.zoom ?? 3, zb = b.zoom ?? 3, dLon = Math.abs(((b.center[0] - a.center[0] + 540) % 360 + 360) % 360 - 180), far = Math.hypot(dLon, b.center[1] - a.center[1]), px = (far * 256 * 2 ** Math.min(za, zb)) / 360, rise = Math.min(2.2, Math.log2(Math.max(1, px / 900))), dz = Math.abs(zb - za), turn = Math.abs((((b.bearing ?? 0) - (a.bearing ?? 0) + 540) % 360) - 180) / 60 + Math.abs((b.pitch ?? 0) - (a.pitch ?? 0)) / 60;
+  const za = a.zoom ?? 3, zb = b.zoom ?? 3, dLon = Math.abs(((b.center[0] - a.center[0] + 540) % 360 + 360) % 360 - 180), far = Math.hypot(dLon, b.center[1] - a.center[1]), px = (far * 256 * 2 ** Math.min(za, zb)) / 360, dz = Math.abs(zb - za), rise = riseLeft(dz) * Math.min(2.2, Math.log2(Math.max(1, px / 900))), turn = Math.abs((((b.bearing ?? 0) - (a.bearing ?? 0) + 540) % 360) - 180) / 60 + Math.abs((b.pitch ?? 0) - (a.pitch ?? 0)) / 60;
   return { size: dz + 2 * rise + Math.min(1.5, px / 1500) + 0.5 * turn, zoom: dz + Math.PI * 0.9 * rise };
 }
 /** seconds a move of this size takes */
@@ -38,6 +40,7 @@ export function naturalKeys<T extends CamKey>(keys: T[], end: number): T[] {
 export function naturalWindows(keys: CamKey[], wins: KickWindow[], end: number, o: { flight?: (n: number) => { size: number; zoom: number }; /** keys that end a thing the camera follows */ fixed?: (k: CamKey) => boolean } = {}): KickWindow[] {
   return wins.map((w) => {
     if (w.key <= 0 || o.fixed?.(keys[w.key])) return w; const m = o.flight ? o.flight(w.key) : moveSize(keys[w.key - 1], keys[w.key]), need = zoomSeconds(m.size, m.zoom), next = wins.find((x) => x.key > w.key), room = (next ? next.from : end - 0.1) - w.from;
+    if (o.flight && keys[w.key].onWord) { const i = wins.indexOf(w), free = i ? wins[i - 1].to : 0, a = +Math.max(free, Math.min(w.from, w.to - need)).toFixed(3); return { ...w, from: a, len: +Math.max(0.6, w.to - a).toFixed(3) }; }   // has to be there on its word
     const word = !!o.flight && keys[w.key].dur !== undefined, slow = +Math.max(0.6, Math.min(need, Math.max(room, w.to - w.from))).toFixed(3); let from = word ? w.from : Math.max(w.from, w.to - slow), len = slow;
     if (!word && w.key === 1 && keys[0].t <= 0 && (from < 2 || o.flight)) { len = +Math.max(slow, Math.min(slow * 1.35, w.to)).toFixed(3); from = 0; }   // the camera moves from the first picture on
     return { ...w, from, to: from + len, len };
