@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A small copy of a finished video for Google Drive and the phone (under 7 MB). The full file stays as it is: that one goes to YouTube.
 //   node scripts/drive.mjs video.mp4 [small.mp4] [--mb 7]        make.mjs ... --drive makes it by itself
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { smallCopy } from './lib/drivecopy.mjs';

@@ -4,6 +4,7 @@
 // - tension: the questions marked with "opens" / "closes" (tension.mjs)   - loop: does the last line lead into the first one (replay.mjs)
 // - repeats: opening, camera, colours, music, transitions, stickers, last line of the last five videos (used.mjs)
 // make.mjs runs it by itself; --note writes the finished video into library/used.json. "holdCheck": false in the story switches it off.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJob } from './lib/jobof.mjs';

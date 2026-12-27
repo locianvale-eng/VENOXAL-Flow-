@@ -3,6 +3,7 @@
 //   node scripts/fixlook.mjs job.json [--work dir] [--check]     --check = only look, change nothing
 // Changes the height of the captions in the job file. make.mjs runs it before the render. Off for a story: "lookCheck": false
 // The notes stay in <work>/lookfix.json: the same pictures need no second look, and look.mjs --frames uses them after the render.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { captionClips, fixLook, pictureKey } from './lib/lookfix.mjs';

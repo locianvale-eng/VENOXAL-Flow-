@@ -1,0 +1,46 @@
+# Quick guide: a video from one small story file
+
+```
+npm run ready [-- folder]              # new chat: installs all, names the files to fetch from Drive
+npm run video -- <folder>              # voice + script.txt -> story.json + one sheet picture
+node scripts/patch.mjs <folder>/story.json "scene 4 slower" "scene 2 say \"New words.\""
+npm run video -- <folder> --make       # out/video.mp4, upload text, thumbnail, credits
+node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
+```
+A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
+
+## The 20 most used scenes
+| use | shows | fields |
+|---|---|---|
+| film.flight | satellite flight | keys `[{at, km, pitch, word}]`, pins, flag |
+| film.beach | beach, sand goes and returns | actions vanish, plan, waves, return |
+| film.dig | diggers and trucks at night | trucks, diggers |
+| film.count | field of things, number counts | value, unit |
+| film.building | hotels by the sea | actions vanish |
+| film.lineup | suspects, witness | people, actions |
+| map.country | globe to one country | place, value |
+| map.place | city or point | place, close |
+| map.route | plane, ship, car on its way | from, to, vehicle |
+| map.border | flight along a border | a, b |
+| map.flight | one long camera flight | keys |
+| shot.ground | real ground in 3D | place |
+| shot.city | real buildings in 3D | place, time |
+| shot.build | own 3D scene from parts | place, objects |
+| cut.mountain | mountain cut open | |
+| chart.counter | one huge number | value, label |
+| chart.bars | bars | items `[{label, value}]` |
+| text.title | big words | text |
+| end.question | question at the end | text |
+| clip | free film or photo | find, photo, pick |
+
+## The 10 rules
+1. No own render code. If it cannot be avoided: `save-scene.mjs` afterwards, so it is there next time.
+2. Read only this page. Details: `scenes.mjs <name>`; rare subjects: search docs/guide.md.
+3. Look at two pictures only: `sheet-small.jpg` before the render, `risky.jpg` after it.
+4. Change with `patch.mjs`, not by writing the file again. Only changed scenes are drawn again.
+5. Things happen on spoken words: `"word": "gone"`, `"offset": -0.3`. No seconds.
+6. An error names the scene and the line. Change that line, run the same command again.
+7. Numbers, dates and names come from a checked source.
+8. Videos in English, 9:16, first 2 seconds show the point.
+9. No key in chat or git. No paid services. No NC or ND licences. No commit without the owner's yes.
+10. `make` says DONE: finished. "to fix": only these points.

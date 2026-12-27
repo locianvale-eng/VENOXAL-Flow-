@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs faster-whisper (word timings) into the app's own Python environment ~/.venoxal/pyenv with the pinned versions
 // of scripts/requirements.txt. Optional: when it cannot be installed the setup goes on and says so.
+import './lib/brief.mjs';
 import { spawnSync } from 'node:child_process';
 import { PYENV, REQUIREMENTS, whisperPython } from './lib/whisper.mjs';
 

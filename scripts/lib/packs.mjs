@@ -29,10 +29,11 @@ export function storyWants(story, P) {
   visit(s.scenes); if (typeof s.sfx !== 'boolean') sound('move:m');
   for (const sc of s.scenes ?? []) {
     const o = sc.use ? sc : sc.scene?.use ? sc.scene : null; for (const e of [].concat(Array.isArray(sc.sfx) || typeof sc.sfx === 'string' ? sc.sfx : [])) sound(typeof e === 'string' ? e : e.kind);
+    if (o && (o.use === 'clip' || String(o.use).startsWith('my.'))) continue;   // fetched or filled in by story.mjs
     if (!o) { if (sc.visual && s.sfx !== false) for (const e of sceneEvents(sc.visual)) sound(e.kind); continue; }
     const { narration, cue, caption, avoid, cam, fx, overlays, say, ...order } = o, bad = P.checkOrder({ ...order, say }); if (bad) throw new Error(bad);
-    const shot = P.isShot(o.use), v = shot ? P.expandShot(order, 5) : P.isCut(o.use) ? P.expandCut(order, 5) : null, spec = v ? null : P.expandScene(order, 5);
-    if (s.sfx !== false && sc.sfx !== false) for (const e of v ? sceneEvents(v) : P.sceneSounds(spec, 5)) sound(e.kind);
+    const shot = P.isShot(o.use), v = shot ? P.expandShot(order, 5) : P.isCut(o.use) ? P.expandCut(order, 5) : P.isFilm(o.use) ? P.expandFilm(order, 5) : null, spec = v ? null : P.expandScene(order, 5);
+    if (s.sfx !== false && sc.sfx !== false) for (const e of v?.spec.engine === 'film' ? P.sceneSounds(v.spec, 5) : v ? sceneEvents(v) : P.sceneSounds(spec, 5)) sound(e.kind);
     for (const c of shot ? v.spec.objects[0].cast : []) add('model', c.word, [c.word], true);
     for (const r of spec?.routes ?? []) if (r.model !== false && !['none', 'dot'].includes(r.vehicle)) { const w = typeof r.model === 'string' ? r.model : r.vehicle ?? 'plane'; add('model', w, [w], typeof r.model !== 'string'); }
   }

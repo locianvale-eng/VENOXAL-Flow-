@@ -2,6 +2,7 @@
 // Which scenes will look like a robot made them? Said before the render, in seconds, so nothing has to be rendered twice:
 //   node scripts/robot.mjs job.json [--json]        (story.json works too: the job is made first)
 // make.mjs runs it by itself after the story step. "robotCheck": false in the story switches it off.
+import './lib/brief.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

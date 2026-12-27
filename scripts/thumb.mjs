@@ -3,6 +3,7 @@
 //   node scripts/thumb.mjs job.json --at 12.4 out.png [--size 1080x1920|1280x720] [--title "BIG TEXT\nsecond line"] [--title-color #FFD60A]
 //        [--title-y 22] [--circle x,y,r] [--arrow x1,y1,x2,y2] [--brand venoxal-geo] [--captions]
 // Positions are % of the frame. 1280x720 re-frames the project as 16:9 (map scenes re-render for the new frame; clips are cover-cropped).
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import { openJob } from './lib/renderer.mjs';
 import { loadBrand } from './lib/brand.mjs';

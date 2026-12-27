@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node scripts/basemap.mjs   -> downloads Natural Earth shaded-relief world raster (public domain, free commercial use)
 // and builds library/media/basemap-ne1-12k.jpg (12288x6144). Needs: curl, unzip, ffmpeg. ~320 MB download, one time.
+import './lib/brief.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

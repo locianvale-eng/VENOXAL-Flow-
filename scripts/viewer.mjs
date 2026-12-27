@@ -3,6 +3,7 @@
 //   node scripts/viewer.mjs job.json [--json]      needs a free GEMINI_API_KEY; one request per draft
 // "viewer": true in the story lets make.mjs do it before the render. The pictures of the draft are sent to Google for this (free keys: Google may use them), so it is off by default.
 // It answers: what is it about after 3 seconds, where on Earth, which question is open, when would you swipe away and why. A wrong or empty answer marks the scene.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

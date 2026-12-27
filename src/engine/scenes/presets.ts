@@ -8,6 +8,7 @@ import { curveRef } from '../curves';
 import { aliveProblem } from './alive';
 import { loadHd, loadRealmOf, loadStates, loadWater, readMapsWith, resolvePlace } from './places';
 import { checkCut, CUT_FIELDS, CUTS, isCut } from './cuts';
+import { checkFilm, FILM_FIELDS, FILMS, filmSounds, isFilm } from './film';
 import { checkShot, isShot, SHOT_FIELDS, SHOTS } from './shots';
 import { actsOf } from './character';
 import { checkElements } from './elementList';
@@ -20,6 +21,7 @@ import { inNaip, NAIP_ZOOM, pointOf, sharpestFor } from './groundSource';
 import { badFlight, flightCamera, LANDSAT_ZOOM, NO_S2 } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
+export { expandFilm, isFilm } from './film';
 export { ELEMENTS } from './elementList';
 import { HOOKS, isHook } from './hooks';
 import { questionGaps, STORY_RECIPES } from './storyRecipes';
@@ -27,7 +29,7 @@ export interface Order { use: string; look?: string; background?: unknown; capti
 export interface RecipeScene extends Order { say: string }
 interface Entry { what: string; needs: string[]; may?: string[]; example: Record<string, unknown> }
 /** fields every order may have */
-const COMMON = ['opens', 'closes', 'use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'cues', 'bed', 'credits', 'creditIds'];
+const COMMON = ['opens', 'closes', 'use', 'say', 'look', 'background', 'captions', 'overlay', 'cutout', 'transition', 'duration', 't', 'dur', 'step', 'sfx', 'sfxVolume', 'cues', 'bed', 'credits', 'creditIds'];
 const MAP = ['table', 'era', 'year', 'borders', 'curve', 'mapCard', 'glow', 'shapes', 'morphFrom', 'alive', 'countries', 'elements', 'source', 'style', 'title', 'subtitle', 'labels', 'rivers', 'focus', 'view', 'pins', 'highlights', 'routes', 'camera', 'relief', 'motion', 'cameraRhythm', 'natural', 'guide', 'seed', 'follow', 'labelHold', 'change'], HEAD = ['title', 'subtitle', 'source'], NUM = [...HEAD, 'unit', 'prefix', 'decimals', 'short', 'highlight'];
 
 export const SCENES: Record<string, Entry> = {
@@ -79,6 +81,7 @@ export const SCENES: Record<string, Entry> = {
   'text.outro': { what: 'Ending with a subscribe button that gets clicked', needs: ['text'], may: [...HEAD, 'handle', 'button'], example: { text: 'Follow for *more*', handle: '@yourchannel' } },
   ...Object.fromEntries(Object.entries(CUTS).map(([k, c]) => [k, { what: `${c.what}. Blender; words on: ${c.parts.join(', ')}`, needs: [], may: [...CUT_FIELDS, ...(c.may ?? [])], example: c.example }])),
   ...Object.fromEntries(Object.entries(SHOTS).map(([k, c]) => [k, { what: `${c.what}. Blender`, needs: [], may: [...SHOT_FIELDS, ...(c.may ?? [])], example: c.example }])),
+  ...Object.fromEntries(Object.entries(FILMS).map(([k, c]) => [k, { what: c.what, needs: c.needs ?? [], may: [...FILM_FIELDS, ...(c.may ?? [])], example: c.example }])),
   ...Object.fromEntries(Object.entries(HOOKS).map(([k, h]) => [k, { what: h.what, needs: h.needs, may: [...MAP, ...(h.may ?? [])], example: h.example }])),
   background: { what: 'Only a moving background', needs: [], may: [], example: { background: 'waves' } },
 };
@@ -113,7 +116,7 @@ export function checkOrder(o: Order): string {
   if (o.natural !== undefined && typeof o.natural !== 'boolean') return `${o.use}: natural is true or false.`;
   { const bad = cardProblem(o.mapCard) || (o.glow !== undefined && !(typeof o.glow === 'number' && o.glow >= 0 && o.glow <= 1) ? 'glow is a number from 0 to 1' : '') || (Array.isArray(o.pins) ? (o.pins as any[]).map((p) => repeatProblem(p?.repeat)).find(Boolean) : '') || Object.entries((o.shapes ?? {}) as Record<string, any>).filter(([, x]) => !x?.file && !x?.coordinates).map(([n]) => `shapes: "${n}" needs a file. Example: {"${n}":{"file":"areas.geojson","only":{"zone":"+5:30"}}}`)[0]; if (bad) return `${o.use}: ${bad}.`; }
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
-  if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
+  if (isFilm(o.use)) return checkFilm(o); if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
   if (Number(o.zoom) > SHARP && !['usgs', 'naip', 'sharpest'].includes(o.source as string)) return `${o.use}: zoom ${o.zoom} is closer than the satellite pictures are sharp (10 m per pixel, at most ${SHARP}). Stop there and go on with a 3D scene. "node scripts/imagery.mjs check <place>" shows what a place has.`;
   for (const v of (o.overlay ?? []) as any[]) if (!OVERLAYS[v?.type]) return `Unknown overlay "${v?.type}". Use one of: ${Object.keys(OVERLAYS).join(', ')}.`; else if (v.type === 'sticker' && !v.image && stickerProblem(v.name)) return `${o.use}: ${stickerProblem(v.name)}.`;
@@ -132,7 +135,7 @@ import { badGuide, type GuideField } from '../guide';
 export function expandScene(o: Order, dur: number, base: { /** named curve for the camera moves (curves.ts) */ curve?: unknown; look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** borders of that year on every map: 1812 or "117 AD" */ year?: number | string; /** guided eye, see ../guide.ts */ guide?: GuideField; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
   if (o.use?.startsWith('map') && o.use !== 'map.realms' && (o.year ?? base.year) !== undefined) { const { year, ...x } = o; o = { ...x, era: o.era ?? year ?? base.year } as Order; }
   const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
-  if (isCut(use) || isShot(use)) throw new Error(`${use} is a Blender scene: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
+  if (isCut(use) || isShot(use) || isFilm(use)) throw new Error(`${use} is drawn on the computer: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
   if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, ...rhythmOf(o, base), ...f, scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, until, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return withCountries({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...rhythmOf(o, base, x), ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {
@@ -347,6 +350,7 @@ export function checkScenes(scenes: Order[], needSay = false): void { const bad 
 const ELEMENT_SOUND: Record<string, string> = { sun: 'move:l', photos: 'paper', flows: 'move:m', block: 'thud', towers: 'riser', drain: 'bed:sea', banner: 'flag', scroll: 'paper', realm: 'move:m', name: 'key', cutout: 'pop', smoke: 'whoosh', year: 'stamp', ruler: 'ruler', flag: 'flag', flags: 'flag', badge: 'pop', arrow: 'arrow', hatch: 'draw', zone: 'move:m', ring: 'thud', card: 'paper', years: 'paper', line: 'draw', shape: 'move:m', spread: 'move:m', people: 'steps', circle: 'ring', point: 'arrow', tiny: 'pop', drop: 'thud', stamp: 'stamp' };
 export interface SceneSound { t: number; kind: string; gain?: number; dur?: number; /** when a big camera move arrives */ land?: number }
 export function sceneSounds(spec: any, dur: number): SceneSound[] {
+  if (spec.engine === 'film') return filmSounds(spec, dur);
   const out: SceneSound[] = [], at = (t: number, kind: string, gain?: number, len?: number) => { if (t < dur - 0.1) out.push({ t: Math.max(0, t), kind, ...(gain ? { gain } : {}), ...(len ? { dur: len } : {}) }); }, s = String(spec.scene), n = (spec.items ?? spec.events ?? spec.rows ?? []).length, t0 = spec.t ?? 0.4, gap = spec.step ?? Math.max(0.35, Math.min(1.8, (dur * 0.62) / Math.max(1, n)));
   const ride = (name: unknown, t: number, len: number) => { at(t, `vehicle:${name}`, undefined, Math.max(1.5, len)); if (/ship|boat|ferry|sail|tanker/.test(String(name))) at(t, 'bed:sea', undefined, Math.min(len + 0.5, dur - t)); };
   if (s === 'map') {

@@ -3,6 +3,7 @@
 //   node scripts/openings.mjs story.json out.jpg
 // "openings" in the story: { "paradox": {scene}, "scale": {scene}, "impossible": {scene} }; what is missing is made from the first place and line.
 // Then "opening": "scale" in the story takes that one in place of the first scene.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

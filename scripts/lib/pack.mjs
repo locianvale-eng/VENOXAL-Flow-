@@ -76,7 +76,7 @@ export function thumbLines(text) {
 /** which moment and which words the thumbnail shows: a full picture (3D, then map), late in its scene, with the hook in a few words */
 export function thumbPlan(job, story = {}) {
   const th = story.thumb ?? {}, dur = job.project.duration, sc = job.scenes ?? [], ends = sc.map((_, i) => sc[i + 1]?.start ?? dur);
-  const worth = (u = '') => (/^(cut|shot)\.|blender/.test(u) ? 3 : /^map\.(place|skydive|orbit|country|border|island|route|truesize|zoomout)|^hook\./.test(u) ? 2 : /^(map|end)\./.test(u) ? 1.5 : 0.5);
+  const worth = (u = '') => (/^(cut|shot|film)\.|blender/.test(u) ? 3 : /^map\.(place|skydive|orbit|country|border|island|route|truesize|zoomout)|^hook\./.test(u) ? 2 : /^(map|end)\./.test(u) ? 1.5 : 0.5);
   const pick = sc.map((s, i) => ({ i, v: worth(s.use ?? s.type) + Math.min(ends[i] - s.start, 4) * 0.1 - (i === sc.length - 1 ? 0.6 : 0) })).sort((a, b) => b.v - a.v || a.i - b.i)[0];
   const at = th.at ?? (pick ? sc[pick.i].start + (ends[pick.i] - sc[pick.i].start) * 0.72 : dur * 0.4);
   const title = clean(typeof story.title === 'object' ? story.title?.en : story.title ?? job.project.title), hook = clean(story.data?.hook?.text ?? (story.scenes ?? []).find((s) => /^hook\./.test(s.use ?? ''))?.text), short = (s) => s && s.split(' ').length <= 6;

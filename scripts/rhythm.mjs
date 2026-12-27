@@ -2,6 +2,7 @@
 // Camera rhythm of the ready-made maps, measured:  node scripts/rhythm.mjs job.json [sheet.jpg] [--json]
 // Says how many moves a minute there are, the longest time without one, whether the camera ever stands still, and whether what is
 // spoken about stays in the safe area. The sheet shows the speed over time and one picture of every move.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import { sheetOf } from './lib/sheet.mjs';
 import { openJob } from './lib/renderer.mjs';

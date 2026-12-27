@@ -10,7 +10,7 @@ export const VISION_REQUIREMENTS = path.resolve(here, '../requirements-vision.tx
 export const VISIONENV = path.join(os.homedir(), '.venoxal/visionenv');
 const venvPy = path.join(VISIONENV, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
 export const visionPython = (env = process.env) => env.VISION_PYTHON || (fs.existsSync(venvPy) ? venvPy : process.platform === 'win32' ? 'python' : 'python3');
-export const hasVision = () => spawnSync(visionPython(), ['-c', 'import cv2, onnxruntime, numpy']).status === 0;
+export const hasVision = () => spawnSync(visionPython(), ['-c', 'import cv2, onnxruntime, numpy, PIL']).status === 0;
 
 /** Runs one of our Python scripts. A line "ERROR ..." it prints is the message for the person. */
 export function runVision(script, args, { timeout = 3600000, quiet = false } = {}) {

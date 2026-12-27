@@ -4,6 +4,7 @@
 // C5: also checks the delivery format (H.264 High, yuv420p, 30 fps, AAC 192k 48 kHz, +faststart, -14 LUFS +-1, true peak < -1 dBFS);
 // Repeated frames in moving scenes, music on a phone speaker; with --job also licences, effects per second, flags and names cut off (--no-place skips it).
 // problems are listed as ERRORS at the end; --strict exits 1 when there are any.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';

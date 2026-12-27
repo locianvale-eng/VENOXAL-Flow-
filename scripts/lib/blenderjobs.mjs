@@ -62,3 +62,11 @@ export async function resolveBlenderAssets(job, log = console.log) {
   }
   return n;
 }
+
+/** renders of the version before this one that nobody needs any more (a changed scene) are stopped: they would only slow down the new ones */
+export function stopUnneeded(before, after) {
+  const of = (j) => new Set([...JSON.stringify(j ?? {}).matchAll(/"([^"]*[\\/]blender[\\/][0-9a-f]{12}\.mp4)"/g)].map((m) => path.resolve(m[1]))), now = of(after), stopped = [];
+  for (const f of of(before)) { if (now.has(f)) continue; let pid = 0; try { pid = Number(fs.readFileSync(lockOf(f), 'utf8')); } catch { continue; } if (!(pid > 1)) continue;
+    try { process.kill(-pid, 'SIGTERM'); stopped.push(path.basename(f)); } catch { /* has just finished */ } fs.rmSync(lockOf(f), { force: true }); }
+  return stopped;
+}

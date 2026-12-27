@@ -49,6 +49,7 @@ export function jobCredits(job, lib) {
     if (sp.basemap && !src) lines.add('Map relief: Natural Earth (public domain) - naturalearthdata.com');
     if (sp.scene === 'map') { lines.add('Map data: Natural Earth (public domain) - naturalearthdata.com; towns: GeoNames (CC BY 4.0) - geonames.org'); if (!['light', 'political', 'neon', 'dark'].includes(sp.style)) lines.add('Earth pictures: NASA (Blue Marble, city lights)'); }
     if (a.credits?.eox && !a.credits.imagery) lines.add(IMAGERY.eox.credit);
+    for (const l of a.credits?.lines ?? []) lines.add(l);
     if (a.credits?.osm) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
     if (sp.osm?.length || sp.osmUsed) lines.add('Map data © OpenStreetMap contributors (ODbL) - openstreetmap.org/copyright');
   }

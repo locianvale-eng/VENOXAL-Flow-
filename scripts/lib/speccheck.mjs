@@ -76,6 +76,7 @@ export function geoSpecProblems(spec, where = 'spec') {
     ...list('routes').flatMap((r, i) => (r?.points ?? []).flatMap((p, j) => placeProblem(p, `${where}.routes[${i}].points[${j}]`)))];
 }
 export function blenderSpecProblems(spec, where = 'spec') {
+  if (spec?.engine === 'film') return [];   // checked by film.ts
   if (!spec || typeof spec !== 'object') return [`${where}: needs an object`];
   const out = keyProblems(spec, blenderKeys(), where), names = (Array.isArray(spec.objects) ? spec.objects : []).flatMap((o) => [o?.name, ...(o?.build?.things ?? []).map((q) => q.name)]).filter(Boolean);
   const keys = Array.isArray(spec.camera) ? spec.camera : spec.camera?.keys ?? [];
