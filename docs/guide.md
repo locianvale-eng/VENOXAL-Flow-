@@ -29,7 +29,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Finished video: `look.mjs out.mp4 --risky` = the frames most likely to be wrong on one picture. `style.mjs mine.mp4 reference.mp4` compares rhythm and sound.
 - Only the sound changed: `make.mjs story.json out/ --audio-only`. Only captions: `render.mjs job.json out.mp4 --captions-only` (seconds instead of minutes).
 - Camera rhythm of the maps: `"cameraRhythm": "kick"` (on in `ggt`) = a new fast move on a spoken word every 1.5 to 3 s; `node scripts/rhythm.mjs job.json sheet.jpg` measures it.
-- `"natural": true` (story or scene) = zoom time from zoom size, speed limit, things come slightly apart. `make.mjs` names robotic scenes before the render (`node scripts/robot.mjs story.json`): fix those first.
+- `"natural": true` (story or scene) = zoom time from zoom size, speed limit, things come slightly apart. `make.mjs` names robotic scenes before the render (`node scripts/robot.mjs story.json`): fix those first. Then `node scripts/empty.mjs story.json` (runs by itself too): where only map and caption are to be seen, with an element to add.
 - Map tools: `enter: "trace2"`, `fill: "lines"`, `group`, `mapCard`, `morphFrom`, `glow`, `sweep`, `curve`, elements `zone`, `ring`, `card`, `area` (own GeoJSON/KML/GPX), `repeat`, transition `ink`: "New map tools" in docs/scenes.md, sources in [docs/tools-geo.md](tools-geo.md).
 - Whole Short in one camera flight: one `map.flight` scene, points with `word`, `fit`, `follow` (ship, line tip), `style`; into and out of 3D without a cut.
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
@@ -45,7 +45,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - A video that holds: `"guide": true`, `hush`, `motif`, `soundPlace`, `air`, `bet`, `hidden`, `opens`/`closes`, `openings`, recipe `feeling`; `node scripts/holds.mjs story.json`. All in docs/scenes.md, "Ground from real data".
 - Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Before the render, covered words (`fixsound.mjs`) and captions lying on something (`fixlook.mjs`) are repaired by itself.
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
-- Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
+- Real sounds are there by themselves (`library/starter`), music is fetched by `make.mjs`. More of them, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.
 - Music: `"music": {"mood": "cinematic" | "adventure" | "mystery" | "epic"}` (real instruments); fetch pieces with `node scripts/library.mjs incompetech "<title>"` or `--mood cinematic --count 5`. Never generate music in code.
 - Full reference: [docs/scenes.md](scenes.md). Example: `examples/story-ready-made.json`.
 

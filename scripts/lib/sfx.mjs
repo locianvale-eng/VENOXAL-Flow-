@@ -86,6 +86,8 @@ export function poolSfx(lib, tags, enough = 3, { harsh = true } = {}) {
   for (const tag of [].concat(tags).map(norm)) { for (const i of items) if (!out.includes(i) && i.tags.some((t) => norm(t) === tag) && fs.existsSync(lib.filePath(i))) out.push(i); if (out.length >= enough) break; }   // that many to choose from are enough
   return out;
 }
+/** the recordings of the starter set that were chosen by hand for this kind of moment ("kinds" in library/starter/sounds.json) */
+export const chosenSfx = (lib, kind) => lib.items.filter((i) => i.kinds?.includes(kind) && !['share-alike', 'blocked'].includes(i.risk) && fs.existsSync(lib.filePath(i)));
 export function pickSfx(lib, tags, seed = 0) { const pool = poolSfx(lib, tags); return pool.length ? pool[Math.abs(Math.floor(seed)) % pool.length] : null; }
 
 /** Where a recording really starts (many begin with silence), how loud it is and how long: {on, peak, hit, loud, rms, dur}; hit = the peak of the first 6 s that play. Kept in media/sfx/marks.json. */
@@ -123,22 +125,23 @@ const kindOf = (lib, e) => { const n = e.kind.startsWith('vehicle:') ? vehicleSo
 const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
 /**
  * events: [{t, kind, gain?, dur?, own?}], kinds in sounds.mjs, "vehicle:<name>" or a folder of the sound packs. Returns audio entries (role sfx).
+ * What is chosen by hand in the starter set comes first, then the sound packs; a stand-in made in code only for a kind without any recording.
  * The same file never comes twice within SAME_FILE_S, a kind never faster than its gap. Recordings first, the synth pack when nothing fits.
  * Pops keep POP_GAP between them, peaks and boosts stay under LABEL_PEAK_DB, SFX_PEAK_DB and SFX_BOOST.
  * voiceDb = how loud the speech is (dB, mean of the spoken parts), speech = [{start, end}]: effects then sit 5 to 8 dB under the voice.
  */
 export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end = Infinity, voiceDb = -20, speech = [], enough = 8 } = {}) {
-  const last = {}, out = [], pools = {}, at = {}, spare = () => (pools['*'] ??= ['whoosh_s', 'whoosh_m', 'splash', 'tick'].flatMap((n) => [n, `${n}_2`, `${n}_3`]).map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))));
+  const last = {}, out = [], pools = {}, at = {}, spare = () => (pools['*'] ??= chosenSfx(lib, 'soft').length ? chosenSfx(lib, 'soft') : ['whoosh_s', 'whoosh_m', 'splash', 'tick'].flatMap((n) => [n, `${n}_2`, `${n}_3`]).map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))));
   const synthOf = (k) => (k.synth ? [k.synth, `${k.synth}_2`, `${k.synth}_3`].map((n) => lib.get(`sfx-synth-${n}`)).filter((i) => i && fs.existsSync(lib.filePath(i))) : []);
   const asked = events.filter((e) => e.own && POP_KIND.test(kindOf(lib, e)[0])).map((e) => e.t); let lastPop = -99;
   joinBeds([...events]).sort((a, b) => a.t - b.t || (b.own ? 1 : 0) - (a.own ? 1 : 0)).forEach((e, no) => {
     const tooSoon = !e.own && (e.t - lastPop < POP_GAP || asked.some((t) => Math.abs(t - e.t) < POP_GAP)); let [name, k] = kindOf(lib, e);
     if (tooSoon && POP_KIND.test(name)) [name, k] = ['soft', KIND.soft];
     if (!k || e.t >= end - 0.05 || (!e.own && e.t - (last[name] ?? -99) < k.gap)) return;
-    const calm = (list) => (tooSoon ? list.filter((i) => !POPPY.test(wordsOf(i))) : list), real = calm(pools[`${name}${e.own ? '!' : ''}`] ??= poolSfx(lib, k.tags, k.enough ?? enough, { harsh: !!e.own })), free = (list) => list.filter((i) => e.t - (at[i.id] ?? -99) >= SAME_FILE_S);
+    const calm = (list) => (tooSoon ? list.filter((i) => !POPPY.test(wordsOf(i))) : list), real = calm(pools[`${name}${e.own ? '!' : ''}`] ??= ((c) => (c.length ? c : poolSfx(lib, k.tags, k.enough ?? enough, { harsh: !!e.own })))(chosenSfx(lib, name))), free = (list) => list.filter((i) => e.t - (at[i.id] ?? -99) >= SAME_FILE_S);
     // the one that was not heard for the longest time; the seed and the moment choose among those never heard
     const pick = (list) => { const f = free(list); if (!f.length) return null; const old = Math.min(...f.map((i) => at[i.id] ?? -99)), c = f.filter((i) => (at[i.id] ?? -99) === old); return c[(seed + no) % c.length]; };
-    const item = k.bed ? pick(real) ?? real[0] ?? synthOf(k)[0] : pick(real) ?? pick(synthOf(k)) ?? (k.synth && (k.max ?? 3) <= 1.2 ? pick(spare()) : null) ?? (e.own ? real[0] ?? synthOf(k)[0] : null);
+    const item = k.bed ? pick(real) ?? real[0] ?? synthOf(k)[0] : pick(real) ?? (real.some((i) => i.starter) ? null : pick(synthOf(k))) ?? (k.synth && (k.max ?? 3) <= 1.2 ? pick(spare()) : null) ?? (e.own ? real[0] ?? synthOf(k)[0] : null);
     if (!item) return;
     last[name] = e.t; at[item.id] = e.t + (k.bed ? e.dur ?? 4 : 0);
     const pop = !k.bed && (POP_KIND.test(name) || POPPY.test(wordsOf(item))); if (pop) lastPop = e.t;

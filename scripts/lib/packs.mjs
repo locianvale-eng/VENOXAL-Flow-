@@ -24,6 +24,7 @@ export function storyWants(story, P) {
   const s = structuredClone(story), sound = (k) => { const x = String(k).startsWith('vehicle:') ? vehicleSound(String(k).slice(8)) : k, d = KIND[x]; if (d) add('sound', x, d.tags, !!d.synth || !!d.bed); };
   let music = s.music; if (s.recipe) { const r = P.buildRecipe(s.recipe, s.data ?? {}); s.scenes = [...r.scenes, ...(s.scenes ?? [])]; music ??= r.music.length ? r.music : undefined; }
   const t = P.THEMES[s.theme]; if (t) music = story.music === undefined && Array.isArray(music) ? music.map((m, i) => ({ ...m, mood: t.music[Math.min(i, 1)] })) : music ?? t.music[0];
+  if (music === undefined) music = 'auto';   // story.mjs does the same
   for (const m of music ? musicParts(music) : []) if (m.library) add('item', m.library, [m.library], false); else if (!m.file) add('music', m.mood, [m.mood, ...(MOODS[String(m.mood).toLowerCase().trim()] ?? [])], false);
   const visit = (v) => { if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'library' && typeof x === 'string') add('item', x, [x], false); else visit(x); } };
   visit(s.scenes); if (typeof s.sfx !== 'boolean') sound('move:m');
