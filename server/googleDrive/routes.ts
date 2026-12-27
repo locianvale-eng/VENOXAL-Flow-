@@ -153,6 +153,25 @@ export function registerGoogleDriveRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/drive/cleanup', async (req, res) => {
+    try {
+      const keep = Number(req.query.keep);
+      if (![5, 10, 20, 50].includes(keep)) {
+        return res.status(400).json({ error: 'Retention count must be 5, 10, 20 or 50.' });
+      }
+      const token = await accessToken();
+      const backups = await listBackups(token);
+      const oldest = backups.slice(keep);
+      for (const backup of oldest) {
+        const response = await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(backup.id)}`, token, { method: 'DELETE' });
+        if (!response.ok) throw new Error(`Could not delete old backup "${backup.name}".`);
+      }
+      res.json({ deleted: oldest.length, kept: backups.length - oldest.length });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.put('/api/drive/backup', express.raw({ limit: '250mb', type: 'application/zip' }), async (req, res) => {
     try {
       const name = String(req.query.name || '').trim();

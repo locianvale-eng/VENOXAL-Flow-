@@ -19,6 +19,18 @@ export interface GoogleDriveAutoConfig {
   intervalMinutes: GoogleDriveAutoInterval;
 }
 
+export type GoogleDriveRetentionCount = 5 | 10 | 20 | 50;
+
+export function getGoogleDriveRetentionCount(): GoogleDriveRetentionCount {
+  const raw = Number(localStorage.getItem('venoxal_google_drive_keep') || 10);
+  return [5, 10, 20, 50].includes(raw) ? raw as GoogleDriveRetentionCount : 10;
+}
+
+export function setGoogleDriveRetentionCount(count: GoogleDriveRetentionCount): void {
+  localStorage.setItem('venoxal_google_drive_keep', String(count));
+  window.dispatchEvent(new CustomEvent('venoxal:drive-retention', { detail: count }));
+}
+
 export const getGoogleDriveAutoConfig = (): GoogleDriveAutoConfig => {
   try {
     const raw = JSON.parse(localStorage.getItem('venoxal_google_drive_auto') || '{}') as Partial<GoogleDriveAutoConfig>;
@@ -78,4 +90,8 @@ export async function downloadGoogleDriveBackup(id: string): Promise<Blob> {
 
 export async function deleteGoogleDriveBackup(id: string): Promise<void> {
   await jsonResponse(fetch(`/api/drive/files/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+}
+
+export async function cleanupGoogleDriveBackups(keep: GoogleDriveRetentionCount): Promise<{ deleted: number; kept: number }> {
+  return jsonResponse(fetch(`/api/drive/cleanup?keep=${keep}`, { method: 'POST' }));
 }

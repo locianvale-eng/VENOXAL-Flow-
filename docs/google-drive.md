@@ -30,6 +30,10 @@ updates the same Drive backup for that project instead of creating duplicates.
 The scheduled backup runs in the selected interval while the app is open and
 Google Drive is connected.
 
+Automatic and manual cleanup can keep the newest 5, 10, 20 or 50 project
+backups. Automatic cleanup runs after a successful backup; the Library also
+offers **Clean old backups** for an immediate one-click cleanup.
+
 The backup includes project JSON, imported media and 3D model files. Google
 Drive stores the encrypted-in-transit backup copy; the app's IndexedDB remains
 the local working copy.

@@ -13,11 +13,15 @@ import {
   googleDriveStatus,
   listGoogleDriveBackups,
   deleteGoogleDriveBackup,
+  cleanupGoogleDriveBackups,
+  getGoogleDriveRetentionCount,
   setGoogleDriveAutoConfig,
+  setGoogleDriveRetentionCount,
   type GoogleDriveBackup,
   type GoogleDriveStatus,
   type GoogleDriveAutoConfig,
   type GoogleDriveAutoInterval,
+  type GoogleDriveRetentionCount,
 } from '../engine/googleDrive';
 
 export interface LibraryViewProps {
@@ -86,6 +90,7 @@ export function LibraryView(p: LibraryViewProps) {
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatus | null>(null);
   const [driveBackups, setDriveBackups] = useState<GoogleDriveBackup[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [retentionCount, setRetentionCount] = useState<GoogleDriveRetentionCount>(() => getGoogleDriveRetentionCount());
   const [playing, setPlaying] = useState(''), audio = useRef<HTMLAudioElement | null>(null), input = useRef<HTMLInputElement | null>(null), blobUrl = useRef('');
   // the library is on the computer that runs the app; without one the screen shows what is on this device
   useEffect(() => { fetch('/api/library').then((r) => (r.ok && r.headers.get('content-type')?.includes('json') ? r.json() : { items: [] })).then((d) => setRemote(d.items ?? [])).catch(() => {}); }, []);
@@ -185,6 +190,33 @@ export function LibraryView(p: LibraryViewProps) {
                     <option value={60}>60 min</option>
                   </select>
                 </label>
+                <label className="min-h-12 px-3 rounded-xl bg-[#1D2230] flex items-center gap-2 text-xs font-semibold">
+                  Keep
+                  <select
+                    aria-label="Google Drive backup retention"
+                    value={retentionCount}
+                    onChange={(event) => {
+                      const count = Number(event.target.value) as GoogleDriveRetentionCount;
+                      setRetentionCount(count);
+                      setGoogleDriveRetentionCount(count);
+                    }}
+                    className="h-9 rounded-lg bg-[#101218] border border-[#303645] px-2 outline-none"
+                  >
+                    <option value={5}>5 backups</option>
+                    <option value={10}>10 backups</option>
+                    <option value={20}>20 backups</option>
+                    <option value={50}>50 backups</option>
+                  </select>
+                </label>
+                <button type="button" disabled={driveBusy} onClick={async () => {
+                  setDriveBusy(true);
+                  try {
+                    const result = await cleanupGoogleDriveBackups(retentionCount);
+                    await refreshDrive();
+                    p.onNotify(`Deleted ${result.deleted} old backup${result.deleted === 1 ? '' : 's'}; kept ${result.kept}.`);
+                  } catch (error) { p.onNotify(error instanceof Error ? error.message : String(error)); }
+                  finally { setDriveBusy(false); }
+                }} className={`${btn} bg-[#1D2230] text-[#FF7864] disabled:opacity-60`}><Trash2 className="w-4 h-4" /> Clean old backups</button>
                 <button type="button" disabled={driveBusy} onClick={async () => {
                   setDriveBusy(true);
                   try { await disconnectGoogleDrive(); setDriveStatus((status) => status ? { ...status, connected: false, next: 'Google Drive is disconnected.' } : status); setDriveBackups([]); p.onNotify('Google Drive disconnected'); }

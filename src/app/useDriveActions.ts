@@ -13,7 +13,9 @@ import type { StudioState } from './useStudioState';
 import { packProject } from '../engine/projectBundle';
 import {
   getGoogleDriveAutoConfig,
+  getGoogleDriveRetentionCount,
   googleDriveStatus,
+  cleanupGoogleDriveBackups,
   uploadGoogleDriveBackup,
   type GoogleDriveAutoConfig,
   type GoogleDriveAutoInterval,
@@ -65,6 +67,7 @@ export function useDriveActions(st: StudioState) {
         const blob = await packProject(project, assets);
         const name = `${project.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'project'}.venoxal.zip`;
         await uploadGoogleDriveBackup(name, blob, project.id);
+        await cleanupGoogleDriveBackups(getGoogleDriveRetentionCount());
         const now = Date.now();
         localStorage.setItem('venoxal_google_drive_last_backup', String(now));
         setLastAutoBackupAt(now);
