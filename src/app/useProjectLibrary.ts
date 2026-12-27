@@ -4,6 +4,7 @@ import { createInitialProject } from '../engine/initialProject';
 import { createHistory } from '../engine/timelineEngine';
 import { packProject, unpackProject } from '../engine/projectBundle';
 import { hydrateProject, saveProjectsListSync } from '../engine/projectStorage';
+import { downloadGoogleDriveBackup, uploadGoogleDriveBackup } from '../engine/googleDrive';
 import type { ToolsSubTab } from '../components/ToolsHubView';
 import type { StudioState } from './useStudioState';
 
@@ -197,6 +198,54 @@ export function useProjectLibrary(st: StudioState) {
     [projects, addAsset, showToast]
   );
 
+  const handleBackupProjectToGoogleDrive = useCallback(
+    async (projectId?: string) => {
+      const p = projectId
+        ? (project.id === projectId ? project : projects.find((item) => item.id === projectId))
+        : project;
+      if (!p) return;
+      try {
+        showToast(`Packing "${p.title}" for Google Drive...`);
+        const name = `${p.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'project'}.venoxal.zip`;
+        const blob = await packProject(p, assets);
+        const file = await uploadGoogleDriveBackup(name, blob);
+        showToast(`Backed up "${file.name}" to Google Drive`);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [assets, project, projects, showToast]
+  );
+
+  const handleRestoreProjectFromGoogleDrive = useCallback(
+    async (backupId: string, backupName: string) => {
+      try {
+        showToast(`Downloading "${backupName}"...`);
+        const blob = await downloadGoogleDriveBackup(backupId);
+        const opened = await unpackProject(new File([blob], backupName, { type: 'application/zip' }));
+        opened.assets.forEach(addAsset);
+        const restored: StudioProject = {
+          ...opened.project,
+          id: `proj_${Date.now()}`,
+          updatedAt: Date.now(),
+        };
+        const next = [restored, ...projects];
+        setProjects(next);
+        saveProjectsListSync(next);
+        setHistory(createHistory(restored));
+        setSelectedClipId(null);
+        setCurrentTime(0);
+        setActiveScreen('editor');
+        setWorkspaceTab('timeline');
+        setActiveView('video-editor');
+        showToast(`Restored "${restored.title}"`);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [addAsset, projects, setActiveScreen, setActiveView, setCurrentTime, setHistory, setProjects, setSelectedClipId, setWorkspaceTab, showToast]
+  );
+
   return {
     handleShareProject,
     handleOpenProjectFile,
@@ -205,5 +254,7 @@ export function useProjectLibrary(st: StudioState) {
     handleCreateProject,
     handleDuplicateProject,
     handleDeleteProject,
+    handleBackupProjectToGoogleDrive,
+    handleRestoreProjectFromGoogleDrive,
   };
 }

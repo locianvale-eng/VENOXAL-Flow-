@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Box, Copy, Download, Film, Image as ImageIcon, Mic, Music, Palette, Pause, Play, Search, Trash2, Upload, X } from 'lucide-react';
+import { AudioLines, Box, Cloud, Copy, Download, Film, Image as ImageIcon, Mic, Music, Palette, Pause, Play, RefreshCw, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import type { DriveFileRecord } from '../types/studio';
 import { formatBytes, getDriveFileBlob } from '../engine/projectStorage';
 import { IMPORT_ACCEPT } from '../engine/mediaImport';
@@ -7,6 +7,15 @@ import { findOnShelf, FROM_LABEL, KIND_LABEL, shelf, type LibraryItem, type Libr
 import { loadModel, parseModel, rememberModel } from '../engine/modelLoader';
 import { modelClipSpec, prepareScene3D, renderScene3D } from '../engine/scene3dRenderer';
 import { createSfxWavBlob } from '../engine/sfxLibrary';
+import {
+  connectGoogleDrive,
+  disconnectGoogleDrive,
+  googleDriveStatus,
+  listGoogleDriveBackups,
+  deleteGoogleDriveBackup,
+  type GoogleDriveBackup,
+  type GoogleDriveStatus,
+} from '../engine/googleDrive';
 
 export interface LibraryViewProps {
   files: DriveFileRecord[];
@@ -19,6 +28,8 @@ export interface LibraryViewProps {
   onDownloadFile: (file: DriveFileRecord) => void;
   onDeleteFile: (id: string) => void;
   onNotify: (m: string) => void;
+  onBackupProjectToGoogleDrive: () => void;
+  onRestoreProjectFromGoogleDrive: (backupId: string, backupName: string) => void;
 }
 const ICON: Record<LibraryKind, React.ComponentType<{ className?: string }>> = { '3d': Box, music: Music, sfx: AudioLines, voice: Mic, image: ImageIcon, video: Film };
 const isSound = (k: LibraryKind) => k === 'music' || k === 'sfx' || k === 'voice';
@@ -67,9 +78,26 @@ function MediaPreview({ item }: { item: ShelfItem }) {
 /** One place for everything a video can use: files on this device, the shared library and what is built in. */
 export function LibraryView(p: LibraryViewProps) {
   const [kind, setKind] = useState<LibraryKind | null>(null), [query, setQuery] = useState(''), [remote, setRemote] = useState<LibraryItem[]>([]), [open, setOpen] = useState<ShelfItem | null>(null), [limit, setLimit] = useState(60), [busy, setBusy] = useState('');
+  const [driveStatus, setDriveStatus] = useState<GoogleDriveStatus | null>(null);
+  const [driveBackups, setDriveBackups] = useState<GoogleDriveBackup[]>([]);
+  const [driveBusy, setDriveBusy] = useState(false);
   const [playing, setPlaying] = useState(''), audio = useRef<HTMLAudioElement | null>(null), input = useRef<HTMLInputElement | null>(null), blobUrl = useRef('');
   // the library is on the computer that runs the app; without one the screen shows what is on this device
   useEffect(() => { fetch('/api/library').then((r) => (r.ok && r.headers.get('content-type')?.includes('json') ? r.json() : { items: [] })).then((d) => setRemote(d.items ?? [])).catch(() => {}); }, []);
+  const refreshDrive = async () => {
+    setDriveBusy(true);
+    try {
+      const status = await googleDriveStatus();
+      setDriveStatus(status);
+      if (status.connected) setDriveBackups(await listGoogleDriveBackups());
+      else setDriveBackups([]);
+    } catch (error) {
+      p.onNotify(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+  useEffect(() => { void refreshDrive(); }, []);
   const stop = () => { audio.current?.pause(); setPlaying(''); if (blobUrl.current) URL.revokeObjectURL(blobUrl.current); blobUrl.current = ''; };
   useEffect(() => stop, []);
   const all = useMemo(() => shelf(p.files, remote), [p.files, remote]), found = useMemo(() => findOnShelf(all, query, kind ?? undefined), [all, query, kind]);
@@ -91,6 +119,64 @@ export function LibraryView(p: LibraryViewProps) {
         <div className="relative"><Search className="w-4 h-4 text-[#8E95A5] absolute left-3.5 top-1/2 -translate-y-1/2" /><input type="search" aria-label="Search the library" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(60); }} placeholder="Search ship, whoosh, tense..." className="w-full h-11 bg-[#151821] border border-[#262A34] focus:border-[#FF4D33] rounded-xl pl-10 pr-3 text-sm outline-none placeholder:text-[#5F6778]" /></div>
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4">
           {([null, ...Object.keys(KIND_LABEL)] as (LibraryKind | null)[]).map((k) => <button key={k ?? 'all'} type="button" onClick={() => { setKind(k); setLimit(60); }} className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border ${kind === k ? 'bg-[#FF4D33] border-[#FF4D33]' : 'bg-[#151821] border-[#262A34] text-[#CBD5E1]'}`}>{k ? KIND_LABEL[k] : 'All'} {findOnShelf(all, query, k ?? undefined).length}</button>)}
+        </div>
+      </div>
+      <div className="shrink-0 px-4 sm:px-6 pt-3">
+        <div className="max-w-4xl mx-auto rounded-2xl border border-[#262A34] bg-[#101218] p-3.5 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#1B2C35] text-[#8BE0F6] flex items-center justify-center"><Cloud className="w-5 h-5" /></div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-bold">Google Drive backups</div>
+              <p className="text-xs text-[#A6AEBF] mt-0.5 break-words">
+                {driveStatus?.next ?? 'Checking Google Drive setup...'}
+              </p>
+            </div>
+            <button type="button" aria-label="Refresh Google Drive" disabled={driveBusy} onClick={() => void refreshDrive()} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] flex items-center justify-center disabled:opacity-60"><RefreshCw className={`w-4 h-4 ${driveBusy ? 'animate-spin' : ''}`} /></button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {!driveStatus?.connected ? (
+              <button type="button" disabled={driveBusy || !driveStatus?.configured} onClick={async () => {
+                setDriveBusy(true);
+                try {
+                  const login = await connectGoogleDrive();
+                  if (login.signInUrl) window.open(login.signInUrl, '_blank', 'noopener,noreferrer');
+                  p.onNotify('Complete Google sign-in, then refresh this panel.');
+                } catch (error) { p.onNotify(error instanceof Error ? error.message : String(error)); }
+                finally { setDriveBusy(false); }
+              }} className={`${btn} bg-[#FF4D33] disabled:opacity-60`}>
+                <Cloud className="w-4 h-4" /> Connect Google Drive
+              </button>
+            ) : (
+              <>
+                <button type="button" disabled={driveBusy} onClick={() => p.onBackupProjectToGoogleDrive()} className={`${btn} bg-[#FF4D33] disabled:opacity-60`}><Upload className="w-4 h-4" /> Back up current project</button>
+                <button type="button" disabled={driveBusy} onClick={async () => {
+                  setDriveBusy(true);
+                  try { await disconnectGoogleDrive(); setDriveStatus((status) => status ? { ...status, connected: false, next: 'Google Drive is disconnected.' } : status); setDriveBackups([]); p.onNotify('Google Drive disconnected'); }
+                  catch (error) { p.onNotify(error instanceof Error ? error.message : String(error)); }
+                  finally { setDriveBusy(false); }
+                }} className={`${btn} bg-[#1D2230] text-[#FF7864] disabled:opacity-60`}>Disconnect</button>
+              </>
+            )}
+          </div>
+          {driveStatus?.connected && driveBackups.length > 0 && (
+            <ul className="divide-y divide-[#232734]">
+              {driveBackups.map((backup) => (
+                <li key={backup.id} className="py-2 flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold truncate">{backup.name}</p>
+                    <p className="text-[10px] text-[#8E95A5]">{formatBytes(backup.size)} · {new Date(backup.modifiedTime).toLocaleString()}</p>
+                  </div>
+                  <button type="button" aria-label={`Restore ${backup.name}`} onClick={() => p.onRestoreProjectFromGoogleDrive(backup.id, backup.name)} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] flex items-center justify-center"><RotateCcw className="w-4 h-4" /></button>
+                  <button type="button" aria-label={`Delete ${backup.name}`} onClick={async () => {
+                    setDriveBusy(true);
+                    try { await deleteGoogleDriveBackup(backup.id); setDriveBackups((items) => items.filter((item) => item.id !== backup.id)); p.onNotify(`Deleted "${backup.name}"`); }
+                    catch (error) { p.onNotify(error instanceof Error ? error.message : String(error)); }
+                    finally { setDriveBusy(false); }
+                  }} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] text-[#FF7864] flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto studio-scroll">

@@ -22,6 +22,7 @@ import { registerTileRoutes } from './server/tileRoutes';
 import { localOnly } from './server/localOnly';
 import { registerMediaRoutes } from './server/mediaFiles';
 import { registerYouTubeRoutes, setYouTubeAppPort } from './server/youtube/tools';
+import { registerGoogleDriveRoutes, setGoogleDriveAppPort } from './server/googleDrive/routes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -62,6 +63,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   registerBridgeRoutes(app);
   registerMediaRoutes(app);
   registerYouTubeRoutes(app);
+  registerGoogleDriveRoutes(app);
   registerLibraryRoutes(app);
   registerTileRoutes(app);
   registerMcpRoutes(app, exportDir);
@@ -95,6 +97,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   const actualPort = (httpServer.address() as AddressInfo).port;
   const url = `http://localhost:${actualPort}`;
   setYouTubeAppPort(actualPort);
+  setGoogleDriveAppPort(actualPort);
 
   configureHeadless({ appUrl: url, profileDir: opts.headlessProfileDir });
 

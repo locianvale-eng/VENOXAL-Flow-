@@ -21,6 +21,7 @@ voiceovers/
 .venoxal-tools/
 cleaned-audio/
 .venoxal-youtube/
+.venoxal-drive/
 /series/
 /brand/
 __pycache__/

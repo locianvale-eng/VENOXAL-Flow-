@@ -40,6 +40,8 @@ export function HubShell({ studio }: { studio: Studio }) {
     handleShareProject,
     handleOpenProjectFile,
     handleDeleteProject,
+    handleBackupProjectToGoogleDrive,
+    handleRestoreProjectFromGoogleDrive,
     driveFiles,
     handleImportFiles,
     handleAddLibraryItem,
@@ -252,6 +254,8 @@ export function HubShell({ studio }: { studio: Studio }) {
             onAddMediaToVideo={handleAddDriveMediaToVideo}
             onDownloadFile={handleDownloadDriveFile}
             onDeleteFile={handleDeleteDriveFile}
+            onBackupProjectToGoogleDrive={handleBackupProjectToGoogleDrive}
+            onRestoreProjectFromGoogleDrive={handleRestoreProjectFromGoogleDrive}
           />
         )}
 
