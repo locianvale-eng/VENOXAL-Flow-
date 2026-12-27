@@ -149,6 +149,11 @@ clip range; it does not inspect rendered pixels or each camera move. The tool
 also does not fetch URLs or independently verify claims. Claude must inspect
 the cited sources and correct the outline when needed.
 
+In the Tools & AI view, the Geography Claim Audit panel can copy the citations
+or download them as a numbered Markdown source sheet. The exported list
+includes each claim, source URL, supplied evidence excerpt and publication year
+when available.
+
 A saved project renders from the command line with `npm run render -- projects/<name>.json`.
 
 Edit types: `split_clip`, `add_caption`, `set_transition`, `apply_grade`,

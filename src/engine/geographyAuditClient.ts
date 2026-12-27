@@ -72,6 +72,43 @@ export interface GeographyAuditReport {
   };
 }
 
+export type GeographyCitation = GeographyAuditReport['citations'][number];
+
+const markdownInline = (value: string) => value.replace(/\s+/g, ' ').replace(/[\\`*_{}\[\]<>|]/g, '\\$&');
+
+export function formatGeographyCitationsMarkdown(
+  citations: GeographyCitation[],
+  projectTitle: string,
+  createdAt = new Date()
+): string {
+  const title = markdownInline(projectTitle.trim() || 'Geography video');
+  const lines = [
+    `# Sources: ${title}`,
+    '',
+    `Prepared: ${createdAt.toISOString()}`,
+    '',
+    `Sources cited for ${citations.length} claim${citations.length === 1 ? '' : 's'}:`,
+    '',
+  ];
+
+  citations.forEach((citation, index) => {
+    lines.push(
+      `${index + 1}. **${markdownInline(citation.title)}** — ${markdownInline(citation.publisher)}`,
+      `   - URL: ${citation.url}`,
+      `   - Supports claim (${markdownInline(citation.claimId)}): ${markdownInline(citation.claim)}`,
+    );
+    if (citation.publishedYear) lines.push(`   - Source publication year: ${citation.publishedYear}`);
+    if (citation.evidence) lines.push(`   - Evidence excerpt: “${markdownInline(citation.evidence)}”`);
+    lines.push('');
+  });
+
+  lines.push(
+    '> Editorial note: This source list records citations and supplied evidence excerpts. The app does not independently verify the source content or the truth of the claims.',
+    '',
+  );
+  return lines.join('\n');
+}
+
 export async function runGeographyAudit(
   claims: GeographyClaim[],
   project: StudioProject,

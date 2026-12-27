@@ -38,7 +38,12 @@ import {
   type SfxCategory,
 } from '../engine/sfxLibrary';
 
-import { runGeographyAudit, type GeographyAuditReport, type GeographyClaim } from '../engine/geographyAuditClient';
+import {
+  formatGeographyCitationsMarkdown,
+  runGeographyAudit,
+  type GeographyAuditReport,
+  type GeographyClaim,
+} from '../engine/geographyAuditClient';
 
 export type ToolsSubTab = 'all' | 'sfx-library' | 'video-analyzer' | 'photo-gen' | 'audio-gen' | 'geography-audit';
 
@@ -141,6 +146,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
   const [geographyReport, setGeographyReport] = useState<GeographyAuditReport | null>(null);
   const [auditedClaims, setAuditedClaims] = useState<GeographyClaim[]>([]);
   const [geographyError, setGeographyError] = useState('');
+  const [citationExportStatus, setCitationExportStatus] = useState('');
   const [isAuditingGeography, setIsAuditingGeography] = useState(false);
 
   const handleAnalyzeUploadedVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -168,6 +174,32 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
       name: `${styleLabel.replace(/\s+/g, '_')}_${audioBpm}bpm.wav`,
       duration: audioDuration,
     });
+  };
+
+  const citationMarkdown = geographyReport
+    ? formatGeographyCitationsMarkdown(geographyReport.citations, activeProject.title)
+    : '';
+
+  const copyCitationList = async () => {
+    if (!citationMarkdown) return;
+    try {
+      await navigator.clipboard.writeText(citationMarkdown);
+      setCitationExportStatus('Source list copied.');
+    } catch {
+      setCitationExportStatus('Clipboard access is unavailable. Use Download Markdown instead.');
+    }
+  };
+
+  const downloadCitationList = () => {
+    if (!citationMarkdown) return;
+    const blob = new Blob([citationMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${activeProject.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'geography-sources'}-sources.md`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    setCitationExportStatus('Markdown source list downloaded.');
   };
 
   return (
@@ -1013,7 +1045,28 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
 
                   {geographyReport.citations.length > 0 && (
                     <div className="rounded-2xl border border-[#232733] bg-[#13161E] overflow-hidden">
-                      <div className="border-b border-[#232733] px-4 py-3 text-sm font-bold">Citations</div>
+                      <div className="border-b border-[#232733] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-bold">Citations</div>
+                          <p className="mt-0.5 text-[10px] text-[#8E95A5]">Numbered source sheet with claim links and supplied evidence.</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void copyCitationList()}
+                            className="min-h-10 rounded-lg border border-[#31516A] bg-[#112634] px-3 text-[11px] font-semibold text-[#8BE0F6] hover:bg-[#17374A]"
+                          >
+                            Copy sources
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadCitationList}
+                            className="min-h-10 rounded-lg bg-[#FF4D33] px-3 text-[11px] font-semibold text-white hover:bg-[#FF624A]"
+                          >
+                            Download .md
+                          </button>
+                        </div>
+                      </div>
                       <ul className="divide-y divide-[#232733]">
                         {geographyReport.citations.map((citation, index) => (
                           <li key={`${citation.claimId}-${index}`} className="p-4">
@@ -1023,6 +1076,11 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
                           </li>
                         ))}
                       </ul>
+                      {citationExportStatus && (
+                        <p role="status" aria-live="polite" className="border-t border-[#232733] px-4 py-2 text-[11px] text-[#8BE0F6]">
+                          {citationExportStatus}
+                        </p>
+                      )}
                     </div>
                   )}
 
