@@ -24,6 +24,12 @@ Drive**. Approve the Drive permission in the browser. Backups can then be:
 - restored as a new project in the app;
 - deleted individually.
 
+Automatic backup is optional. Turn it on in the Library and choose 5, 15, 30
+or 60 minutes. Venoxal waits about 90 seconds after project changes, then
+updates the same Drive backup for that project instead of creating duplicates.
+The scheduled backup runs in the selected interval while the app is open and
+Google Drive is connected.
+
 The backup includes project JSON, imported media and 3D model files. Google
 Drive stores the encrypted-in-transit backup copy; the app's IndexedDB remains
 the local working copy.

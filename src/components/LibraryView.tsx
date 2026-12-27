@@ -13,8 +13,11 @@ import {
   googleDriveStatus,
   listGoogleDriveBackups,
   deleteGoogleDriveBackup,
+  setGoogleDriveAutoConfig,
   type GoogleDriveBackup,
   type GoogleDriveStatus,
+  type GoogleDriveAutoConfig,
+  type GoogleDriveAutoInterval,
 } from '../engine/googleDrive';
 
 export interface LibraryViewProps {
@@ -30,6 +33,8 @@ export interface LibraryViewProps {
   onNotify: (m: string) => void;
   onBackupProjectToGoogleDrive: () => void;
   onRestoreProjectFromGoogleDrive: (backupId: string, backupName: string) => void;
+  googleDriveAutoConfig: GoogleDriveAutoConfig;
+  googleDriveLastAutoBackupAt: number;
 }
 const ICON: Record<LibraryKind, React.ComponentType<{ className?: string }>> = { '3d': Box, music: Music, sfx: AudioLines, voice: Mic, image: ImageIcon, video: Film };
 const isSound = (k: LibraryKind) => k === 'music' || k === 'sfx' || k === 'voice';
@@ -129,6 +134,11 @@ export function LibraryView(p: LibraryViewProps) {
               <div className="text-sm font-bold">Google Drive backups</div>
               <p className="text-xs text-[#A6AEBF] mt-0.5 break-words">
                 {driveStatus?.next ?? 'Checking Google Drive setup...'}
+                {p.googleDriveLastAutoBackupAt > 0 && (
+                  <span className="block mt-1 text-[11px] text-[#8BE0F6]">
+                    Last automatic backup: {new Date(p.googleDriveLastAutoBackupAt).toLocaleString()}
+                  </span>
+                )}
               </p>
             </div>
             <button type="button" aria-label="Refresh Google Drive" disabled={driveBusy} onClick={() => void refreshDrive()} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] flex items-center justify-center disabled:opacity-60"><RefreshCw className={`w-4 h-4 ${driveBusy ? 'animate-spin' : ''}`} /></button>
@@ -149,6 +159,32 @@ export function LibraryView(p: LibraryViewProps) {
             ) : (
               <>
                 <button type="button" disabled={driveBusy} onClick={() => p.onBackupProjectToGoogleDrive()} className={`${btn} bg-[#FF4D33] disabled:opacity-60`}><Upload className="w-4 h-4" /> Back up current project</button>
+                <label className="min-h-12 px-3 rounded-xl bg-[#1D2230] flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={p.googleDriveAutoConfig.enabled}
+                    onChange={(event) => setGoogleDriveAutoConfig({ ...p.googleDriveAutoConfig, enabled: event.target.checked })}
+                    className="accent-[#FF4D33]"
+                  />
+                  Automatic backup
+                </label>
+                <label className="min-h-12 px-3 rounded-xl bg-[#1D2230] flex items-center gap-2 text-xs font-semibold">
+                  Every
+                  <select
+                    aria-label="Automatic backup interval"
+                    value={p.googleDriveAutoConfig.intervalMinutes}
+                    onChange={(event) => setGoogleDriveAutoConfig({
+                      ...p.googleDriveAutoConfig,
+                      intervalMinutes: Number(event.target.value) as GoogleDriveAutoInterval,
+                    })}
+                    className="h-9 rounded-lg bg-[#101218] border border-[#303645] px-2 outline-none"
+                  >
+                    <option value={5}>5 min</option>
+                    <option value={15}>15 min</option>
+                    <option value={30}>30 min</option>
+                    <option value={60}>60 min</option>
+                  </select>
+                </label>
                 <button type="button" disabled={driveBusy} onClick={async () => {
                   setDriveBusy(true);
                   try { await disconnectGoogleDrive(); setDriveStatus((status) => status ? { ...status, connected: false, next: 'Google Drive is disconnected.' } : status); setDriveBackups([]); p.onNotify('Google Drive disconnected'); }

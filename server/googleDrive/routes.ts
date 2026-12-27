@@ -156,25 +156,41 @@ export function registerGoogleDriveRoutes(app: Express): void {
   app.put('/api/drive/backup', express.raw({ limit: '250mb', type: 'application/zip' }), async (req, res) => {
     try {
       const name = String(req.query.name || '').trim();
+      const projectId = String(req.query.projectId || '').trim();
       if (!name) return res.status(400).json({ error: 'A backup file name is required.' });
       if (!/\.venoxal\.zip$/i.test(name)) return res.status(400).json({ error: 'Backup name must end in .venoxal.zip.' });
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: 'Backup file is empty.' });
       const token = await accessToken();
       const folderId = await ensureFolder(token);
       const boundary = `venoxal_${crypto.randomBytes(12).toString('hex')}`;
+      let existingId: string | undefined;
+      if (projectId) {
+        const escapedName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const find = new URLSearchParams({
+          q: `'${folderId}' in parents and name='${escapedName}' and trashed=false`,
+          fields: 'files(id,name)',
+          pageSize: '1',
+        });
+        const found = await driveFetch(`${DRIVE_API}/files?${find}`, token);
+        const matches = await found.json() as { files?: { id: string }[] };
+        if (found.ok) existingId = matches.files?.[0]?.id;
+      }
       const metadata = JSON.stringify({
         name,
         mimeType: 'application/zip',
         parents: [folderId],
-        appProperties: { venoxal: 'project-backup', version: '1' },
+        appProperties: { venoxal: 'project-backup', version: '1', ...(projectId ? { projectId } : {}) },
       });
       const body = Buffer.concat([
         Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/zip\r\n\r\n`),
         req.body,
         Buffer.from(`\r\n--${boundary}--\r\n`),
       ]);
-      const response = await driveFetch(`${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id,name,size,modifiedTime`, token, {
-        method: 'POST',
+      const endpoint = existingId
+        ? `${DRIVE_UPLOAD}/files/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id,name,size,modifiedTime`
+        : `${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id,name,size,modifiedTime`;
+      const response = await driveFetch(endpoint, token, {
+        method: existingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
         body,
       });

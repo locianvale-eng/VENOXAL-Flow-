@@ -10,6 +10,14 @@ import { guessAudioRole } from '../engine/audioRole';
 import { createSfxWavBlob, SFX_CATALOG } from '../engine/sfxLibrary';
 import { dataUrlToBlob } from './utils';
 import type { StudioState } from './useStudioState';
+import { packProject } from '../engine/projectBundle';
+import {
+  getGoogleDriveAutoConfig,
+  googleDriveStatus,
+  uploadGoogleDriveBackup,
+  type GoogleDriveAutoConfig,
+  type GoogleDriveAutoInterval,
+} from '../engine/googleDrive';
 
 /** Cloud Drive files and the bridges that move media between the Drive, Photo Studio, 3D and the timeline. */
 export function useDriveActions(st: StudioState) {
@@ -24,9 +32,61 @@ export function useDriveActions(st: StudioState) {
     currentTime,
     showToast,
     audioEngineRef,
+    project,
+    assets,
   } = st;
 
   const [driveFiles, setDriveFiles] = useState<DriveFileRecord[]>([]);
+  const [autoConfig, setAutoConfig] = useState<GoogleDriveAutoConfig>(() => getGoogleDriveAutoConfig());
+  const [lastAutoBackupAt, setLastAutoBackupAt] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('venoxal_google_drive_last_backup') || 0);
+    return Number.isFinite(raw) ? raw : 0;
+  });
+
+  useEffect(() => {
+    const onConfig = (event: Event) => {
+      const config = (event as CustomEvent<GoogleDriveAutoConfig>).detail;
+      if (config) setAutoConfig(config);
+    };
+    window.addEventListener('venoxal:drive-auto-config', onConfig);
+    return () => window.removeEventListener('venoxal:drive-auto-config', onConfig);
+  }, []);
+
+  useEffect(() => {
+    if (!autoConfig.enabled) return;
+    let busy = false;
+    let cancelled = false;
+    const run = async (reason: 'change' | 'schedule') => {
+      if (busy || cancelled) return;
+      try {
+        busy = true;
+        const status = await googleDriveStatus();
+        if (!status.connected) return;
+        const blob = await packProject(project, assets);
+        const name = `${project.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'project'}.venoxal.zip`;
+        await uploadGoogleDriveBackup(name, blob, project.id);
+        const now = Date.now();
+        localStorage.setItem('venoxal_google_drive_last_backup', String(now));
+        setLastAutoBackupAt(now);
+        if (reason === 'schedule') showToast(`Automatic Drive backup saved: ${name}`);
+      } catch (error) {
+        showToast(error instanceof Error ? `Drive auto-backup failed: ${error.message}` : 'Drive auto-backup failed');
+      } finally {
+        busy = false;
+      }
+    };
+
+    const interval = window.setInterval(
+      () => { void run('schedule'); },
+      autoConfig.intervalMinutes * 60_000
+    );
+    const changeTimer = window.setTimeout(() => { void run('change'); }, 90_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.clearTimeout(changeTimer);
+    };
+  }, [autoConfig.enabled, autoConfig.intervalMinutes, project, assets, showToast]);
 
   // Load persistent Cloud Drive files on boot
   useEffect(() => {
@@ -366,6 +426,8 @@ export function useDriveActions(st: StudioState) {
 
   return {
     driveFiles,
+    googleDriveAutoConfig: autoConfig,
+    googleDriveLastAutoBackupAt: lastAutoBackupAt,
     handleUpload3DModelFile,
     handleImportFiles,
     handleSavePhotoDataUrlToDrive,

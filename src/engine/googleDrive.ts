@@ -13,6 +13,31 @@ export interface GoogleDriveBackup {
   modifiedTime: string;
 }
 
+export type GoogleDriveAutoInterval = 5 | 15 | 30 | 60;
+export interface GoogleDriveAutoConfig {
+  enabled: boolean;
+  intervalMinutes: GoogleDriveAutoInterval;
+}
+
+export const getGoogleDriveAutoConfig = (): GoogleDriveAutoConfig => {
+  try {
+    const raw = JSON.parse(localStorage.getItem('venoxal_google_drive_auto') || '{}') as Partial<GoogleDriveAutoConfig>;
+    return {
+      enabled: raw.enabled === true,
+      intervalMinutes: [5, 15, 30, 60].includes(raw.intervalMinutes as number)
+        ? raw.intervalMinutes as GoogleDriveAutoInterval
+        : 15,
+    };
+  } catch {
+    return { enabled: false, intervalMinutes: 15 };
+  }
+};
+
+export function setGoogleDriveAutoConfig(config: GoogleDriveAutoConfig): void {
+  localStorage.setItem('venoxal_google_drive_auto', JSON.stringify(config));
+  window.dispatchEvent(new CustomEvent('venoxal:drive-auto-config', { detail: config }));
+}
+
 async function jsonResponse<T>(responsePromise: Promise<Response>): Promise<T> {
   const response = await responsePromise;
   const body = await response.json().catch(() => ({})) as T & { error?: string };
@@ -37,9 +62,9 @@ export async function listGoogleDriveBackups(): Promise<GoogleDriveBackup[]> {
   return body.files;
 }
 
-export async function uploadGoogleDriveBackup(name: string, blob: Blob): Promise<GoogleDriveBackup> {
+export async function uploadGoogleDriveBackup(name: string, blob: Blob, projectId?: string): Promise<GoogleDriveBackup> {
   const body = await jsonResponse<{ file: GoogleDriveBackup }>(fetch(
-    `/api/drive/backup?name=${encodeURIComponent(name)}`,
+    `/api/drive/backup?name=${encodeURIComponent(name)}${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/zip' }, body: blob },
   ));
   return body.file;
