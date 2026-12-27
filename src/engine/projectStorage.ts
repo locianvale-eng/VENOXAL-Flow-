@@ -353,18 +353,21 @@ export function formatBytes(bytes: number): string {
 // APP PLUGIN & CLOUD CONNECTOR REGISTRY
 // ============================================================================
 
-/** Parts of the app and what it can be connected to. Everything listed here really works; nothing has to be installed. */
+/** Built-in tools and external connections, with setup needs stated honestly. */
 export function getDefaultPlugins(): PluginItem[] {
   const part = (id: string, name: string, description: string, targetView: PluginItem['targetView']): PluginItem => ({ id, name, provider: 'Part of the app', category: 'effects', description, version: '', installed: true, enabled: true, statusLabel: 'Built in', targetView });
-  const link = (id: string, name: string, description: string): PluginItem => ({ id, name, provider: 'Connection', category: 'connectors', description, version: '', installed: true, enabled: true, statusLabel: 'Through Claude' });
+  const link = (id: string, name: string, description: string, statusLabel: string): PluginItem => ({ id, name, provider: 'Connection', category: 'connectors', description, version: '', installed: true, enabled: true, statusLabel });
   return [
     part('part_scenes', 'Scenes and maps', 'Ready-made maps, charts and text scenes: fill in words and numbers, look, add to the video.', 'scenes'),
     part('part_library', 'Library', '3D models, music, sounds, voices, pictures and videos, with the credit each one needs.', 'cloud-drive'),
     part('part_3d', '3D studio', 'Place your own GLB, OBJ or FBX models and shapes in a small stage and use it in the video.', 'blender-3d'),
     part('part_tools', 'Video analyzer, backgrounds and sound maker', 'Measure a video, draw backgrounds and thumbnails, make simple music and sounds.', 'tools-hub'),
     part('part_looks', 'Colour looks', 'Filters, film grain and colour curves in the video editor.', 'video-editor'),
-    link('link_claude', 'Claude', 'Claude on the computer that runs this app can edit the open video and make whole videos. Setup: docs/claude-mcp.md.'),
-    link('link_youtube', 'YouTube upload', 'Claude prepares title, text and tags, shows them to you, and uploads only after your yes.'),
+    link('link_claude', 'Claude MCP', 'Connect a supported Claude client to this app server to edit projects. The browser prompts are helpers, not an MCP connection. Setup: docs/claude-mcp.md.', 'MCP setup required'),
+    link('link_youtube', 'YouTube upload', 'Optional YouTube OAuth setup is required. Claude prepares title, text and tags, shows them to you, and uploads only after your yes.', 'Google authorization required'),
+    link('link_cloudflare', 'Cloudflare Quick Tunnel', 'Already available through `npm run share`: creates a temporary public link to the app and exports. Anyone with the link can open the app while it runs; the MCP and browser-bridge endpoints remain local-only.', 'Built-in share; not MCP'),
+    link('link_canva', 'Canva (optional external MCP)', 'Canva is not directly connected to Venoxal. If your Claude client has Canva MCP configured, it can be used separately; import Canva exports into Venoxal. Venoxal already makes thumbnails without Canva.', 'External client only'),
+    link('link_stock', 'Free stock media and music', 'Pexels/Pixabay stock search needs an optional free API key. Openverse music search needs no key. Claude can search, import and keep asset credits.', 'Optional keys; Openverse is key-free'),
   ];
 }
 
