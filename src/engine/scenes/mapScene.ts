@@ -567,8 +567,10 @@ function seaMask(canals: boolean): Uint8Array {
 /** for the look check: how close the camera is and, over satellite pictures, dots of open sea well away from every coast */
 function noteGround(v: MapView, photo: boolean, zoom: number): void {
   const sea: [number, number][] = []; probe.ground = { zoom, sea }; if (!photo || typeof document === 'undefined') return;
-  const k = 90 / v.W, c = document.createElement('canvas'); c.width = 90; c.height = Math.round(v.H * k); const x = c.getContext('2d', { willReadFrequently: true })!, p = v.path(x); x.scale(k, k); x.lineWidth = v.W * 0.05; x.lineJoin = 'round';
-  x.beginPath(); for (const f of countriesAt('hd')) p(f as never); x.fill(); x.stroke(); const d = x.getImageData(0, 0, c.width, c.height).data; for (let j = 1; j < c.height; j += 3) for (let i = 1; i < c.width; i += 3) if (!d[(j * c.width + i) * 4 + 3]) sea.push([+((i + 0.5) / c.width).toFixed(3), +((j + 0.5) / c.height).toFixed(3)]);
+  const k = 90 / v.W, c = document.createElement('canvas'); c.width = 90; c.height = Math.round(v.H * k); const x = c.getContext('2d', { willReadFrequently: true })!, p = mapView(v.kind, v.cam, v.W, v.H, { x: v.ox, y: v.oy, w: 0, h: 0 }).path(x); x.scale(k, k);   // without the heights: high land would leave the top of the picture open
+  x.lineWidth = v.W * 0.05; x.lineJoin = 'round';
+  for (const f of visible(countriesAt('hd'), seenBox(v))) { x.beginPath(); p(f as never); x.fill(); x.stroke(); }   /* one by one: in one path two countries that both fill the picture can cancel out */
+  const d = x.getImageData(0, 0, c.width, c.height).data; for (let j = 1; j < c.height; j += 3) for (let i = 1; i < c.width; i += 3) if (!d[(j * c.width + i) * 4 + 3]) sea.push([+((i + 0.5) / c.width).toFixed(3), +((j + 0.5) / c.height).toFixed(3)]);
 }
 const plains = new WeakMap<object, MapElement>();
 const plainSize = (e: MapElement): MapElement => { let o = plains.get(e); if (!o) plains.set(e, (o = { ...e, size: undefined })); return o; };
