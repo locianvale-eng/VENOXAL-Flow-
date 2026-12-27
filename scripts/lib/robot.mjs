@@ -37,9 +37,9 @@ export function judgeScene(s) {
   if (rows.length && dur > 2.5) { const marks = [0, ...a.map((x) => x.t), ...(s.styles ?? []), ...(s.extra ?? [])].filter((t) => t < dur).sort((x, y) => x - y); marks.push(dur); let gap = 0, g0 = 0; for (let i = 1; i < marks.length; i++) if (marks[i] - marks[i - 1] > gap) { gap = marks[i] - marks[i - 1]; g0 = marks[i - 1]; } if (gap > LIMITS.quiet) say(g0, `nothing new for ${s1(gap)} s`, 'add an element on a spoken word (name, arrow, ruler, count), or make the scene shorter'); }
   return bad;
 }
-/** the whole video. scenes: [{ n, use, start, dur, joined, rows, arrivals, styles }] */
+/** the whole video. scenes: [{ n, use, start, dur, joined, rows, arrivals, styles, places }]; places = what placeCheck.mjs found */
 export function judge(scenes) {
-  const list = scenes.map((s) => ({ n: s.n, use: s.use, start: s.start, problems: s.rows ? judgeScene(s) : [] })), total = scenes.length ? Math.max(...scenes.map((s) => s.start + s.dur)) : 0, notes = [];
+  const list = scenes.map((s) => ({ n: s.n, use: s.use, start: s.start, problems: s.rows ? [...judgeScene(s), ...(s.places ?? [])] : [] })), total = scenes.length ? Math.max(...scenes.map((s) => s.start + s.dur)) : 0, notes = [];
   const cuts = scenes.filter((s, i) => i && !s.joined).length, perMin = total ? (cuts / total) * 60 : 0; if (cuts > 3 && perMin > LIMITS.cutsPerMinute) notes.push(`${cuts} cuts in ${Math.round(total)} s (${s1(perMin)} a minute, the measured Shorts have about 2): let maps follow each other without a transition, or use one map.flight`);
   const maps = scenes.filter((s) => s.rows), arr = maps.flatMap((s) => (s.arrivals ?? []).filter((a) => a.t < s.dur).map((a) => ({ a, s }))), moving = arr.filter(({ a, s }) => { const r = s.rows.reduce((x, y) => (Math.abs(y.t - a.t) < Math.abs(x.t - a.t) ? y : x), s.rows[0]); return r && r.px > 60; }).length;
   if (arr.length >= 6 && moving / arr.length < 0.25) notes.push(`only ${Math.round((100 * moving) / arr.length)} % of the things come while the camera moves (measured: 45 to 65 %)`);

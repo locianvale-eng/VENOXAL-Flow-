@@ -1,9 +1,13 @@
 """The same place in other years: web-map tiles from Landsat 4 to 9 (Collection 2 Level-2, 30 m per dot, public domain, USGS/NASA).
 Every dot is the middle value of the clear pictures of the year and the years before and after, so clouds fall out; the colours are
 matched to the Sentinel-2 map of today by the ground that did not change. Read through Microsoft's Planetary Computer (free, no key).
+A view is read in small pieces, so one year stays well under 1.5 GB whatever its size; a very large one is read one zoom step coarser.
 usage: landsat_years.py <tiles dir> <year>/z/x/y [...]      -> <tiles dir>/landsat<year>/z/x/y.webp (s2 tiles of the same z/x/y beside them)
 VENOXAL_LANDSAT_ITEMS=<file.json> reads a saved search answer instead (tests)."""
 import datetime, json, math, os, sys
+if os.environ.get('MALLOC_ARENA_MAX') is None and __name__ == '__main__' and sys.platform == 'linux':   # freed memory goes back at once instead of staying with every thread
+    os.environ['MALLOC_ARENA_MAX'] = '2'; os.execv(sys.executable, [sys.executable, *sys.argv])
+os.environ.setdefault('GDAL_CACHEMAX', '96')   # MB; the default is a share of the whole memory
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
@@ -11,6 +15,7 @@ from s2_tiles import E, get, lonlat
 from landsat_tiles import PC, edge, footprint, read
 
 DARK, WATER = .12, (.03, .1, .13)   # deep clear water in Landsat (root of the reflectance) and on our map
+PIECE, LARGE = 896, 28e6   # dots of one piece, and dots of a view from which the next coarser zoom is read
 DEEP, MOST = 5, 26   # clear pictures wanted over every dot, and at most this many files (more for a wide view)
 
 
@@ -22,7 +27,7 @@ def search(box, year, clouds=45, sun=22):
     def ask(q):
         b, y = q
         try: return json.loads(get(f'{PC}/stac/v1/search', {'collections': ['landsat-c2-l2'], 'bbox': b, 'limit': 40, 'datetime': f'{y}-01-01T00:00:00Z/{y}-12-31T23:59:59Z', 'query': {'platform': {'in': sats}, 'eo:cloud_cover': {'lt': clouds}, 'view:sun_elevation': {'gt': sun}}, 'sortby': [{'field': 'eo:cloud_cover', 'direction': 'asc'}]}, timeout=40))['features']
-        except Exception as e: print('landsat: search', str(e)[:140], file=sys.stderr); return []
+        except Exception as e: print('landsat: search:', str(e)[:140], file=sys.stderr); return []
     with ThreadPoolExecutor(16) as ex: got = {i['id']: i for part in ex.map(ask, [(at(i, j), y) for y in (year, year - 1, year + 1) for i in range(k) for j in range(k)]) for i in part}
     return [i for i in got.values() if all(b in i['assets'] for b in ('red', 'green', 'blue', 'qa_pixel'))]
 
@@ -51,8 +56,21 @@ def tried(i, box, w, h):
 
 
 def middle(items, box, w, h):
+    """`middle_of` piece by piece: only the pictures of one piece are in memory at a time"""
+    if w <= PIECE and h <= PIECE: return middle_of(items, box, w, h)
+    out = np.zeros((3, h, w), np.float32); seen = np.zeros((h, w), bool); k = (box[2] - box[0]) / w
+    for y in range(0, h, PIECE):
+        for x in range(0, w, PIECE):
+            x1, y1 = min(w, x + PIECE), min(h, y + PIECE); b = (box[0] + x * k, box[3] - y1 * k, box[0] + x1 * k, box[3] - y * k); part = [i for i in items if footprint(i, b, 24).any()]
+            p, ok = middle_of(part, b, x1 - x, y1 - y) if part else (None, None)
+            if p is not None: out[:, y:y1, x:x1] = p; seen[y:y1, x:x1] = ok
+            del p, ok
+    return (out, seen) if seen.any() else (None, None)
+
+
+def middle_of(items, box, w, h):
     """the middle value of the clear pictures, dot by dot, in strips; where nothing is clear: the middle of all"""
-    with ThreadPoolExecutor(16) as ex: got = [r for r in ex.map(lambda i: tried(i, box, w, h), items) if r is not None and r[1].any()]
+    with ThreadPoolExecutor(8) as ex: got = [r for r in ex.map(lambda i: tried(i, box, w, h), items) if r is not None and r[1].any()]
     if not got: return None, None
     out = np.zeros((3, h, w), np.float32); seen = np.zeros((h, w), bool)
     for y in range(0, h, 128):
@@ -64,14 +82,16 @@ def middle(items, box, w, h):
 
 def matched(p, ok, ref, sure):
     """light and colour like the map of today, measured only on ground that stayed as it was"""
-    c = np.clip(p, 0, 1) ** .5; k = 4; few = lambda a: a[..., ::k, ::k]; use = few(ok & sure); C, R = few(c), few(ref)
-    if use.sum() < 200: return np.clip(c * 1.35, 0, 1)
+    k = 4; few = lambda a: a[..., ::k, ::k]; use = few(ok & sure); C, R = np.clip(few(p), 0, 1) ** .5, few(ref)
+    if use.sum() < 200: return np.clip(np.clip(p, 0, 1) ** .5 * 1.35, 0, 1)
     keep = use.copy()   # a straight line for each colour: from deep water, the same in all years, through the ground of today
     for _ in range(5):
         fit = [float(np.clip((np.median(r[keep]) - k0) / max(np.median(a[keep]) - DARK, .02), .6, 3)) for a, r, k0 in zip(C, R, WATER)]
         d = sum(np.abs((a - DARK) * g + k0 - r) for a, r, g, k0 in zip(C, R, fit, WATER)); keep = use & (d <= np.percentile(d[use], 55))
     # bright salt and snow stay white
-    out = np.stack([(a - DARK) * g + k0 for a, g, k0 in zip(c, fit, WATER)]); m = out.mean(0); out = m + (out - m) * (1 - .85 * np.clip((m - .58) / .22, 0, 1)); return np.where(out > .85, .85 + .15 * np.tanh((out - .85) / .15), np.maximum(out, 0))
+    for y in range(0, p.shape[1], 256):   # in strips, in place
+        out = np.stack([(np.clip(a, 0, 1) ** .5 - DARK) * g + k0 for a, g, k0 in zip(p[:, y:y + 256], fit, WATER)]); m = out.mean(0); out = m + (out - m) * (1 - .85 * np.clip((m - .58) / .22, 0, 1)); p[:, y:y + 256] = np.where(out > .85, .85 + .15 * np.tanh((out - .85) / .15), np.maximum(out, 0))
+    return p
 
 
 def today(root, z, x0, y0, nx, ny):
@@ -87,8 +107,21 @@ def today(root, z, x0, y0, nx, ny):
     a = np.asarray(im); return np.moveaxis(a[..., :3], 2, 0).astype(np.float32) / 255, a[..., 3] > 200
 
 
+def coarser(root, y, z, want):
+    """the tiles of zoom z, cut out of zoom z - 1 (a quarter of the memory and of the time)"""
+    up = sorted({(x // 2, t // 2) for x, t in want}); name = lambda z, x, t: os.path.join(root, f'landsat{y}', str(z), str(x % 2 ** z), f'{t}.webp')
+    todo = [q for q in up if not os.path.exists(name(z - 1, *q))]
+    if todo: year(root, y, z - 1, todo)
+    for x, t in want:
+        if not os.path.exists(name(z - 1, x // 2, t // 2)): continue
+        a = Image.open(name(z - 1, x // 2, t // 2)).convert('RGBA'); f = name(z, x, t); c = (x % 2) * 128, (t % 2) * 128; im = a.resize((256, 256), Image.BICUBIC, box=(*c, c[0] + 128, c[1] + 128))
+        if np.asarray(im)[..., 3].mean() < 5: continue
+        os.makedirs(os.path.dirname(f), exist_ok=True); im.save(f + '.part', 'WEBP', quality=88, exact=True); os.replace(f + '.part', f)
+
+
 def year(root, y, z, want):
     x0, x1 = min(t[0] for t in want), max(t[0] for t in want); y0, y1 = min(t[1] for t in want), max(t[1] for t in want); nx, ny = x1 - x0 + 1, y1 - y0 + 1
+    if nx * ny * 65536 > LARGE and z > 5: return coarser(root, y, z, want)
     s = 2 * E / 2 ** z; box = (-E + x0 * s, E - (y1 + 1) * s, -E + (x1 + 1) * s, E - y0 * s); (w, n), (e, so) = lonlat(z, x0, y0), lonlat(z, x1 + 1, y1 + 1); lat = (n + so) / 2
     items = choose(search([w, so, e, n], y), box, y, lat); p, ok = middle(items, box, 256 * nx, 256 * ny) if items else (None, None)
     if p is not None:   # places that no chosen picture shows: ask for exactly these, clouds or not
@@ -107,7 +140,9 @@ def year(root, y, z, want):
             if q is None: break
             put = hole[part] & qk; p[(slice(None), *part)][:, put] = q[:, put]; ok[part] |= put
     if p is None: print(f'landsat: no picture of {y} here', file=sys.stderr); return
-    out = matched(p, ok, *today(root, z, x0, y0, nx, ny)); im = Image.fromarray(np.moveaxis(np.concatenate([out * 255 + .5, np.minimum(ok, edge(np.pad(ok, 40, mode='edge'), 48)[40:-40, 40:-40])[None] * 255.]).clip(0, 255).astype(np.uint8), 0, 2))
+    out = matched(p, ok, *today(root, z, x0, y0, nx, ny)); alpha = np.minimum(ok, edge(np.pad(ok, 40, mode='edge'), 48)[40:-40, 40:-40]); done = np.empty((*ok.shape, 4), np.uint8)
+    for b in range(3): done[..., b] = (out[b] * 255 + .5).clip(0, 255)
+    done[..., 3] = alpha * 255; del out, p, alpha; im = Image.fromarray(done)
     d = os.path.join(root, f'landsat{y}', 'scenes'); os.makedirs(d, exist_ok=True); json.dump([{'id': i['id'], 'date': i['properties']['datetime'][:10]} for i in items], open(os.path.join(d, f'{z}-{x0}-{y0}-{nx}x{ny}.json'), 'w'))
     for tx, ty in want:
         c = (tx - x0) * 256, (ty - y0) * 256
@@ -119,5 +154,9 @@ if __name__ == '__main__':
     root, groups = sys.argv[1], {}
     for a in sys.argv[2:]: y, z, x, t = map(int, a.split('/')); groups.setdefault((y, z), []).append((x, t))
     for (y, z), want in groups.items():
-        try: year(root, y, z, want)
+        try:
+            try: year(root, y, z, want)
+            except MemoryError:
+                print(f'landsat: not enough memory for {y}, reading it coarser', file=sys.stderr); coarser(root, y, z, want)
+        except MemoryError: print(f'landsat: memory: not enough for {y}', file=sys.stderr)
         except Exception as e: print('landsat:', y, str(e).split('?')[0][:200], file=sys.stderr)

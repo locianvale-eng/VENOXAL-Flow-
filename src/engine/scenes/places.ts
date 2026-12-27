@@ -111,6 +111,9 @@ export const statesOf = (a2: string) => states.get(a2) ?? [];
 export const waterFeatures = () => water;
 export function countriesAt(detail: 'low' | 'mid' | 'hd'): AreaFeature[] { return detail === 'hd' && hd ? hd : (worldFeatures(detail === 'low' ? 'low' : 'high') as unknown as AreaFeature[]); }
 
+/** country by its code. In the finest map a few far islands carry the code of their country (Clipperton: FR, Coral Sea: AU): the country itself comes first and stays */
+export function byCode(all: AreaFeature[]): Map<string, AreaFeature> { const m = new Map<string, AreaFeature>(); for (const f of all) { const k = f.properties.a2 ?? f.properties.name; if (!m.has(k)) m.set(k, f); } return m; }
+
 export function hasStates(a2: string) { return !!STATES[a2]; }
 
 // ---- several places as one: "France + Spain" ----

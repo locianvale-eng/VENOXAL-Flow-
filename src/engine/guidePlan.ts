@@ -4,14 +4,14 @@
  */
 import { geoContains } from 'd3-geo';
 import type { Cam } from './mapCamera';
-import { busiest, COMFORT, comfortWarp, continentOf, guideOn, readSeconds, steps, turnsBack, WINDOW, wordsFor, wordsIn, type Guided, type LL, type Step } from './guide';
+import { busiest, COMFORT, comfortWarp, continentOf, guideOn, readSeconds, steps, turnsBack, warped, WINDOW, wordsFor, wordsIn, type Guided, type LL, type Step } from './guide';
 import { planMap, type MapSpec } from './scenes/mapScene';
 import { countriesAt, type AreaFeature } from './scenes/places';
 import { visible } from './scenes/baseMap';
 import { shortName } from './scenes/places';
 
 export interface Thing { id: string; t: number; until?: number; name: string; at: LL; /** screen place as a part of the picture, at its own second */ x: number; y: number }
-export interface Before { cam?: Cam; /** last thing that came, and how long before this scene */ thing?: { at: LL; ago: number }; a2?: string; at?: LL }
+export interface Before { cam?: Cam; /** last thing that came, and how long before this scene */ thing?: { at: LL; ago: number }; a2?: string; at?: LL; /** the rest of the picture was a little darker at its end */ veil?: boolean }
 export interface Note { t: number; part: string; level: 'bad' | 'note'; text: string }
 export interface GuideResult { guided: Guided; notes: Note[]; path: Thing[]; end: Before; load: number; cam: (t: number) => Cam }
 
@@ -39,14 +39,18 @@ function fixedParts(spec: MapSpec, dur: number): [number, number][] {
   if (spec.follow !== false && spec.motion !== 'still') for (const r of spec.routes ?? []) if ((r.vehicle ?? 'plane') !== 'none' && (r.dur ?? 2.6) >= 1.4) out.push([(r.t ?? 0.6) - 0.7, (r.t ?? 0.6) + (r.dur ?? 2.6) * 1.25 + 0.4]); return out;
 }
 /** `spec.guide` says which parts are on; nothing of the spec is changed but texts that would be gone too early (part "read") */
-export async function guideScene(spec: MapSpec, W: number, H: number, dur: number, before: Before = {}): Promise<GuideResult> {
+export async function guideScene(spec: MapSpec, W: number, H: number, dur: number, before: Before = {}, /** seconds in which a sentence ends */ ends: number[] = []): Promise<GuideResult> {
   const g = spec.guide, guided: Guided = {}, notes: Note[] = [], say = (t: number, part: string, text: string, level: Note['level'] = 'note') => notes.push({ t: +t.toFixed(2), part, level, text });
   delete spec.guided; const start = spec.after && before.cam ? { cam: before.cam } : null; let plan = await planMap(spec, W, H, dur, start), s = steps(plan.cam, dur);
   // ---- comfort: the camera first, everything else is worked out on the calm one
   const zoomIns = dives(s).filter((z) => z.dz >= DIVE);
   if (guideOn(g, 'comfort') || guideOn(g, 'where')) {
-    const w = comfortWarp(s, { dur, fixed: fixedParts(spec, dur), holds: guideOn(g, 'where') ? zoomIns.map((z) => z.from + 0.1) : [], budget: guideOn(g, 'comfort') ? COMFORT : Infinity });
-    if (w) { guided.warp = w; spec.guided = { warp: w }; plan = await planMap(spec, W, H, dur, start); s = steps(plan.cam, dur); delete spec.guided; }
+    // calm, but never late: a place comes at most half a second later into the picture than without the guide
+    const plain = plan, spots = things(spec).filter((x) => x.t < dur).map((x) => ({ t: x.t, at: plain.spot(x.ref) })).filter((x): x is { t: number; at: LL } => !!x.at), shown = (p: LL, t: number) => { const q = plain.view(t).at(p); return !!q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H; };
+    const first = (x: { t: number; at: LL }, f: (t: number) => number) => { let t = x.t; while (t < dur && !shown(x.at, f(t))) t += 0.1; return t; }, due = spots.map((x) => first(x, (t) => t)), inTime = (w: [number, number][]) => spots.every((x, i) => due[i] >= dur || first(x, (t) => warped(w, t)) <= due[i] + 0.55);
+    const ask = (budget: number) => comfortWarp(s, { dur, fixed: fixedParts(spec, dur), holds: guideOn(g, 'where') ? zoomIns.map((z) => z.from + 0.1) : [], budget: guideOn(g, 'comfort') ? budget : Infinity });
+    let w = ask(COMFORT); for (let k = 1.25; w && !inTime(w) && k < 3; k *= 1.25) w = ask(COMFORT * k);
+    if (w && inTime(w)) { guided.warp = w; spec.guided = { warp: w }; plan = await planMap(spec, W, H, dur, start); s = steps(plan.cam, dur); delete spec.guided; }
   }
   const top = busiest(s); if (guideOn(g, 'comfort')) { if (top.load > COMFORT * 1.15) say(top.t, 'comfort', `the picture moves ${top.load.toFixed(1)} units within ${WINDOW} s, comfortable is ${COMFORT}: give the scene more time or a smaller zoom`); for (const t of turnsBack(s)) if (!fixedParts(spec, dur).some(([a, b]) => t > a && t < b)) say(t, 'comfort', 'the camera still turns back at once: more time between the two moves'); }
   const at = (p: LL, t: number): [number, number] | null => plan.view(t).at(p), inside = (q: [number, number] | null, m = 0) => !!q && q[0] > W * m && q[0] < W * (1 - m) && q[1] > H * m && q[1] < H * (1 - m), centre = (t: number): LL => { const c = plan.cam(t); return [c.lon, c.lat]; };
@@ -78,11 +82,11 @@ export async function guideScene(spec: MapSpec, W: number, H: number, dur: numbe
   }
   // ---- one star at a time
   if (guideOn(g, 'star') && !(spec.focus && spec.focus > 0) && !spec.values) {
-    const groups: { items: string[]; t: number; until: number }[] = []; for (const x of list) { if (!inside(at(x.at, x.t + 0.2), -0.02) || busy(x.t + 0.5) || spec.ride) continue; const o = groups.at(-1); if (o && x.t - o.t < 0.6) { o.items.push(x.id); continue; } if (o) o.until = Math.min(o.until, x.t); groups.push({ items: [x.id], t: x.t, until: Math.min(x.t + 2.2, x.until ?? Infinity, dur - 0.25) }); }
-    guided.stars = groups.filter((x) => x.until - x.t >= 0.7 && x.items.length <= 6).map((x) => ({ items: x.items, t: +x.t.toFixed(3), until: +x.until.toFixed(3) })); if (!guided.stars.length) delete guided.stars;
+    const groups: { items: string[]; t: number; until: number }[] = []; for (const x of list) { if (!inside(at(x.at, x.t + 0.2), -0.02) || busy(x.t + 0.5) || spec.ride) continue; const o = groups.at(-1); if (o && x.t - o.t < 0.6) { o.items.push(x.id); continue; } groups.push({ items: [x.id], t: x.t, until: Math.min(Math.max(x.t + 2.2, ends.find((e) => e > x.t + 0.05) ?? 0), x.until ?? Infinity, dur) }); }
+    guided.stars = groups.filter((x) => x.until - x.t >= 0.7 && x.items.length <= 6).map((x) => ({ items: x.items, t: +x.t.toFixed(3), until: +x.until.toFixed(3) })); if (!guided.stars.length) delete guided.stars; else guided.veil = before.veil && spec.after ? -1 : guided.stars[0].t;
   }
   if (guideOn(g, 'read')) reading(spec, dur, say);
-  const end = path.at(-1); return { guided, notes, path, load: top.load, cam: plan.cam, end: { cam: plan.cam(dur), a2, at: last, thing: end ? { at: end.at, ago: dur - end.t } : before.thing && spec.after ? { at: before.thing.at, ago: before.thing.ago + dur } : undefined } };
+  const end = path.at(-1); return { guided, notes, path, load: top.load, cam: plan.cam, end: { cam: plan.cam(dur), a2, at: last, veil: guided.veil !== undefined, thing: end ? { at: end.at, ago: dur - end.t } : before.thing && spec.after ? { at: before.thing.at, ago: before.thing.ago + dur } : undefined } };
 }
 /** texts that would be gone too early stay longer; without room for that the second line goes, never the pace */
 function reading(spec: MapSpec, dur: number, say: (t: number, part: string, text: string, level?: Note['level']) => void): void {

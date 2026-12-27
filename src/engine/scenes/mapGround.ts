@@ -20,7 +20,7 @@ precision highp float; precision highp sampler2D;
 uniform sampler2D uPhoto,uOcean,uRelief,uHi,uMask,uPaint,uLights,uNear,uWide;
 uniform vec4 uHiBox; uniform float uFine; uniform vec2 uRes,uC,uLL,uSB,uP; uniform float uR,uF; uniform int uKind;
 uniform vec3 cLand,cShade,cSea,cShallow,cCoast,cSky,cSky2,cAir;
-uniform float kPhoto,kRelief,kCoast,kFloor,kLights,kSat,kBright,kPaper,kVig,kGrid,kDim,kHaze,kStars,kHi,kPaint;
+uniform float kPhoto,kRelief,kCoast,kFloor,kLights,kSat,kBright,kPaper,kVig,kGrid,kDim,kSouth,kHaze,kStars,kHi,kPaint;
 out vec4 o; const float PI=3.14159265359;
 float h1(vec2 q){ q=fract(q*vec2(.1031,.1030)); q+=dot(q,q.yx+33.33); return fract((q.x+q.y)*q.x*q.y*91.7); }
 float vn(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
@@ -64,8 +64,8 @@ void main(){
     S=mix(cSea,cShallow,mix(.0,dep,kFloor)); S=mix(S,cShallow,wide*.55); S+=cCoast*(near*.55+wide*.25)*kCoast;
   }
   vec3 c=mix(S,L,land); c*=1.-.22*(1.-kPhoto*.4)*smoothstep(.0,.5,land)*smoothstep(.75,.35,near)*min(1.,kRelief);
-  if(uKind==0){ float far=(1.-smoothstep(200.,320.,uR/u1))*(1.-smoothstep(-1.24,-1.08,lat)); if(far>0.) c=mix(c,cSea,far*(kPaint>0.?1.-texelFetch(uPaint,ivec2(s),0).a:1.)); }   // the flat world map stretches Antarctica without end: it fades into the sea
-  if(kLights>0.){ vec3 nl=tx(uLights,uv,gx,gy).rgb; float li=smoothstep(.02,.42,nl.r-nl.b*.25); vec3 warm=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),li); c+=warm*li*kLights*mix(.3,1.,land); }
+  if(uKind==0){ float far=max(kSouth*(1.-smoothstep(-1.24,-1.08,lat)),max(1.-smoothstep(-1.488,-1.475,lat),smoothstep(1.475,1.488,lat))); if(far>0.) c=mix(c,mix(cSea,S,.12*step(land,.5)),far*(kPaint>0.?1.-texelFetch(uPaint,ivec2(s),0).a:1.)); }   // the flat map stretches Antarctica without end: there is sea, unless the scene is down there; and nothing is drawn below the edge of the map
+  if(kLights>0.){ vec3 nl=tx(uLights,uv,gx,gy).rgb; float li=smoothstep(.02,.42,nl.r-nl.b*.25); vec3 warm=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),li); c+=warm*li*kLights*mix(.3,1.,land)*(uKind==0?1.-smoothstep(6000.,11500.,uR/u1):1.);   /* one dot of this picture is 10 km: closer it would be yellow blocks */ }
   if(kGrid>0.){ vec2 g=vec2(lon,lat)*180./PI/15.; vec2 a=abs(fract(g+.5)-.5)/max(vec2(length(vec2(dFdx(g.y),dFdy(g.y)))),vec2(1e-5)); float gl=1.-clamp(min(a.x*cos(lat),a.y)-.2,0.,1.); c=mix(c,mix(cShade,cCoast,.5),gl*kGrid); }
   if(kDim>0.){ float out_=1.-mk.g; vec3 dk=mix(vec3(lum(c)),c,.45)*.42; c=mix(c,dk,kDim*out_); }
   if(uKind==1){ vec3 n=vec3(d.x/uR,-d.y/uR,z); float li=clamp(dot(n,normalize(vec3(-.45,.5,.78))),0.,1.); c*=mix(kLights>0.?.75:.34,1.12,smoothstep(-.05,.85,li)); float fr=pow(1.-z,2.6); c=mix(c,cAir,fr*.62); c+=cAir*pow(1.-z,7.)*.35; c=mix(sky+cAir*1.1,c,edge); }
@@ -139,7 +139,7 @@ class Ground {
   screenTex(name: string, c: HTMLCanvasElement, mip: boolean): Tex {
     const gl = this.gl; let s = this.screen[name]; if (!s) s = this.screen[name] = { t: gl.createTexture()!, w: 0, h: 0 }; gl.bindTexture(gl.TEXTURE_2D, s.t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); if (mip) gl.generateMipmap(gl.TEXTURE_2D); this.params(gl.CLAMP_TO_EDGE, mip); return s.t;
   }
-  draw(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number }): HTMLCanvasElement {
+  draw(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number; /** 1: Antarctica is left out (flat map, camera not down there) */ south?: number; /** 0: no light along the coast (the satellite picture has the real one) */ coast?: number }): HTMLCanvasElement {
     const gl = this.gl; const w = Math.round(v.W * fine), h = Math.round(v.H * fine); if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; } gl.viewport(0, 0, w, h);
     const loc = (n: string) => { let l = this.u.get(n); if (l === undefined) { l = gl.getUniformLocation(this.prog, n); this.u.set(n, l); } return l; };
     const T: [string, Tex][] = [['uPhoto', st.photo && st.photo !== 'night' ? this.world(st.photo, false) : this.blank], ['uOcean', this.world('ocean', false)], ['uRelief', this.world('relief-low', true)], ['uHi', this.hi(hi)], ['uMask', this.screenTex('mask', mask, false)], ['uNear', this.screenTex('near', soft('near', mask, 10), false)], ['uWide', this.screenTex('wide', soft('wide', mask, 38), false)], ['uPaint', paint ? this.screenTex('paint', paint, false) : this.blank], ['uLights', st.lights ? this.world('night', false) : this.blank]];
@@ -148,8 +148,8 @@ class Ground {
     gl.uniform1i(loc('uKind'), v.kind === 'flat' ? 0 : v.kind === 'globe' ? 1 : 2); v2('uRes', v.W, v.H); f('uFine', h / v.H); v2('uC', v.ox, v.oy); v2('uLL', v.cam.lon * D, v.cam.lat * D); v2('uSB', v.sinB, v.cosB); v2('uP', v.sinP, v.cosP); f('uR', v.R); f('uF', v.f);
     gl.uniform4f(loc('uHiBox'), ...(hi?.box ?? [0, 0, 1, 1])); f('kHi', hi ? 1 : 0);
     col('cLand', st.land); col('cShade', st.landShade); col('cSea', st.sea); col('cShallow', st.seaShallow); col('cCoast', st.coast); col('cSky', st.sky); col('cSky2', st.sky2); col('cAir', st.air);
-    f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
-    f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kHaze', 0); /* haze, sky and mountains: mapTerrain.ts */
+    f('kPhoto', st.photo && st.photo !== 'night' ? 1 : 0); f('kRelief', st.relief); f('kCoast', st.coastGlow * (o.coast ?? 1)); f('kFloor', st.seaFloor); f('kLights', st.lights); f('kSat', st.sat); f('kBright', st.bright); f('kPaper', st.paper); f('kVig', st.vignette); f('kGrid', st.grid);
+    f('kPaint', paint ? 1 : 0); f('kDim', o.dim); f('kStars', o.stars); f('kSouth', o.south ?? 0); f('kHaze', 0); /* haze, sky and mountains: mapTerrain.ts */
     gl.drawArrays(gl.TRIANGLES, 0, 3); if (fine === 1) return this.c;
     const x = poolC('sm-ground', v.W, v.H); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'medium'; x.drawImage(this.c, 0, 0, v.W, v.H); return x.canvas;
   }
@@ -158,4 +158,4 @@ let ground: Ground | null = null, fine = 1;
 /** dots per side the ground is drawn with, 1 = every dot. Without a graphics card the headless render uses 0.75: lines, names and models are drawn over it in full size */
 export function setGroundFineness(k: number) { fine = Math.max(0.4, Math.min(1, k)); }
 export const groundFineness = () => fine;
-export function drawGround(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number }): HTMLCanvasElement { ground ??= new Ground(); return ground.draw(v, st, mask, paint, hi, o); }
+export function drawGround(v: MapView, st: GroundStyle, mask: HTMLCanvasElement, paint: HTMLCanvasElement | null, hi: HiRelief | null, o: { dim: number; stars: number; /** 1: Antarctica is left out (flat map, camera not down there) */ south?: number; /** 0: no light along the coast (the satellite picture has the real one) */ coast?: number }): HTMLCanvasElement { ground ??= new Ground(); return ground.draw(v, st, mask, paint, hi, o); }

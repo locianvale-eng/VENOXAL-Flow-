@@ -8,11 +8,13 @@ export const SOURCES = {
   eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13 },
   ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
   // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
-  s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10 },
+  s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10, /* other number = tiles of an older reader are read again */ version: 2 },
   // Landsat 8/9, 30 m per pixel, for the far north and south where Sentinel-2 has nothing
   landsat: { url: null, python: 'landsat_tiles.py', ext: 'webp', minZoom: 6, maxZoom: 11, metres: 30 },
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
+  // the Earth at night, 500 m per dot (NASA Black Marble 2016, public domain): city lights of the element "sun"
+  blackmarble: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png', ext: 'png', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
   // the same place in other years (landsat1984 ... ), see landsat_years.py
   ...Object.fromEntries(Array.from({ length: new Date().getFullYear() - 1983 }, (_, i) => [`landsat${1984 + i}`, { url: null, python: 'landsat_years.py', ext: 'webp', year: 1984 + i, minZoom: 5, maxZoom: 12, metres: 30 }])),
@@ -60,11 +62,27 @@ function fetchOnce(keys, failed) {
   }
   return bad;
 }
+/** what went wrong in the picture readers of this run: { program, first (its first tile), signal, code, text } */
+export const troubles = [];
+/** why a year of the element "photos" has no pictures: 'memory', 'network' or 'none' (really no clear picture), and the reader's own words */
+export function yearTrouble(year, list = troubles) {
+  const t = list.filter((x) => /landsat_years/.test(x.program) && String(x.first).startsWith(`${year}/`)), said = t.flatMap((x) => x.text.split('\n')).filter((l) => l.startsWith('landsat:')), net = said.find((l) => /search:|HTTP|CURL|resolve|timed? ?out|connect|urlopen|proxy|403|SSL/i.test(l));
+  if (t.some((x) => ['SIGKILL', 'SIGABRT', 'SIGSEGV'].includes(x.signal) || x.code === 137 || /memory: |MemoryError|bad_alloc|Cannot allocate/i.test(x.text))) return { kind: 'memory', said: '' };
+  if (net) return { kind: 'network', said: net.replace(/^landsat: (search: )?/, '').slice(0, 160) }; const crash = t.find((x) => x.code); if (crash) return { kind: 'broken', said: crash.text.trim().split('\n').pop().slice(0, 160) }; return { kind: 'none', said: '' };
+}
 const nap = (s) => spawnSync('sleep', [String(s)]);
 
+const renewed = new Set();
+/** tiles made by an older version of the reader (brown sea, clouds over islands) go, so that they are read again */
+function renew(src) {
+  if (renewed.has(src)) return; renewed.add(src); const dir = path.join(tilesDir, src), f = path.join(dir, 'version.txt'), v = String(SOURCES[src].version);
+  if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === v) return; fs.mkdirSync(dir, { recursive: true });
+  for (const d of fs.readdirSync(dir)) if (/^\d+$/.test(d)) fs.rmSync(path.join(dir, d), { recursive: true, force: true }); fs.writeFileSync(f, v);
+}
 /** keys: "source/z/x/y". Each missing tile is tried up to 3 times with backoff (1 s, 3 s). Returns {fetched, failed:[key]}.
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
+  for (const src of new Set(keys.map((k) => k.split('/')[0]))) if (SOURCES[src]?.version) renew(src);
   const photo = keys.filter((k) => k.startsWith('naip/') && !fs.existsSync(tilePath(k)));
   if (photo.length) {   // NAIP begins at zoom 14: before that the Sentinel-2 tiles, which also give the photos their colours
     const zxy = photo.map((k) => k.split('/').slice(1).map(Number)), wide = zxy.filter(([z]) => z < 14), under = [...new Set(zxy.filter(([z]) => z > 13).flatMap(([z, x, y]) => { const d = 2 ** (z - 13), out = [], at = (v) => Math.floor(v / d), a = x - (x % 4), b = y - (y % 4); for (let i = at(a - 2); i <= at(a + 5); i++) for (let j = at(b - 2); j <= at(b + 5); j++) out.push(`s2/13/${i}/${j}`); return out; }))];
@@ -84,7 +102,8 @@ export function ensureTiles(keys) {
     console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); const yr = SOURCES[src].year; (by[yr ? `${src} ${z}` : `${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${yr ? `${yr}/` : ''}${z}/${x}/${y}`); }
     const jobs = Object.entries(by).sort().map(([g, l]) => ({ py: SOURCES[g.split(' ')[0]].python, l })), py = geoPython(), list = path.join(os.tmpdir(), `sat-${process.pid}.txt`);
     fs.writeFileSync(list, jobs.map((j) => [path.join(root, 'scripts/lib', j.py), tilesDir, ...j.l].join('\0')).join('\n'));
-    spawnSync(process.execPath, ['-e', `const {spawn}=require('child_process');const q=require('fs').readFileSync(${JSON.stringify(list)},'utf8').split('\\n').filter(Boolean);let bad=0;const next=()=>{const l=q.shift();if(!l)return;const c=spawn(${JSON.stringify(py)},l.split('\\0'),{stdio:['ignore','ignore','pipe']});let e='';c.stderr.on('data',d=>e+=d);c.on('close',s=>{if(s&&!bad++)console.error('satellite tiles:',e.trim().split('\\n').pop());next()})};next();next();next()`], { stdio: 'inherit' });
+    spawnSync(process.execPath, ['-e', `const {spawn}=require('child_process');const q=require('fs').readFileSync(${JSON.stringify(list)},'utf8').split('\\n').filter(Boolean);let bad=0;const next=()=>{const l=q.shift();if(!l)return;const a=l.split('\\0'),c=spawn(${JSON.stringify(py)},a,{stdio:['ignore','ignore','pipe']});let e='';c.stderr.on('data',d=>e+=d);c.on('close',(s,sig)=>{if(sig||s||/^landsat:/m.test(e))require('fs').appendFileSync(${JSON.stringify(list + '.why')},JSON.stringify({program:a[0],first:a[2],signal:sig,code:s,text:e.slice(-4000)})+'\\n');if((s||sig)&&!bad++)console.error('satellite tiles:',sig?'the reader was stopped by the system ('+sig+')':e.trim().split('\\n').pop());next()})};next();next();next()`], { stdio: 'inherit' });
+    if (fs.existsSync(list + '.why')) { for (const l of fs.readFileSync(list + '.why', 'utf8').split('\n').filter(Boolean)) troubles.push(JSON.parse(l)); fs.rmSync(list + '.why', { force: true }); }
     fs.rmSync(list, { force: true });
   }
   const abroad = photo.filter((k) => k.startsWith('naip/14/') && !fs.existsSync(tilePath(k)));   // outside the United States: Sentinel-2 to its last zoom

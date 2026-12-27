@@ -445,7 +445,7 @@ if (story.music) {
 
 if (story.hidden) { const h = await placeHidden(j, story.hidden); console.log(h.text); if (!h.ok) process.exit(1); }
 // "guide": the camera is calmed and the marks for the eye are worked out before the sounds, so that a whoosh comes with its move
-{ const g = await guideJob(j); if (g.scenes) { console.log(`guide: ${g.scenes} map scenes planned${g.slowed ? `, camera calmed in ${g.slowed}` : ''}${g.notes.some((n) => n.level === 'bad') ? `, ${g.notes.filter((n) => n.level === 'bad').length} to fix` : ''}`); for (const n of g.notes) console.log(`${n.level === 'bad' ? '✖' : '·'} guide, scene ${n.scene}, ${n.t.toFixed(1)} s (${n.part}): ${n.text}`); } }
+{ const g = await guideJob(j, allWords); if (g.scenes) { console.log(`guide: ${g.scenes} map scenes planned${g.slowed ? `, camera calmed in ${g.slowed}` : ''}${g.notes.some((n) => n.level === 'bad') ? `, ${g.notes.filter((n) => n.level === 'bad').length} to fix` : ''}`); for (const n of g.notes) console.log(`${n.level === 'bad' ? '✖' : '·'} guide, scene ${n.scene}, ${n.t.toFixed(1)} s (${n.part}): ${n.text}`); } }
 
 // auto SFX: whoosh on cuts + camera moves, pop on pins/labels, ding on highlights (real library recordings win over the synth pack)
 // density: "low" | "normal" | "high" (default for Shorts); own sounds: "sfx" on a scene, "cues": [{t, sound, dur?}] on a scene or on the story

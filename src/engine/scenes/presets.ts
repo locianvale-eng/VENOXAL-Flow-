@@ -24,6 +24,7 @@ export { expandShot, isShot } from './shots';
 export { expandFilm, isFilm } from './film';
 export { ELEMENTS } from './elementList';
 import { HOOKS, isHook } from './hooks';
+import { islandZoom } from './islands';
 import { questionGaps, STORY_RECIPES } from './storyRecipes';
 export interface Order { use: string; look?: string; background?: unknown; captions?: boolean; overlay?: unknown[]; [field: string]: any }
 export interface RecipeScene extends Order { say: string }
@@ -35,7 +36,7 @@ const MAP = ['table', 'era', 'year', 'borders', 'curve', 'mapCard', 'glow', 'sha
 export const SCENES: Record<string, Entry> = {
   'map.country': { what: 'Fly from the globe to one country (or state/city) and make it glow', needs: ['place'], may: [...MAP, 'from', 'label', 'value', 'show', 'color', 'closer'], example: { place: 'India', value: '1.45 billion people' } },
   'map.place': { what: 'Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures', needs: ['place'], may: [...MAP, 'from', 'label', 'sub', 'image', 'zoom', 'close'], example: { place: 'Istanbul', sub: 'Turkey' } },
-  'map.flight': { what: 'One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (leaves on that spoken word); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut', needs: ['keys'], may: [...MAP, 'label', 'sub'], example: { keys: [{ place: 'Istanbul', width: 14000000 }, { place: 'Istanbul', width: 90000 }, { place: 'Istanbul', width: 7000, pitch: 55, heading: 40 }] } },
+  'map.flight': { what: 'One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (arrives on that spoken word; "leave": true = leaves on it); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut', needs: ['keys'], may: [...MAP, 'label', 'sub'], example: { keys: [{ place: 'Istanbul', width: 14000000 }, { place: 'Istanbul', width: 90000 }, { place: 'Istanbul', width: 7000, pitch: 55, heading: 40 }] } },
   'map.route': { what: 'A line travels between places with a plane, ship, car, train, truck or walker. Ships stay on the sea (canals:false = no Suez or Panama)', needs: ['from', 'to'], may: [...MAP, 'via', 'vehicle', 'model', 'size', 'label', 'line', 'color', 'pitch', 'canals', 'until'], example: { from: 'Mumbai', to: 'Dubai', vehicle: 'plane', label: '1,930 km' } },
   'map.states': { what: 'A country with all its states; some can glow', needs: ['country'], may: [...MAP, 'places', 'show', 'color', 'pitch'], example: { country: 'India', places: ['Kerala', 'Goa'] } },
   'map.state': { what: 'Zoom from a country into one of its states and lift it up', needs: ['country', 'state'], may: [...MAP, 'label', 'value', 'show', 'color'], example: { country: 'India', state: 'Kerala', value: '35 million people' } },
@@ -94,6 +95,8 @@ export const LOOK_LIST: Record<string, string> = { ggt: 'bright, playful, satell
 export const MAP_STYLE_LIST = ['satellite', 'terrain', 'dark', 'night', 'vintage', 'relief', 'light', 'neon', 'political'];
 export const BACKGROUND_LIST = ['gradient', 'grid', 'particles', 'bokeh', 'paper', 'rays', 'waves', 'stars', 'dots', 'plain'];
 
+/** looks whose maps are drawn, never satellite pictures */
+const drawnLook = (o: any, base: any) => (o.style !== undefined ? o.style !== 'satellite' : ['knowledgia', 'vintage'].includes(o.look ?? base.look));
 const near = (x: string, all: string[]) => { const a = x.toLowerCase().replace(/[^a-z]/g, ''); return all.filter((y) => { const b = y.toLowerCase().replace(/[^a-z]/g, ''); return b.includes(a) || a.includes(b) || a.slice(0, 4) === b.slice(0, 4); }); };
 /** the free scene "map" goes to the engine as it is; only the things that came later are checked */
 function checkFree(o: Order): string {
@@ -134,16 +137,16 @@ export { badGuide } from '../guide';
 import { badGuide, type GuideField } from '../guide';
 export function expandScene(o: Order, dur: number, base: { /** named curve for the camera moves (curves.ts) */ curve?: unknown; look?: string; captions?: boolean; /** another number = other directions, angles and speeds */ seed?: number; /** theme: below 1 = faster camera */ pace?: number; motion?: string; /** "kick" = kick and settle, on spoken words (kick.ts) */ cameraRhythm?: string; /** natural motion, see ../natural.ts */ natural?: boolean; /** borders of that year on every map: 1812 or "117 AD" */ year?: number | string; /** guided eye, see ../guide.ts */ guide?: GuideField; /** width of the picture when its short side is 1080 px (default 1080) */ wide?: number } = {}): any {
   if (o.use?.startsWith('map') && o.use !== 'map.realms' && (o.year ?? base.year) !== undefined) { const { year, ...x } = o; o = { ...x, era: o.era ?? year ?? base.year } as Order; }
-  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; return expandScene(clean(HOOKS[h].make(x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
+  const bad = checkOrder(o); if (bad) throw new Error(bad); if (isHook(o.use)) { const { use: h, ...x } = o; const near = h === 'hook.zoom' && x.zoom === undefined ? islandZoom(x.place) : null; return expandScene(clean(HOOKS[h].make(near ? { ...x, zoom: drawnLook(o, base) ? Math.min(9.4, near.zoom) : near.zoom, ...(drawnLook(o, base) || near.zoom > 9.8 ? {} : { nearZoom: [+(near.zoom - 0.9).toFixed(2), +(near.zoom - 0.1).toFixed(2)] }) } : x, dur)) as Order, dur, base); } const { use, say, overlay, transition, duration, sfx, cues, bed, credits, creditIds, ...f } = o, common = { look: o.look ?? base.look, captions: o.captions ?? base.captions };
   if (isCut(use) || isShot(use) || isFilm(use)) throw new Error(`${use} is drawn on the computer: put it in a story.json and run "node scripts/make.mjs story.json out/" (the editor cannot draw it live).`);
-  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, ...rhythmOf(o, base), ...f, scene: 'map', ...common });
+  if (!use.startsWith('map')) return clean({ ...f, scene: use, ...common }); if (use === 'map') return withCountries({ seed: base.seed, ...rhythmOf(o, base), ...f, ...(f.flyTo ? { flyTo: { place: f.flyTo, dur } } : {}), scene: 'map', ...common });
   const { place, from, to, via, label, value, show, color, closer, sub, image, zoom, vehicle, line, canals, model, size, pitch, country, state, places, data, unit, prefix, ramp, legend, showValues, a, b, t, dur: fd, step, until, ...rest } = f, go = Math.max(1, Math.min(3, dur * 0.42) * (base.pace ?? 1) * (base.seed === undefined ? 1 : 0.88 + ((base.seed * 7919) % 25) / 100)), arrive = { ease: 'inOut', dur: go - 0.35 }, out = (x: Record<string, unknown>) => { delete rest.over; return withCountries({ scene: 'map', seed: base.seed, motion: base.motion, ...x, ...rhythmOf(o, base, x), ...common, ...rest, ...(x.elements ? { elements: x.elements } : {}) }); }, list: string[] = places ?? [];
   switch (use) {
     case 'map.country': return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, fit: place, closer, ...arrive }], highlights: [{ place, t: Math.max(0.3, go - 0.8), label, value, look: show ?? 'glow', color }] });
     case 'map.place': {
       const z = Number(zoom ?? (f.close ? CLOSE[f.close as string] : 5.4)), deep = z > 8; delete rest.close; // the globe cannot come this close
       if (deep) return out({ view: 'flat', camera: [from ? { t: 0, fit: from } : { t: 0, at: place, zoom: 3.4 }, { t: go, at: place, zoom: z, pitch: pitch ?? 32, ease: 'inOut', dur: go - 0.15 }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
-      return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, at: place, zoom: z, ...arrive }], pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
+      return out({ view: from ? 'flat' : 'globe', camera: [{ t: 0, fit: from ?? 'world' }, { t: go, at: place, zoom: z, ...arrive }], flyTo: zoom === undefined ? { place, dur } : undefined, pins: [{ at: place, t: Math.max(0.3, go - 0.35), label, sub, image }] });
     }
     case 'map.border': case 'map.river': case 'map.coast': {
       const along = clean({ ...(use === 'map.border' ? { border: [a, b] } : use === 'map.river' ? { river: f.river } : { coast: place }), reverse: f.reverse }), t0 = Math.min(1, dur * 0.18); delete rest.river; delete rest.reverse;
@@ -159,7 +162,7 @@ export function expandScene(o: Order, dur: number, base: { /** named curve for t
     }
     case 'map.flight': {
       const c = flightCamera(f.keys as any, dur, { wide: base.wide, source: f.source, routes: f.routes, elements: f.elements, kick: rhythmOf(o, base).cameraRhythm === 'kick' }), end = c.keys.at(-1)!; delete rest.keys;
-      return { ...out({ view: 'dive', style: 'satellite', labels: 'none', flight: true, motion: 'still', camera: c.keys, track: c.track.length ? c.track : undefined, styles: c.styles.length ? c.styles : undefined, source: c.source, pins: label || sub ? [{ at: c.end, t: Math.max(0.2, end.t - 0.6), label, sub }] : undefined }), ...(c.notes.length ? { note: c.notes.join('; ') } : {}) };
+      return { ...out({ view: 'dive', style: common.look === 'knowledgia' ? 'relief' : 'satellite', labels: 'none', flight: true, motion: 'still', camera: c.keys, track: c.track.length ? c.track : undefined, styles: c.styles.length ? c.styles : undefined, source: c.source, pins: label || sub ? [{ at: c.end, t: Math.max(0.2, end.t - 0.6), label, sub }] : undefined }), ...(c.notes.length ? { note: c.notes.join('; ') } : {}) };
     }
     case 'map.orbit': { const turn = f.turn ?? 70; delete rest.turn; return out({ relief: 2.6, camera: [{ t: 0, at: place, zoom: zoom ?? 11.6, pitch: pitch ?? 60, bearing: -turn / 2 }, { t: dur, at: place, zoom: (zoom ?? 11.6) + 0.35, pitch: pitch ?? 60, bearing: turn / 2, ease: 'linear' }], motion: 'still', pins: [{ at: place, t: 0.5, label, sub }] }); }
     case 'map.truesize': return out({ relief: 0, camera: [{ t: 0, fit: place, closer: -0.4 }, { t: Math.max(1.6, dur * 0.5), fit: f.over, closer: -0.55, ease: 'inOut', dur: Math.max(1.1, dur * 0.36) }], elements: [{ type: 'shape', place, over: f.over, t: 0.3, dur: Math.max(1.2, dur * 0.42), color, label }, ...(rest.elements ?? [])].map(clean) });
@@ -192,8 +195,15 @@ const landsatZoom = (lat: number) => Math.floor(Math.log2((156543.03 * Math.cos(
  * Scenes that come close to the ground need satellite pictures: the drawn styles have nothing to show there. Far north and south
  * (no Sentinel-2) take Landsat, stop where it is still sharp and are seen on the globe, not on the stretched flat map.
  */
+/** the last camera key stays high over a small island: after a look at where it lies, the camera flies down to the satellite picture */
+function flyDown({ flyTo, ...s }: any): any {
+  const i = islandZoom(flyTo.place); if (!i || !s.camera?.length || s.source === false) return s; const drawn = s.style !== undefined ? s.style !== 'satellite' : ['knowledgia', 'vintage'].includes(s.look), zoom = drawn ? Math.min(9.4, i.zoom) : i.zoom, last = s.camera.at(-1), t0 = last.t ?? 0, dur = flyTo.dur, t = +Math.min(dur - 0.4, t0 + Math.max(1.5, Math.min(2.3, dur * 0.3))).toFixed(3), down = { at: i.at, zoom, pitch: drawn ? 0 : 24, ease: 'inOut' };
+  const camera = dur < 4 || t - t0 < 1.2 ? [...s.camera.slice(0, -1), { ...down, t: t0, ...(last.dur !== undefined ? { dur: last.dur } : {}) }] : [...s.camera, { ...down, t }];
+  return { ...s, camera, view: s.view === undefined || s.view === 'flat' ? s.view : 'dive', ...(drawn ? { style: s.style ?? (s.look === 'vintage' ? 'vintage' : 'relief') } : { nearZoom: [Math.min(8.6, zoom - 0.9), Math.min(9.8, zoom - 0.1)].map((x) => +x.toFixed(2)) }) };
+}
 function nearGround(s: any): any {
-  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), soft = lat > NO_S2 ? LANDSAT_ZOOM[0] : 8.6, notes: string[] = [];
+  if (s.flyTo) s = flyDown(s);
+  const cam: any[] = s.camera ?? [], top = Math.max(s.ride?.zoom ?? 0, ...cam.map((k) => (k.zoom ?? 0) + (k.closer ?? 0))), lats = cam.map((k) => (Array.isArray(k.at) ? Math.abs(Number(k.at[1])) : 0)), lat = Math.max(0, ...lats), soft = lat > NO_S2 ? LANDSAT_ZOOM[0] : s.nearZoom?.[0] ?? 8.6, notes: string[] = [];
   let o = s; const flat = s.view === undefined || s.view === 'flat' || s.view === 'dive';
   if (s.source === 'sharpest' || s.source === 'naip') {   // the best allowed pictures for the places the camera comes close to
     const near = cam.filter((k) => (k.zoom ?? 0) > 12 && k.at !== undefined).map((k) => pointOf(k.at)).filter((p) => p !== null), got = sharpestFor(near), end = (k: any) => { const p = pointOf(k.at); return p && got && inNaip(p) ? NAIP_ZOOM : SHARP; }; o = { ...o, source: got, camera: cam.map((k) => (k.zoom > end(k) ? { ...k, zoom: end(k) } : k)) };

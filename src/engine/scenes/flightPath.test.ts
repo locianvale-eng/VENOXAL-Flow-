@@ -39,21 +39,25 @@ test('B2: a dive starts from the same distance at the pole and at the equator', 
 });
 const river = { type: 'line', points: [[30, 24], [32, 26], [31, 30]], t: 3, dur: 4 }, ferry = { points: ['Port Said', [32.56, 29.95]], t: 14, dur: 4 };
 const long = (extra: any = {}, dur = 60) => expandScene({ use: 'map.flight', keys: [{ place: 'Cairo', width: 13e6 }, { fit: 'Egypt', on: { t: 1.5 } }, { follow: 'line', width: 900000, pitch: 40 }, { place: 'Port Said', on: { t: 10 }, width: 220000 }, { follow: 0, width: 160000 }, { fit: ['Egypt', 'Sudan'], on: { t: 30 }, style: 'vintage' }, { place: 'Khartoum', on: { t: 45 }, width: 60000, style: 'satellite' }], elements: [river], routes: [ferry], ...extra } as any, dur) as any;
-test('one flight: a point with a word leaves on the word and arrives 1.5 to 3.2 s later', () => {
-  const s = long(), k = s.camera.find((x: any) => x.dur && Math.abs(x.t - x.dur - 30) < 0.01); assert.ok(k, JSON.stringify(s.camera)); assert.ok(k.dur >= 1.5 && k.dur <= 3.2);
+test('one flight: a point with a word is there on the word', () => {
+  const s = long(), keys = s.camera.map((x: any) => ({ t: x.t, center: x.at, zoom: x.zoom, pitch: x.pitch, bearing: x.bearing })) as CamKey[], k = s.camera.find((x: any) => x.onWord && Math.abs(x.t - 30) < 0.01); assert.ok(k && k.dur >= 1.1 && k.dur <= 3.2, JSON.stringify(s.camera));
+  const there = flightAt(keys, 30), before = flightAt(keys, 30 - k.dur - 0.3); assert.ok(Math.abs(there.zoom - k.zoom) < 0.02); assert.ok(kmBetween([before.lon, before.lat], k.at) > 200, 'still at the place before');
+});
+test('one flight: "leave": true leaves on the word and arrives 1.5 to 3.2 s later', () => {
+  const s = long({ keys: [{ place: 'Cairo', width: 13e6 }, { place: 'Port Said', width: 220000, t: 10 }, { fit: ['Egypt', 'Sudan'], on: { t: 30 }, leave: true }, { place: 'Khartoum', on: { t: 45 }, width: 60000 }], elements: [], routes: [] }), k = s.camera.find((x: any) => x.dur && Math.abs(x.t - x.dur - 30) < 0.01); assert.ok(k, JSON.stringify(s.camera)); assert.ok(k.dur >= 1.5 && k.dur <= 3.2);
   const keys = s.camera.map((x: any) => ({ t: x.t, center: x.at, zoom: x.zoom, pitch: x.pitch, bearing: x.bearing })) as CamKey[], a = flightAt(keys, 29), b = flightAt(keys, 29.9), c = flightAt(keys, 31.5);
   assert.ok(Math.abs(b.zoom - a.zoom) < 0.15, 'waits for its word'); assert.ok(kmBetween([a.lon, a.lat], [c.lon, c.lat]) > 200, 'and then goes');
   for (let i = 1; i < keys.length; i++) assert.ok(keys[i].t > keys[i - 1].t, `keys in order: ${keys[i - 1].t} ${keys[i].t}`);
 });
 test('one flight: "fit" shows all the places', () => {
-  const k = long().camera.find((x: any) => x.t > 30 && x.dur), half = widthAt(k.zoom, k.at[1]) / 2000; for (const p of [[25, 31.5], [36.8, 22], [24, 9]] as [number, number][]) assert.ok(kmBetween([p[0], k.at[1]], k.at) < half * 1.02, String(p));
+  const k = long().camera.find((x: any) => x.t > 29.9 && x.dur), half = widthAt(k.zoom, k.at[1]) / 2000; for (const p of [[25, 31.5], [36.8, 22], [24, 9]] as [number, number][]) assert.ok(kmBetween([p[0], k.at[1]], k.at) < half * 1.02, String(p));
 });
 test('one flight: "follow" is there when the thing starts and stops where it stops; the style changes on its word', () => {
   const s = long(); assert.deepEqual(s.track.map((t: any) => [t.t, t.dur, t.route ?? null, t.line ?? null]), [[3, 4, null, 0], [14, 4, 0, null]]); assert.deepEqual(s.styles, [{ t: 30, style: 'vintage' }, { t: 45, style: 'satellite' }]);
   const at18 = s.camera.find((x: any) => Math.abs(x.t - 18) < 0.01); assert.ok(kmBetween(at18.at, [32.56, 29.95]) < 5);
 });
 test('one flight: the next word pulls the camera away from what it follows; words too close together are said', () => {
-  const s = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 0, width: 9e5 }, { place: 'Suez', width: 1e5, on: { t: 16 } }, { fit: 'Egypt', on: { t: 16.5 } }] }); assert.equal(s.track[0].until, 16); assert.match(s.note, /only 0.5 s apart/); assert.ok(!s.camera.some((k: any) => Math.abs(k.t - 18) < 0.01));
+  const s = long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 0, width: 9e5 }, { place: 'Suez', width: 1e5, on: { t: 16 } }, { fit: 'Egypt', on: { t: 16.5 } }] }); assert.ok(s.track[0].until > 14 && s.track[0].until < 16, 'leaves early enough to be there on the word'); assert.match(s.note, /only 0.5 s apart/); assert.ok(!s.camera.some((k: any) => Math.abs(k.t - 18) < 0.01));
 });
 test('one flight: a point whose "t" comes before the followed line has ended never sends the camera back', () => {
   const go = (t: number, more: any[] = []) => long({ keys: [{ place: 'Cairo', width: 9e6 }, { follow: 'line', width: 400000 }, { place: 'Suez', width: 60000, t }, ...more] }, 12);   // the line runs from 3 to 7 s

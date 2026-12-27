@@ -10,5 +10,8 @@ void main(){ o=vec4(0.); if(!place()) return; vec3 s=onBall(uUnder); float up=do
   vec3 c=vec3(.012,.022,.07); float a=max(night*.86,shade*.62*(1.-night)); vec3 col=mix(vec3(.05,.07,.16),c,night);
   vec3 warm=vec3(1.,.52,.16); float wa=low*(.15+.2*clamp(lit,0.,1.))*(1.-shade*.7); float hi=clamp(lit,0.,1.)*.16*(1.-low)*(1.-night);
   vec3 sum=col*a+warm*wa*(1.-a)+vec3(1.,.96,.86)*hi*(1.-a); float al=a+(wa*.45+hi*.4)*(1.-a);
-  if(hasA&&uLights>0.){ vec3 q=textureLod(uA,vec2(fract(ll.x/(2.*PI)+.5),.5-ll.y/PI),0.).rgb; float b=smoothstep(.04,.42,q.r-q.b*.25); sum+=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),b)*b*1.15*mix(.3,1.,land())*smoothstep(.4,.95,night)*uLights; }
+  if(hasA&&uLights>0.){ vec3 q=textureLod(uA,vec2(fract(ll.x/(2.*PI)+.5),.5-ll.y/PI),0.).rgb; float b=smoothstep(.04,.42,q.r-q.b*.25), wide=mpp*1080.*uU;
+    /* one dot of the whole-world picture is 10 km: closer than about 1100 km across the city lights come from the 500 m picture, and without it they fade out */
+    vec2 w=hasB?vec2(fract(mc.x-uBBox.x),mc.y-uBBox.y)/uBBox.z:vec2(-1.); vec2 e=min(w,1.-w); float in_=smoothstep(0.,.04,min(e.x,e.y)), near=1.-smoothstep(9e5,1.6e6,wide); float far_=smoothstep(6e5,1.1e6,wide);
+    float fine=0.; if(in_>0.&&near>0.){ vec3 f=textureLod(uB,w,0.).rgb; fine=smoothstep(.12,1.,f.r-f.b*.25); fine=fine*mix(.45,.8,1.-fine)*(.4+.6*smoothstep(6e4,5e5,wide))*1.25; } b=mix(b*far_,fine,in_*near); sum+=mix(vec3(1.,.58,.18),vec3(1.,.92,.72),b)*b*1.15*mix(.3,1.,land())*smoothstep(.4,.95,night)*uLights; }
   o=vec4(sum,al)*uShow; }`;

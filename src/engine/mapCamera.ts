@@ -13,6 +13,7 @@ export interface CamKey {
   ease?: 'linear' | 'inOut' | 'out' | 'kick' | CurveRef;
   dur?: number;                    // kick: duration of the move (move happens in [t-dur, t]); default 0.9
   drift?: { zoom?: number; lon?: number; lat?: number; bearing?: number; pitch?: number }; // per second, while holding
+  /** flight: waits here for the next word */ hold?: boolean; /** flight: has to be there at `t`, because a word is spoken then */ onWord?: boolean;
   through?: boolean;               // flight: the camera passes this point without a stop
 }
 export const TILE = 256;
@@ -121,11 +122,13 @@ function held(k: CamKey, hold: number): Cam {
   return { lon: k.center[0] + (d.lon ?? 0) * hold, lat: k.center[1] + (d.lat ?? 0) * hold, zoom: (k.zoom ?? 3) + (d.zoom ?? 0) * hold, pitch: (k.pitch ?? 0) + (d.pitch ?? 0) * hold, bearing: (k.bearing ?? 0) + (d.bearing ?? 0) * hold };
 }
 /** scale-space interpolation: the point under the screen centre of A glides to B's while zoom changes, so targets don't slide off. */
-export function blendCams(a: Cam, b: Cam, s: number): Cam {
+/** `late` above 1: the way over the ground is gone while the camera is high, not while it is still (or again) close */
+export function blendCams(a: Cam, b: Cam, s: number, late = 1): Cam {
   const zoom = lerp(a.zoom, b.zoom, s);
   const A = toNorm(a.lon, a.lat), B = toNorm(b.lon, b.lat);
   let w = s;
   if (Math.abs(b.zoom - a.zoom) > 1e-3) w = (Math.pow(2, -zoom) - Math.pow(2, -a.zoom)) / (Math.pow(2, -b.zoom) - Math.pow(2, -a.zoom));
+  if (late !== 1) w = b.zoom < a.zoom ? Math.pow(Math.max(0, w), late) : 1 - Math.pow(Math.max(0, 1 - w), late);
   const [lon, lat] = fromNorm(lerp(A[0], B[0], w), lerp(A[1], B[1], w));
   return { lon, lat, zoom, pitch: lerp(a.pitch, b.pitch, s), bearing: a.bearing + angDiff(a.bearing, b.bearing) * s };
 }

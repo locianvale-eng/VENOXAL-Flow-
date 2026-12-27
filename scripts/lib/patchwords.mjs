@@ -9,7 +9,7 @@ const TIMED = ['actions', 'texts', 'keys', 'pins', 'elements', 'overlay', 'overl
 function speed(s, k, voice) {   // k > 1 = slower
   const done = []; if (s.visual?.type === 'video' || s.use === 'clip') { const l = (s.speedRamp ?? [{ t: 0, speed: 1 }]).map((x) => ({ ...x, speed: r2(Math.min(4, Math.max(0.25, x.speed / k))) })); s.speedRamp = l; return [`clip speed ${l[0].speed}`]; }
   if (/^(map|hook|end)\b/.test(s.use ?? '')) { if (k > 1) { s.natural = true; delete s.cameraRhythm; done.push('calm camera'); if (s.zoom !== undefined && typeof s.zoom === 'number') { s.zoom = r2(s.zoom - 0.5); done.push(`zoom ${s.zoom}`); } } else { s.cameraRhythm = 'kick'; delete s.natural; done.push('quick camera'); } }
-  if (s.use === 'film.flight') for (const q of s.keys ?? []) if (k > 1 && q.km) { q.km = Math.round(q.km * 1.5); done.push(`stops at ${q.km} km`); } else if (k > 1 && q.word && !q.offset) { q.offset = -0.3; done.push('starts earlier'); }
+  if (s.use === 'film.flight') for (const q of s.keys ?? []) if (k > 1 && q.km) { q.km = Math.min(4000, Math.round(q.km * 1.5)); done.push(`stops at ${q.km} km`); } else if (k > 1 && q.word && !q.offset) { q.offset = -0.3; done.push('starts earlier'); }
   for (const a of s.actions ?? []) { a.dur = r2((a.dur ?? 1.1) * k); done.push(`${a.do} takes ${a.dur} s`); }
   if (s.duration && !voice) { s.duration = r2(s.duration * k); done.push(`${s.duration} s long`); } else if (!voice && !s.say && !s.narration) { s.duration = r2(4 * k); done.push(`${s.duration} s long`); }
   return done;
