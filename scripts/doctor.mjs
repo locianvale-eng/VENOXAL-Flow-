@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // One command to check the setup:  node scripts/doctor.mjs   (npm run doctor)
+import './lib/brief.mjs';
 import 'dotenv/config';
 import fs from 'node:fs';
 import os from 'node:os';

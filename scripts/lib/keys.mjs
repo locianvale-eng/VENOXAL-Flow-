@@ -39,3 +39,4 @@ export function loadKeys(env = process.env) {
   return where;
 }
 export const FOUND = loadKeys(); // where each key came from at start-up
+process.env.VENOXAL_FULL ??= '1';   // the app server reads the full text of the commands it starts (lib/brief.mjs)

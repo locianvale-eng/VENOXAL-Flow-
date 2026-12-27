@@ -4,6 +4,7 @@
 // --safe-guide : draw the YouTube Shorts UI zones (top bar, right buttons, bottom title area) on every frame
 // --small f.jpg : also a small copy for Claude to look at (costs about a third of the big one)
 // --at   : specific timestamps (seconds)   --grid N : N evenly spaced frames   -> one contact-sheet PNG (Read it to look)
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

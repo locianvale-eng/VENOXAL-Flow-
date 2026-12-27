@@ -3,6 +3,7 @@
 // Keys (present or not, never their value), tools, free disk, which map and media hosts answer, what the library holds, and
 // videos and Blender scenes that are being made, with percent and time left. --runs shows only the last part (instant).
 // `node scripts/doctor.mjs` goes deeper: it tries every key and the tools.
+import './lib/brief.mjs';
 import 'dotenv/config';
 import fs from 'node:fs';
 import os from 'node:os';

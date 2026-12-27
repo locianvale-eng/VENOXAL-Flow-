@@ -105,7 +105,7 @@ export async function importZip(lib, input, licenses, { prefix, allowSa = false 
     const roots = [];   // folders to read
     if (fs.statSync(input).isDirectory()) {
       roots.push({ dir: path.resolve(input), pack: '' });
-      walk(path.resolve(input)).filter((f) => /\.zip$/i.test(f)).sort().forEach((z, i) => { const d = path.join(tmp, String(i)); fs.mkdirSync(d); unzip(z, d); roots.push({ dir: d, pack: setOf(z) }); });
+      walk(path.resolve(input)).filter((f) => /\.zip$/i.test(f) && !/^film-/i.test(path.basename(f))).sort().forEach((z, i) => { const d = path.join(tmp, String(i)); fs.mkdirSync(d); unzip(z, d); roots.push({ dir: d, pack: setOf(z) }); });
     } else { const d = path.join(tmp, '0'); fs.mkdirSync(d); unzip(path.resolve(input), d); roots.push({ dir: d, pack: setOf(input) }); }
     const files = roots.flatMap((r) => walk(r.dir).map((f) => ({ f, pack: r.pack || (LIC_JSON.test(f) || LIC_MD.test(f) ? setOf(f) : ''), rel: path.relative(r.dir, f).replace(/\\/g, '/') }))).filter((x) => !/\.zip$/i.test(x.f));
     const lists = files.filter((x) => LIC_JSON.test(x.f)), mds = files.filter((x) => LIC_MD.test(x.f));

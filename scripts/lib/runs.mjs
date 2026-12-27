@@ -11,6 +11,7 @@ export const timeLeft = (s) => (s == null ? 'time left not known yet' : s < 90 ?
 /** Blender render of mp4: finished frames of all, seconds left from the pace of the frames so far. null = not started */
 export function blenderProgress(mp4) {
   if (fs.existsSync(mp4)) return { done: 1, total: 1, percent: 100, left: 0 };
+  try { const d = [`${mp4.replace(/\.mp4$/, '')}.part.mp4.parts`, `${mp4}.parts`].find((x) => fs.existsSync(x)) ?? `${mp4}.parts`, total = JSON.parse(fs.readFileSync(path.join(d, 'plan.json'), 'utf8')).total, done = Math.min(total, fs.statSync(path.join(d, 'count')).size); return { done, total, percent: Math.min(99, Math.round((done / total) * 100)), left: null }; } catch { /* not a film scene */ }
   const dir = `${mp4}.frames`; let files; try { files = fs.readdirSync(dir).filter((f) => /^f\d+\.png$/.test(f)); } catch { return null; }
   let total = null; try { total = JSON.parse(fs.readFileSync(path.join(dir, 'plan.json'), 'utf8')).total; } catch { /* started by an older version */ }
   const t = files.map((f) => fs.statSync(path.join(dir, f)).mtimeMs).sort((a, b) => a - b).slice(-12), pace = t.length > 2 ? (t.at(-1) - t[0]) / (t.length - 1) / 1000 : null, done = files.length;

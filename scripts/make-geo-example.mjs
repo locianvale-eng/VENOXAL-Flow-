@@ -1,4 +1,5 @@
 // node scripts/make-geo-example.mjs  -> examples/geo-india.job.json  (map explainer demo)
+import './lib/brief.mjs';
 import fs from 'node:fs';
 const j = JSON.parse(fs.readFileSync('examples/shrine.job.json', 'utf8'));
 const vtrack = j.project.tracks.find((t) => t.type === 'video');

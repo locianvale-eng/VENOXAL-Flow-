@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Finds the numbers for "track": a picture of the video with a % grid, as the frame shows it.
 // node scripts/track.mjs clip.mp4 grid.jpg [--at 1.5] [--aspect 9:16]
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';

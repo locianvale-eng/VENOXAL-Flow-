@@ -24,15 +24,17 @@ export function storyWants(story, P) {
   const s = structuredClone(story), sound = (k) => { const x = String(k).startsWith('vehicle:') ? vehicleSound(String(k).slice(8)) : k, d = KIND[x]; if (d) add('sound', x, d.tags, !!d.synth || !!d.bed); };
   let music = s.music; if (s.recipe) { const r = P.buildRecipe(s.recipe, s.data ?? {}); s.scenes = [...r.scenes, ...(s.scenes ?? [])]; music ??= r.music.length ? r.music : undefined; }
   const t = P.THEMES[s.theme]; if (t) music = story.music === undefined && Array.isArray(music) ? music.map((m, i) => ({ ...m, mood: t.music[Math.min(i, 1)] })) : music ?? t.music[0];
+  if (music === undefined) music = 'auto';   // story.mjs does the same
   for (const m of music ? musicParts(music) : []) if (m.library) add('item', m.library, [m.library], false); else if (!m.file) add('music', m.mood, [m.mood, ...(MOODS[String(m.mood).toLowerCase().trim()] ?? [])], false);
   const visit = (v) => { if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'library' && typeof x === 'string') add('item', x, [x], false); else visit(x); } };
   visit(s.scenes); if (typeof s.sfx !== 'boolean') sound('move:m');
   for (const sc of s.scenes ?? []) {
     const o = sc.use ? sc : sc.scene?.use ? sc.scene : null; for (const e of [].concat(Array.isArray(sc.sfx) || typeof sc.sfx === 'string' ? sc.sfx : [])) sound(typeof e === 'string' ? e : e.kind);
+    if (o && (o.use === 'clip' || String(o.use).startsWith('my.'))) continue;   // fetched or filled in by story.mjs
     if (!o) { if (sc.visual && s.sfx !== false) for (const e of sceneEvents(sc.visual)) sound(e.kind); continue; }
     const { narration, cue, caption, avoid, cam, fx, overlays, say, ...order } = o, bad = P.checkOrder({ ...order, say }); if (bad) throw new Error(bad);
-    const shot = P.isShot(o.use), v = shot ? P.expandShot(order, 5) : P.isCut(o.use) ? P.expandCut(order, 5) : null, spec = v ? null : P.expandScene(order, 5);
-    if (s.sfx !== false && sc.sfx !== false) for (const e of v ? sceneEvents(v) : P.sceneSounds(spec, 5)) sound(e.kind);
+    const shot = P.isShot(o.use), v = shot ? P.expandShot(order, 5) : P.isCut(o.use) ? P.expandCut(order, 5) : P.isFilm(o.use) ? P.expandFilm(order, 5) : null, spec = v ? null : P.expandScene(order, 5);
+    if (s.sfx !== false && sc.sfx !== false) for (const e of v?.spec.engine === 'film' ? P.sceneSounds(v.spec, 5) : v ? sceneEvents(v) : P.sceneSounds(spec, 5)) sound(e.kind);
     for (const c of shot ? v.spec.objects[0].cast : []) add('model', c.word, [c.word], true);
     for (const r of spec?.routes ?? []) if (r.model !== false && !['none', 'dot'].includes(r.vehicle)) { const w = typeof r.model === 'string' ? r.model : r.vehicle ?? 'plane'; add('model', w, [w], typeof r.model !== 'string'); }
   }

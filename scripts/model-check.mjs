@@ -5,6 +5,7 @@
 //   node scripts/model-check.mjs <id> --front -z [--up +y] [--length 84] [--ground 0.1] [--kind plane]     put it right by hand
 //   node scripts/model-check.mjs --all          every model in the library that has no answer yet
 //   node scripts/model-check.mjs --built-in     picture of the vehicles the app brings along
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

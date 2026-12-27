@@ -3,6 +3,7 @@
 //   node scripts/analyze.mjs video.mp4 [outdir] [--compare other.mp4] [--words words.json | --speech [lang]] [--json]
 // Writes report.txt (short: read this), sheet.jpg (first 3 seconds + one picture per shot: look at this), analysis.json (all numbers)
 // and plan.json (a story.json with the same rhythm, to be filled with your own words). Works for a video of an hour too.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

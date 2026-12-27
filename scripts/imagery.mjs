@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // What does the camera find at a place? Best free picture source, real metres per dot, closest sharp zoom, sample picture.
 //   node scripts/imagery.mjs check "<place | lat,lon>" [--source s2|usgs|eox|gibs] [--out sample.png] [--no-picture]
+import './lib/brief.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url'; import { tsImport } from 'tsx/esm/api';
 import { IMAGERY, METRES, s2Dates, sharpZoom, sourcesAt } from './lib/imagery.mjs'; import { ensureTiles, SOURCES, tilePath } from './lib/tiles.mjs';

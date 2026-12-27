@@ -2,7 +2,7 @@
 // { source, type, id, title, creator, source_url, download_url, license, tags, width, height, duration, attribution }
 // `f` is an injectable fetch (tests use a fake). Keys come from env: PIXABAY_API_KEY, PEXELS_API_KEY, FREESOUND_API_KEY.
 import './keys.mjs';
-const need = (env, k) => { if (!env[k]) throw new Error(`${k} not set. Add it to .env (free key — see CLAUDE.md "Free API keys").`); return env[k]; };
+const need = (env, k) => { if (!env[k]) throw new Error(`${k} not set. Add it to .env (free key — see docs/guide.md "Free API keys").`); return env[k]; };
 const json = async (f, url, init) => { const r = await f(url, init); if (!r.ok) throw new Error(`${new URL(url).host} -> HTTP ${r.status}`); return r.json(); };
 
 export const sources = {
@@ -10,7 +10,7 @@ export const sources = {
     const key = need(env, 'PIXABAY_API_KEY');
     const q = new URLSearchParams({ key, q: query, per_page: String(Math.max(3, limit)) });
     if (type === 'video') {
-      const d = await json(f, `https://pixabay.com/api/videos/?${q}`);
+      const d = await json(f, `https://pixabay.com/api/videos/?${q}&video_type=film`);   // no cartoons
       return d.hits.slice(0, limit).map((h) => {
         const v = h.videos.large?.url ? h.videos.large : h.videos.medium;
         return { source: 'pixabay', type: 'video', id: `pixabay-v${h.id}`, title: h.tags, creator: h.user, source_url: h.pageURL, download_url: v.url, license: 'pixabay', tags: h.tags.split(', '), width: v.width, height: v.height, duration: h.duration };

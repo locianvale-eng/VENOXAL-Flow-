@@ -2,6 +2,7 @@
 // Which scenes will look like a robot made them? Said before the render, in seconds, so nothing has to be rendered twice:
 //   node scripts/robot.mjs job.json [--json]        (story.json works too: the job is made first)
 // make.mjs runs it by itself after the story step. "robotCheck": false in the story switches it off.
+import './lib/brief.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,8 @@ import { tsImport } from 'tsx/esm/api';
 import { answers, arrivals, judge, report } from './lib/robot.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
-export async function robotCheck(job) {
+/** every scene of the main track with its camera (rows: zoom and pixels per second, 30 times a second) and what comes into it; also used by empty.mjs */
+export async function sceneRows(job) {
   const { planMap, readMapsWith, cameraAtKeys } = await tsImport('../src/engine/robotPlan.ts', import.meta.url);
   readMapsWith(async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8')));
   const shape = job.project?.exportSettings?.aspectRatio, W = shape === '16:9' ? 1920 : 1080, H = shape === '16:9' || shape === '1:1' ? 1080 : 1920, step = 1 / 30, clips = job.project.tracks.flatMap((t) => (t.id === 'track_video_main' ? t.clips : [])), out = []; let last = null;
@@ -21,8 +23,9 @@ export async function robotCheck(job) {
     if (cam) { s.rows = []; let a = cam(0); for (let t = step; t <= c.duration + 1e-6; t += step) { const b = cam(t), z = Math.min(a.zoom, b.zoom), k = (256 * 2 ** z) / 360, dx = (((b.lon - a.lon + 540) % 360) - 180) * k, dy = ((b.lat - a.lat) * k) / Math.max(0.05, Math.cos((a.lat * Math.PI) / 180)); s.rows.push({ t: +t.toFixed(3), zoom: b.zoom, px: (Math.hypot(dx, dy) + Math.abs(b.zoom - a.zoom) * 270 + (Math.abs(b.bearing - a.bearing) + Math.abs(b.pitch - a.pitch)) * 6) / step }); a = b; } last = cam(c.duration); } else last = null;
     out.push(s);
   }
-  return judge(out);
+  return out;
 }
+export const robotCheck = async (job) => judge(await sceneRows(job));
 if (process.argv[1]?.endsWith('robot.mjs')) {
   let file = process.argv.slice(2).find((a) => !a.startsWith('--')); if (!file) { console.error('usage: node scripts/robot.mjs job.json|story.json [--json]'); process.exit(2); }
   let job = JSON.parse(fs.readFileSync(file, 'utf8'));

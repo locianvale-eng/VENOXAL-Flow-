@@ -5,6 +5,7 @@
 //   from the renderer (5 times a second): texts on each other, a name on top of a model, texts cut off, captions under the buttons of
 //   YouTube Shorts, a ship on land or a car on water, models whose front is not known, places that are spoken but never shown
 //   from the video (every frame): nothing moves for over a second, nearly empty pictures, one-frame jumps; blurred satellite pictures
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,12 +17,12 @@ import { pictureKey } from './lib/lookfix.mjs';
 import { jobBeside, risky } from './lib/risky.mjs';
 import { readFrames } from './lib/videoAnalysis.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && !['--step', '--frames'].includes(argv[i - 1]));
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && !['--step', '--frames', '--max'].includes(argv[i - 1]));
 const jobFile = pos[0], video = pos.slice(1).find((f) => /\.(mp4|mov|webm)$/i.test(f)), outDir = pos.slice(1).find((f) => f !== video) ?? path.join(path.dirname(path.resolve(jobFile ?? '.')), 'look'), json = argv.includes('--json');
 if (argv.includes('--risky')) {   // node scripts/look.mjs out.mp4 [job.json] --risky [out.jpg]
   const vid = pos.find((f) => /\.(mp4|mov|webm)$/i.test(f)), jf = pos.find((f) => /\.json$/i.test(f)) ?? (vid && jobBeside(vid)), to = pos.find((f) => /\.(jpe?g|png)$/i.test(f)) ?? (vid && vid.replace(/\.\w+$/, '-risky.jpg'));
   if (!vid || !fs.existsSync(vid)) { console.error('usage: node scripts/look.mjs out.mp4 [job.json] --risky [sheet.jpg]'); process.exit(2); }
-  const list = await risky(vid, { job: jf ? JSON.parse(fs.readFileSync(jf, 'utf8')) : null, out: to }); if (json) console.log(JSON.stringify({ moments: list, sheet: to })); else { list.forEach((m, n) => console.log(`${String(n + 1).padStart(2)}  ${m.t.toFixed(2).padStart(6)} s  ${m.why}`)); console.log(`${list.length} frames to look at: ${to}${jf ? '' : ' (with the job file it also knows the labels)'}`); } process.exit(0);
+  const list = await risky(vid, { job: jf ? JSON.parse(fs.readFileSync(jf, 'utf8')) : null, out: to, max: Number(argv[argv.indexOf('--max') + 1]) || 30 }); if (json) console.log(JSON.stringify({ moments: list, sheet: to })); else { list.forEach((m, n) => console.log(`${String(n + 1).padStart(2)}  ${m.t.toFixed(2).padStart(6)} s  ${m.why}`)); console.log(`${list.length} frames to look at: ${to}${jf ? '' : ' (with the job file it also knows the labels)'}`); } process.exit(0);
 }
 if (!jobFile) { console.error('usage: node scripts/look.mjs job.json [video.mp4] [out folder] [--step 0.2] [--json]'); process.exit(2); }
 const job = JSON.parse(fs.readFileSync(jobFile, 'utf8')), dur = job.project.duration, i = argv.indexOf('--step'), step = i >= 0 ? Number(argv[i + 1]) : dur > 180 ? 0.4 : 0.2, found = [];

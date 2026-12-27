@@ -4,6 +4,7 @@
 // Map and scene pictures: flags or names on each other, cut off by the edge = error (--no-place skips it).
 // --words: Whisper on the video must hear the same words as Whisper on the voice alone (needs scripts/setup-whisper.mjs).
 // Video checks (if mp4 given): loudness (LUFS / true peak), hard cuts, black frames, silence, length vs job, first-vs-last frame (loop).
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';

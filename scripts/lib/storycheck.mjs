@@ -5,7 +5,7 @@ import { pinProblems } from './pins3d.mjs';
 import { trackProblems } from './track.mjs';
 
 /** fields of a scene that has a "visual" (scenes with "use" are checked by the catalogue, presets.ts) */
-export const SCENE_FIELDS = ['narration', 'say', 'visual', 'duration', 'cue', 'transition', 'cam', 'speedRamp', 'freeze', 'reverse', 'caption', 'avoid', 'fx', 'track', 'cutout', 'overlay', 'overlays', 'sfx', 'cues', 'bed', 'credits', 'creditIds', 'opens', 'closes'];
+export const SCENE_FIELDS = ['narration', 'say', 'visual', 'duration', 'cue', 'transition', 'cam', 'speedRamp', 'freeze', 'reverse', 'caption', 'avoid', 'fx', 'track', 'cutout', 'overlay', 'overlays', 'sfx', 'sfxVolume', 'cues', 'bed', 'credits', 'creditIds', 'opens', 'closes'];
 const ANY = ['type', 'credits', 'blender'];
 export const VISUAL_FIELDS = {
   video: ['file', 'library', 'offset', 'assetDuration'], image: ['file', 'library', 'offset'], title: ['text', 'sub', 'theme'],

@@ -9,7 +9,7 @@ export const THEMES: Record<string, Theme> = {
     captions: { font: 'Montserrat', highlight: '#FFE100', strokeWidth: 5 }, sfxVolume: 1, refuse: [] },
   knowledgia: { name: 'knowledgia', what: 'Shaded relief map with slate-blue sea and heraldic colours, serif letters, slow orchestral story', look: 'knowledgia', maps: ['relief', 'vintage'], transition: 'dissolve', transitions: ['dissolve', 'dip', 'luma', 'ink', 'none'], pace: 1.25, motion: 'calm', music: ['mysterious', 'epic'],
     captions: { font: 'Martel', highlight: '#F2C14E', strokeWidth: 4 }, sfxVolume: 0.75,
-    refuse: [{ test: /^(cut|shot)\./, why: 'realistic 3D scenes belong to the theme ggt' }, { test: /^map\.(skydive|orbit)$/, why: 'it needs satellite pictures from close by (theme ggt); use map.place' }, { test: /^hook\.(zoom|countdown)$/, why: 'too loud for this theme; use hook.border, hook.missing, hook.scale or hook.beforeafter' }] },
+    refuse: [{ test: /^(cut|shot|film)\./, why: 'realistic scenes belong to the theme ggt' }, { test: /^map\.(skydive|orbit)$/, why: 'it needs satellite pictures from close by (theme ggt); use map.place' }, { test: /^hook\.(zoom|countdown)$/, why: 'too loud for this theme; use hook.border, hook.missing, hook.scale or hook.beforeafter' }] },
 };
 /** every scene that would mix two styles, in one message; '' when all fits */
 export function checkTheme(name: string, scenes: (Order & { transition?: any })[], story: { look?: unknown; transition?: any } = {}): string {

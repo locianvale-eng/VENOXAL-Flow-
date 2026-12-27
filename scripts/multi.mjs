@@ -8,6 +8,7 @@
 //     -> each language is timed from ITS OWN voice file / words.json
 //   - geo specs get "lang" automatically (country names in Hindi for hi); caption font becomes Noto Sans Devanagari for hi
 // Output: <prefix>_en.mp4, <prefix>_hi.mp4 (+ <prefix>_<lang>.job.json)
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
