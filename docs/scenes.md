@@ -387,21 +387,21 @@ Four recipes that hold the order of a good Short: odd question, small answers, a
 - `story.mjs` prints tips when the shape is off: answer too early or too late, fewer than two turns, a long first sentence, a last line that does not lead back.
 
 ## Stickers (`sticker`)
-212 pictures by name. The 64 most used ones are **realistic**: 3D scans of museums, Poly Haven models and own 3D models, all in one light from the upper left, the same as on the maps, with a shadow on the ground. The others are drawn, in two sets that never mix (glossy with a white edge; painted for `knowledgia` and `vintage`). `"drawn": true` = the drawing also where a realistic picture exists.
+212 pictures by name. The 67 most used ones are **realistic**: 3D scans of museums, Poly Haven models, own 3D models and three animals cut out of free pictures, all in one light from the upper left, the same as on the maps, with a shadow on the ground. The others are drawn, in two sets that never mix (glossy with a white edge; painted for `knowledgia` and `vintage`). `"drawn": true` = the drawing also where a realistic picture exists.
 `node scripts/scenes.mjs stickers` lists them, `stickers ship` searches. Other words work too (`lorry` = truck).
 ```json
 { "use": "map.country", "place": "India", "say": "Your passport is not allowed here.", "elements": [
   { "type": "sticker", "name": "passport", "at": "Delhi", "badge": "hexagon", "label": "Visa", "word": "passport", "ban": "not allowed" },
   { "type": "sticker", "name": "truck", "at": "Mumbai", "to": "Kolkata", "t": 1 }, { "type": "sticker", "name": "soldier", "at": "Jaipur", "n": 6 } ] }
 ```
-- **Place and size are chosen by the app**: a sticker goes off names, labels, banners, arrows and the captions, away from other stickers and from the edge, always the same way in every render. When it had to go far from a city, a thin line shows where it belongs. Alone it is big, among many smaller. `"fixed": true` = exactly where the story puts it; `size` = own size (at least 0.75). What travels (`to`) is not moved, the others make room.
+- **Place and size are chosen by the app**: a sticker goes off names, labels, banners, arrows, the captions and overlays (number, place name, stamp), away from other stickers and from the edge, always the same way in every render. When it had to go far from a city, a thin line shows where it belongs. On a country it stands with its middle on it, on a city with its foot. Alone it is big, among many smaller. `"fixed": true` = exactly where the story puts it; `size` = own size (at least 0.75). What travels (`to`) is not moved, the others make room.
 - **Famous people** come as old, free paintings by their name: `"name": "Napoleon"` (in a round badge), or a banner `{"type": "banner", "name": "Mehmed II"}`. `node scripts/scenes.mjs people` lists all 56; the source line goes into the credits by itself. Nobody in the list: `"image": "portrait.jpg"`.
 - A sticker comes (`t` or `word`), lives a little by itself (a flag waves, a ship rocks, a coin turns), answers a spoken word (`react`, with `do`: jump, shake, pulse, spin, grow, fall) and goes (`until`).
 - `ban` = second or word at which it turns grey under a red ring. `badge` = in a `circle` or `hexagon`. `n` = a group. `label` = name under it.
 - `to` (and `via`) = it travels on the map and looks the way it goes. `image` = your own photo or cut-out instead of a name; with `badge` it becomes a round portrait.
 - In any scene, without a map: `"overlay": [{ "type": "sticker", "name": "coin", "at": [30, 60], "label": "Money", "ban": "money" }]` (`at` in % of the frame).
 - Sounds come by themselves (cannon, coin, stamp, "wrong" for `ban`). Licences: `public/stickers/LICENSE.txt` (MIT), `public/stickers/real/LICENSE.txt` (CC0 and own), `public/people/LICENSE.txt` (public domain).
-- New realistic sticker: one line in `scripts/stickers/real/list.json` (a CC0 model, or a function in `models.py`), then `build.py <name>`. New person: one line in `people.txt`, then `people.py`.
+- New realistic sticker: one line in `scripts/stickers/real/list.json` (a CC0 model, or a function in `models.py`), then `build.py <name>`; an animal: `photos.json`, then `photos.mjs`. New person: one line in `people.txt`, then `people.py`.
 
 ## Table, banner, scroll
 For old stories, best with the theme `knowledgia` (in bright looks they are glossy with white edges).

@@ -37,3 +37,8 @@ Own 3D models (scripts/stickers/real/models.py): coin, moneybag, gold, cash, cha
 - knight: "1964.88 Armor for Man and Horse" by clevelandart, https://sketchfab.com/3d-models/faca2ad557f64809b598c3a646a8804f
 - eagle: "Golden eagle" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/dd0552b1f93b441cbdd626a5b2abebbf
 - book: "Pierandrea Matthiolus’s Herbarium" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/bbc69e0e1f454c1cb682217379a238fb
+
+Animals cut out of free pictures from Wikimedia Commons (scripts/stickers/real/photos.json):
+- elephant: "African elephant walking (3 4 view) at Oakland Zoo", D Coetzee, CC0
+- horse: "Horse posing in the grass", Joselodos, CC0
+- camel: "Study of a dromedary", Frederic Edwin Church, 1868, public domain

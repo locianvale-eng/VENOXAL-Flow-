@@ -380,7 +380,9 @@ const ovClip = (id, start, dur, items) => {
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: start, duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const e of sceneSounds(j.assets[id].spec, dur)) fxEvents.push({ ...e, t: start + e.t });
 };
-scenes.forEach((s, i) => { if (s.overlay?.length) { for (const o of s.overlay) if (o.type === 'sticker') { if (o.word) { o.t = { word: o.word }; delete o.word; } for (const k of ['ban', 'react']) if (typeof o[k] === 'string') o[k] = { word: o[k] }; } resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
+scenes.forEach((s, i) => { if (s.overlay?.length) { // stickers on the map below keep out of these
+  const m = s.visual?.spec; if (m?.scene === 'map' && m.elements?.some((e) => e.type === 'sticker')) { const over = s.overlay.filter((o) => ['number', 'location', 'stamp'].includes(o.type)).map(({ type, text, at }) => ({ type, text, at })); if (over.length) m.over = over; }
+  for (const o of s.overlay) if (o.type === 'sticker') { if (o.word) { o.t = { word: o.word }; delete o.word; } for (const k of ['ban', 'react']) if (typeof o[k] === 'string') o[k] = { word: o[k] }; } resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
 if (story.overlay?.length) { checkScenes([{ use: 'background', overlay: story.overlay }]); ovClip('overlay_all', 0, +total.toFixed(3), story.overlay); }
 // brand: logo watermark for the whole video, intro banner over the first seconds
 if (brand?.logo?.file || brand?.intro) {

@@ -25,8 +25,8 @@ test('stickers that are never there together may use the same place; the choice 
 test('sizes: big when alone, smaller among many, never too small to see', () => { assert.ok(autoSize(1) > autoSize(2) && autoSize(3) > autoSize(7)); assert.equal(saneSize(0.2), 0.75); assert.equal(saneSize(1.3), 1.3); });
 
 test('every realistic picture has its file, its name and an entry in the source list', () => {
-  const list = JSON.parse(fs.readFileSync('scripts/stickers/real/list.json', 'utf8')); assert.ok(REAL.size >= 60);
-  for (const n of REAL) { assert.ok(STICKER_NAMES.includes(n), n); assert.ok(fs.statSync(`public/stickers/real/${n}.webp`).size > 2000, n); assert.ok(list[n]?.own || /^(ph|ob):/.test(list[n]?.from), n); }
+  const list = JSON.parse(fs.readFileSync('scripts/stickers/real/list.json', 'utf8')), photos = JSON.parse(fs.readFileSync('scripts/stickers/real/photos.json', 'utf8')); assert.ok(REAL.size >= 60);
+  for (const n of REAL) { assert.ok(STICKER_NAMES.includes(n), n); assert.ok(fs.statSync(`public/stickers/real/${n}.webp`).size > 2000, n); assert.ok(list[n]?.own || /^(ph|ob):/.test(list[n]?.from) || /^(CC0|Public domain)$/.test(photos[n]?.licence), n); }
   for (const n of STICKER_NAMES) assert.ok(REAL.has(n) || fs.existsSync(`public/stickers/${n}.svg`), n);
   assert.match(fileOf({ name: 'cannon' }).url, /real\/cannon\.webp$/); assert.match(fileOf({ name: 'cannon', drawn: true }).url, /stickers\/cannon\.svg$/); assert.equal(fileOf({ name: 'question' }).kind, 'drawn'); assert.equal(findSticker('knight'), 'knight'); assert.ok(facesRight('train') && !facesRight('train', true));
 });
@@ -34,4 +34,10 @@ test('famous people come as old paintings with their source', () => {
   assert.ok(PEOPLE.length >= 50); for (const p of PEOPLE) { assert.ok(fs.existsSync(`public/people/${p.id}.webp`), p.id); assert.match(p.page, /^commons\.wikimedia\.org\/wiki\/File:/); }
   assert.equal(personOf('Mehmed the Conqueror')?.name, 'Mehmed II'); assert.equal(personOf('Sultan Mehmed II')?.name, 'Mehmed II'); assert.equal(personOf('Simon Bolivar')?.name, 'Simón Bolívar'); assert.equal(personOf('Peter'), null); assert.equal(personOf(''), null); assert.equal(stickerProblem('Napoleon'), '');
   assert.equal(fileOf({ name: 'Napoleon' }).kind, 'photo'); const c = peopleCredits([{ elements: [{ type: 'banner', name: 'Mehmed II' }, { type: 'sticker', name: 'crown' }, { type: 'banner', name: 'Napoleon', image: 'own.jpg' }] }]); assert.equal(c.length, 1); assert.match(c[0], /Gentile Bellini, 1480\. Public domain/);
+});
+
+test('an overlay lying at the top pushes the sticker below the arrow, not under the overlay', () => {
+  const wave = { x: 170, y: 302, w: 128, h: 77 }, arrow = [80, 120, 160, 200, 240, 280].map((x) => ({ x, y: 245, w: 40, h: 40 })), tag = { x: 30, y: 88, w: 235, h: 62 }, frame = { x: 9, y: 88, w: 415, h: 365 };
+  const [m] = settle([{ at: [wave] }], [[...arrow, tag]], frame, 4), b = standBox(wave, m);
+  assert.ok(b.y > tag.y + tag.h, JSON.stringify(b)); assert.ok(b.y + b.h <= frame.y + frame.h + 1);
 });

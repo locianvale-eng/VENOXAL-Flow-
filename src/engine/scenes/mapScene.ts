@@ -71,7 +71,7 @@ export interface MapSpec {
   /** the map as a sheet on a table (mapCard.ts) */ mapCard?: unknown; /** strength of the three-blur glow for borders, lines and big names, 0..1 */ glow?: number; /** areas from own files, by the name used in the scene */ shapes?: Record<string, any>;
   /** draw the states/provinces of these countries */ states?: string[]; routes?: MapRoute[]; pins?: MapPin[]; values?: MapValues;
   /** borders of that year instead of today's: 1812 or "117 AD" */ era?: number | string; /** today's borders (default true, false on maps of old realms) */ borders?: boolean;
-  /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
+  /** names written on the map */ labels?: 'countries' | 'states' | 'cities' | 'none'; /** overlays lying on this map (set by the story): stickers keep out of them */ over?: Covering[]; title?: string; subtitle?: string; rivers?: boolean; captions?: boolean; /** height of the mountains on tilted maps: 1 = natural look, 0 = flat, 2 = twice as high */ relief?: number;
   /** seconds a name stays on the map (default 2, 0 = to the end) */ labelHold?: number;
   /** camera between the given moves: lively (default) = a new small move every 1.5-3 s, calm = slow drift, still */ motion?: Motion; /** "kick": every move starts fast, lands softly and creeps on until the next one, on spoken words (kick.ts) */ cameraRhythm?: 'kick' | 'off'; /** natural motion: lengths by zoom size, speed limit, things apart (natural.ts) */ natural?: boolean; /** when the words of the scene are spoken */ beats?: Beats; /** another number = other directions, angles and speeds */ seed?: number;
   /** nobody gets lost, dizzy or left behind (guide.ts): true, or parts switched off */ guide?: GuideField; /** worked out from `guide` when the job is written (guidePlan.ts) */ guided?: Guided;
@@ -131,13 +131,24 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   miniCorners(spec, r, W, H);
 }
 /** stickers: how big, and where they do not lie on names, captions or each other. Chosen once; afterwards they only move with the map */
+interface Covering { type: string; text?: string; at?: [number, number] }
+/** about where the number, the place name or the stamp of an overlay lies */
+function coveredBy(list: Covering[], W: number, H: number): Box[] {
+  const { u, box } = frameOf(W, H), chars = (s?: string) => s?.length ?? 0;
+  return list.flatMap((o): Box[] => {
+    if (o.type === 'number') return [{ x: box.x, y: box.y, w: Math.min(box.w, (164 + (o.text ? chars(o.text) * 34 + 56 : 0)) * u), h: 150 * u }];
+    if (o.type === 'location') return [{ x: box.x, y: box.y, w: Math.min(box.w, (chars(o.text) * 28 + 130) * u), h: 128 * u }];
+    if (o.type === 'stamp') { const [x, y] = o.at ?? [48, 36], w = Math.min(box.w * 0.85, (chars(o.text) * 72 + 70) * u), h = 230 * u; return [{ x: (x / 100) * W - w / 2, y: (y / 100) * H - h / 2, w, h }]; }
+    return [];
+  });
+}
 function placeStickers(spec: MapSpec, r: Ready, W: number, H: number, duration: number): void {
-  const list = (spec.elements ?? []).filter((e) => e.type === 'sticker'); if (!list.length || r.stands.size) return; const u = Math.min(W, H) / 1080, from = (e: MapElement) => e.t ?? 0.4, to = (e: MapElement) => Math.min(e.until ?? duration, duration);
-  for (const e of list) { const together = list.filter((x) => from(x) < to(e) && to(x) > from(e)).length, size = typeof e.size === 'number' ? saneSize(e.size) : autoSize(together); const spot = typeof e.at === 'string' ? r.places.get(areaKey(e.at, 'point')) : null; r.stands.set(e, { ...STAY, size, unit: 165 * u * size, line: !spot || ['city', 'point'].includes(spot.kind) }); }
+  /** on a whole country the picture stands with its middle on it, on a city or point with its foot */ const SINK = 0.42, sunk = new Set<MapElement>(), list = (spec.elements ?? []).filter((e) => e.type === 'sticker'); if (!list.length || r.stands.size) return; const u = Math.min(W, H) / 1080, from = (e: MapElement) => e.t ?? 0.4, to = (e: MapElement) => Math.min(e.until ?? duration, duration);
+  for (const e of list) { const together = list.filter((x) => from(x) < to(e) && to(x) > from(e)).length, size = typeof e.size === 'number' ? saneSize(e.size) : autoSize(together); const spot = typeof e.at === 'string' ? r.places.get(areaKey(e.at, 'point')) : null; r.stands.set(e, { ...STAY, size, unit: 165 * u * size, line: !spot || ['city', 'point'].includes(spot.kind) }); if (spot && !['city', 'point'].includes(spot.kind) && !e.offset && !e.to && e.fixed !== true) sunk.add(e); }
   const times = [...new Set(list.flatMap((e) => [from(e) + 0.7, (from(e) + to(e)) / 2, to(e) - 0.15]).map((t) => +Math.max(0, Math.min(duration - 0.05, t)).toFixed(1)))].sort((a, b) => a - b), few = times.length > 9 ? times.filter((_, i) => i % Math.ceil(times.length / 9) === 0 || i === times.length - 1) : times;
-  const boxes: Box[][] = [], seen: PlannedSticker[][] = []; for (const t of few) { r.asked = []; r.plan = []; renderMap(poolC('sm-record', W, H), W, H, spec, t); boxes.push(r.asked); seen.push(r.plan); } r.asked = r.plan = undefined;
-  const items: PlaceItem[] = list.map((e) => ({ fixed: e.fixed === true || e.to !== undefined, at: seen.map((s) => { const p = s.find((q) => q.e === e); return p && p.x > Math.max(W * 0.03, p.w * 0.35) && p.x < W - Math.max(W * 0.03, p.w * 0.35) && p.y > r.box.y && p.y < H * 0.97 ? p : null; }) }));
-  const box = r.box, frame: Box = { x: W * 0.02, y: box.y, w: W * 0.96, h: box.h }; settle(items, boxes, frame, 10 * u).forEach((m, i) => { const s = r.stands.get(list[i])!, hh = seen.map((x) => x.find((q) => q.e === list[i])?.h).find(Boolean) ?? s.unit; r.stands.set(list[i], { ...s, ...m, unit: hh }); });
+  const boxes: Box[][] = [], seen: PlannedSticker[][] = []; for (const t of few) { r.asked = coveredBy(spec.over ?? [], W, H); r.plan = []; renderMap(poolC('sm-record', W, H), W, H, spec, t); boxes.push(r.asked); seen.push(r.plan); } r.asked = r.plan = undefined;
+  const items: PlaceItem[] = list.map((e) => ({ fixed: e.fixed === true || e.to !== undefined, at: seen.map((s) => { const p = s.find((q) => q.e === e); return p && p.x > Math.max(W * 0.03, p.w * 0.35) && p.x < W - Math.max(W * 0.03, p.w * 0.35) && p.y > r.box.y && p.y < H * 0.97 ? (sunk.has(e) ? { ...p, y: p.y + SINK * p.h } : p) : null; }) }));
+  const box = r.box, frame: Box = { x: W * 0.02, y: box.y, w: W * 0.96, h: box.h }; settle(items, boxes, frame, 10 * u).forEach((m, i) => { const s = r.stands.get(list[i])!, hh = seen.map((x) => x.find((q) => q.e === list[i])?.h).find(Boolean) ?? s.unit; r.stands.set(list[i], { ...s, ...m, dy: m.dy + (sunk.has(list[i]) ? SINK : 0), unit: hh }); });
 }
 /** corner of the small globe: chosen once, where no name stands */
 function miniCorners(spec: MapSpec, r: Ready, W: number, H: number): void { for (const m of spec.guided?.mini ?? []) { if (r.corners.has(m)) continue; r.asked = []; renderMap(poolC('sm-record', W, H), W, H, spec, (m.t + m.until) / 2); r.corners.set(m, freeCorner(r.box, Math.min(W, H) / 1080, r.asked)); r.asked = undefined; } }
