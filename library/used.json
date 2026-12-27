@@ -1,0 +1,20 @@
+[
+ {
+  "title": "Why no bridge from Europe to Africa?",
+  "when": "2026-12-27",
+  "opening": "map+ruler",
+  "camera": "in in in in",
+  "palette": "ggt",
+  "music": "music-minima + music-rynos-theme",
+  "transitions": "",
+  "stickers": [
+   "bridge",
+   "moneybag",
+   "moon",
+   "question",
+   "train",
+   "wave"
+  ],
+  "last": "half sentence"
+ }
+]
