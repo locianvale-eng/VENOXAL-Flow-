@@ -23,6 +23,7 @@ import { localOnly } from './server/localOnly';
 import { registerMediaRoutes } from './server/mediaFiles';
 import { registerYouTubeRoutes, setYouTubeAppPort } from './server/youtube/tools';
 import { registerGoogleDriveRoutes, setGoogleDriveAppPort } from './server/googleDrive/routes';
+import { registerGeographyRoutes } from './server/geographyRoutes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -64,6 +65,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   registerMediaRoutes(app);
   registerYouTubeRoutes(app);
   registerGoogleDriveRoutes(app);
+  registerGeographyRoutes(app);
   registerLibraryRoutes(app);
   registerTileRoutes(app);
   registerMcpRoutes(app, exportDir);
