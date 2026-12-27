@@ -56,6 +56,7 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `apply_edits` | Applies a list of edits as one undo step; reports rejected ones |
 | `capture_frame` | Renders a frame at a time and returns the image |
 | `list_scenes` | Ready-made maps, charts, explainer scenes, overlays and recipes; with a name: its fields and an example ([scenes.md](scenes.md)) |
+| `audit_geo_claims` | Checks supplied geography claims for source/evidence coverage, statistic data years, and expected places visible in scenes during the matching narration times |
 | `search_library`, `add_library_item` | The own library (3D models, music, sounds, voices, pictures): search by words and kind; put one on the timeline, its credit goes to `get_credits` |
 | `make_story_video`, `story_video_status` | A whole finished video from one story (`story.json` format), in the background: first `previewOnly: true`, then for real; percent, time left, files. Shows on `/exports` |
 | `add_scene` | Puts one ready-made scene or overlay on the timeline |
@@ -105,6 +106,45 @@ Add to `claude_desktop_config.json` (needs Node.js):
 | `prepare_youtube_upload` / `upload_to_youtube` | Claude writes title, description and tags; step 1 shows exactly what will be posted and gives a code, step 2 uploads only with that code after you say yes |
 | `save_project` | Saves the open project as JSON in `projects/` (or a path you give) |
 | `open_project` | Opens a saved project JSON in the editor (one undo step) and lists clips whose media isn't loaded |
+
+## Geography claim and map audit
+
+Before building a geography video, call `audit_geo_claims` with the claims and
+source details Claude has actually researched, plus narration times and the
+places each map scene is expected to show. For example:
+
+```json
+{
+  "claims": [{
+    "id": "india-population",
+    "text": "The population estimate for India was X in 2024.",
+    "kind": "statistic",
+    "startSec": 8,
+    "endSec": 13,
+    "dataAsOfYear": 2024,
+    "mapPlaces": ["India"],
+    "sources": [{
+      "title": "Population estimate",
+      "publisher": "Example statistics agency",
+      "url": "https://example.org/population",
+      "evidence": "The source passage or table entry supporting the claim.",
+      "publishedYear": 2025
+    }]
+  }],
+  "scenes": [{
+    "startSec": 7,
+    "endSec": 14,
+    "visiblePlaces": ["India"]
+  }]
+}
+```
+
+The report flags missing citations or supporting excerpts, statistics without a
+data year, and expected places not listed in a scene overlapping the narration.
+It returns citation details for a source list. This checks provenance and
+declared scene alignment: it does not fetch URLs or independently verify that
+claims are true. Claude must inspect the cited sources and correct the outline
+when needed.
 
 A saved project renders from the command line with `npm run render -- projects/<name>.json`.
 

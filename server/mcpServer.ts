@@ -31,6 +31,7 @@ import { registerShortsTools } from './shortsTools';
 import { registerSeriesTools } from './seriesTools';
 import { registerBrandTools } from './brandKit';
 import { registerTranslationTools } from './translationTools';
+import { registerGeographyTools } from './geographyTools';
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -81,6 +82,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
         'For styled, animated titles use list_title_styles, add_title and style_text (free bundled fonts; Hindi works too). ' +
         'For a spoken video from an idea or one line: write the script yourself as scenes and call script_to_video (free local voice, captions, music, review in one step). ' +
         'Maps, charts, timelines, comparisons, lists, name strips, subscribe buttons and whole videos (Top 5, history, country facts...) are READY-MADE: call list_scenes once, then add_scene, script_to_video with "scene", or make_recipe_video. Never build them from text clips. ' +
+        'For geography videos, use audit_geo_claims on the outline before making it: include source URLs and evidence excerpts, data years, narration times, expected map places and scene timings. It checks citation coverage and declared map alignment, not whether the claims are independently true. ' +
         'Own library first: search_library + add_library_item (3D, music, sounds, voices, pictures, with credits). A whole finished video from one story, with satellite flights and Blender 3D: make_story_video, then story_video_status. ' +
         'To narrate an existing edit use add_voiceover; list_voices shows the free English (and Hindi) voices. ' +
         'To turn a wide video into a Reel/Short use auto_reframe (follows faces, aspectRatio 9:16 or 1:1). ' +
@@ -209,6 +211,7 @@ export function createVenoxalMcpServer(exportDir: string): McpServer {
   registerFreeAssetTools(server);
   registerVoiceoverTools(server);
   registerSceneTools(server);
+  registerGeographyTools(server);
   registerLibraryTools(server, exportDir);
   registerVisionTools(server, exportDir);
   registerAudioHookTools(server);
