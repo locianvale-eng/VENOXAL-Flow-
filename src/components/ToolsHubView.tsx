@@ -53,6 +53,7 @@ interface ToolsHubViewProps {
   onAddSfxToTimeline?: (sfxId: string) => void;
   onSaveAudioToDrive: (blob: Blob, name: string) => void;
   onApplyBeatCutInEditor: () => void;
+  onAddGeographyMapFix: (claim: GeographyClaim) => void;
 }
 
 const PHOTO_STYLES: Array<{ id: PhotoGenStyle; label: string; swatch: string }> = [
@@ -83,6 +84,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
   onAddSfxToTimeline,
   onSaveAudioToDrive,
   onApplyBeatCutInEditor,
+  onAddGeographyMapFix,
 }) => {
   const [subTab, setSubTab] = useState<ToolsSubTab>(initialTab);
   const [sfxCategory, setSfxCategory] = useState<'all' | SfxCategory>('all');
@@ -137,6 +139,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
   ] satisfies GeographyClaim[], null, 2));
   const [checkCurrentMapProject, setCheckCurrentMapProject] = useState(true);
   const [geographyReport, setGeographyReport] = useState<GeographyAuditReport | null>(null);
+  const [auditedClaims, setAuditedClaims] = useState<GeographyClaim[]>([]);
   const [geographyError, setGeographyError] = useState('');
   const [isAuditingGeography, setIsAuditingGeography] = useState(false);
 
@@ -925,6 +928,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
                   try {
                     const claims = JSON.parse(geographyJson) as GeographyClaim[];
                     if (!Array.isArray(claims)) throw new Error('Claims JSON must be an array.');
+                    setAuditedClaims(claims);
                     setGeographyReport(await runGeographyAudit(claims, activeProject, checkCurrentMapProject));
                   } catch (error) {
                     setGeographyError(error instanceof Error ? error.message : String(error));
@@ -989,6 +993,18 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
                             </div>
                             <p className="mt-1 text-xs text-white">{issue.message}</p>
                             <p className="mt-1 text-[11px] leading-relaxed text-[#A6AEBF]">{issue.suggestedFix}</p>
+                            {issue.code === 'map_target_not_visible' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const claim = auditedClaims.find((item) => item.id === issue.claimId);
+                                  if (claim) onAddGeographyMapFix(claim);
+                                }}
+                                className="mt-3 min-h-10 rounded-lg border border-[#31516A] bg-[#112634] px-3 text-[11px] font-semibold text-[#8BE0F6] hover:bg-[#17374A]"
+                              >
+                                Add suggested map scene at {auditedClaims.find((item) => item.id === issue.claimId)?.startSec ?? '?'}s
+                              </button>
+                            )}
                           </li>
                         ))}
                       </ul>

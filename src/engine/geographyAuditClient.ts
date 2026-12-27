@@ -17,6 +17,25 @@ export interface GeographyClaim {
   }>;
 }
 
+export interface GeographyMapSceneOrder {
+  use: 'map.place' | 'map.route' | 'map.tour';
+  place?: string;
+  from?: string;
+  to?: string;
+  via?: string[];
+  places?: string[];
+}
+
+export function geographyMapSceneOrder(claim: GeographyClaim): GeographyMapSceneOrder {
+  const places = [...new Set((claim.mapPlaces ?? []).map((place) => place.trim()).filter(Boolean))];
+  if (places.length === 0) throw new Error(`Claim "${claim.id}" needs at least one map place before a scene can be added.`);
+  if (claim.kind === 'route' && places.length >= 2) {
+    return { use: 'map.route', from: places[0], to: places.at(-1)!, via: places.slice(1, -1) };
+  }
+  if (places.length === 1) return { use: 'map.place', place: places[0] };
+  return { use: 'map.tour', places };
+}
+
 export interface GeographyAuditIssue {
   claimId: string;
   severity: 'needs_attention' | 'warning';
