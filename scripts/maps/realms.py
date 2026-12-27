@@ -12,6 +12,7 @@ SRC, TODAY, OUT = sys.argv[1:4]
 STRIP = 0.09   # degrees: how far from the coast a border of the source is moved to it
 LAST = 1945    # states that still exist: later borders are on the normal map
 
+MISNAMED = {'Confederation of the Rhine': 'Kingdom of Prussia'}   # that shape holds Berlin, Koenigsberg and Breslau: it is the Prussia of 1809 to 1814
 def valid(g):
     try: return make_valid(g)
     except Exception: return g.buffer(0)
@@ -65,7 +66,7 @@ def one(job):
 
 if __name__ == '__main__':
     by = collections.defaultdict(list)
-    for f in json.load(open(SRC))['features']: by[f['properties']['Name']].append(f)
+    for f in json.load(open(SRC))['features']: by[MISNAMED.get(f['properties']['Name'], f['properties']['Name'])].append(f)
     now = {n for n, v in by.items() if max(f['properties']['ToYear'] for f in v) >= 2024 and n not in ('(British Empire)',)}
     jobs = {}
     for n, v in by.items():

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
-import { PictureMeter, placementProblems, sharpness, unseenPlaces } from './lib/look.mjs';
+import { PictureMeter, placementProblems, readingProblems, sharpness, unseenPlaces } from './lib/look.mjs';
 import { openJob } from './lib/renderer.mjs';
 import { pictureKey } from './lib/lookfix.mjs';
 import { jobBeside, risky } from './lib/risky.mjs';
@@ -39,6 +39,8 @@ let portrait = true, frames = [], size = null, stepNow = step;
   else { const J = await openJob(job, { scale: 0.25 }); size = J.info; try { const times = Array.from({ length: Math.floor((dur - 0.02) / step) + 1 }, (_, k) => +(k * step).toFixed(3)); let said = Date.now(); for (let k = 0; k < times.length; k += 20) { frames.push(...(await J.page.evaluate((t) => window.venoxal.look(t), times.slice(k, k + 20)))); if (!json && Date.now() - said > 10000) { said = Date.now(); console.log(`${Math.round((k / times.length) * (video ? 80 : 100))}%`); } } } finally { await J.close(); } }
   portrait = size.height > size.width; }
 found.push(...placementProblems(frames, { step: stepNow, portrait, skip }));
+{ const guided = Object.values(job.assets ?? {}).some((a) => a.spec?.guide), inSpec = new Map(), said = (t) => { const s = sceneAt(t)?.asset?.spec; if (!s) return ''; if (!inSpec.has(s)) inSpec.set(s, JSON.stringify(s).toLowerCase()); return inSpec.get(s); };
+  found.push(...readingProblems(frames, { step: stepNow, level: guided ? 'bad' : 'note', skip, end: frames.at(-1)?.t }).filter((p) => { const s = sceneAt(p.t)?.asset?.spec; return s?.scene !== 'map' || said(p.t).includes((/^"([^"]*?)(\.\.\.)?"/.exec(p.text)?.[1] ?? '').toLowerCase()); })); }
 
 // ---- spoken places ----
 { const words = job.project.tracks.filter((t) => t.type === 'text').flatMap((t) => t.clips).filter((c) => c.textStyle?.words?.length).flatMap((c) => c.textStyle.words.map((w) => ({ text: w.text, t: w.start }))).sort((a, b) => a.t - b.t);

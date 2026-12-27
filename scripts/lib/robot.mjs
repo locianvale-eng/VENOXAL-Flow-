@@ -14,7 +14,7 @@ export function arrivals(spec) {
   return out.filter((a) => Number.isFinite(a.t)).sort((a, b) => a.t - b.t);
 }
 /** moments at which something that is there already does something new: a sticker is struck out, answers a word or arrives, the land of a realm changes */
-export const answers = (spec) => (spec.elements ?? []).flatMap((e) => (e.type === 'sticker' ? [e.ban, e.react, e.to !== undefined && !e.trail ? (e.t ?? 0.4) + (e.dur ?? 1.6) : undefined] : e.type === 'realm' && e.to !== undefined ? [(e.t ?? 0.4) + (e.dur ?? 2)] : [])).filter((t) => typeof t === 'number');
+export const answers = (spec) => (spec.elements ?? []).flatMap((e) => (e.type === 'character' ? (e.acts ?? []).map((a) => a.t) : e.type === 'sticker' ? [e.ban, e.react, e.to !== undefined && !e.trail ? (e.t ?? 0.4) + (e.dur ?? 1.6) : undefined] : e.type === 'realm' && e.to !== undefined ? [(e.t ?? 0.4) + (e.dur ?? 2)] : [])).filter((t) => typeof t === 'number');
 /** zooms in a camera path (rows: {t, zoom, px}): from, to, seconds, factor and top speed */
 export function zooms(rows) {
   const out = []; let cur = null; const close = () => { if (cur && Math.abs(cur.dz) > 0.6) out.push(cur); cur = null; };

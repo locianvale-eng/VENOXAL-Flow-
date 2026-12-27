@@ -30,7 +30,7 @@ import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, re
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
-import { closeSource, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
+import { eraGaps, needsTiles, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
 import { hydrateProject } from '../engine/projectStorage';
 
 export interface RenderJob {
@@ -69,10 +69,17 @@ async function plan(job: RenderJob, scale = 1): Promise<string[]> {
   const set = new Set<string>();
   for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-geo' && a.spec) { await prepareStart(a.spec as GeoSpec, width, height); tileKeys(a, width, height).forEach((k) => set.add(k)); const g = a.spec as GeoSpec | undefined; if (g?.basemap?.source) tileHeights(g, geoTileViews(g, a.duration, width, height)).forEach((k) => set.add(k)); }
   for (const a of Object.values(job.assets ?? {})) { // ready-made maps that come close
-    const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || !closeSource(m)) continue;
+    const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || !needsTiles(m)) continue;
     await prepareMap(m, width, height, a.duration); mapTileKeys(m, width, height, a.duration).forEach((k) => set.add(k));
   }
   return [...set];
+}
+
+/** places on maps with old borders for which the old maps have none */
+async function gaps(job: RenderJob): Promise<string[]> {
+  const p = hydrateProject(job.project), { width, height } = getCanvasDimensions(p.exportSettings.resolution, p.exportSettings.aspectRatio, 0.5), out: string[] = [];
+  for (const a of Object.values(job.assets ?? {})) { const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || m.era === undefined) continue; const l = await eraGaps(m, width, height, a.duration); if (l.length) out.push(`${m.era}: the old maps have no borders for what is today ${l.slice(0, 8).join(', ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}; only the land is shown there`); }
+  return [...new Set(out)];
 }
 
 async function setup(job: RenderJob, scale = 1, fine = 1) {
@@ -337,4 +344,4 @@ async function renderRange(from: number, to: number, o: RangeOptions) {
 
 /** a built-in vehicle as a GLB file, base64 (scripts/dev/make-vehicles.mjs) */
 const vehicleGlb = async (kind: Vehicle, color?: string) => { const b = new Uint8Array(await glb(kind, color)); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
-(window as any).venoxal = { setup, frame, detail, look, captionHeights, camera, plan, renderRange, modelCheck, vehicleGlb };
+(window as any).venoxal = { setup, frame, detail, look, captionHeights, camera, plan, gaps, renderRange, modelCheck, vehicleGlb };

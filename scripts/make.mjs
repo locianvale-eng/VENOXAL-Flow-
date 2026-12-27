@@ -67,13 +67,16 @@ function step(name, script, args, { fatal = false, show } = {}) {
 const bullets = (txt, head) => { const m = new RegExp(`${head}[^\\n]*\\n((?:\\s+[-•✖⚠✗].*\\n?)+)`).exec(txt); return m ? m[1].trim().split('\n').map((l) => l.replace(/^\s*[-•✖⚠✗]+\s*/, '').trim()).filter(Boolean) : []; };
 const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(mark)).map((l) => l.trim().slice(1).trim());
 
-await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+const st0 = await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) => { say(`   ${l}`); if (l.startsWith('✖')) notes.push(l.slice(2)); });
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');
 // scenes that will look mechanical are named now, when changing them costs nothing
 if (!soundOnly && story.robotCheck !== false) { const rb = await step('robot check', 'robot.mjs', [out.job], { show: (t) => /^robot check: (.*)/m.exec(t)?.[1] }); if (!rb.code) { const said = rb.txt.slice(rb.txt.indexOf('robot check:')).trim().split('\n').slice(1); said.forEach((l) => say(`   ${l}`)); marked(rb.txt, '✖').forEach((l) => notes.push(`looks mechanical: ${l.replace(/:$/, '')}`)); } }
+if (!soundOnly && story.holdCheck !== false) { const h = await step('hold check', 'holds.mjs', [out.job], { show: (t) => /^hold check: (.*)/m.exec(t)?.[1] }); marked(h.txt, '✖').forEach((l) => { say(`   ${l}`); notes.push(l); }); }
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4', '--small', out.small], { fatal: true });
+if (!soundOnly && story.viewer === true) { const v = await step('test viewer', 'viewer.mjs', [out.job], { show: (t) => /^viewer: (.*)/m.exec(t)?.[1] }); say(v.txt.trim().split('\n').slice(1).join('\n')); marked(v.txt, '✖').forEach((l) => notes.push(`viewer: ${l}`)); }
 if (argv.includes('--sheet-only')) { console.log(asJson ? JSON.stringify({ ok: true, look: out.small, sheet: out.sheet, job: out.job }) : `\nlook at: ${out.small}\nlarge:   ${out.sheet}`); process.exit(0); }
 if (story.soundCheck !== false && (job.audio ?? []).some((a) => a.role === 'voice')) { const sd = await step('sound', 'fixsound.mjs', [out.job, '--work', LOGS], { show: (t) => /^sound: (.*)/m.exec(t)?.[1] }); sd.txt.split('\n').filter((l) => /^  round/.test(l)).forEach((l) => { say(`  ${l}`); notes.push(`sound repaired, ${l.trim()}`); }); }
 // captions that lie on something are moved now: finding it after the render would mean rendering again
@@ -104,6 +107,7 @@ if (tb.code) problems.push(`thumbnail was not made, see ${tb.log}`);
 
 if (argv.includes('--drive')) { const d = await step('drive copy', 'drive.mjs', [out.video, out.drive], { show: (t) => /\(([\d.]+ MB, [\dx]+)/.exec(t)?.[1] }); if (d.code) problems.push(`small copy for Drive: ${d.txt.trim().split('\n').at(-1)}`); }
 
+await step('noted', 'holds.mjs', [out.job, '--note']);   // the next video is compared with this one
 const minutes = (Date.now() - t00) / 60000, files = Object.fromEntries(Object.entries({ video: out.video, ...(argv.includes('--drive') ? { 'drive copy': out.drive } : {}), 'look at': out.small, sheet: out.sheet, upload: out.upload, thumbnail: out.thumb, credits: out.credits, 'problem frames': P('look/problems.jpg'), report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
 const uniq = (a) => [...new Set(a)];
 const summary = { ok: !problems.length, minutes: +minutes.toFixed(1), seconds: +dur.toFixed(1), problems: uniq(problems), notes: uniq(notes), steps: Object.fromEntries(times.map(([n, s]) => [n, Math.round(s)])), files };
