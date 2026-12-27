@@ -1,7 +1,7 @@
 { "recipe": "conquest", "theme": "knowledgia", "data": {
   "title": "How the Ottomans took Constantinople", "realm": "Ottoman Empire", "from": 1360, "table": true,
   "hook": { "say": "For centuries no enemy from the east could take this city. Then a ruler aged twenty one did it in one spring.", "text": "How do you take *this city?*", "sticker": { "name": "fort", "at": "Istanbul", "word": "city" } },
-  "leader": { "name": "Mehmed II", "sub": "Sultan", "sticker": "king", "word": "Mehmed" },
+  "leader": { "name": "Mehmed II", "sub": "Sultan", "word": "Mehmed" },
   "steps": [
     { "year": 1444, "say": "For a hundred years the Ottomans took everything around it. Mehmed inherited an empire with a hole in the middle.", "against": ["Byzantine Empire 1444"] },
     { "year": 1452, "say": "But the hole had walls that had stopped army after army, and a chain across its harbour.", "frame": ["Edirne", "Bursa"], "sticker": [{ "name": "wall", "at": "Istanbul", "word": "walls" }, { "name": "chains", "at": [29.6, 41.35], "word": "chain" }] },

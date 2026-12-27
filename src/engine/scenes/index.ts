@@ -26,7 +26,7 @@ export async function prepareScene(spec: SceneSpec, W: number, H: number, durati
   await (await import('./sceneFonts')).loadSceneFonts();
   if (spec.scene === 'map') return prepareMap(spec, W, H, duration);
   const flags = new Set<string>(), images = new Set<string>(); wants(spec, flags, images);
-  if (spec.scene === 'overlay') await Promise.all(spec.items.map((o) => o.type === 'sticker' && loadSticker(o.image ? { image: o.image } : { name: o.name }, setOf(lookOf(spec.look), o.set))));
+  if (spec.scene === 'overlay') await Promise.all(spec.items.map((o) => o.type === 'sticker' && loadSticker(o, setOf(lookOf(spec.look), o.set))));
   await Promise.all([...[...flags].map((f) => (flagImage(f), flagReady(f))), ...[...images].map((u) => loadImage(u))]);
 }
 /** the sharp satellite pictures of a close-up map, in the editor (needs prepareScene first). Without them the scene shows the ready-made map: it works, but soft */

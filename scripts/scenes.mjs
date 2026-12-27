@@ -4,6 +4,7 @@
 // node scripts/scenes.mjs sheet out.png [--only map,chart.bars] [--theme ggt] -> one labelled picture of the scenes, to choose by eye
 // node scripts/scenes.mjs realms prussia -> realms of the old maps with the years that are known (a number: everybody in that year)
 // node scripts/scenes.mjs stickers [word]  -> names of the stickers
+// node scripts/scenes.mjs people [word]  -> kings and famous people with an old painting
 //      ... sheet out.png --thumbs                                          -> also the small pictures of the app's Scenes screen (public/scenes)
 import './lib/brief.mjs';
 import fs from 'node:fs';
@@ -21,6 +22,8 @@ if (process.argv[2] === 'docs') {
   let s = fs.readFileSync(file, 'utf8');
   for (const [k, rows] of Object.entries(tables)) { const a = `<!-- ${k} -->`, z = `<!-- /${k} -->`, i = s.indexOf(a), j = s.indexOf(z); if (i < 0 || j < 0) throw new Error(`docs/scenes.md has no ${a} ... ${z}`); s = `${s.slice(0, i + a.length)}\n${rows.join('\n')}\n${s.slice(j)}`; }
   fs.writeFileSync(file, s); console.log('docs/scenes.md written');
+} else if (process.argv[2] === 'people') {
+  const { searchPeople } = await tsImport('../src/engine/scenes/people.ts', import.meta.url); console.log(searchPeople(process.argv.slice(3).join(' ')).map((p) => p.name).join(', ') || 'No painting of that person. Give an own picture: "image": "portrait.jpg".');
 } else if (process.argv[2] === 'stickers') {
   const { searchStickers } = await tsImport('../src/engine/scenes/stickers.ts', import.meta.url); console.log(searchStickers(process.argv.slice(3).join('')).join(', ') || 'No sticker with that name.');
 } else if (process.argv[2] === 'realms') {
