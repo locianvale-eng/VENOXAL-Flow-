@@ -102,6 +102,7 @@ if (story.brand) {
 }
 
 // hand-written geo / blender scenes: every typo in one message, before a voice, tile or render is made
+story.music ??= 'auto';   // a video without music sounds unfinished; "music": false = none
 if (story.music) { const bad = checkMusic(new Library(path.join(root, 'library')), story.music); if (bad) { console.error(bad); process.exit(1); } }   // before anything is rendered
 { const bad = scenes.flatMap((s, i) => { const v = s.visual, w = `scene ${i + 1}`; return v?.type === 'geo' ? geoSpecProblems(v.spec, w) : v?.type === 'blender' ? [...blenderSpecProblems(v.spec, w), ...imageryProblems({ assets: { [w]: v } })] : []; });
   if (bad.length) { console.error(`INVALID story, ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); process.exit(1); } }
@@ -439,7 +440,7 @@ if (story.music) {
   const parts = musicParts(story.music), lib = new Library(path.join(root, 'library'));
   const timeOf = (v) => { if (v && typeof v === 'object') return v.t !== undefined ? Number(v.t) : cueTime(v); if (!(v >= 1 && v <= scenes.length)) { console.error(`music: there is no scene ${v} (1 to ${scenes.length})`); process.exit(1); } return starts[v - 1]; };
   try { j.audio.push(...planMusic({ lib, parts, total, timeOf, seed: storySeed, log: (m) => console.log(m) })); } catch (e) { console.error(e.message); process.exit(1); }
-  if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Import a music pack: node scripts/library.mjs import-zip pack.zip');
+  if (parts.some((m) => m.auto) && !j.audio.some((a) => a.role === 'music')) console.log('tip: no music in the library yet. Get it: node scripts/packs.mjs music story.json');
 }
 
 if (story.hidden) { const h = await placeHidden(j, story.hidden); console.log(h.text); if (!h.ok) process.exit(1); }
@@ -476,7 +477,7 @@ if (story.sfx !== false || cueList.length) {
   if (hush !== null && story.hush) { hushEntries(entries, hush); console.log(`hush: silence before ${hush.toFixed(1)} s, then one deep soft hit`); }
   if (hush !== null && story.motif) motifAt = { lib, voiceDb };
   j.audio.push(...entries); const st = sfxStats(entries, total); sfxCount = st.count; sfxNote = ` (${st.perSecond} per second, ${density})`; j.project.sfxDensity = auto ? density : 'low';
-  if (auto && !entries.some((e) => !String(e.id).startsWith('sfx-synth-'))) console.log('tip: only the built-in synth sounds are there. Real recordings: node scripts/packs.mjs need story.json');
+  if (auto && !entries.some((e) => !String(e.id).startsWith('sfx-synth-'))) console.log('tip: only sounds made in code are there, library/starter is missing');
 }
 
 if (story.music && j.audio.some((a) => a.role === 'music')) {   // strong beats on the big moments, a breath before the biggest ("big": {"word"} chooses it, "fit": false and "breath": false switch it off)

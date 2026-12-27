@@ -62,10 +62,12 @@ export class Library {
     this.root = root;
     this.indexFile = path.join(root, 'index.json');
     this.items = fs.existsSync(this.indexFile) ? JSON.parse(fs.readFileSync(this.indexFile, 'utf8')).items : [];
+    // real recordings that come with the app (library/starter, made by scripts/dev/starter-sounds.py); never written into index.json
+    const own = path.join(root, 'starter/sounds.json'); if (fs.existsSync(own)) { const had = new Set(this.items.map((i) => i.id)); this.items.push(...JSON.parse(fs.readFileSync(own, 'utf8')).items.filter((i) => !had.has(i.id)).map((i) => ({ ...i, starter: true }))); }
   }
   save() {
     fs.mkdirSync(this.root, { recursive: true });
-    fs.writeFileSync(this.indexFile, JSON.stringify({ version: 1, items: this.items }, null, 2) + '\n');
+    fs.writeFileSync(this.indexFile, JSON.stringify({ version: 1, items: this.items.filter((i) => !i.starter) }, null, 2) + '\n');
   }
   get(id) { return this.items.find((i) => i.id === id); }
   filePath(item) { return path.join(this.root, item.file); }

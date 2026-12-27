@@ -43,4 +43,4 @@ A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "shi
 7. Numbers, dates and names come from a checked source.
 8. Videos in English, 9:16, first 2 seconds show the point.
 9. No key in chat or git. No paid services. No NC or ND licences. No commit without the owner's yes.
-10. `make` says DONE: finished. "to fix": only these points.
+10. `make` says DONE: finished. "to fix": only these points. "empty picture": let something come on one of the named words. Real sounds and music come by themselves.

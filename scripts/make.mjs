@@ -3,7 +3,7 @@
 //   node scripts/make.mjs story.json out/ [--background] [--best] [--no-cache] [--thumb-at 12.4] [--thumb-title "TEXT"] [--sheet-only] [--audio-only] [--drive] [--verbose] [--json]
 // --drive: also out/video-drive.mp4, a copy under 7 MB to look at on the phone. The full video.mp4 stays the one for YouTube.
 // --audio-only: the pictures of out/video.mp4 stay, only the sound is mixed again (after a change of music, voice volume or effects).
-// Steps: story (Blender scenes as drafts + background render) -> robot check (robot.mjs) -> preview sheet (sheet-small.jpg = the one for Claude) -> sound and captions repaired -> render (scene cache)
+// Steps: music (packs.mjs music) -> story (Blender scenes as drafts + background render) -> robot check (robot.mjs) -> empty check (empty.mjs) -> preview sheet (sheet-small.jpg = the one for Claude) -> sound and captions repaired -> render (scene cache)
 //        -> inspect --strict, qa, look (every frame, look.mjs), credits, pack, thumbnail at the same time. Only a failed story, preview or render stops it (nothing to go on with);
 // every later step always runs, and one summary at the end lists what needs fixing. Prints a short line per step; the full
 // output of each step is in out/logs/. --verbose prints everything, --json prints the summary as JSON.
@@ -71,6 +71,8 @@ function step(name, script, args, { fatal = false, show } = {}) {
 const bullets = (txt, head) => { const m = new RegExp(`${head}[^\\n]*\\n((?:\\s+[-•✖⚠✗].*\\n?)+)`).exec(txt); return m ? m[1].trim().split('\n').map((l) => l.replace(/^\s*[-•✖⚠✗]+\s*/, '').trim()).filter(Boolean) : []; };
 const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(mark)).map((l) => l.trim().slice(1).trim());
 
+// real sounds come with the app (library/starter); music that is missing is fetched from its source, never left out in silence
+if (story.music !== false && !argv.includes('--offline')) { const m = await step('music', 'packs.mjs', ['music', path.resolve(storyFile)], { show: (t) => /^music: (.*)/m.exec(t)?.[1] }); if (m.code) problems.push(m.txt.trim().split('\n').at(-1)); }
 const st0 = await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
 st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) => { say(`   ${l}`); if (l.startsWith('✖')) notes.push(l.slice(2)); });
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
@@ -82,6 +84,8 @@ if (!soundOnly && story.robotCheck !== false) { let rb = await step('robot check
   const stiff = rb.code ? [] : [...rb.txt.matchAll(/^✖ scene (\d+) .*\n((?: {4}.*\n?)+)/gm)].filter((m) => /fix: .*"natural": true/.test(m[2])).map((m) => m[1]).filter((n) => story.scenes?.[n - 1]?.natural === undefined && story.natural === undefined);
   if (stiff.length) { const keep = fs.readFileSync(out.job), before = rb.txt, count = (t) => (t.match(/^ {4}\s*[\d.]+ s /gm) ?? []).length; await step('camera', 'story.mjs', [path.resolve(storyFile), out.job, '--draft', '--natural', stiff.join(',')]); rb = await step('robot check', 'robot.mjs', [out.job]); if (rb.code || count(rb.txt) >= count(before)) { fs.writeFileSync(out.job, keep); rb.txt = before; } else fixed.push(`camera of scene ${stiff.join(', ')} made natural`); }
   if (!rb.code) { const said = rb.txt.slice(rb.txt.indexOf('robot check:')).trim().split('\n').slice(1); said.forEach((l) => say(`   ${l}`)); marked(rb.txt, '✖').forEach((l) => notes.push(`looks mechanical: ${l.replace(/:$/, '')}`)); } }
+// places where only the map and the caption are to be seen, or nothing new comes: said first, because they cost the most viewers
+if (!soundOnly && story.emptyCheck !== false) { const em = await step('empty check', 'empty.mjs', [out.job], { show: (t) => /^empty check: (.*)/m.exec(t)?.[1] }); const said = em.code ? [] : em.txt.trim().split('\n').slice(1); said.forEach((l) => say(`   ${l}`)); notes.unshift(...said.flatMap((l, i) => (l.startsWith('✖') ? [`empty picture, ${l.slice(2)}; ${said[i + 1]?.trim() ?? ''}`] : []))); }
 if (!soundOnly && story.holdCheck !== false) { const h = await step('hold check', 'holds.mjs', [out.job], { show: (t) => /^hold check: (.*)/m.exec(t)?.[1] }); marked(h.txt, '✖').forEach((l) => { say(`   ${l}`); notes.push(l); }); }
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4', '--small', out.small], { fatal: true });
 if (!soundOnly && story.viewer === true) { const v = await step('test viewer', 'viewer.mjs', [out.job], { show: (t) => /^viewer: (.*)/m.exec(t)?.[1] }); say(v.txt.trim().split('\n').slice(1).join('\n')); marked(v.txt, '✖').forEach((l) => notes.push(`viewer: ${l}`)); }

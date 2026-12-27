@@ -38,7 +38,7 @@ const story = JSON.parse(fs.readFileSync(file, 'utf8')), kb = (fs.statSync(file)
 console.log(`${file}: ${story.scenes?.length ?? 0} scenes, ${kb} KB   (${(story.scenes ?? []).map((s, i) => `${i + 1} ${s.use ?? s.visual?.type ?? '?'}`).join(', ')})`.slice(0, 700)); lines.forEach((l) => console.log(l));
 { const r = node('packs.mjs', ['need', file, '--json']); let n = null; try { n = JSON.parse(r.stdout); } catch { /* story.mjs says what is wrong */ }
   // music that is missing comes straight from its source, so nobody has to fetch it
-  if (n && !argv.includes('--offline')) for (const w of (n.packs ?? []).flatMap((p) => p.for).filter((x) => /^music /.test(x)).filter((x, i, l) => l.indexOf(x) === i)) { const g = node('library.mjs', ['incompetech', '--mood', w.slice(6).replace(/\s*\(.*$/, ''), '--count', '2']); if (!g.status) console.log(`music fetched: ${w.slice(6)}`); }
+  if (n && !argv.includes('--offline')) { const g = node('packs.mjs', ['music', file]); if (g.status || !/there already/.test(g.stdout)) console.log((g.status ? g.stderr : g.stdout).trim().split('\n').at(-1)); }
   if (n && !argv.includes('--offline')) try { n = JSON.parse(node('packs.mjs', ['need', file, '--json']).stdout); } catch { /* as before */ }
   const must = (n?.packs ?? []).filter((p) => !p.optional), nice = (n?.packs ?? []).filter((p) => p.optional);
   if (must.length) console.log(`fetch from the Drive library into ${packs}, then run this again:\n${must.map((p) => `  ${p.name}${p.drive_id ? ` (id ${p.drive_id})` : ''}`).join('\n')}`);

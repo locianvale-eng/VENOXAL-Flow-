@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Asset packs (zip files of music, sounds, 3D models, pictures with their licences).
 //   node scripts/packs.mjs need story.json [--json]          exactly which pack files this story needs and does not have yet
+//   node scripts/packs.mjs music story.json               the music the story asks for, straight from its source (make.mjs does this by itself)
 //   node scripts/packs.mjs import <folder | zip> [--allow-sa]  every pack in a folder goes into the library (again = only what is new)
 //   node scripts/packs.mjs export <out folder> [--type audio|model3d|...] [--tag music] [--name pack] [id ...]   zips of at most 6.6 MB, with licences
 //   node scripts/packs.mjs film <out folder>                 the small packs of the film scenes and the map pictures of their flights, as zips
@@ -29,6 +30,9 @@ if (cmd === 'need' && pos[0]) {
     const no = r.missing.filter((w) => !w.optional); if (no.length) console.log(`In no pack: ${no.map((w) => `${w.kind} ${w.what}`).join(', ')}`);
     if (r.packs.length) console.log('Put the files in one folder, then: node scripts/packs.mjs import <folder>');
   }
+} else if (cmd === 'music' && pos[0]) {
+  const { tsImport } = await import('tsx/esm/api'), M = await tsImport('../src/engine/scenes/presets.ts', import.meta.url), { getMusic } = await import('./lib/getmusic.mjs'), { readStory } = await import('./lib/storyfile.mjs'), r = await getMusic(readStory(pos[0]), M, lib);
+  if (r.got.length) console.log(`music: ${r.got.join(', ')} (Kevin MacLeod, CC BY 4.0)`); else if (!r.failed) console.log('music: there already'); if (r.failed) die(r.failed);
 } else if (cmd === 'import' && pos[0]) {
   const { importZip } = await import('./lib/importZip.mjs'), src = path.resolve(pos[0]); if (!fs.existsSync(src)) die(`${pos[0]} is not there`);
   let films = []; try { films = importFilm(src); } catch (e) { die(e.message); } if (films.length) { if (!json) console.log(`film packs: ${films.map((f) => `${f.name} (${f.files} files)`).join(', ')}`); if (!(fs.statSync(src).isDirectory() && fs.readdirSync(src).some((f) => !/^film-.*\.zip$/i.test(f) && /\.(zip|json|glb|mp3|opus|ogg|wav|jpg|png|mp4)$/i.test(f)))) { if (json) console.log(JSON.stringify({ added: 0, films })); process.exit(0); } }
@@ -42,7 +46,7 @@ if (cmd === 'need' && pos[0]) {
   else { console.log(`${r.added.length} files in the library (${fresh.length} new): ${Object.entries(n).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'}`); for (const [w, f] of Object.entries(why)) console.log(`  skipped ${f.length}: ${w} (${f.slice(0, 3).join(', ')}${f.length > 3 ? ' ...' : ''})`); if (unsure.length) console.log(`  look at the direction of: ${unsure.slice(0, 8).join(', ')} (node scripts/model-check.mjs <name>)`); }
   if (!r.added.length) process.exit(1);
 } else if (cmd === 'export' && pos[0]) {
-  const [out, ...ids] = pos, items = lib.items.filter((i) => (!ids.length || ids.includes(i.id)) && (!val('--type') || i.type === val('--type')) && (!val('--tag') || tagsOf(i).includes(val('--tag'))) && !String(i.id).startsWith('sfx-synth-') && i.risk !== 'blocked'), gone = ids.filter((x) => !lib.get(x));
+  const [out, ...ids] = pos, items = lib.items.filter((i) => (!ids.length || ids.includes(i.id)) && (!val('--type') || i.type === val('--type')) && (!val('--tag') || tagsOf(i).includes(val('--tag'))) && !i.starter && !String(i.id).startsWith('sfx-synth-') && i.risk !== 'blocked'), gone = ids.filter((x) => !lib.get(x));
   if (gone.length) die(`not in the library: ${gone.join(', ')}`); if (!items.length) die('nothing to export');
   const r = exportPacks(lib, items, out, { name: val('--name') ?? 'pack' }); if (json) console.log(JSON.stringify(r)); else { r.forEach((p) => console.log(`${path.relative(process.cwd(), p.file)}  ${mb(p.bytes)}  ${p.items} files${p.bytes > 6.6e6 ? '  (one file alone is larger than 6.6 MB)' : ''}`)); }
 } else if (cmd === 'film' && pos[0]) {
