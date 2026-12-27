@@ -1,0 +1,5 @@
+{
+  "elephant": { "file": "File:African elephant walking (3 4 view) at Oakland Zoo (11549274826).jpg", "by": "D Coetzee", "licence": "CC0" },
+  "horse": { "file": "File:Horse posing in the grass.jpg", "by": "Joselodos", "licence": "CC0", "right": true },
+  "camel": { "file": "File:Drawing, Study of a dromedary, 1868 (CH 18201403).jpg", "by": "Frederic Edwin Church, 1868", "licence": "Public domain", "right": true, "crop": [0, 0, 0.76, 1] }
+}

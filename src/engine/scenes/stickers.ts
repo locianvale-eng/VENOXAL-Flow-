@@ -1,9 +1,12 @@
 /**
- * Stickers: about 210 small pictures by plain name ("crown", "cannon", "passport"), in two complete drawing styles that are never mixed:
+ * Stickers: about 210 small pictures by plain name ("crown", "cannon", "passport"). The most used ones are realistic (3D scans and models, all in one light:
+ * scripts/stickers/real), kings and famous people are old paintings (people.ts), the others are drawn in two styles that are never mixed:
  * glossy with a white edge (theme ggt) and painted wood, metal and parchment with a dark edge (theme knowledgia). They live: they
  * drop in, move a little, answer a spoken word, and leave. Pure functions of time. Built by scripts/stickers/build.mjs.
  */
 import list from './stickerList.json';
+import real from './realStickers.json';
+import { personOf, personPicture } from './people';
 import { rnd, seedOfText } from './alive';
 import { c01, lerp, mix, outBack, outCubic, smooth, type Box, type Look } from './kit';
 
@@ -11,6 +14,8 @@ type C = CanvasRenderingContext2D;
 type Idle = 'calm' | 'bob' | 'rock' | 'swim' | 'spin' | 'turn' | 'flicker' | 'wave' | 'pulse' | 'march' | 'drive';
 const LIST = list as unknown as Record<string, [also: string, sound: string, idle: Idle]>;
 export const STICKER_NAMES = Object.keys(LIST);
+/** these have a realistic picture (3D scan, 3D model, old painting): scripts/stickers/real */
+export const REAL = new Set<string>(real.names);
 export type StickerSet = 'ggt' | 'knowledgia';
 export const DO = ['jump', 'shake', 'pulse', 'spin', 'grow', 'fall', 'ban'] as const;
 /** the old-map looks take the painted set */
@@ -24,21 +29,21 @@ export function findSticker(q: string): string | null {
   const k = key(q), hit = (x: string) => names!.get(x) ?? names!.get(x.replace(/s$/, '')) ?? names!.get(x.replace(/ies$/, 'y')); return hit(k) ?? (/\s/.test(q.trim()) ? q.trim().split(/\s+/).map((w) => hit(key(w))).filter(Boolean).at(-1) ?? null : null);
 }
 export function stickerProblem(q: unknown): string {
-  if (typeof q !== 'string' || !q) return 'a sticker needs a name, such as "crown"'; if (findSticker(q)) return '';
+  if (typeof q !== 'string' || !q) return 'a sticker needs a name, such as "crown"'; if (findSticker(q) || personOf(q)) return '';
   const k = key(q), far = (a: string, b: string) => { let p = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const r = [i]; for (let j = 1; j <= b.length; j++) r[j] = Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = r; } return p[b.length]; };
   const near = [...names!].map(([n, id]): [string, number] => [n === id ? id : `${n} (${id})`, n.startsWith(k) || k.startsWith(n) && n.length > 2 ? 0.5 : far(k, n)]).filter(([, d]) => d <= Math.max(1, k.length * 0.4)).sort((a, b) => a[1] - b[1]).slice(0, 4).map(([n]) => n);
   return `there is no sticker "${q}"${near.length ? `. Did you mean ${near.join(', ')}?` : ''} All names: node scripts/scenes.mjs stickers`;
 }
 export const stickerSound = (q: string | undefined): string => (q && LIST[findSticker(q) ?? '']?.[1]) || 'pop';
 /** vehicles and animals that look to the right in their picture; the others look to the left */
-const RIGHT = new Set(['plane', 'rocket', 'submarine', 'tank', 'galleon', 'cannon', 'dog']);
-export const facesRight = (q: string | undefined): boolean => RIGHT.has(findSticker(q ?? '') ?? '');
+const RIGHT = new Set(['plane', 'rocket', 'submarine', 'tank', 'galleon', 'cannon', 'dog']), REAL_RIGHT = new Set<string>(real.right);
+export const facesRight = (q: string | undefined, drawn?: boolean): boolean => { const n = findSticker(q ?? '') ?? ''; return (REAL.has(n) && !drawn ? REAL_RIGHT : RIGHT).has(n); };
 export const searchStickers = (q: string): string[] => { const k = key(q); return Object.entries(LIST).filter(([n, [also]]) => !k || n.includes(k) || also.includes(k)).map(([n, [also]]) => (also ? `${n} (${also.split(' ').join(', ')})` : n)); };
 /** where a moment is meant: a second, or a spoken word that syncLabels has turned into a second */
 export const moment = (x: unknown): number | undefined => (typeof x === 'number' ? x : undefined);
 
 // ---------------------------------------------------------------- the picture
-export interface Sticker { pic: HTMLCanvasElement; grey: HTMLCanvasElement; shade: HTMLCanvasElement; /** width over height */ ratio: number; name: string; photo?: CanvasImageSource & { naturalWidth: number; naturalHeight: number } }
+export interface Sticker { pic: HTMLCanvasElement; grey: HTMLCanvasElement; shade: HTMLCanvasElement; /** width over height */ ratio: number; name: string; /** a realistic picture: soft edge, shadow at its foot */ real?: boolean; photo?: CanvasImageSource & { naturalWidth: number; naturalHeight: number } }
 const S = 360, EDGE = 13, ready = new Map<string, Sticker>(), making = new Map<string, Promise<Sticker>>();
 const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 const canvas = (w: number, h: number): [HTMLCanvasElement, C] => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return [c, c.getContext('2d', { willReadFrequently: true })!]; };
@@ -46,6 +51,12 @@ const canvas = (w: number, h: number): [HTMLCanvasElement, C] => { const c = doc
 function painted(x: C, w: number, h: number, seed: number) {
   const im = x.getImageData(0, 0, w, h), d = im.data; for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const X = (i / 4) % w, Y = (i / 4 / w) | 0, L = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2], g = 1 + (rnd(seed, (X >> 1) + (Y >> 3) * 999, 3) - 0.5) * 0.13 + (rnd(seed, X, Y) - 0.5) * 0.05, steep = (v: number) => 255 * smooth((v / 255) * 0.86 + 0.02); [1.02, 0.93, 0.74].forEach((m, k) => { d[i + k] = Math.min(255, (steep(L + (d[i + k] - L) * 0.62) * 0.55 + (L + (d[i + k] - L) * 0.62) * 0.4) * m * g); }); }
   x.putImageData(im, 0, 0);
+}
+/** a realistic picture gets no outline: a soft dark air around it keeps it clear of the map; in the old look it is a little warmer */
+function plain(im: CanvasImageSource, iw: number, ih: number, set: StickerSet, name: string): Sticker {
+  const k = 480 / Math.max(iw, ih), W = Math.round(iw * k), H = Math.round(ih * k), E = 14, [pic, x] = canvas(W + 2 * E, H + 2 * E); x.imageSmoothingQuality = 'high'; const old = set === 'knowledgia' ? ' sepia(0.22) saturate(0.9) contrast(1.04)' : ' saturate(1.08) contrast(1.05)';
+  const [soft, hx] = canvas(pic.width, pic.height); hx.filter = 'blur(7px)'; hx.drawImage(im, E, E, W, H); hx.filter = 'none'; hx.globalCompositeOperation = 'source-in'; hx.fillStyle = '#05070c'; hx.fillRect(0, 0, soft.width, soft.height); x.globalAlpha = 0.5; x.drawImage(soft, 0, 0); x.globalAlpha = 1; x.filter = old.trim(); x.drawImage(im, E, E, W, H); x.filter = 'none';
+  const [grey, gx] = canvas(pic.width, pic.height); gx.filter = 'grayscale(1) brightness(0.86)'; gx.drawImage(pic, 0, 0); gx.filter = 'none'; const q = 0.25, [shade, sx] = canvas(pic.width * q + 24, pic.height * q + 24); sx.filter = 'blur(3px)'; sx.drawImage(im, 12 + E * q, 12 + E * q, W * q, H * q); sx.filter = 'none'; sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#05070c'; sx.fillRect(0, 0, shade.width, shade.height); return { pic, grey, shade, ratio: pic.width / pic.height, name, real: true };
 }
 function dress(im: CanvasImageSource, iw: number, ih: number, set: StickerSet, name: string): Sticker {
   // cut to what is drawn, then the same height for all
@@ -58,12 +69,22 @@ function dress(im: CanvasImageSource, iw: number, ih: number, set: StickerSet, n
   const q = 0.25, [shade, hx] = canvas(pic.width * q + 24, pic.height * q + 24); hx.filter = 'blur(3px)'; hx.drawImage(pic, 12, 12, pic.width * q, pic.height * q); hx.filter = 'none'; hx.globalCompositeOperation = 'source-in'; hx.fillStyle = '#05070c'; hx.fillRect(0, 0, shade.width, shade.height);
   return { pic, grey, shade, ratio: pic.width / pic.height, name };
 }
-/** name of a sticker, or the address of a picture (then it becomes a photo with a white edge) */
-export function loadSticker(q: { name?: string; image?: string }, set: StickerSet): Promise<Sticker> {
-  const id = `${set}/${q.image ?? findSticker(q.name ?? '')}`, had = making.get(id); if (had) return had;
-  const p = (async () => { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = q.image ?? `${base}stickers/${findSticker(q.name ?? '')}.svg`; await im.decode().catch(() => { making.delete(id); throw new Error(`sticker could not be loaded: ${q.image ?? q.name}`); }); const s = dress(im, im.naturalWidth, im.naturalHeight, set, id); if (q.image) s.photo = im; ready.set(id, s); return s; })(); making.set(id, p); return p;
+/** what a sticker shows: its name (or a person's, then an old painting), or the address of a picture; `drawn` = the drawing instead of the realistic picture */
+export interface Pick { name?: string; image?: string; drawn?: boolean }
+const NO_DRAWING = new Set(['knight']);
+/** the file behind a sticker */
+export function fileOf(q: Pick): { id: string; url: string; kind: 'photo' | 'real' | 'drawn' } {
+  if (q.image) return { id: q.image, url: q.image, kind: 'photo' }; const n = findSticker(q.name ?? ''), p = personOf(q.name ?? ''); if (p && !(n && n === key(q.name ?? ''))) return { id: `person/${p.id}`, url: base + personPicture(p), kind: 'photo' };
+  return n && REAL.has(n) && (!q.drawn || NO_DRAWING.has(n)) ? { id: `real/${n}`, url: `${base}stickers/real/${n}.webp`, kind: 'real' } : { id: `${n}`, url: `${base}stickers/${n}.svg`, kind: 'drawn' };
 }
-export const stickerOf = (q: { name?: string; image?: string }, set: StickerSet): Sticker | undefined => ready.get(`${set}/${q.image ?? findSticker(q.name ?? '')}`);
+/** loads one; a photo or painting gets a white edge */
+export function loadSticker(q: Pick, set: StickerSet): Promise<Sticker> {
+  const f = fileOf(q), id = `${set}/${f.id}`, had = making.get(id); if (had) return had;
+  const p = (async () => { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = f.url; await im.decode().catch(() => { making.delete(id); throw new Error(`sticker could not be loaded: ${q.image ?? q.name}`); }); const s = (f.kind === 'real' ? plain : dress)(im, im.naturalWidth, im.naturalHeight, set, id); if (f.kind === 'photo') s.photo = im; ready.set(id, s); return s; })(); making.set(id, p); return p;
+}
+export const stickerOf = (q: Pick, set: StickerSet): Sticker | undefined => ready.get(`${set}/${fileOf(q).id}`);
+/** width and height it takes when it is asked to be h high: wide things get wider, not taller */
+export const stickerSize = (s: Sticker, h: number, badge?: unknown): [number, number] => { if (badge) return [h, h]; const w = (h * s.ratio) / Math.sqrt(Math.max(1, s.ratio)); return [w, w / s.ratio]; };
 
 // ---------------------------------------------------------------- life
 export interface Life { /** seconds since it came */ t: number; /** seconds since it goes; below 0 = stays */ gone?: number; idle?: Idle; seed?: number; /** seconds since the word it answers to; below 0 = not yet */ react?: number; does?: string; /** size 0..1 of the small movements */ calm?: number }
@@ -103,8 +124,9 @@ export interface Draw { x: number; /** foot */ y: number; /** height in px */ h:
 const BAN = '#e3202b';
 /** draws one sticker and gives the box it takes */
 export function drawSticker(ctx: C, s: Sticker, o: Draw): Box {
-  const l = { ...o.life }, idle = LIST[s.name.split('/').at(-1)!]?.[2]; l.idle ??= o.badge ? 'calm' : idle; const p = poseOf(l), { h } = o, big = Math.max(1, s.ratio), pw = (h * s.ratio) / Math.sqrt(big), ph = pw / s.ratio, box = o.badge ? { x: o.x - h / 2, y: o.y - h, w: h, h } : { x: o.x - pw / 2, y: o.y - ph, w: pw, h: ph }; if (p.a <= 0) return box;
-  const old = o.set === 'knowledgia', a0 = ctx.globalAlpha * p.a * (o.a ?? 1), cy = -h / 2; ctx.save(); ctx.translate(o.x, o.y);
+  const l = { ...o.life }, idle = LIST[s.name.split('/').at(-1)!]?.[2]; l.idle ??= o.badge || (s.real && ['spin', 'flicker', 'wave', 'turn'].includes(idle)) ? 'calm' : idle; const p = poseOf(l), { h } = o, [pw, ph] = stickerSize(s, h), box = o.badge ? { x: o.x - h / 2, y: o.y - h, w: h, h } : { x: o.x - pw / 2, y: o.y - ph, w: pw, h: ph }; if (p.a <= 0) return box;
+  const old = o.set === 'knowledgia', a0 = ctx.globalAlpha * p.a * (o.a ?? 1), cy = -h / 2; ctx.save(); ctx.imageSmoothingQuality = 'high'; ctx.translate(o.x, o.y);
+  if (s.real && !o.badge && !o.flat) { const up = Math.max(0, -p.y), R = pw * 0.44 * (1 + up * 0.4); ctx.save(); ctx.globalAlpha = a0 * 0.55 * (1 - 0.8 * c01(up / 0.5)); ctx.translate(0, -ph * 0.045); ctx.scale(1, 0.24); const g = ctx.createRadialGradient(0, 0, R * 0.2, 0, 0, R); g.addColorStop(0, 'rgba(5,7,12,0.9)'); g.addColorStop(1, 'rgba(5,7,12,0)'); ctx.fillStyle = g; ctx.fillRect(-R, -R, 2 * R, 2 * R); ctx.restore(); }
   // the shadow lies on the map: light comes from the upper left; it stays on the ground when the sticker jumps
   if (!o.flat) { const up = Math.max(0, -p.y); ctx.save(); ctx.globalAlpha = a0 * 0.42 * (1 - 0.6 * c01(up / 0.6)); ctx.translate(up * h * 0.5, up * h * 0.12); if (o.badge) { ctx.beginPath(); ctx.ellipse(h * 0.07, cy + h * 0.09, h * 0.53 * Math.abs(p.sx), h * 0.53 * p.sy, 0, 0, 7); ctx.fillStyle = '#05070c'; ctx.filter = 'none'; ctx.fill(); } else { ctx.transform(1, 0, -0.55, 0.36, 0, 0); ctx.scale(p.sx * (o.flip ? -1 : 1), p.sy); ctx.drawImage(s.shade, -pw / 2 - pw * 0.03, -ph * 1.03, pw * 1.06, ph * 1.06); } ctx.restore(); }
   ctx.globalAlpha = a0; ctx.translate(p.x * h, p.y * h); const mid = o.badge || l.idle === 'turn' || l.does === 'spin' ? (o.badge ? cy : -ph / 2) : 0; ctx.translate(0, mid); ctx.rotate(p.rot); ctx.transform(1, 0, p.skew, 1, 0, 0); ctx.scale(p.sx, p.sy); ctx.translate(0, -mid);

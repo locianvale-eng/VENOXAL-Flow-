@@ -1,0 +1,512 @@
+[
+{
+"id": "akbar",
+"name": "Akbar",
+"also": [
+"Akbar the Great"
+],
+"by": "Govardhan",
+"year": "17th century",
+"page": "commons.wikimedia.org/wiki/File:Govardhan._Akbar_With_Lion_and_Calf_ca._1630,_Metmuseum_(cropped).jpg"
+},
+{
+"id": "alexanderthegreat",
+"name": "Alexander the Great",
+"also": [
+"Alexander III of Macedon"
+],
+"year": "mosaic, about 100 BC",
+"page": "commons.wikimedia.org/wiki/File:Alexander_Mosaic_detail_of_Alexander_the_Great_(3x4_cropped).jpg"
+},
+{
+"id": "babur",
+"name": "Babur",
+"year": "about 1650",
+"page": "commons.wikimedia.org/wiki/File:Humayun_and_Babur_(Late_Shah_Jahan_Album)_Babur_detail.jpg"
+},
+{
+"id": "catherinethegreat",
+"name": "Catherine the Great",
+"also": [
+"Catherine II"
+],
+"by": "After Alexander Roslin",
+"year": "1780s",
+"page": "commons.wikimedia.org/wiki/File:Catherine_II_after_Roslin,_Rokotov_(1780s,_Kunsthistorisches_Museum).jpg"
+},
+{
+"id": "charlemagne",
+"name": "Charlemagne",
+"year": "coin, about 814",
+"page": "commons.wikimedia.org/wiki/File:Charlemagne_denier_Mayence_812_814.jpg"
+},
+{
+"id": "christophercolumbus",
+"name": "Christopher Columbus",
+"also": [
+"Columbus"
+],
+"by": "Sebastiano del Piombo",
+"year": "1519",
+"page": "commons.wikimedia.org/wiki/File:Portrait_of_a_Man,_Said_to_be_Christopher_Columbus.jpg"
+},
+{
+"id": "cleopatra",
+"name": "Cleopatra",
+"also": [
+"Cleopatra VII"
+],
+"year": "marble, 40 to 30 BC",
+"page": "commons.wikimedia.org/wiki/File:Kleopatra-VII.-Altes-Museum-Berlin1.jpg"
+},
+{
+"id": "constantinexipalaiologos",
+"name": "Constantine XI Palaiologos",
+"also": [
+"Constantine XI"
+],
+"year": "15th century",
+"page": "commons.wikimedia.org/wiki/File:Konstantinos_XI_Palaiologos_fresco_(less_edited).jpg"
+},
+{
+"id": "elizabethi",
+"name": "Elizabeth I",
+"also": [
+"Elizabeth I of England"
+],
+"year": "1575",
+"page": "commons.wikimedia.org/wiki/File:Darnley_stage_3.jpg"
+},
+{
+"id": "ferdinandiiofaragon",
+"name": "Ferdinand II of Aragon",
+"also": [
+"Ferdinand of Aragon"
+],
+"by": "Michael Sittow",
+"year": "late 15th century",
+"page": "commons.wikimedia.org/wiki/File:Michel_Sittow_004.jpg"
+},
+{
+"id": "ferdinandmagellan",
+"name": "Ferdinand Magellan",
+"also": [
+"Magellan"
+],
+"year": "16th or 17th century",
+"page": "commons.wikimedia.org/wiki/File:Ferdinand_Magellan.jpg"
+},
+{
+"id": "franciscopizarro",
+"name": "Francisco Pizarro",
+"also": [
+"Pizarro"
+],
+"by": "Amable-Paul Coutan",
+"year": "1834",
+"page": "commons.wikimedia.org/wiki/File:Portrait_of_Francisco_Pizarro.jpg"
+},
+{
+"id": "frederickthegreat",
+"name": "Frederick the Great",
+"also": [
+"Frederick II of Prussia"
+],
+"by": "Johann Georg Ziesenis",
+"year": "1763",
+"page": "commons.wikimedia.org/wiki/File:Friedrich_der_Große_-_Johann_Georg_Ziesenis_-_Google_Cultural_Institute_(cropped_2).jpg"
+},
+{
+"id": "genghiskhan",
+"name": "Genghis Khan",
+"also": [
+"Chinggis Khan",
+"Temujin"
+],
+"year": "14th century",
+"page": "commons.wikimedia.org/wiki/File:YuanEmperorAlbumGenghisPortrait.jpg"
+},
+{
+"id": "georgeiii",
+"name": "George III",
+"also": [
+"King George III"
+],
+"by": "Allan Ramsay",
+"year": "1765",
+"page": "commons.wikimedia.org/wiki/File:Allan_Ramsay_-_King_George_III_in_coronation_robes_-_Google_Art_Project.jpg"
+},
+{
+"id": "georgewashington",
+"name": "George Washington",
+"also": [
+"Washington"
+],
+"by": "Gilbert Stuart",
+"year": "1803",
+"page": "commons.wikimedia.org/wiki/File:Gilbert_Stuart_Williamstown_Portrait_of_George_Washington.jpg"
+},
+{
+"id": "henryviii",
+"name": "Henry VIII",
+"also": [
+"Henry VIII of England"
+],
+"by": "Workshop of Hans Holbein the Younger",
+"year": "1540",
+"page": "commons.wikimedia.org/wiki/File:After_Hans_Holbein_the_Younger_-_Portrait_of_Henry_VIII_-_Google_Art_Project.jpg"
+},
+{
+"id": "hernancortes",
+"name": "Hernán Cortés",
+"also": [
+"Cortes"
+],
+"year": "18th century",
+"page": "commons.wikimedia.org/wiki/File:Retrato_de_Hernán_Cortés.jpg"
+},
+{
+"id": "ibnbattuta",
+"name": "Ibn Battuta",
+"by": "Léon Benett",
+"year": "1878",
+"page": "commons.wikimedia.org/wiki/File:Handmade_oil_painting_reproduction_of_Ibn_Battuta_in_Egypt,_a_painting_by_Hippolyte_Leon_Benett..jpg"
+},
+{
+"id": "isabellaiofcastile",
+"name": "Isabella I of Castile",
+"also": [
+"Isabella I",
+"Isabella of Castile"
+],
+"year": "1490",
+"page": "commons.wikimedia.org/wiki/File:IsabellaofCastile03.jpg"
+},
+{
+"id": "ivantheterrible",
+"name": "Ivan the Terrible",
+"also": [
+"Ivan IV"
+],
+"year": "17th century",
+"page": "commons.wikimedia.org/wiki/File:Ivan_grozny_frame.jpg"
+},
+{
+"id": "jamescook",
+"name": "James Cook",
+"also": [
+"Captain James Cook",
+"Cook"
+],
+"by": "Nathaniel Dance-Holland",
+"year": "1775",
+"page": "commons.wikimedia.org/wiki/File:Captainjamescookportrait.jpg"
+},
+{
+"id": "juliuscaesar",
+"name": "Julius Caesar",
+"also": [
+"Caesar"
+],
+"year": "marble bust",
+"page": "commons.wikimedia.org/wiki/File:Retrato_de_Julio_César_(26724093101)_(cropped).jpg"
+},
+{
+"id": "kublaikhan",
+"name": "Kublai Khan",
+"by": "Araniko",
+"year": "1294",
+"page": "commons.wikimedia.org/wiki/File:YuanEmperorAlbumKhubilaiPortrait.jpg"
+},
+{
+"id": "louisxiv",
+"name": "Louis XIV",
+"also": [
+"the Sun King"
+],
+"by": "Hyacinthe Rigaud",
+"year": "1701",
+"page": "commons.wikimedia.org/wiki/File:Louis_XIV_of_France.jpg"
+},
+{
+"id": "louisxvi",
+"name": "Louis XVI",
+"by": "Antoine-François Callet",
+"year": "1778",
+"page": "commons.wikimedia.org/wiki/File:Antoine-François_Callet_-_Louis_XVI,_roi_de_France_et_de_Navarre_(1754-1793),_revêtu_du_grand_costume_royal_en_1779_-_Google_Art_Project.jpg"
+},
+{
+"id": "marcopolo",
+"name": "Marco Polo",
+"year": "1477",
+"page": "commons.wikimedia.org/wiki/File:Frontispice_édition_de_Nuremberg_1477_(cropped).png"
+},
+{
+"id": "mehmedii",
+"name": "Mehmed II",
+"also": [
+"Mehmed the Conqueror",
+"Mehmet II",
+"Fatih Sultan Mehmed"
+],
+"by": "Gentile Bellini",
+"year": "1480",
+"page": "commons.wikimedia.org/wiki/File:Bellini,_Gentile_-_Sultan_Mehmet_II.jpg"
+},
+{
+"id": "napoleon",
+"name": "Napoleon",
+"also": [
+"Napoleon Bonaparte",
+"Napoleon I"
+],
+"by": "Jacques-Louis David",
+"year": "1812",
+"page": "commons.wikimedia.org/wiki/File:Jacques-Louis_David_-_The_Emperor_Napoleon_in_His_Study_at_the_Tuileries_-_Google_Art_Project.jpg"
+},
+{
+"id": "peterthegreat",
+"name": "Peter the Great",
+"also": [
+"Peter I"
+],
+"by": "Attributed to Jean-Marc Nattier",
+"year": "1717",
+"page": "commons.wikimedia.org/wiki/File:Inconnu_d'après_J.-M._Nattier,_Portrait_de_Pierre_Ier_(musée_de_l’Ermitage).jpg"
+},
+{
+"id": "philipiiofspain",
+"name": "Philip II of Spain",
+"also": [
+"Philip II"
+],
+"by": "Sofonisba Anguissola",
+"year": "1565",
+"page": "commons.wikimedia.org/wiki/File:Portrait_of_Philip_II_of_Spain_by_Sofonisba_Anguissola_-_002b.jpg"
+},
+{
+"id": "shahjahan",
+"name": "Shah Jahan",
+"by": "Bichitr",
+"year": "1630",
+"page": "commons.wikimedia.org/wiki/File:'Jujhar_Singh_Bundela_Kneels_in_Submission_to_Shah_Jahan',_painted_by_Bichitr,_c._1630,_Chester_Beatty_Library_(cropped2).jpg"
+},
+{
+"id": "shivaji",
+"name": "Shivaji",
+"also": [
+"Chhatrapati Shivaji Maharaj",
+"Chhatrapati Shivaji"
+],
+"year": "1680s",
+"page": "commons.wikimedia.org/wiki/File:Shivaji_British_Museum.jpg"
+},
+{
+"id": "simonbolivar",
+"name": "Simón Bolívar",
+"also": [
+"Bolivar"
+],
+"by": "Luis Enrique Toro Moreno",
+"year": "1922",
+"page": "commons.wikimedia.org/wiki/File:Simón_Bolívar._Toro_Moreno,_Luis._1922,_Legislative_Palace,_La_Paz.png"
+},
+{
+"id": "suleimanthemagnificent",
+"name": "Suleiman the Magnificent",
+"also": [
+"Suleiman I",
+"Suleyman the Magnificent"
+],
+"by": "Circle of Titian",
+"year": "1530s",
+"page": "commons.wikimedia.org/wiki/File:EmperorSuleiman.jpg"
+},
+{
+"id": "thomasjefferson",
+"name": "Thomas Jefferson",
+"also": [
+"Jefferson"
+],
+"by": "Rembrandt Peale",
+"year": "1800",
+"page": "commons.wikimedia.org/wiki/File:Official_Presidential_portrait_of_Thomas_Jefferson_(by_Rembrandt_Peale,_1800).jpg"
+},
+{
+"id": "williamtheconqueror",
+"name": "William the Conqueror",
+"also": [
+"William I"
+],
+"year": "Bayeux Tapestry, 1070s",
+"page": "commons.wikimedia.org/wiki/File:William_the_Conqueror_(TFA).jpg"
+},
+{
+"id": "yermaktimofeyevich",
+"name": "Yermak Timofeyevich",
+"also": [
+"Yermak",
+"Ermak"
+],
+"year": "17th century",
+"page": "commons.wikimedia.org/wiki/File:Yermak_Timofeyevich.jpg"
+},
+{
+"id": "afonsodealbuquerque",
+"name": "Afonso de Albuquerque",
+"also": [
+"Albuquerque"
+],
+"year": "1555",
+"page": "commons.wikimedia.org/wiki/File:Retrato_do_Vice-Rei_Afonso_de_Albuquerque.jpg"
+},
+{
+"id": "alexandervonhumboldt",
+"name": "Alexander von Humboldt",
+"also": [
+"Humboldt"
+],
+"by": "Joseph Karl Stieler",
+"year": "1843",
+"page": "commons.wikimedia.org/wiki/File:Stieler,_Joseph_Karl_-_Alexander_von_Humboldt_-_1843.jpg"
+},
+{
+"id": "atahualpa",
+"name": "Atahualpa",
+"page": "commons.wikimedia.org/wiki/File:Atahuallpa,_Inca_XIIII_From_Berlin_Ethnologisches_Museum,_Staatliche_Museen,_Berlin,_Germany.png"
+},
+{
+"id": "charlesv",
+"name": "Charles V",
+"by": "Attributed to Titian",
+"year": "1548",
+"page": "commons.wikimedia.org/wiki/File:Portrait_of_Charles_V,_Holy_Roman_Emperor,_seated_(1500–1558),_formerly_attributed_to_Titian_(Alte_Pinakothek,_Munich).jpg"
+},
+{
+"id": "galileogalilei",
+"name": "Galileo Galilei",
+"also": [
+"Galileo"
+],
+"by": "Justus Sustermans",
+"year": "1640",
+"page": "commons.wikimedia.org/wiki/File:Galileo_Galilei_(1564-1642)_RMG_BHC2700.tiff"
+},
+{
+"id": "isaacnewton",
+"name": "Isaac Newton",
+"also": [
+"Newton"
+],
+"by": "Godfrey Kneller",
+"year": "1689",
+"page": "commons.wikimedia.org/wiki/File:Portrait_of_Sir_Isaac_Newton,_1689_(brightened).jpg"
+},
+{
+"id": "kangxiemperor",
+"name": "Kangxi Emperor",
+"also": [
+"Kangxi"
+],
+"year": "about 1700",
+"page": "commons.wikimedia.org/wiki/File:清圣祖康熙皇帝朝服像.jpg"
+},
+{
+"id": "leonardodavinci",
+"name": "Leonardo da Vinci",
+"also": [
+"Leonardo"
+],
+"by": "Attributed to Francesco Melzi",
+"year": "about 1515",
+"page": "commons.wikimedia.org/wiki/File:Francesco_Melzi_-_Portrait_of_Leonardo_(colour_correction).png"
+},
+{
+"id": "mansamusa",
+"name": "Mansa Musa",
+"by": "attributed to Abraham Cresques",
+"year": "1375",
+"page": "commons.wikimedia.org/wiki/File:Catalan_Atlas_BNF_Sheet_6_Mansa_Musa_(cropped).jpg"
+},
+{
+"id": "mariatheresa",
+"name": "Maria Theresa",
+"by": "Martin van Meytens",
+"year": "1759",
+"page": "commons.wikimedia.org/wiki/File:Kaiserin_Maria_Theresia_(HRR).jpg"
+},
+{
+"id": "qinshihuang",
+"name": "Qin Shi Huang",
+"also": [
+"First Emperor of China"
+],
+"year": "19th century",
+"page": "commons.wikimedia.org/wiki/File:QinShiHuang19century.jpg"
+},
+{
+"id": "ranjitsingh",
+"name": "Ranjit Singh",
+"also": [
+"Maharaja Ranjit Singh"
+],
+"by": "Colonel James Skinner",
+"year": "1830",
+"page": "commons.wikimedia.org/wiki/File:Maharaj_Ranjit_Singh.jpg"
+},
+{
+"id": "robertclive",
+"name": "Robert Clive",
+"also": [
+"Clive of India"
+],
+"by": "Nathaniel Dance",
+"page": "commons.wikimedia.org/wiki/File:Robert_Clive,_1st_Baron_Clive_by_Nathaniel_Dance,_(later_Sir_Nathaniel_Dance-Holland,_Bt).jpg"
+},
+{
+"id": "shaka",
+"name": "Shaka",
+"also": [
+"Shaka Zulu"
+],
+"by": "James King",
+"year": "1825",
+"page": "commons.wikimedia.org/wiki/File:KingShaka.jpg"
+},
+{
+"id": "tipusultan",
+"name": "Tipu Sultan",
+"also": [
+"Tipu"
+],
+"year": "1790",
+"page": "commons.wikimedia.org/wiki/File:TipuSultan1790.jpg"
+},
+{
+"id": "tokugawaieyasu",
+"name": "Tokugawa Ieyasu",
+"by": "Kanō Tan'yū",
+"year": "17th century",
+"page": "commons.wikimedia.org/wiki/File:Tokugawa_Ieyasu2.JPG"
+},
+{
+"id": "williamshakespeare",
+"name": "William Shakespeare",
+"also": [
+"Shakespeare"
+],
+"by": "Attributed to John Taylor",
+"year": "1611",
+"page": "commons.wikimedia.org/wiki/File:William_Shakespeare_by_John_Taylor,_edited.jpg"
+},
+{
+"id": "montezumaii",
+"name": "Montezuma II",
+"also": [
+"Moctezuma II",
+"Montezuma"
+],
+"year": "16th century",
+"page": "commons.wikimedia.org/wiki/File:Moctezuma_Mendoza.jpg"
+}
+]

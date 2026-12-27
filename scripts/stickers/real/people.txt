@@ -1,0 +1,57 @@
+# name | other names | file on Wikimedia Commons | painter | year | face x, y, width of the cut
+Akbar | Akbar the Great | Govardhan. Akbar With Lion and Calf ca. 1630, Metmuseum (cropped).jpg | Govardhan | 17th century | .48,.22,.6
+Alexander the Great | Alexander III of Macedon | Alexander Mosaic detail of Alexander the Great (3x4 cropped).jpg |  | mosaic, about 100 BC | .5,.3,.95
+Babur |  | Humayun and Babur (Late Shah Jahan Album) Babur detail.jpg |  | about 1650 | .52,.25,.75
+Catherine the Great | Catherine II | Catherine II after Roslin, Rokotov (1780s, Kunsthistorisches Museum).jpg | After Alexander Roslin | 1780s | .5,.2,.75
+Charlemagne |  | Charlemagne denier Mayence 812 814.jpg |  | coin, about 814 | .5,.5,1
+Christopher Columbus | Columbus | Portrait of a Man, Said to be Christopher Columbus.jpg | Sebastiano del Piombo | 1519 | .55,.2,.7
+Cleopatra | Cleopatra VII | Kleopatra-VII.-Altes-Museum-Berlin1.jpg |  | marble, 40 to 30 BC | .55,.4,1
+Constantine XI Palaiologos | Constantine XI | Konstantinos XI Palaiologos fresco (less edited).jpg |  | 15th century | .47,.38,.8
+Elizabeth I | Elizabeth I of England | Darnley stage 3.jpg |  | 1575 | .45,.18,.65
+Ferdinand II of Aragon | Ferdinand of Aragon | Michel Sittow 004.jpg | Michael Sittow | late 15th century | .44,.32,.95
+Ferdinand Magellan | Magellan | Ferdinand Magellan.jpg |  | 16th or 17th century | .45,.36,.75
+Francisco Pizarro | Pizarro | Portrait of Francisco Pizarro.jpg | Amable-Paul Coutan | 1834 | .53,.3,.85
+Frederick the Great | Frederick II of Prussia | Friedrich der Große - Johann Georg Ziesenis - Google Cultural Institute (cropped 2).jpg | Johann Georg Ziesenis | 1763 | .51,.27,.6
+Genghis Khan | Chinggis Khan, Temujin | YuanEmperorAlbumGenghisPortrait.jpg |  | 14th century | .56,.46,.95
+George III | King George III | Allan Ramsay - King George III in coronation robes - Google Art Project.jpg | Allan Ramsay | 1765 | .42,.24,.5
+George Washington | Washington | Gilbert Stuart Williamstown Portrait of George Washington.jpg | Gilbert Stuart | 1803 | .53,.33,.75
+Henry VIII | Henry VIII of England | After Hans Holbein the Younger - Portrait of Henry VIII - Google Art Project.jpg | Workshop of Hans Holbein the Younger | 1540 | .49,.17,.68
+Hernán Cortés | Cortes | Retrato de Hernán Cortés.jpg |  | 18th century | .54,.4,.75
+Ibn Battuta |  | Handmade oil painting reproduction of Ibn Battuta in Egypt, a painting by Hippolyte Leon Benett..jpg | Léon Benett | 1878 | .49,.245,.34
+Isabella I of Castile | Isabella I, Isabella of Castile | IsabellaofCastile03.jpg |  | 1490 | .43,.36,.85
+Ivan the Terrible | Ivan IV | Ivan grozny frame.jpg |  | 17th century | .51,.42,.72
+James Cook | Captain James Cook, Cook | Captainjamescookportrait.jpg | Nathaniel Dance-Holland | 1775 | .52,.2,.6
+Julius Caesar | Caesar | Retrato de Julio César (26724093101) (cropped).jpg |  | marble bust | .47,.42,.95
+Kublai Khan |  | YuanEmperorAlbumKhubilaiPortrait.jpg | Araniko | 1294 | .53,.52,.95
+Louis XIV | the Sun King | Louis XIV of France.jpg | Hyacinthe Rigaud | 1701 | .36,.25,.55
+Louis XVI |  | Antoine-François Callet - Louis XVI, roi de France et de Navarre (1754-1793), revêtu du grand costume royal en 1779 - Google Art Project.jpg | Antoine-François Callet | 1778 | .52,.3,.5
+Marco Polo |  | Frontispice édition de Nuremberg 1477 (cropped).png |  | 1477 | .53,.15,.6
+Mehmed II | Mehmed the Conqueror, Mehmet II, Fatih Sultan Mehmed | Bellini, Gentile - Sultan Mehmet II.jpg | Gentile Bellini | 1480 | .44,.46,.8
+Napoleon | Napoleon Bonaparte, Napoleon I | Jacques-Louis David - The Emperor Napoleon in His Study at the Tuileries - Google Art Project.jpg | Jacques-Louis David | 1812 | .47,.15,.55
+Peter the Great | Peter I | Inconnu d'après J.-M. Nattier, Portrait de Pierre Ier (musée de l’Ermitage).jpg | Attributed to Jean-Marc Nattier | 1717 | .54,.23,.65
+Philip II of Spain | Philip II | Portrait of Philip II of Spain by Sofonisba Anguissola - 002b.jpg | Sofonisba Anguissola | 1565 | .45,.32,.75
+Shah Jahan |  | 'Jujhar Singh Bundela Kneels in Submission to Shah Jahan', painted by Bichitr, c. 1630, Chester Beatty Library (cropped2).jpg | Bichitr | 1630 | .57,.36,.85
+Shivaji | Chhatrapati Shivaji Maharaj, Chhatrapati Shivaji | Shivaji British Museum.jpg |  | 1680s | .52,.36,.65
+Simón Bolívar | Bolivar | Simón Bolívar. Toro Moreno, Luis. 1922, Legislative Palace, La Paz.png | Luis Enrique Toro Moreno | 1922 | .55,.28,.8
+Suleiman the Magnificent | Suleiman I, Suleyman the Magnificent | EmperorSuleiman.jpg | Circle of Titian | 1530s | .4,.42,.95
+Thomas Jefferson | Jefferson | Official Presidential portrait of Thomas Jefferson (by Rembrandt Peale, 1800).jpg | Rembrandt Peale | 1800 | .53,.33,.75
+William the Conqueror | William I | William the Conqueror (TFA).jpg |  | Bayeux Tapestry, 1070s | .5,.35,.9
+Yermak Timofeyevich | Yermak, Ermak | Yermak Timofeyevich.jpg |  | 17th century | .5,.35,.9
+Afonso de Albuquerque | Albuquerque | Retrato do Vice-Rei Afonso de Albuquerque.jpg |  | 1555 | .48,.13,.62
+Alexander von Humboldt | Humboldt | Stieler, Joseph Karl - Alexander von Humboldt - 1843.jpg | Joseph Karl Stieler | 1843 | .53,.17,.62
+Atahualpa |  | Atahuallpa, Inca XIIII From Berlin Ethnologisches Museum, Staatliche Museen, Berlin, Germany.png |  |  | .5,.28,.8
+Charles V |  | Portrait of Charles V, Holy Roman Emperor, seated (1500–1558), formerly attributed to Titian (Alte Pinakothek, Munich).jpg | Attributed to Titian | 1548 | .36,.33,.55
+Galileo Galilei | Galileo | Galileo Galilei (1564-1642) RMG BHC2700.tiff | Justus Sustermans | 1640 | .52,.25,.75
+Isaac Newton | Newton | Portrait of Sir Isaac Newton, 1689 (brightened).jpg | Godfrey Kneller | 1689 | .55,.28,.7
+Kangxi Emperor | Kangxi | 清圣祖康熙皇帝朝服像.jpg |  | about 1700 | .48,.2,.6
+Leonardo da Vinci | Leonardo | Francesco Melzi - Portrait of Leonardo (colour correction).png | Attributed to Francesco Melzi | about 1515 | .4,.4,.95
+Mansa Musa |  | Catalan Atlas BNF Sheet 6 Mansa Musa (cropped).jpg | attributed to Abraham Cresques | 1375 | .5,.22,.7
+Maria Theresa |  | Kaiserin Maria Theresia (HRR).jpg | Martin van Meytens | 1759 | .6,.25,.6
+Qin Shi Huang | First Emperor of China | QinShiHuang19century.jpg |  | 19th century | .56,.42,.85
+Ranjit Singh | Maharaja Ranjit Singh | Maharaj Ranjit Singh.jpg | Colonel James Skinner | 1830 | .42,.33,.6
+Robert Clive | Clive of India | Robert Clive, 1st Baron Clive by Nathaniel Dance, (later Sir Nathaniel Dance-Holland, Bt).jpg | Nathaniel Dance |  | .47,.22,.65
+Shaka | Shaka Zulu | KingShaka.jpg | James King | 1825 | .42,.25,.6
+Tipu Sultan | Tipu | TipuSultan1790.jpg |  | 1790 | .45,.4,.65
+Tokugawa Ieyasu |  | Tokugawa Ieyasu2.JPG | Kanō Tan'yū | 17th century | .5,.5,.5
+William Shakespeare | Shakespeare | William Shakespeare by John Taylor, edited.jpg | Attributed to John Taylor | 1611 | .5,.35,.9
+Montezuma II | Moctezuma II, Montezuma | Moctezuma Mendoza.jpg |  | 16th century | .62,.5,.85
