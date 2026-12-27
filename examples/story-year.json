@@ -1,0 +1,3 @@
+{ "title": "Europe in 1812", "theme": "knowledgia", "year": 1812, "scenes": [
+  { "use": "map.country", "place": "Germany", "say": "This is where Germany lies today. In 1812 it was a puzzle of small states.", "duration": 5 },
+  { "use": "map.flight", "duration": 5, "keys": [ { "place": [15, 48], "width": 4200000 }, { "place": [2, 47], "width": 2600000 } ], "say": "And the Empire of France stretched from the Pyrenees to beyond the Rhine." } ] }

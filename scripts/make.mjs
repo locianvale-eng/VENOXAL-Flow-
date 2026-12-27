@@ -71,7 +71,8 @@ function step(name, script, args, { fatal = false, show } = {}) {
 const bullets = (txt, head) => { const m = new RegExp(`${head}[^\\n]*\\n((?:\\s+[-•✖⚠✗].*\\n?)+)`).exec(txt); return m ? m[1].trim().split('\n').map((l) => l.replace(/^\s*[-•✖⚠✗]+\s*/, '').trim()).filter(Boolean) : []; };
 const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(mark)).map((l) => l.trim().slice(1).trim());
 
-await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+const st0 = await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
+st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) => { say(`   ${l}`); if (l.startsWith('✖')) notes.push(l.slice(2)); });
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');
@@ -81,7 +82,9 @@ if (!soundOnly && story.robotCheck !== false) { let rb = await step('robot check
   const stiff = rb.code ? [] : [...rb.txt.matchAll(/^✖ scene (\d+) .*\n((?: {4}.*\n?)+)/gm)].filter((m) => /fix: .*"natural": true/.test(m[2])).map((m) => m[1]).filter((n) => story.scenes?.[n - 1]?.natural === undefined && story.natural === undefined);
   if (stiff.length) { const keep = fs.readFileSync(out.job), before = rb.txt, count = (t) => (t.match(/^ {4}\s*[\d.]+ s /gm) ?? []).length; await step('camera', 'story.mjs', [path.resolve(storyFile), out.job, '--draft', '--natural', stiff.join(',')]); rb = await step('robot check', 'robot.mjs', [out.job]); if (rb.code || count(rb.txt) >= count(before)) { fs.writeFileSync(out.job, keep); rb.txt = before; } else fixed.push(`camera of scene ${stiff.join(', ')} made natural`); }
   if (!rb.code) { const said = rb.txt.slice(rb.txt.indexOf('robot check:')).trim().split('\n').slice(1); said.forEach((l) => say(`   ${l}`)); marked(rb.txt, '✖').forEach((l) => notes.push(`looks mechanical: ${l.replace(/:$/, '')}`)); } }
+if (!soundOnly && story.holdCheck !== false) { const h = await step('hold check', 'holds.mjs', [out.job], { show: (t) => /^hold check: (.*)/m.exec(t)?.[1] }); marked(h.txt, '✖').forEach((l) => { say(`   ${l}`); notes.push(l); }); }
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4', '--small', out.small], { fatal: true });
+if (!soundOnly && story.viewer === true) { const v = await step('test viewer', 'viewer.mjs', [out.job], { show: (t) => /^viewer: (.*)/m.exec(t)?.[1] }); say(v.txt.trim().split('\n').slice(1).join('\n')); marked(v.txt, '✖').forEach((l) => notes.push(`viewer: ${l}`)); }
 if (argv.includes('--sheet-only')) { toLook();
   console.log(asJson ? JSON.stringify({ ok: true, look: out.small, sheet: out.sheet, job: out.job, fixed: [...new Set(fixed)], notes }) : [`READY: ${(job.scenes ?? []).length} scenes, ${dur.toFixed(1)} s. Look at one picture: ${out.small}`, ...[...new Set(fixed)].slice(0, 5).map((x) => `  fixed by itself: ${x}`), ...notes.slice(0, 4).map((x) => `  ✗ ${x}`), `Change: node scripts/patch.mjs ${storyFile} "scene 3 slower"     Video: node scripts/make.mjs ${storyFile} ${outDir}`].join('\n')); process.exit(0); }
 if (story.soundCheck !== false && (job.audio ?? []).some((a) => a.role === 'voice')) { const sd = await step('sound', 'fixsound.mjs', [out.job, '--work', LOGS], { show: (t) => /^sound: (.*)/m.exec(t)?.[1] }); sd.txt.split('\n').filter((l) => /^  round/.test(l)).forEach((l) => { say(`  ${l}`); fixed.push(`sound, ${l.trim()}`); }); }
@@ -114,6 +117,7 @@ if (tb.code) problems.push(`thumbnail was not made, see ${tb.log}`);
 
 if (argv.includes('--drive')) { const d = await step('drive copy', 'drive.mjs', [out.video, out.drive], { show: (t) => /\(([\d.]+ MB, [\dx]+)/.exec(t)?.[1] }); if (d.code) problems.push(`small copy for Drive: ${d.txt.trim().split('\n').at(-1)}`); }
 
+await step('noted', 'holds.mjs', [out.job, '--note']);   // the next video is compared with this one
 const minutes = (Date.now() - t00) / 60000, uniq = (a) => [...new Set(a)], files = Object.fromEntries(Object.entries({ video: out.video, ...(argv.includes('--drive') ? { 'drive copy': out.drive } : {}), sheet: out.small, 'risky frames': out.risky, upload: out.upload, thumbnail: out.thumb, credits: out.credits, 'problem frames': P('look/problems.jpg'), report: path.join(out.inspect, 'report.txt'), logs: LOGS }).filter(([, f]) => fs.existsSync(f)));
 const summary = { ok: !problems.length, minutes: +minutes.toFixed(1), seconds: +dur.toFixed(1), fixed: uniq(fixed), problems: uniq(problems), notes: uniq(notes), steps: Object.fromEntries(times.map(([n, s]) => [n, Math.round(s)])), files };
 if (!soundOnly) toLook(); try { summary.log = logLine({ file: path.join(root, 'library/video-log.tsv'), story, storyFile, seconds: dur, minutes, problems: summary.problems.length }); } catch (e) { summary.log = `not logged: ${e.message}`; }

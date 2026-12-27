@@ -49,6 +49,17 @@ export function placementProblems(frames, { step, portrait = true, skip = () => 
   return gather(hits, step, Math.min(0.4, seconds));
 }
 
+/** texts that are gone before they can be read: 0.35 s + 0.25 s for every word, counted while the text stands there fully. Captions follow the voice and do not count.
+ *  end = last second of the video; ambient(text) = small names of the map that nobody has to read */
+export function readingProblems(frames, { step, level = 'note', skip = () => false, end = Infinity, ambient = () => false }) {
+  const open = new Map(), runs = [], words = (s) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, key = (s) => s.replace(/\d+(?:[.,]\d+)*/g, '#');
+  for (const f of frames) for (const x of textLines(f.texts.filter((q) => !q.caption))) {
+    if (x.a < 0.75 || !words(x.text) || x.x + x.w < 0.02 || x.x > 0.98 || x.y > 0.98 || x.y + x.h < 0.02) continue; const k = key(x.text), o = open.get(k);
+    if (o && f.t - o.until <= step * 1.6) { o.until = f.t; o.text = x.text; o.size = Math.max(o.size, x.size); } else { const r = { text: x.text, t: f.t, until: f.t, size: x.size, box: x }; open.set(k, r); runs.push(r); }
+  }
+  return runs.flatMap((r) => { const have = r.until - r.t + step, need = 0.35 + 0.25 * words(r.text); if (have >= need - step || r.until >= end - step || skip(r.t) || ambient(r.text)) return []; const fit = Math.max(0, Math.floor((have - 0.35) / 0.25)); return [{ kind: 'too short to read', t: r.t, until: r.until, text: `"${short(r.text)}" stands ${have.toFixed(1)} s, ${need.toFixed(1)} s are needed: ${fit ? `at most ${fit} word${fit > 1 ? 's' : ''}` : 'leave it out'}, or show it longer`, box: r.box, level }]; });
+}
+
 /** places somebody says that are nowhere to be seen: words [{ text, t }], frames as above, known(name) -> { name, main }, inSpec(name, t) */
 export function unseenPlaces(words, frames, known, inSpec = () => false, hold = 4) {
   const out = [], done = new Set(), bare = (s) => s.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '').replace(/['’]s$/, ''), norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

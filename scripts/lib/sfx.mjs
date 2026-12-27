@@ -142,7 +142,7 @@ export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end
     if (!item) return;
     last[name] = e.t; at[item.id] = e.t + (k.bed ? e.dur ?? 4 : 0);
     const pop = !k.bed && (POP_KIND.test(name) || POPPY.test(wordsOf(item))); if (pop) lastPop = e.t;
-    const m = soundMarks(lib, item), start = Math.max(0, e.t - (k.bed ? 0 : lead)), entry = { file: lib.filePath(item), role: 'sfx', start: +start.toFixed(3), volume: 1, id: item.id, kind: name, ...(pop ? { pop: true } : {}) };
+    const m = soundMarks(lib, item), start = Math.max(0, e.t - (k.bed ? 0 : lead)), entry = { file: lib.filePath(item), role: 'sfx', start: +start.toFixed(3), volume: 1, id: item.id, kind: name, ...(pop ? { pop: true } : {}), ...(e.pan !== undefined ? { pan: e.pan, far: e.far } : {}), ...(e.curve ? { curve: e.curve } : {}) };
     if (k.bed) { const d = Math.min(e.dur ?? 4, end - start); if (d < 0.6) return; Object.assign(entry, { duration: +d.toFixed(3), fadeIn: 0.4, fadeOut: 0.6, bed: true, ...(m.dur < d + 0.1 ? { loop: true } : {}) }); }
     else { const d = Math.min(e.dur ?? k.max ?? 3, m.dur - m.on); if (m.on > 0.03) entry.offset = m.on; if (d < m.dur - m.on - 0.05) Object.assign(entry, { duration: +d.toFixed(3), fadeOut: +(name === 'riser' ? 0.08 : Math.min(0.5, d * 0.4)).toFixed(3) }); }
     // level: the loudest 0.2 s of the recording against the voice. The kind and the gain move it inside the allowed range.
@@ -156,7 +156,7 @@ export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end
 /** the same background in scenes that follow each other is one long sound */
 function joinBeds(ev) {
   const beds = ev.filter((e) => e.kind.startsWith('bed:')).sort((a, b) => a.t - b.t), out = ev.filter((e) => !e.kind.startsWith('bed:')), open = {};
-  for (const b of beds) { const p = open[b.kind]; if (p && b.t <= p.t + p.dur + 0.3) p.dur = Math.max(p.dur, b.t + (b.dur ?? 4) - p.t); else out.push(open[b.kind] = { ...b, dur: b.dur ?? 4 }); }
+  for (const b of beds) { const p = open[b.kind]; if (p && b.t <= p.t + p.dur + 0.3) { if (p.curve || b.curve) p.curve = [...(p.curve ?? [[p.t, 1], [+(b.t - 0.3).toFixed(2), 1]]), ...(b.curve ?? [[b.t, 1]])]; p.dur = Math.max(p.dur, b.t + (b.dur ?? 4) - p.t); } else out.push(open[b.kind] = { ...b, dur: b.dur ?? 4 }); }
   return out;
 }
 /** mean loudness (dB) of the spoken parts of a voice file */

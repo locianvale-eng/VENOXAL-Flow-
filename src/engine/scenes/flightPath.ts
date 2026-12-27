@@ -2,6 +2,7 @@
  * One flight from space to the ground: key points { place, width (metres across the picture), pitch, heading }. The speed never
  * drops to zero between two points, and the ground under the target stays where the eye expects it. Pure functions.
  */
+import { DOT, dotAt, inNaip, sharpestFor, widthText } from './groundSource';
 import { recentre } from '../flight';
 import { frameOf } from './kit';
 import { MAX_PITCH, lonLatToWorld, nearLon, worldToLonLat, type Cam, type CamKey } from '../mapCamera';
@@ -66,9 +67,10 @@ export function flightCamera(given: FlightKey[], dur: number, o: { wide?: number
     if (go !== undefined && go <= t && nx!.follow !== undefined) throw new Error(`map.flight: point ${n0 + 2} follows something that starts at ${moving(nx!).t.toFixed(1)} s, but point ${n0 + 1} is still with what starts at ${t.toFixed(1)} s. Let the second one start later.`); track.push({ t, dur: len, ...(early ? { until: go } : {}), ...(line ? { line: n } : { route: n }) }); const first: Pt = { ...k, place: a, at: a, width, on: { t: Math.max(0, t - 0.9) } }; if (by !== undefined && by < t + len - 0.01) return [{ ...first, early: { track: track.at(-1)!, by } }]; return early ? [first] : [first, { ...k, place: b, at: b, width, style: undefined, on: undefined, t: t + len, stay: true }]; }
     if (k.fit !== undefined) { const f = around(k.fit); last = f.at; width = k.width ?? f.width; return [{ ...k, at: f.at, width }]; }
     last = k.place ?? last; width = k.width ?? width; return [{ ...k, width, at: ll(last) }]; }), top = Math.max(...pts.filter((p) => zoomOfWidth(p.width, p.at[1], wide) > LANDSAT_ZOOM[0]).map((p) => Math.abs(p.at[1])), 0);
+  if (source === 'sharpest') { const close = pts.filter((p) => p.width < 25000).map((p) => p.at); source = top > NO_S2 ? undefined : sharpestFor(close); if (close.length) notes.push(source ? `sharpest pictures here: NAIP aerial photos (0.6 m per dot), the camera may come down to ${widthText((DOT.naip * 1080) / 2.2)} across` : `sharpest allowed pictures here: Sentinel-2 (10 m per dot), the camera may come down to ${widthText((DOT.s2 * 1080) / 2.2)} across`); }
   if (!source && top > NO_S2 && top <= POLE) { source = 'landsat'; notes.push(`Sentinel-2 has no pictures at ${top.toFixed(1)} degrees: using Landsat (30 m per dot)`); }
-  const dot = ({ landsat: 30, usgs: 1.2, gibs: 250 } as Record<string, number>)[source ?? 's2'] ?? 10, least = (lat: number) => (Math.abs(lat) > POLE ? 900000 : (dot * 1080) / 2.2);
-  const list = pts.map((p, i) => { const w = Math.max(p.width, least(p.at[1])); if (w > p.width * 1.02) notes.push(`point ${i + 1}: the camera stops at ${w >= 1e4 ? `${Math.round(w / 1000)} km` : `${Math.round(w)} m`} across, closer the ${Math.abs(p.at[1]) > POLE ? 'pictures of the pole' : `pictures (${dot} m per dot)`} are not sharp${Math.abs(p.at[1]) > POLE || source === 'landsat' ? '' : '. For the ground itself let "shot.ground" follow'}`); return { ...p, width: w }; });
+  const dotOf = (p: Pt) => dotAt(source, p.at), least = (p: Pt) => (Math.abs(p.at[1]) > POLE ? 900000 : (dotOf(p) * 1080) / 2.2);
+  const list = pts.map((p, i) => { const w = Math.max(p.width, least(p)); if (w > p.width * 1.02) notes.push(`point ${i + 1}: the camera stops at ${w >= 1e4 ? `${Math.round(w / 1000)} km` : `${Math.round(w)} m`} across, closer the ${Math.abs(p.at[1]) > POLE ? 'pictures of the pole' : `pictures (${dotOf(p)} m per dot)`} are not sharp${Math.abs(p.at[1]) > POLE || source === 'landsat' ? '' : `${source === undefined && inNaip(p.at) ? '. "source": "sharpest" has aerial photos here and goes down to 390 m' : ''}. For the ground itself let "shot.ground" follow`}`); return { ...p, width: w }; });
   // a point with a word: the camera leaves on the word and takes 1.5 to 3.2 s, less when the next word comes sooner
   const zoomAt = (p: Pt) => zoomOfWidth(p.width, p.at[1], wide), far = (a: Pt, b: Pt) => (kmBetween(a.at, b.at) * 1000) / Math.max(a.width, b.width);
   const trip = new Map<Pt, number>(), needOf = (p: Pt, q: Pt) => Math.min(3.2, 1.5 + 0.16 * Math.abs(zoomAt(p) - zoomAt(q)) + 0.12 * far(p, q));

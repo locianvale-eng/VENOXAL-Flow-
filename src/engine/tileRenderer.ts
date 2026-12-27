@@ -62,10 +62,12 @@ export function preloadTiles(keys: string[]): Promise<number> {
     const im = new Image();
     im.onload = () => { images.set(k, im); res(); };
     im.onerror = () => { images.set(k, null); missing++; res(); };
-    im.src = `/__tiles/${k}.${/^(s2|landsat)\//.test(k) ? 'webp' : 'jpg'}`;
+    im.src = `/__tiles/${k}.${/^(s2|naip|landsat\d*)\//.test(k) ? 'webp' : /^(gebco|terrarium)\//.test(k) ? 'png' : 'jpg'}`;
   }));
   return Promise.all(jobs).then(() => missing);
 }
+/** a loaded tile, or null */
+export const tileImage = (key: string): HTMLImageElement | null => { const im = images.get(key); return im && im.naturalWidth ? im : null; };
 /** nearest loaded ancestor of tile t (up to 5 levels up): the image + the sub-rect (in 0..1 of the ancestor) that t covers */
 function ancestorOf(source: string, t: TileKey): { im: HTMLImageElement; u0: number; v0: number; s: number } | null {
   for (let d = 1; d <= 5 && t.z - d >= 0; d++) {
@@ -76,10 +78,10 @@ function ancestorOf(source: string, t: TileKey): { im: HTMLImageElement; u0: num
 }
 
 const VS = `#version 300 es
-in vec2 a_uw; in vec2 a_uv; uniform float u_f; uniform vec2 u_half; uniform float u_sinP; uniform float u_cosP;
+in vec2 a_uw; in vec2 a_uv; uniform float u_f; uniform vec2 u_half; uniform vec2 u_off; uniform float u_sinP; uniform float u_cosP;
 out vec2 v_uv; out float v_depth;
 void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
-  gl_Position = vec4(u_f*a_uw.x/u_half.x, -u_f*a_uw.y*u_cosP/u_half.y, 0.0, depth); }`;
+  gl_Position = vec4((u_f*a_uw.x+u_off.x*depth)/u_half.x, -(u_f*a_uw.y*u_cosP+u_off.y*depth)/u_half.y, 0.0, depth); }`;
 // pass 1: tile -> colour (gain, saturation, contrast), zoom cross-fade alpha
 const FS1 = `#version 300 es
 precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base; uniform float u_far;
@@ -231,7 +233,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbT); gl.viewport(0, 0, v.W, v.H); gl.clearColor(0.05, 0.16, 0.27, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // alpha = covered by a tile
   gl.useProgram(g.p1);
-  gl.uniform1f(U(g.p1, 'u_f'), v.f); gl.uniform2f(U(g.p1, 'u_half'), v.W / 2, v.H / 2);
+  gl.uniform1f(U(g.p1, 'u_f'), v.f); gl.uniform2f(U(g.p1, 'u_half'), v.W / 2, v.H / 2); gl.uniform2f(U(g.p1, 'u_off'), v.bend ? 0 : v.off?.[0] ?? 0, v.bend ? 0 : v.off?.[1] ?? 0);
   gl.uniform1f(U(g.p1, 'u_sinP'), v.sinP); gl.uniform1f(U(g.p1, 'u_cosP'), v.cosP);
   gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08);
   gl.uniform1f(U(g.p1, 'u_far'), cfg.under ? 1 : 0); gl.uniform1i(U(g.p1, 'u_tex'), 0);

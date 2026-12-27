@@ -11,7 +11,9 @@ import { sharpZoom } from './imagery.mjs';
 import { Library, resolveJobAssets } from './library.mjs';
 const NO_PICTURES = {
   s2: 'No close satellite picture could be loaded for this place ("s2"). Either sentinel-cogs.s3.us-west-2.amazonaws.com is blocked in the network settings, or there is only open sea here. Use a wider zoom (8 or less, no "close"), or set VENOXAL_ALLOW_BLURRY=1 to go on without it.',
+  naip: 'No aerial photo ("naip") could be loaded for this place in the United States. Allow planetarycomputer.microsoft.com and naipeuwest.blob.core.windows.net in the network settings, or use "source": "s2". VENOXAL_ALLOW_BLURRY=1 goes on without it.',
   landsat: 'No close satellite picture could be loaded for this far northern or southern place ("landsat"). Allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings, or use a wider zoom (8 or less, no "close"). VENOXAL_ALLOW_BLURRY=1 goes on without it.',
+  gebco: 'The heights of the sea floor (GEBCO) could not be loaded, so nothing can be shown under the water. Allow coastwatch.pfeg.noaa.gov in the network settings, or leave out the element that needs them.',
 };
 import { findChromium } from './chromium.mjs';
 
@@ -244,6 +246,7 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
   try { first = await open(gpu); } catch (e) { if (!gpu) throw e; gpu = false; first = await open(false); }
   const { page } = first; jobArg.fine = gpu ? 1 : fine;
   let need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg);
+  if (Object.values(assets).some((a) => a.spec?.era !== undefined)) (await page.evaluate((j) => window.venoxal.gaps(j), jobArg.job)).forEach((t) => console.warn(`old borders: ${t}`));
   if (need.length) { let r = ensureTiles(need), lost = new Set(r.failed);
     // no Sentinel-2 picture for a scene: Landsat instead (30 m per dot), stopping where that is still sharp
     const s2 = need.filter((k) => k.startsWith('s2/')); if (s2.length && s2.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) {
@@ -251,7 +254,10 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
       if (said.length) { said.forEach((t) => console.log(t)); need = await page.evaluate((a) => window.venoxal.plan(a.job, a.scale), jobArg); r = ensureTiles(need); lost = new Set(r.failed); const ls = need.filter((k) => k.startsWith('landsat/')); if (ls.length && ls.every((k) => lost.has(k))) throw new Error(NO_PICTURES.s2); }
     }
     // no picture at all would show an empty sea or a blurred blob: say so instead
-    for (const src of ['s2', 'landsat']) { const all = need.filter((k) => k.startsWith(src + '/')); if (all.length && all.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) throw new Error(NO_PICTURES[src]); }
+    for (const src of Object.keys(NO_PICTURES)) { const all = need.filter((k) => k.startsWith(src + '/')); if (all.length && all.every((k) => lost.has(k)) && !process.env.VENOXAL_ALLOW_BLURRY) throw new Error(NO_PICTURES[src]); }
+    { const by = {}; for (const k of need) { const y = /^landsat(\d{4})\//.exec(k)?.[1]; if (y) (by[y] ??= [0, 0])[lost.has(k) ? 1 : 0]++; }   // years of the element "photos"
+      const none = Object.keys(by).filter((y) => !by[y][0]); if (none.length) throw new Error(`Landsat has no clear picture of this place for ${none.join(', ')} (one year before and after counted too). Take other years in "photos", or allow planetarycomputer.microsoft.com and landsateuwest.blob.core.windows.net in the network settings.`);
+      for (const [y, [a, b]] of Object.entries(by)) if (b) console.warn(`${y}: Landsat shows only ${Math.round((a / (a + b)) * 100)} % of the picture, the rest stays the map of today`); }
     if (r.failed.length) console.warn(`WARNING: ${r.failed.length}/${need.length} map tiles unavailable after 3 tries (first: ${r.failed[0]}); the nearest coarser tile is used instead.`);
     const now = new Date(); for (const k of need) { try { fs.utimesSync(tilePath(k), now, now); } catch { /* missing */ } } // mark as recently used
     const cap = Number(process.env.VENOXAL_TILE_CAP_MB || 2000), pr = pruneTiles(cap); if (pr.removed) console.log(`tile cache pruned: removed ${pr.removed} old tiles (${pr.beforeMB} -> ${pr.afterMB} MB, cap ${cap} MB)`); }

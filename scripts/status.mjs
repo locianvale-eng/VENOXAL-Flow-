@@ -17,7 +17,7 @@ import { moodsOf } from './lib/music.mjs';
 import { blenderRuns, progressText, timeLeft, videoRuns } from './lib/runs.mjs';
 
 export const HOSTS = [
-  ['sentinel-cogs.s3.us-west-2.amazonaws.com', 'sharp satellite pictures (Sentinel-2)'], ['earth-search.aws.element84.com', 'finding Sentinel-2 pictures'], ['planetarycomputer.microsoft.com', 'far north and south (Landsat)'], ['landsateuwest.blob.core.windows.net', 'Landsat pictures'],
+  ['sentinel-cogs.s3.us-west-2.amazonaws.com', 'sharp satellite pictures (Sentinel-2)'], ['earth-search.aws.element84.com', 'finding Sentinel-2 pictures'], ['planetarycomputer.microsoft.com', 'far north and south (Landsat)'], ['landsateuwest.blob.core.windows.net', 'Landsat pictures'], ['naipeuwest.blob.core.windows.net', 'sharp aerial photos of the United States (NAIP)'], ['coastwatch.pfeg.noaa.gov', 'the sea floor (GEBCO)'],
   ['tiles.maps.eox.at', 'satellite map'], ['basemap.nationalmap.gov', 'very sharp, USA only'], ['gibs.earthdata.nasa.gov', 'NASA daily pictures'], ['s3.amazonaws.com', 'heights'], ['tiles.openfreemap.org', 'streets and buildings'], ['overpass-api.de', 'streets and buildings (spare)'],
   ['huggingface.co', 'word timings, voices'], ['pixabay.com', 'photos, clips'], ['api.pexels.com', 'photos, clips'], ['freesound.org', 'sounds'], ['api.sketchfab.com', '3D models'], ['api.polyhaven.com', '3D models, skies'],
   ['generativelanguage.googleapis.com', 'Gemini voice'],

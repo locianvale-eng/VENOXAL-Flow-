@@ -105,6 +105,8 @@ export function loadHiRelief(box: [number, number, number, number]): Promise<HiR
   return p;
 }
 const loaded: Record<string, HTMLImageElement> = {};
+/** a picture of the whole Earth, longitude and latitude evenly spread */
+export const worldPicture = async (n: string) => (loaded[n] ??= await pic(`${n}.webp`));
 export async function prepareGround(st: GroundStyle): Promise<void> {
   const need = ['relief-low', 'ocean', ...(st.photo && st.photo !== 'night' ? [st.photo] : []), ...(st.lights ? ['night'] : [])];
   await Promise.all(need.map(async (n) => { loaded[n] = await pic(`${n}.webp`); }));

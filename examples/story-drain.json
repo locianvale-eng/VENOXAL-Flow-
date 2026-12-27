@@ -1,0 +1,3 @@
+{ "title": "The sea is gone", "theme": "ggt", "scenes": [
+  { "use": "map.flight", "duration": 9, "keys": [ { "place": [130, 5], "width": 12000000 }, { "place": [112, 1], "width": 4200000 } ], "say": "Look at Indonesia. Now let the sea fall by one hundred and twenty metres, as in the last ice age. The islands become one land.", "elements": [ { "type": "drain", "t": { "word": "fall" }, "to": 120, "dur": 3 } ] },
+  { "use": "map.flight", "duration": 8, "transition": "dissolve", "keys": [ { "place": [150, 15], "width": 14000000 }, { "place": [142.5, 14], "width": 2600000, "pitch": 48 } ], "say": "And without any water at all, this is the deepest place on Earth, the Mariana Trench.", "elements": [ { "type": "drain", "t": 0.8, "dur": 4 } ] } ] }

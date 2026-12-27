@@ -46,7 +46,7 @@ export function uploadTitles(job) {
 
 /** a question about this video, for the pinned comment */
 export function pinnedQuestion(job) {
-  if (job.upload?.pinned) return job.upload.pinned; const [a, b] = jobPlaces(job), r = job.about?.recipe, title = clean(job.project?.title ?? 'this');
+  if (job.upload?.pinned) return job.upload.pinned; if (job.hidden) return `Did you see the ${job.hidden.what}? 👀 ${job.hidden.fact} (${job.hidden.source}) Tell me the second!`; const [a, b] = jobPlaces(job), r = job.about?.recipe, title = clean(job.project?.title ?? 'this');
   const last = (job.scenes ?? []).flatMap((s) => sentences(s.narration)).slice(-3).filter((s) => s.endsWith('?') && /\byou(r)?\b/i.test(s)).at(-1); if (last) return `${last} Tell me why 👇`;
   const two = a && b ? `${a} and ${b}` : a;
   return ({ border: two && `Have you ever crossed the border of ${two}? What was it like?`, war: two && `Could the war between ${two} have been stopped? What do you think?`, island: a && `Would you live on ${a} for a year? Yes or no, and why?`, vanished: a && `Did you know about ${a} before this video?`, compare: a && b && `${a} or ${b}: where would you rather live?`, country: a && `What did you not know about ${a}?`, formed: a && `Have you seen ${a} yourself?`, wonder: a && `Would you travel to ${a}?`, disaster: a && `Had you heard of ${a} before? What would you have done?`, top5: `Which one of the five surprised you most?`, quiz: `How many did you get right?` }[r] || (a ? `What surprised you most about ${a}?` : `What surprised you most in "${title}"?`)) + ' 👇';

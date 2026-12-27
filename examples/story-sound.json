@@ -1,0 +1,4 @@
+{ "title": "The island nobody needs", "theme": "ggt", "soundPlace": true, "air": true, "hush": { "word": "gone" }, "motif": true, "scenes": [
+  { "use": "map.flight", "keys": [ { "place": [20, 20], "width": 14000000 }, { "place": "Malta", "width": 60000 } ], "say": "From space you cannot even see it. But come down through the clouds, and there it is." },
+  { "use": "map.route", "from": "Tunis", "to": "Athens", "vehicle": "plane", "say": "Every day planes pass over it from left to right, and nobody looks down." },
+  { "use": "map.place", "place": "Malta", "say": "Two hundred years ago half of its trees were already gone. Today it is the most crowded land in Europe." } ] }

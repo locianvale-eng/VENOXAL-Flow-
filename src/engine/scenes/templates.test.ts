@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { buildRecipe } from './presets';
-import { choices, structureNotes, TEMPLATES } from './templates';
+import { choices, FEELINGS, structureNotes, TEMPLATES } from './templates';
 
 const story = (n: string) => JSON.parse(fs.readFileSync(`examples/story-${n}.json`, 'utf8'));
 test('the four templates: their own examples and the example stories become checked scenes', () => {
@@ -28,4 +28,10 @@ test('what is missing is said in words', () => {
   assert.throws(() => buildRecipe('journey', { who: 'A', start: 'Rome', hook: { say: 'a' }, stops: [{ say: 'b' }] }), /needs "to"/);
   assert.throws(() => buildRecipe('conquest', { realm: 'Prussia', from: 1800, hook: { say: 'a' }, steps: [{ say: 'b' }] }), /needs "year"/);
   assert.throws(() => buildRecipe('reasons', { place: 'India', hook: { say: 'a' }, reasons: [{ say: 'b', sticker: 'unicornzz' }, { say: 'c' }] }), /unicornzz/);
+});
+test('all six feelings build a story: one main question from the first scene to the answer, silence before it, music that changes', () => {
+  const d = story('feeling').data; for (const feeling of Object.keys(FEELINGS)) {
+    const r = buildRecipe('feeling', { ...d, feeling, seed: 2 }), l = r.scenes as any[]; assert.equal(l[0].opens, 'main', feeling); assert.equal(l.filter((s) => [s.closes].flat().includes('main')).length, 1); assert.equal(r.story.hush, true); assert.ok(new Set(r.music.map((m) => m.mood)).size > 1, feeling);
+  }
+  assert.throws(() => buildRecipe('feeling', { ...d, feeling: 'sad' }), /impossible/); assert.throws(() => buildRecipe('feeling', { ...d, claims: [] }), /at least two countries/);
 });

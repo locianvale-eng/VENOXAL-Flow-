@@ -38,7 +38,7 @@ export const metresPerPixel = (zoom: number, lat: number) => (40075016.686 * Mat
 export const FOV_TAN = Math.tan((36.87 / 2) * D2R); // = 1/3
 export const focal = (H: number) => H / 2 / FOV_TAN;
 
-export interface View { cam: Cam; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number; /** the ground is a globe seen from straight above: screen place of a point and back (screen pixels) */ bend?: { to(lon: number, lat: number): [number, number] | null; from(x: number, y: number): LonLat | null } }
+export interface View { cam: Cam; /** the camera looks at a point beside the middle of the picture: how far beside it, in pixels */ off?: [number, number]; /** zoom as written in the spec (before the resolution offset); use for zoom-based fades */ zoom0: number; W: number; H: number; f: number; cx: number; cy: number; sinP: number; cosP: number; tanP: number; sinB: number; cosB: number; /** the ground is a globe seen from straight above: screen place of a point and back (screen pixels) */ bend?: { to(lon: number, lat: number): [number, number] | null; from(x: number, y: number): LonLat | null } }
 /** Framing is resolution-independent: `zoom` is the real mercator zoom at a 1080 px short side (1080x1920 / 1920x1080),
  *  so a 0.35x preview or a 720p export shows the same area as the final 1080p frame (and the Blender `map` key). */
 export const zoomForRes = (zoom: number, W: number, H: number) => zoom + Math.log2(Math.max(1, Math.min(W, H)) / 1080);
@@ -53,7 +53,7 @@ export function projectWorld(v: View, wx: number, wy: number): [number, number, 
   const dx = wx - v.cx, dy = wy - v.cy;
   const u = dx * v.cosB + dy * v.sinB, w = -dx * v.sinB + dy * v.cosB;
   const depth = v.f - w * v.sinP;
-  return [v.W / 2 + (v.f * u) / depth, v.H / 2 + (v.f * w * v.cosP) / depth, depth];
+  return [v.W / 2 + (v.off?.[0] ?? 0) + (v.f * u) / depth, v.H / 2 + (v.off?.[1] ?? 0) + (v.f * w * v.cosP) / depth, depth];
 }
 export function projectLonLat(v: View, lon: number, lat: number): [number, number, number] {
   const [x, y] = lonLatToWorld(nearLon(lon, v.cam.lon), lat, v.cam.zoom);
@@ -61,7 +61,7 @@ export function projectLonLat(v: View, lon: number, lat: number): [number, numbe
 }
 /** screen -> world px at cam.zoom (null if the ray misses the ground). */
 export function unprojectScreen(v: View, sx: number, sy: number): [number, number] | null {
-  const xs = sx - v.W / 2, ys = sy - v.H / 2;
+  const xs = sx - v.W / 2 - (v.off?.[0] ?? 0), ys = sy - v.H / 2 - (v.off?.[1] ?? 0);
   const k = 1 + (ys / v.f) * v.tanP;
   if (k < 0.05) return null;
   const depth = v.f / k, u = (xs * depth) / v.f, w = (ys * depth) / (v.f * v.cosP);
@@ -69,7 +69,7 @@ export function unprojectScreen(v: View, sx: number, sy: number): [number, numbe
 }
 /** range of screen-pixels-per-world-pixel across the frame (tilt makes the bottom closer). */
 export function scaleRange(v: View): [number, number] {
-  const kTop = 1 + (-(v.H / 2) / v.f) * v.tanP, kBot = 1 + ((v.H / 2) / v.f) * v.tanP;
+  const oy = v.off?.[1] ?? 0, kTop = 1 + ((-(v.H / 2) - oy) / v.f) * v.tanP, kBot = 1 + ((v.H / 2 - oy) / v.f) * v.tanP;
   const a = Math.max(0.05, kTop), b = Math.max(0.05, kBot);
   return [Math.min(a, b), Math.max(a, b)];
 }

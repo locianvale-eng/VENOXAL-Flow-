@@ -1,0 +1,10 @@
+{ "title": "Who owns these islands?", "theme": "ggt", "recipe": "feeling", "sources": ["https://en.wikipedia.org/wiki/2013_Falkland_Islands_sovereignty_referendum", "https://en.wikipedia.org/wiki/Falkland_Islands"],
+  "data": { "feeling": "owns", "seed": "fresh", "place": "Falkland Islands", "claims": ["Argentina", "United Kingdom"],
+    "hook": { "say": "Two countries pull at these small islands. So who owns them?", "text": "Who *owns* this?" },
+    "steps": [
+      { "say": "Argentina says the answer is easy. The islands lie in front of its own coast, and it says that it got them from Spain when it became free.", "place": "Argentina", "q": "Then why are they British?" },
+      { "say": "But another flag flies there. Britain came back in 1833 and has ruled the islands ever since, from the other end of the ocean.", "place": "United Kingdom", "q": "And did nobody try to change that?" },
+      { "say": "Somebody did. In 1982 soldiers from Argentina landed on the islands, and a war began. Britain sent its ships all the way down the Atlantic and took them back.", "place": "Falkland Islands", "sticker": "ship", "q": "So who should decide?" } ],
+    "turn": { "say": "But for a long time, nobody had asked the people who live there.", "place": "Falkland Islands" },
+    "answer": { "say": "In 2013 they were asked. More than fifteen hundred people voted, and all but three wanted to stay British.", "place": "Falkland Islands", "sticker": "vote" },
+    "end": { "say": "Argentina still says no. So two countries still pull at these small islands.", "place": "Argentina" } } }

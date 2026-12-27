@@ -1,0 +1,10 @@
+{ "title": "The loneliest island on Earth", "theme": "ggt",
+  "sources": ["https://en.wikipedia.org/wiki/Bouvet_Island"],
+  "bet": { "question": "How many people live there?", "a": "None", "b": "About 5,000", "right": "a" },
+  "hidden": { "sticker": "penguin", "at": "Bouvet Island", "fact": "Penguins really live on Bouvet Island.", "source": "https://en.wikipedia.org/wiki/Bouvet_Island" },
+  "openings": { "scale": { "use": "hook.scale", "place": "Iceland", "over": "India", "text": "Two thousand times *bigger*", "say": "Iceland is two thousand times bigger than the island in this video." } },
+  "scenes": [
+    { "use": "hook.zoom", "place": "Bouvet Island", "text": "The *loneliest* island", "say": "Why does Norway own an island at the other end of the world?", "opens": "norway" },
+    { "use": "map.route", "from": [2.5, -70.1], "to": "Bouvet Island", "vehicle": "ship", "say": "The nearest land is Antarctica, about seventeen hundred kilometres away. So who lives there?", "opens": "who" },
+    { "use": "map.place", "place": "Bouvet Island", "zoom": 7, "say": "Ice covers more than nine tenths of it. A weather station works there on its own.", "closes": "who" },
+    { "use": "map.country", "place": "Norway", "say": "A Norwegian ship put a flag on it in 1927, and because nobody else wanted this lonely island,", "closes": "norway" } ] }

@@ -14,8 +14,14 @@ export const SOURCES = {
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)
   gibs: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8, metres: 500 },
   usgs: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, metres: 1 },
+  // the same place in other years (landsat1984 ... ), see landsat_years.py
+  ...Object.fromEntries(Array.from({ length: new Date().getFullYear() - 1983 }, (_, i) => [`landsat${1984 + i}`, { url: null, python: 'landsat_years.py', ext: 'webp', year: 1984 + i, minZoom: 5, maxZoom: 12, metres: 30 }])),
+  // United States, aerial photos of the farm ministry, 0.6 m per dot; zoom 13 and wider are the Sentinel-2 tiles, so that both fit together
+  naip: { url: null, python: 'naip_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 18, metres: 0.6 },
   // public elevation tiles (height = R*256 + G + B/256 - 32768 m); used by Blender "place" terrain and the offline dem test map
   terrarium: { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', ext: 'png', maxZoom: 15 },
+  // heights with the real sea floor (GEBCO, public domain, 450 m), same colour code as terrarium
+  gebco: { url: null, python: 'gebco_tiles.py', ext: 'png', maxZoom: 8 },
   // offline TEST map built from terrarium (hillshade + depth-shaded sea, real coastline): no satellite host needed
   dem: { url: null, from: 'terrarium', maxZoom: 15 },
   // TEST-only: dem + painted urban roofs / inland ponds (scripts/dev/make-eoxsim.py), to check the open-sea mask offline
@@ -59,6 +65,13 @@ const nap = (s) => spawnSync('sleep', [String(s)]);
 /** keys: "source/z/x/y". Each missing tile is tried up to 3 times with backoff (1 s, 3 s). Returns {fetched, failed:[key]}.
  *  A tile that still fails is NOT fatal: the renderer draws the nearest available ancestor tile up-scaled instead. */
 export function ensureTiles(keys) {
+  const photo = keys.filter((k) => k.startsWith('naip/') && !fs.existsSync(tilePath(k)));
+  if (photo.length) {   // NAIP begins at zoom 14: before that the Sentinel-2 tiles, which also give the photos their colours
+    const zxy = photo.map((k) => k.split('/').slice(1).map(Number)), wide = zxy.filter(([z]) => z < 14), under = [...new Set(zxy.filter(([z]) => z > 13).flatMap(([z, x, y]) => { const d = 2 ** (z - 13), out = [], at = (v) => Math.floor(v / d), a = x - (x % 4), b = y - (y % 4); for (let i = at(a - 2); i <= at(a + 5); i++) for (let j = at(b - 2); j <= at(b + 5); j++) out.push(`s2/13/${i}/${j}`); return out; }))];
+    ensureTiles([...wide.map((q) => `s2/${q.join('/')}`), ...under]);
+    for (const q of wide) { const from = tilePath(`s2/${q.join('/')}`), to = tilePath(`naip/${q.join('/')}`); if (fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } }
+  }
+  const old = keys.filter((k) => SOURCES[k.split('/')[0]]?.year && Number(k.split('/')[1]) > 8 && !fs.existsSync(tilePath(k))); if (old.length) ensureTiles([...new Set(old.map((k) => `s2/${k.split('/').slice(1).join('/')}`))]);   // the colours of today
   const derived = keys.filter((k) => SOURCES[k.split('/')[0]]?.from && !fs.existsSync(tilePath(k)));
   if (derived.length) {   // e.g. dem <- terrarium: fetch the parents, then convert locally
     const by = {}; for (const k of derived) { const [s, ...r] = k.split('/'); (by[SOURCES[s].from] ??= []).push(r.join('/')); }
@@ -68,12 +81,14 @@ export function ensureTiles(keys) {
   }
   const read = keys.filter((k) => SOURCES[k.split('/')[0]]?.python && !fs.existsSync(tilePath(k)));
   if (read.length) { // neighbouring tiles together, two readers at a time
-    console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); (by[`${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${z}/${x}/${y}`); }
+    console.log(`reading ${read.length} satellite tiles...`); const by = {}; for (const k of read) { const [src, z, x, y] = k.split('/'); const yr = SOURCES[src].year; (by[yr ? `${src} ${z}` : `${src} ${z} ${x >> 3} ${y >> 3}`] ??= []).push(`${yr ? `${yr}/` : ''}${z}/${x}/${y}`); }
     const jobs = Object.entries(by).sort().map(([g, l]) => ({ py: SOURCES[g.split(' ')[0]].python, l })), py = geoPython(), list = path.join(os.tmpdir(), `sat-${process.pid}.txt`);
     fs.writeFileSync(list, jobs.map((j) => [path.join(root, 'scripts/lib', j.py), tilesDir, ...j.l].join('\0')).join('\n'));
     spawnSync(process.execPath, ['-e', `const {spawn}=require('child_process');const q=require('fs').readFileSync(${JSON.stringify(list)},'utf8').split('\\n').filter(Boolean);let bad=0;const next=()=>{const l=q.shift();if(!l)return;const c=spawn(${JSON.stringify(py)},l.split('\\0'),{stdio:['ignore','ignore','pipe']});let e='';c.stderr.on('data',d=>e+=d);c.on('close',s=>{if(s&&!bad++)console.error('satellite tiles:',e.trim().split('\\n').pop());next()})};next();next();next()`], { stdio: 'inherit' });
     fs.rmSync(list, { force: true });
   }
+  const abroad = photo.filter((k) => k.startsWith('naip/14/') && !fs.existsSync(tilePath(k)));   // outside the United States: Sentinel-2 to its last zoom
+  if (abroad.length) { ensureTiles(abroad.map((k) => k.replace('naip', 's2'))); for (const k of abroad) { const from = tilePath(k.replace('naip', 's2')), to = tilePath(k); if (fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } } }
   let todo = keys.filter((k) => !fs.existsSync(tilePath(k)));
   const gone = todo.filter((k) => SOURCES[k.split('/')[0]]?.python); if (gone.length) { const r = ensureTiles(todo.filter((k) => !gone.includes(k))); return { fetched: r.fetched + read.length - gone.length, failed: [...r.failed, ...gone] }; }
   const failed = [], total = todo.length;

@@ -1,0 +1,2 @@
+{ "title": "The sea that died", "theme": "ggt", "scenes": [
+  { "use": "map.flight", "duration": 10, "keys": [ { "place": [59.6, 45], "width": 3000000 }, { "place": [59.6, 45], "width": 520000, "t": 2.6 }, { "place": [59.4, 45.1], "width": 430000, "pitch": 18, "t": 9.5 } ], "say": "This is the Aral Sea, seen from space in the eighties. Then its rivers were led away into the cotton fields. Year after year the water went. Look at it now.", "elements": [ { "type": "photos", "t": 1.6, "dur": 8, "years": [ 1987, 2000, 2010, { "year": 2023, "t": { "word": "now" } } ] } ] } ] }

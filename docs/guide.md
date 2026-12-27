@@ -12,7 +12,7 @@ node scripts/scenes.mjs history      # fields + example of one recipe or scene
 node scripts/scenes.mjs sheet x.png  # one labelled picture of all scenes
 node scripts/make.mjs story.json out/   # story -> preview sheet -> video -> checks -> credits, upload text, thumbnail
 ```
-Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`; map stories with hook, questions and reveal: `border`, `island`, `formed`, `war`, `vanished`, `wonder`, `disaster`; whole stories with turn and late answer: `reasons`, `journey`, `conquest`, `whycountry` (`seed` = other pictures, same words). A whole video is one small file:
+Recipes: `top5`, `history`, `country`, `compare`, `news`, `data`, `quiz`; map stories with hook, questions and reveal: `border`, `island`, `formed`, `war`, `vanished`, `wonder`, `disaster`; whole stories with turn and late answer: `feeling`, `reasons`, `journey`, `conquest`, `whycountry` (`seed` = other pictures, same words). A whole video is one small file:
 ```json
 { "recipe": "country", "data": { "country": "Japan", "intro": "Japan is made of thousands of islands." } }
 ```
@@ -41,6 +41,8 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Living map: `"alive": true` (story, scene or object) = sway, clouds with shadows, waves, dust, splash; `snow` and element `smoke` on request.
 - Quick render is the default; `--best` = map grounds with every dot and a slow encoder (final version, if wanted).
 - Old borders of any year: `map.realms` or `"fit": "Prussia 1800"` (`scenes.mjs realms <name|year>`). Stickers that react to words: element or overlay `sticker` (`scenes.mjs stickers <word>`). Old look: `"table": true`, elements `banner`, `scroll`.
+- Ground from real data (one element each): `drain`, `flood` (sea, river, dam, tsunami), `sun`, `flows` (wind, currents), `towers` (people), `block` (land rises out of the map), `photos` (years); `character` = country with a face; `"source": "sharpest"`; `"year": 1812` = old borders on every map.
+- A video that holds: `"guide": true`, `hush`, `motif`, `soundPlace`, `air`, `bet`, `hidden`, `opens`/`closes`, `openings`, recipe `feeling`; `node scripts/holds.mjs story.json`. All in docs/scenes.md, "Ground from real data".
 - Phone copy: `make.mjs ... --drive` also makes `video-drive.mp4` (under 7 MB); `video.mp4` stays the one for YouTube. Before the render, covered words (`fixsound.mjs`) and captions lying on something (`fixlook.mjs`) are repaired by itself.
 - Status: `node scripts/status.mjs` (keys, tools, disk, hosts, library, running videos with percent; `--runs` = only the last). Long video: `make.mjs ... --background`.
 - Music, sounds, 3D models: `node scripts/packs.mjs need story.json` names the exact files of the owner's Drive library to fetch, then `packs.mjs import <folder>`.

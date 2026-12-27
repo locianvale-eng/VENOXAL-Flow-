@@ -1,0 +1,2 @@
+{ "title": "Down to the river", "theme": "ggt", "scenes": [
+  { "use": "map.flight", "duration": 8, "source": "sharpest", "keys": [ { "place": [-112.11, 36.1], "width": 9000000 }, { "place": [-112.11, 36.1], "width": 60000 }, { "place": [-112.1129, 36.0986], "width": 420, "pitch": 30 } ], "say": "From space the Grand Canyon is only a scratch. Come closer, and there is a river, and next to it a narrow path." } ] }
