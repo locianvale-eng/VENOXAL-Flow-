@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Sparkles } from 'lucide-react';
 import { IMPORT_ACCEPT } from '../engine/mediaImport';
 import type {
   ChromaKeySettings,
@@ -17,6 +19,7 @@ import { TimelinePanel } from '../components/TimelinePanel';
 import { BottomToolbar } from '../components/BottomToolbar';
 import { FiltersGradingPanel } from '../components/FiltersGradingPanel';
 import { ToolContextDrawer } from '../components/ToolContextDrawer';
+import { ClaudeWorkflowPanel } from '../components/ClaudeWorkflowPanel';
 import { ExportSettingsScreen } from '../components/ExportSettingsScreen';
 import { WorkspaceViews } from '../components/WorkspaceViews';
 import { WORKSPACE_TABS } from '../app/constants';
@@ -25,6 +28,7 @@ import { Toast } from '../app/Toast';
 
 /** Multi-track video editor, plus its export settings screen. */
 export function VideoEditorScreen({ studio }: { studio: Studio }) {
+  const [workflowPanelOpen, setWorkflowPanelOpen] = useState(false);
   const {
     setActiveView,
     history,
@@ -151,7 +155,7 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         <div
-          className={`flex flex-col min-h-0 overflow-hidden ${
+          className={`flex min-w-0 flex-col min-h-0 overflow-hidden ${
             activeScreen === 'filters'
               ? 'shrink-0 lg:flex-1 lg:border-r lg:border-[#222631]'
               : 'flex-1'
@@ -206,34 +210,51 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
               activeScreen === 'filters' ? 'hidden lg:flex' : 'flex'
             }`}
           >
-            <div
-              role="tablist"
-              aria-label="Studio workspace tabs"
-              className="shrink-0 flex items-center justify-between lg:justify-start lg:gap-4 px-2 sm:px-5 border-y border-[#222631] bg-[#12141A] overflow-x-auto no-scrollbar"
-            >
-              {WORKSPACE_TABS.map((tab) => {
-                const active = workspaceTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    onClick={() => setWorkspaceTab(tab.id)}
-                    className={`relative px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                      active ? 'text-white' : 'text-[#8E95A5] hover:text-[#CBD5E1]'
-                    }`}
-                  >
-                    {tab.label}
-                    {active && (
-                      <>
-                        <span className="absolute left-1 right-1 bottom-0 h-[2px] bg-[#FF4D33] rounded-full" />
-                        <span className="absolute left-1/2 -translate-x-1/2 bottom-[2px] w-1.5 h-1.5 rounded-full bg-[#FF4D33]" />
-                      </>
-                    )}
-                  </button>
-                );
-              })}
+            <div className="shrink-0 flex items-center justify-between gap-2 border-y border-[#222631] bg-[#12141A] px-2 sm:px-4">
+              <div
+                role="tablist"
+                aria-label="Studio workspace tabs"
+                className="flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar sm:gap-2"
+              >
+                {WORKSPACE_TABS.map((tab) => {
+                  const active = workspaceTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      onClick={() => setWorkspaceTab(tab.id)}
+                      className={`relative px-2.5 sm:px-3 py-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        active ? 'text-white' : 'text-[#8E95A5] hover:text-[#CBD5E1]'
+                      }`}
+                    >
+                      {tab.label}
+                      {active && (
+                        <>
+                          <span className="absolute left-1 right-1 bottom-0 h-[2px] bg-[#FF4D33] rounded-full" />
+                          <span className="absolute left-1/2 -translate-x-1/2 bottom-[2px] w-1.5 h-1.5 rounded-full bg-[#FF4D33]" />
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                aria-expanded={workflowPanelOpen}
+                aria-controls={workflowPanelOpen ? 'claude-workflow-panel' : undefined}
+                onClick={() => setWorkflowPanelOpen((open) => !open)}
+                className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors sm:px-3 ${
+                  workflowPanelOpen
+                    ? 'border-[#31516A] bg-[#112634] text-[#8BE0F6]'
+                    : 'border-[#303848] text-[#B7C1D0] hover:border-[#486078] hover:text-white'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Claude workflow</span>
+                <span className="sm:hidden">Claude</span>
+              </button>
             </div>
 
             {workspaceTab === 'timeline' ? (
@@ -484,6 +505,12 @@ export function VideoEditorScreen({ studio }: { studio: Studio }) {
               }}
             />
           </aside>
+        )}
+        {activeScreen === 'editor' && workflowPanelOpen && (
+          <ClaudeWorkflowPanel
+            projectTitle={project.title}
+            onClose={() => setWorkflowPanelOpen(false)}
+          />
         )}
       </div>
 

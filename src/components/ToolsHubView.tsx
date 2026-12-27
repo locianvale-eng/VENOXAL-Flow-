@@ -18,6 +18,7 @@ import {
   Play,
   Plus,
   Search,
+  MapPin,
 } from 'lucide-react';
 import type { AppView, AspectRatioOption, StudioProject } from '../types/studio';
 import {
@@ -37,7 +38,14 @@ import {
   type SfxCategory,
 } from '../engine/sfxLibrary';
 
-export type ToolsSubTab = 'all' | 'sfx-library' | 'video-analyzer' | 'photo-gen' | 'audio-gen';
+import {
+  formatGeographyCitationsMarkdown,
+  runGeographyAudit,
+  type GeographyAuditReport,
+  type GeographyClaim,
+} from '../engine/geographyAuditClient';
+
+export type ToolsSubTab = 'all' | 'sfx-library' | 'video-analyzer' | 'photo-gen' | 'audio-gen' | 'geography-audit';
 
 interface ToolsHubViewProps {
   initialTab?: ToolsSubTab;
@@ -50,6 +58,7 @@ interface ToolsHubViewProps {
   onAddSfxToTimeline?: (sfxId: string) => void;
   onSaveAudioToDrive: (blob: Blob, name: string) => void;
   onApplyBeatCutInEditor: () => void;
+  onAddGeographyMapFix: (claim: GeographyClaim) => void;
 }
 
 const PHOTO_STYLES: Array<{ id: PhotoGenStyle; label: string; swatch: string }> = [
@@ -80,6 +89,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
   onAddSfxToTimeline,
   onSaveAudioToDrive,
   onApplyBeatCutInEditor,
+  onAddGeographyMapFix,
 }) => {
   const [subTab, setSubTab] = useState<ToolsSubTab>(initialTab);
   const [sfxCategory, setSfxCategory] = useState<'all' | SfxCategory>('all');
@@ -114,6 +124,31 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
     duration: number;
   } | null>(null);
 
+  const [geographyJson, setGeographyJson] = useState(() => JSON.stringify([
+    {
+      id: 'population',
+      text: 'India had a population estimate in 2024.',
+      kind: 'statistic',
+      startSec: 2,
+      endSec: 5,
+      dataAsOfYear: 2024,
+      mapPlaces: ['India'],
+      sources: [{
+        title: 'Population source',
+        publisher: 'Official statistics office',
+        url: 'https://example.org/population',
+        evidence: 'The 2024 estimate and methodology are listed in the cited table.',
+        publishedYear: 2025,
+      }],
+    },
+  ] satisfies GeographyClaim[], null, 2));
+  const [checkCurrentMapProject, setCheckCurrentMapProject] = useState(true);
+  const [geographyReport, setGeographyReport] = useState<GeographyAuditReport | null>(null);
+  const [auditedClaims, setAuditedClaims] = useState<GeographyClaim[]>([]);
+  const [geographyError, setGeographyError] = useState('');
+  const [citationExportStatus, setCitationExportStatus] = useState('');
+  const [isAuditingGeography, setIsAuditingGeography] = useState(false);
+
   const handleAnalyzeUploadedVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -139,6 +174,32 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
       name: `${styleLabel.replace(/\s+/g, '_')}_${audioBpm}bpm.wav`,
       duration: audioDuration,
     });
+  };
+
+  const citationMarkdown = geographyReport
+    ? formatGeographyCitationsMarkdown(geographyReport.citations, activeProject.title)
+    : '';
+
+  const copyCitationList = async () => {
+    if (!citationMarkdown) return;
+    try {
+      await navigator.clipboard.writeText(citationMarkdown);
+      setCitationExportStatus('Source list copied.');
+    } catch {
+      setCitationExportStatus('Clipboard access is unavailable. Use Download Markdown instead.');
+    }
+  };
+
+  const downloadCitationList = () => {
+    if (!citationMarkdown) return;
+    const blob = new Blob([citationMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${activeProject.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'geography-sources'}-sources.md`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    setCitationExportStatus('Markdown source list downloaded.');
   };
 
   return (
@@ -175,6 +236,7 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
               { id: 'video-analyzer', label: 'Video Analyzer', icon: Activity },
               { id: 'photo-gen', label: 'Photo Generator', icon: ImageIcon },
               { id: 'audio-gen', label: 'Audio Generator', icon: AudioLines },
+              { id: 'geography-audit', label: 'Geography Claim Audit', icon: MapPin },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -852,6 +914,180 @@ export const ToolsHubView: React.FC<ToolsHubViewProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        )}
+        {subTab === 'geography-audit' && (
+          <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 p-4 sm:p-5 rounded-2xl bg-[#13161E] border border-[#232733] space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#FF4D33]" />
+                  <span>Claim-to-Map Auditor</span>
+                </h2>
+                <p className="text-xs text-[#8E95A5] mt-0.5">
+                  Check cited claims, data years and map-place timing against the active project.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#CBD5E1]">
+                <input
+                  type="checkbox"
+                  checked={checkCurrentMapProject}
+                  onChange={(event) => setCheckCurrentMapProject(event.target.checked)}
+                  className="accent-[#FF4D33]"
+                />
+                Include visible map scenes from the active project
+              </label>
+              <div>
+                <label htmlFor="geography-claims-json" className="block text-xs font-semibold text-[#CBD5E1] mb-1.5">
+                  Claims JSON
+                </label>
+                <textarea
+                  id="geography-claims-json"
+                  value={geographyJson}
+                  onChange={(event) => setGeographyJson(event.target.value)}
+                  rows={18}
+                  spellCheck={false}
+                  className="w-full resize-y rounded-xl border border-[#262A34] bg-[#0B0D12] p-3 font-mono text-[11px] leading-relaxed text-[#D7DFEA] outline-none focus:border-[#FF4D33]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isAuditingGeography}
+                onClick={async () => {
+                  setGeographyError('');
+                  setGeographyReport(null);
+                  setIsAuditingGeography(true);
+                  try {
+                    const claims = JSON.parse(geographyJson) as GeographyClaim[];
+                    if (!Array.isArray(claims)) throw new Error('Claims JSON must be an array.');
+                    setAuditedClaims(claims);
+                    setGeographyReport(await runGeographyAudit(claims, activeProject, checkCurrentMapProject));
+                  } catch (error) {
+                    setGeographyError(error instanceof Error ? error.message : String(error));
+                  } finally {
+                    setIsAuditingGeography(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#FF4D33] hover:bg-[#FF624A] disabled:opacity-60 text-xs font-bold text-white"
+              >
+                {isAuditingGeography ? 'Running audit...' : 'Run claim-to-map audit'}
+              </button>
+              {geographyError && (
+                <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+                  {geographyError}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-7 space-y-4">
+              {!geographyReport && (
+                <div className="h-full min-h-72 rounded-2xl border border-dashed border-[#303645] bg-[#0C0E14] p-6 flex items-center justify-center text-center">
+                  <p className="max-w-sm text-xs leading-relaxed text-[#8E95A5]">
+                    Paste research-backed claim details, then run the audit. It reports missing evidence and map timing gaps; it does not independently verify facts.
+                  </p>
+                </div>
+              )}
+              {geographyReport && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      ['Claims', geographyReport.summary.claims],
+                      ['Cited', geographyReport.summary.citedClaims],
+                      ['Map matched', geographyReport.summary.mapMatchedClaims],
+                      ['Needs attention', geographyReport.summary.needsAttention],
+                    ].map(([label, value]) => (
+                      <div key={String(label)} className="rounded-xl border border-[#262A34] bg-[#13161E] p-3">
+                        <div className="text-lg font-bold text-white">{value}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-[#8E95A5]">{label}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {geographyReport.projectSceneCheck.enabled && (
+                    <div className="rounded-xl border border-[#26344A] bg-[#101722] p-3 text-xs text-[#CBD5E1]">
+                      Active project map scenes included: <strong className="text-white">{geographyReport.projectSceneCheck.mapScenesIncluded}</strong>
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl border border-[#232733] bg-[#13161E] overflow-hidden">
+                    <div className="border-b border-[#232733] px-4 py-3 text-sm font-bold">Audit issues</div>
+                    {geographyReport.issues.length === 0 ? (
+                      <div className="p-4 text-xs text-emerald-300">No issues found in the supplied claims and project scenes.</div>
+                    ) : (
+                      <ul className="divide-y divide-[#232733]">
+                        {geographyReport.issues.map((issue, index) => (
+                          <li key={`${issue.claimId}-${issue.code}-${index}`} className="p-4">
+                            <div className="flex items-center gap-2">
+                              <span className={`text-[10px] font-bold uppercase ${issue.severity === 'needs_attention' ? 'text-[#FF7864]' : 'text-amber-300'}`}>
+                                {issue.severity.replace('_', ' ')}
+                              </span>
+                              <span className="text-[11px] text-[#8E95A5]">{issue.claimId}</span>
+                            </div>
+                            <p className="mt-1 text-xs text-white">{issue.message}</p>
+                            <p className="mt-1 text-[11px] leading-relaxed text-[#A6AEBF]">{issue.suggestedFix}</p>
+                            {issue.code === 'map_target_not_visible' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const claim = auditedClaims.find((item) => item.id === issue.claimId);
+                                  if (claim) onAddGeographyMapFix(claim);
+                                }}
+                                className="mt-3 min-h-10 rounded-lg border border-[#31516A] bg-[#112634] px-3 text-[11px] font-semibold text-[#8BE0F6] hover:bg-[#17374A]"
+                              >
+                                Add suggested map scene at {auditedClaims.find((item) => item.id === issue.claimId)?.startSec ?? '?'}s
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {geographyReport.citations.length > 0 && (
+                    <div className="rounded-2xl border border-[#232733] bg-[#13161E] overflow-hidden">
+                      <div className="border-b border-[#232733] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-bold">Citations</div>
+                          <p className="mt-0.5 text-[10px] text-[#8E95A5]">Numbered source sheet with claim links and supplied evidence.</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void copyCitationList()}
+                            className="min-h-10 rounded-lg border border-[#31516A] bg-[#112634] px-3 text-[11px] font-semibold text-[#8BE0F6] hover:bg-[#17374A]"
+                          >
+                            Copy sources
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadCitationList}
+                            className="min-h-10 rounded-lg bg-[#FF4D33] px-3 text-[11px] font-semibold text-white hover:bg-[#FF624A]"
+                          >
+                            Download .md
+                          </button>
+                        </div>
+                      </div>
+                      <ul className="divide-y divide-[#232733]">
+                        {geographyReport.citations.map((citation, index) => (
+                          <li key={`${citation.claimId}-${index}`} className="p-4">
+                            <p className="text-xs font-semibold text-white">{citation.title} · {citation.publisher}</p>
+                            <a href={citation.url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-[11px] text-[#8BE0F6]">{citation.url}</a>
+                            {citation.evidence && <p className="mt-2 text-[11px] text-[#A6AEBF]">{citation.evidence}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                      {citationExportStatus && (
+                        <p role="status" aria-live="polite" className="border-t border-[#232733] px-4 py-2 text-[11px] text-[#8BE0F6]">
+                          {citationExportStatus}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="text-[10px] leading-relaxed text-[#7F8898]">{geographyReport.limitation}</p>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>

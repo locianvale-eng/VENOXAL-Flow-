@@ -9,6 +9,8 @@ import { ScenesScreen } from './ScenesScreen';
 import { PluginsHubView } from '../components/PluginsHubView';
 import type { Studio } from '../app/useStudio';
 import { Toast } from '../app/Toast';
+import { addSceneToProject } from '../engine/scenes/sceneClips';
+import { geographyMapSceneOrder, type GeographyClaim } from '../engine/geographyAuditClient';
 
 /** Hub shell: desktop sidebar, mobile bottom navigation, and the Home, Scenes, Library, Tools and Connections views. */
 export function HubShell({ studio }: { studio: Studio }) {
@@ -40,6 +42,11 @@ export function HubShell({ studio }: { studio: Studio }) {
     handleShareProject,
     handleOpenProjectFile,
     handleDeleteProject,
+    handleBackupProjectToGoogleDrive,
+    handlePreviewRestoreFromGoogleDrive,
+    handleRestoreProjectFromGoogleDrive,
+    googleDriveAutoConfig,
+    googleDriveLastAutoBackupAt,
     driveFiles,
     handleImportFiles,
     handleAddLibraryItem,
@@ -233,6 +240,18 @@ export function HubShell({ studio }: { studio: Studio }) {
             onAddSfxToTimeline={handleAddSfxToTimeline}
             onSaveAudioToDrive={handleSaveAudioBlobToDrive}
             onApplyBeatCutInEditor={() => handleRunAIDirectorAction('beat-cut')}
+            onAddGeographyMapFix={(claim: GeographyClaim) => {
+              try {
+                const order = geographyMapSceneOrder(claim);
+                const start = claim.startSec;
+                const duration = claim.endSec - claim.startSec;
+                const seed = `geo_fix_${Date.now()}`;
+                commitProject((prev) => addSceneToProject(prev, order, start, duration, seed).project);
+                showToast(`Added ${order.use} at ${start.toFixed(1)}s. Existing clips were kept; undo is available.`);
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : String(error));
+              }
+            }}
           />
         )}
 
@@ -252,6 +271,11 @@ export function HubShell({ studio }: { studio: Studio }) {
             onAddMediaToVideo={handleAddDriveMediaToVideo}
             onDownloadFile={handleDownloadDriveFile}
             onDeleteFile={handleDeleteDriveFile}
+            onBackupProjectToGoogleDrive={handleBackupProjectToGoogleDrive}
+            onPreviewRestoreFromGoogleDrive={handlePreviewRestoreFromGoogleDrive}
+            onRestoreProjectFromGoogleDrive={handleRestoreProjectFromGoogleDrive}
+            googleDriveAutoConfig={googleDriveAutoConfig}
+            googleDriveLastAutoBackupAt={googleDriveLastAutoBackupAt}
           />
         )}
 

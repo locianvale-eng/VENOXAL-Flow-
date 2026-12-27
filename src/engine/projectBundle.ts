@@ -8,6 +8,49 @@ import { getDriveFileBlob, hydrateProject, listDriveFiles, saveDriveFile } from 
 
 interface Manifest { version: 1; assets: (Omit<MediaAsset, 'objectUrl'> & { file: string })[]; models: (DriveFileRecord & { file: string })[] }
 
+export interface ProjectBundleSummary {
+  title: string;
+  category: string;
+  durationSec: number;
+  clipCount: number;
+  mapSceneCount: number;
+  mediaCount: number;
+  modelCount: number;
+  aspectRatio: string;
+  resolution: string;
+  frameRate: number;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function summarizeProjectBundle(project: unknown, manifest: unknown): ProjectBundleSummary {
+  if (!isRecord(project) || !Array.isArray(project.tracks)) {
+    throw new Error('This is not a Venoxal Flow project file: it has no tracks list.');
+  }
+  const clips = project.tracks.flatMap((track) =>
+    isRecord(track) && Array.isArray(track.clips) ? track.clips : []
+  );
+  const settings = isRecord(project.exportSettings) ? project.exportSettings : {};
+  const manifestData = isRecord(manifest) ? manifest : {};
+  const media = Array.isArray(manifestData.assets) ? manifestData.assets.length : 0;
+  const models = Array.isArray(manifestData.models) ? manifestData.models.length : 0;
+  return {
+    title: typeof project.title === 'string' && project.title.trim() ? project.title : 'Untitled project',
+    category: typeof project.category === 'string' ? project.category : 'video',
+    durationSec: typeof project.duration === 'number' && Number.isFinite(project.duration) ? project.duration : 0,
+    clipCount: clips.length,
+    mapSceneCount: clips.filter((clip) =>
+      isRecord(clip) && isRecord(clip.scene) && isRecord(clip.scene.spec) && clip.scene.spec.scene === 'map'
+    ).length,
+    mediaCount: media,
+    modelCount: models,
+    aspectRatio: typeof settings.aspectRatio === 'string' ? settings.aspectRatio : 'unknown',
+    resolution: typeof settings.resolution === 'string' ? settings.resolution : 'unknown',
+    frameRate: typeof settings.frameRate === 'number' ? settings.frameRate : 0,
+  };
+}
+
 /** Ids of the stored 3D files a project needs: on the 3D stage and in 3D clips. */
 export function modelIdsOf(project: StudioProject): string[] {
   const ids = new Set<string>();
@@ -33,6 +76,23 @@ export async function packProject(project: StudioProject, assets: Record<string,
   }
   z['project.json'] = strToU8(JSON.stringify(project)); z['media.json'] = strToU8(JSON.stringify(m));
   return new Blob([zipSync(z) as BlobPart], { type: 'application/zip' });
+}
+
+/** Reads project metadata from a backup without restoring assets or changing local storage. */
+export async function inspectProjectBundle(file: Blob): Promise<ProjectBundleSummary> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let raw: unknown;
+  let manifest: unknown = null;
+  try {
+    const files = bytes[0] === 0x50 && bytes[1] === 0x4b
+      ? unzipSync(bytes)
+      : { 'project.json': bytes };
+    raw = JSON.parse(strFromU8(files['project.json']));
+    if (files['media.json']) manifest = JSON.parse(strFromU8(files['media.json']));
+  } catch {
+    throw new Error('This Google Drive file is not a readable Venoxal Flow project backup.');
+  }
+  return summarizeProjectBundle(raw, manifest);
 }
 
 /** Opens a .zip made by packProject, or a plain project .json. The models are stored on this device; the assets come back with links. */
