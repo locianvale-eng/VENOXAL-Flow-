@@ -7,6 +7,7 @@ import { findOnShelf, FROM_LABEL, KIND_LABEL, shelf, type LibraryItem, type Libr
 import { loadModel, parseModel, rememberModel } from '../engine/modelLoader';
 import { modelClipSpec, prepareScene3D, renderScene3D } from '../engine/scene3dRenderer';
 import { createSfxWavBlob } from '../engine/sfxLibrary';
+import type { ProjectBundleSummary } from '../engine/projectBundle';
 import {
   connectGoogleDrive,
   disconnectGoogleDrive,
@@ -36,7 +37,8 @@ export interface LibraryViewProps {
   onDeleteFile: (id: string) => void;
   onNotify: (m: string) => void;
   onBackupProjectToGoogleDrive: () => void;
-  onRestoreProjectFromGoogleDrive: (backupId: string, backupName: string) => void;
+  onPreviewRestoreFromGoogleDrive: (backupId: string, backupName: string) => Promise<{ blob: Blob; summary: ProjectBundleSummary }>;
+  onRestoreProjectFromGoogleDrive: (blob: Blob, backupName: string) => Promise<void>;
   googleDriveAutoConfig: GoogleDriveAutoConfig;
   googleDriveLastAutoBackupAt: number;
 }
@@ -90,6 +92,7 @@ export function LibraryView(p: LibraryViewProps) {
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatus | null>(null);
   const [driveBackups, setDriveBackups] = useState<GoogleDriveBackup[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [restorePreview, setRestorePreview] = useState<{ name: string; blob: Blob; summary: ProjectBundleSummary } | null>(null);
   const [retentionCount, setRetentionCount] = useState<GoogleDriveRetentionCount>(() => getGoogleDriveRetentionCount());
   const [playing, setPlaying] = useState(''), audio = useRef<HTMLAudioElement | null>(null), input = useRef<HTMLInputElement | null>(null), blobUrl = useRef('');
   // the library is on the computer that runs the app; without one the screen shows what is on this device
@@ -234,7 +237,14 @@ export function LibraryView(p: LibraryViewProps) {
                     <p className="text-xs font-semibold truncate">{backup.name}</p>
                     <p className="text-[10px] text-[#8E95A5]">{formatBytes(backup.size)} · {new Date(backup.modifiedTime).toLocaleString()}</p>
                   </div>
-                  <button type="button" aria-label={`Restore ${backup.name}`} onClick={() => p.onRestoreProjectFromGoogleDrive(backup.id, backup.name)} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] flex items-center justify-center"><RotateCcw className="w-4 h-4" /></button>
+                  <button type="button" aria-label={`Preview restore ${backup.name}`} disabled={driveBusy} onClick={async () => {
+                    setDriveBusy(true);
+                    try {
+                      const preview = await p.onPreviewRestoreFromGoogleDrive(backup.id, backup.name);
+                      setRestorePreview({ name: backup.name, ...preview });
+                    } catch (error) { say(error); }
+                    finally { setDriveBusy(false); }
+                  }} className="w-11 h-11 shrink-0 rounded-xl bg-[#1D2230] flex items-center justify-center disabled:opacity-60"><RotateCcw className="w-4 h-4" /></button>
                   <button type="button" aria-label={`Delete ${backup.name}`} onClick={async () => {
                     setDriveBusy(true);
                     try { await deleteGoogleDriveBackup(backup.id); setDriveBackups((items) => items.filter((item) => item.id !== backup.id)); p.onNotify(`Deleted "${backup.name}"`); }
@@ -277,6 +287,44 @@ export function LibraryView(p: LibraryViewProps) {
               {open.library && (open.kind === '3d' || open.kind === 'image' || open.kind === 'video') && <button type="button" disabled={!!busy} onClick={() => add(open, true)} className={`${btn} bg-[#1D2230]`}>Add on top</button>}
               {open.kind === 'image' && open.device && <button type="button" onClick={() => p.onOpenPhotoInEditor(open.device!)} className={`${btn} bg-[#1D2230]`}><Palette className="w-4 h-4" />Edit</button>}
               {open.device && !open.device.builtIn && <><button type="button" onClick={() => p.onDownloadFile(open.device!)} aria-label={`Download ${open.title}`} className={`${btn} bg-[#1D2230]`}><Download className="w-4 h-4" /></button><button type="button" onClick={() => { p.onDeleteFile(open.device!.id); setOpen(null); }} aria-label={`Delete ${open.title}`} className={`${btn} bg-[#1D2230] text-[#FF7864]`}><Trash2 className="w-4 h-4" /></button></>}
+            </div>
+          </div>
+        </div>
+      )}
+      {restorePreview && (
+        <div role="dialog" aria-modal="true" aria-label="Google Drive restore preview" className="absolute inset-0 z-30 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[#12151D] border border-[#2A2F3C] p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-bold">Review backup before restoring</h2>
+              <p className="mt-1 text-xs text-[#A6AEBF] break-words">{restorePreview.name}</p>
+            </div>
+            <div className="rounded-xl bg-[#0C0E14] border border-[#262A34] p-4 space-y-2 text-sm">
+              <p className="font-semibold break-words">{restorePreview.summary.title}</p>
+              <p className="text-xs text-[#A6AEBF]">
+                {restorePreview.summary.category} · {restorePreview.summary.durationSec.toFixed(1)} sec · {restorePreview.summary.clipCount} clips
+              </p>
+              <p className="text-xs text-[#A6AEBF]">
+                {restorePreview.summary.mapSceneCount} map scenes · {restorePreview.summary.mediaCount} media files · {restorePreview.summary.modelCount} 3D models
+              </p>
+              <p className="text-xs text-[#A6AEBF]">
+                {restorePreview.summary.resolution} · {restorePreview.summary.aspectRatio} · {restorePreview.summary.frameRate} fps
+              </p>
+            </div>
+            <p className="text-xs text-[#CBD5E1]">
+              Restoring will add this as a new project and open it. Your existing projects will not be replaced.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={driveBusy} onClick={() => setRestorePreview(null)} className={`${btn} bg-[#1D2230] disabled:opacity-60`}>Cancel</button>
+              <button type="button" disabled={driveBusy} onClick={async () => {
+                setDriveBusy(true);
+                try {
+                  await p.onRestoreProjectFromGoogleDrive(restorePreview.blob, restorePreview.name);
+                  setRestorePreview(null);
+                } catch (error) { say(error); }
+                finally { setDriveBusy(false); }
+              }} className={`${btn} bg-[#FF4D33] disabled:opacity-60`}>
+                {driveBusy ? 'Restoring...' : 'Restore as new project'}
+              </button>
             </div>
           </div>
         </div>

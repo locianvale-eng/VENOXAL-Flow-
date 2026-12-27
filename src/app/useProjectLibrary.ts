@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { AppView, AspectRatioOption, FrameRateOption, ProjectCategory, StudioProject } from '../types/studio';
 import { createInitialProject } from '../engine/initialProject';
 import { createHistory } from '../engine/timelineEngine';
-import { packProject, unpackProject } from '../engine/projectBundle';
+import { inspectProjectBundle, packProject, unpackProject, type ProjectBundleSummary } from '../engine/projectBundle';
 import { hydrateProject, saveProjectsListSync } from '../engine/projectStorage';
 import { downloadGoogleDriveBackup, uploadGoogleDriveBackup } from '../engine/googleDrive';
 import type { ToolsSubTab } from '../components/ToolsHubView';
@@ -217,11 +217,19 @@ export function useProjectLibrary(st: StudioState) {
     [assets, project, projects, showToast]
   );
 
+  const handlePreviewRestoreFromGoogleDrive = useCallback(
+    async (backupId: string, backupName: string): Promise<{ blob: Blob; summary: ProjectBundleSummary }> => {
+      showToast(`Downloading "${backupName}" for preview...`);
+      const blob = await downloadGoogleDriveBackup(backupId);
+      const summary = await inspectProjectBundle(blob);
+      return { blob, summary };
+    },
+    [showToast]
+  );
+
   const handleRestoreProjectFromGoogleDrive = useCallback(
-    async (backupId: string, backupName: string) => {
+    async (blob: Blob, backupName: string) => {
       try {
-        showToast(`Downloading "${backupName}"...`);
-        const blob = await downloadGoogleDriveBackup(backupId);
         const opened = await unpackProject(new File([blob], backupName, { type: 'application/zip' }));
         opened.assets.forEach(addAsset);
         const restored: StudioProject = {
@@ -255,6 +263,7 @@ export function useProjectLibrary(st: StudioState) {
     handleDuplicateProject,
     handleDeleteProject,
     handleBackupProjectToGoogleDrive,
+    handlePreviewRestoreFromGoogleDrive,
     handleRestoreProjectFromGoogleDrive,
   };
 }

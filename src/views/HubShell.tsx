@@ -43,6 +43,7 @@ export function HubShell({ studio }: { studio: Studio }) {
     handleOpenProjectFile,
     handleDeleteProject,
     handleBackupProjectToGoogleDrive,
+    handlePreviewRestoreFromGoogleDrive,
     handleRestoreProjectFromGoogleDrive,
     googleDriveAutoConfig,
     googleDriveLastAutoBackupAt,
@@ -271,6 +272,7 @@ export function HubShell({ studio }: { studio: Studio }) {
             onDownloadFile={handleDownloadDriveFile}
             onDeleteFile={handleDeleteDriveFile}
             onBackupProjectToGoogleDrive={handleBackupProjectToGoogleDrive}
+            onPreviewRestoreFromGoogleDrive={handlePreviewRestoreFromGoogleDrive}
             onRestoreProjectFromGoogleDrive={handleRestoreProjectFromGoogleDrive}
             googleDriveAutoConfig={googleDriveAutoConfig}
             googleDriveLastAutoBackupAt={googleDriveLastAutoBackupAt}
