@@ -7,13 +7,14 @@
 // Ready-made scenes need no spec: { "say":"...", "use":"map.route", "from":"India", "to":"Dubai" }, whole videos: "recipe" + "data" (docs/scenes.md).
 // Timing: with `voice`, each scene's narration is aligned to the real voice (sync.mjs); otherwise ~15 chars/sec.
 // Geo/infographic spec times are LOCAL to the scene (0 = scene start).
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { renderBlender } from './blender.mjs';
-import { makeDraft, startBackground, runningPid } from './lib/blenderjobs.mjs';
+import { makeDraft, startBackground, runningPid, stopUnneeded } from './lib/blenderjobs.mjs';
 import { Library, resolveCast } from './lib/library.mjs';
 import { loudness } from './lib/audio.mjs';
 import { generateSpeech } from './lib/gemini.mjs';
@@ -33,22 +34,30 @@ import { fitMusic } from './lib/musicfit.mjs';
 import { checkMusic, musicParts, planMusic } from './lib/music.mjs';
 import { storyProblems } from './lib/storycheck.mjs';
 import { splitPhrases } from './lib/captions.mjs';
+import { filmCredits, readyFilm } from './lib/film.mjs';
+import { fillOwnScenes } from './lib/ownscenes.mjs';
+import { fillClips } from './lib/stock.mjs';
+import { withLines } from './lib/where.mjs';
 import { bedFor, checkSound, DENSITIES, ensureSynthPack, planSfx, sfxEntries, sceneEvents, sfxStats, voiceLevel } from './lib/sfx.mjs';
 import { splitSentences, weightOf, detectSpeech, alignSentences, alignWords, wordsFromAsr, findWord, splitWords, scriptOnAsr, sentencesFromWords } from './lib/sync.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.on('uncaughtException', (e) => { console.error(e?.message ?? e); if (process.env.VENOXAL_VERBOSE) console.error(e?.stack); process.exit(1); });
 const ARGV = process.argv.slice(2), DRAFT = ARGV.includes('--draft');
-const [inFile, outFile] = ARGV.filter((a) => !a.startsWith('--'));
+const [inFile, outFile] = ARGV.filter((a, i) => !a.startsWith('--') && ARGV[i - 1] !== '--natural');
 if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
 const story = readStory(inFile);
+{ const text = fs.readFileSync(inFile, 'utf8'), said = console.error; console.error = (m, ...r) => said(typeof m === 'string' ? withLines(m, text, path.basename(inFile)) : m, ...r); }   // every message about a scene names the line to change
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, expandFilm, isFilm, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
   if (story.recipe) { const r = buildRecipe(story.recipe, story.data ?? {}); story.title ??= r.title; story.look ??= r.look; story.transition ??= 'dissolve'; if (r.music.length) story.music ??= r.music; story.scenes = [...r.scenes, ...(story.scenes ?? [])]; for (const n of r.notes) console.log(`tip: ${n}`); }
+  { const bad = fillOwnScenes(story); if (bad.length) throw new Error(bad.join('\n')); }
+  { const bad = await fillClips(story, new Library(path.join(root, 'library')), { tall: aspect !== '16:9' }); if (bad.length) throw new Error(bad.join('\n')); }
   checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => s));   // overlays (year, typed, count, text) lie over every kind of scene, see below
   if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
     const own = { look: asked.look, transition: asked.transition }, bad = checkTheme(story.theme, story.recipe ? story.scenes.map((s) => ({ ...s, transition: undefined })) : story.scenes ?? [], own); if (bad) throw new Error(bad);
@@ -68,6 +77,7 @@ if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRh
 const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
+{ const k = ARGV.indexOf('--natural'); if (k >= 0) for (const n of String(ARGV[k + 1]).split(',')) if (scenes[n - 1]?.visual?.order) scenes[n - 1].visual.order.natural = true; }   // make.mjs: the robot check found these too fast or too stiff
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
 for (const s of scenes) s.duration ??= s.dur ?? (!story.voice && !s.narration && !s.visual?.spec?.duration ? 4 : undefined);   // "dur" is accepted too; a silent scene lasts 4 s
 // brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
@@ -147,7 +157,15 @@ let allWords = [];
 if (spoken) allWords = spoken;
 else if (story.voice) allWords = alignWords(scenes.map((s) => s.narration ?? '').join(' '), detectSpeech(story.voice).segs);
 else allWords = sentenceTimes.flat().flatMap((s) => { const ws = splitWords(s.text), tot = ws.reduce((a, w) => a + weightOf(w), 0); let t = s.start; return ws.map((w) => { const d = ((s.end - s.start) * weightOf(w)) / tot; const r = { text: w, start: t, end: t + d }; t += d; return r; }); });
-const cueTime = (c) => { const w = findWord(allWords, c.word, c.occ ?? 0); if (!w) throw new Error(`cue: word "${c.word}" (occurrence ${c.occ ?? 0}) not found in the narration`); return w.start + (c.offset ?? 0); };
+// a word without "occ" is looked for in its own scene first; a word that is not spoken at all takes the nearest form of it ("trucks" for "truck")
+const sameStem = (a, b) => { const n = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), p = n(a), q = n(b), k = Math.min(p.length, q.length); return k >= 4 && p.slice(0, Math.max(4, k - 2)) === q.slice(0, Math.max(4, k - 2)); };
+let ends;
+const cueTime = (c, from) => {
+  const here = from === undefined ? 0 : Math.max(0, starts.findLastIndex((x) => x <= from + 0.01)), to = ends?.[here] ?? Infinity; let w = null;
+  if (c.occ === undefined && from !== undefined) for (let k = 0; ; k++) { const x = findWord(allWords, c.word, k); if (!x || x.start >= to) break; if (x.start >= from - 0.05) { w = x; break; } }
+  w ??= findWord(allWords, c.word, c.occ ?? 0);
+  if (!w) { w = allWords.find((x) => x.start >= (from ?? 0) - 0.05 && x.start < to && sameStem(x.text, c.word)) ?? allWords.find((x) => sameStem(x.text, c.word)); if (w) console.log(`fixed: scene ${here + 1}: "${c.word}" is not spoken, "${w.text}" is taken`); }
+  if (!w) throw new Error(`${from === undefined ? '' : `Scene ${here + 1}: `}the word "${c.word}"${c.occ ? ` (occurrence ${c.occ})` : ''} is not spoken${from === undefined ? '' : `. This scene says: "${allWords.filter((x) => x.start >= from - 0.05 && x.start < to).map((x) => x.text).join(' ').slice(0, 120)}"`}`); return w.start + (c.offset ?? 0); };
 // scene boundaries: scene i starts where its first sentence starts (scene 0 at 0), ends where next starts
 const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sentenceTimes[i][0].start : (scenes[i - 1].duration ? 0 : 0)));
 // snap each boundary to the middle of the gap between last sentence of prev and first of next; a scene with a fixed
@@ -161,7 +179,7 @@ for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
 { const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
 if (scenes.at(-1).duration && !(allFixed && !story.voice)) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
-const ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
+ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 // ---- job ----
 const j = base;
@@ -190,7 +208,7 @@ if (story.grade) Object.assign(j.project.adjustments, story.grade);
 // any `t` / `at` field in a visual spec may be {word, occ?, offset?}: it becomes scene-local seconds
 // "until": the first time that word is spoken after the thing itself came in, not somewhere earlier in the video
 const untilTime = (c, after) => { if (c.occ !== undefined) return cueTime(c); for (let k = 0; ; k++) { const w = findWord(allWords, c.word, k); if (!w) return cueTime({ ...c, occ: Math.max(0, k - 1) }); if (w.start + (c.offset ?? 0) > after) return w.start + (c.offset ?? 0); } };
-const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't' || k === 'ban' || k === 'react') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v) - sceneStart).toFixed(3); else if (k === 'until' && v?.word) o[k] = +(untilTime(v, o.t?.word ? cueTime(o.t) : sceneStart + (typeof o.t === 'number' ? o.t : 0)) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
+const resolveCues = (o, sceneStart) => { if (Array.isArray(o)) o.forEach((x) => resolveCues(x, sceneStart)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if ((k === 't' || k === 'ban' || k === 'react') && v && typeof v === 'object' && v.word) o[k] = +(cueTime(v, sceneStart) - sceneStart).toFixed(3); else if (k === 'until' && v?.word) o[k] = +(untilTime(v, o.t?.word ? cueTime(o.t) : sceneStart + (typeof o.t === 'number' ? o.t : 0)) - sceneStart).toFixed(3); else resolveCues(v, sceneStart); } };
 // per-scene camera / time / transition fields -> clip fields
 // cut-outs that stand in the 3D scene: real shadow, real light
 function standIn(v, order) {
@@ -217,7 +235,8 @@ const { resolvePlace: findPlace } = await (await import('tsx/esm/api')).tsImport
 const { flightEnd } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/flightPath.ts', import.meta.url);
 // a scene order becomes a full spec once its length is known
 await loadLines(scenes.map((s) => s.visual?.order), async (rel) => JSON.parse(fs.readFileSync(path.join(root, 'public/maps', rel), 'utf8')));
-scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; for (const k of s.visual.order.use === 'map.flight' ? s.visual.order.keys ?? [] : []) if (k.word) { k.on = { t: { word: k.word, occ: k.occ } }; delete k.word; delete k.occ; } if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order = structuredClone(s.visual.order); for (const k of [...(o.actions ?? []), ...(o.use === 'shot.build' ? o.camera ?? [] : []), ...(o.labels ?? [])]) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } } resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order; if (o.labels?.length) s.pins = { list: o.labels, ends: (o.use === 'shot.build' ? o.camera ?? [] : []).map((c) => c.t).filter((t) => t > 0) }; } if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
+scenes.forEach((s, i) => { if (s.visual?.type !== 'scene') return; for (const k of s.visual.order.use === 'map.flight' ? s.visual.order.keys ?? [] : []) if (k.word) { k.on = { t: { word: k.word, occ: k.occ } }; delete k.word; delete k.occ; } if (/^(shot|cut|film)\./.test(s.visual.order.use)) { const o = s.visual.order = structuredClone(s.visual.order); for (const k of [...(isFilm(o.use) ? [...(o.texts ?? []), ...(o.keys ?? []), ...(o.pins ?? []), ...(o.flag?.word ? [o.flag] : [])] : []), ...(o.actions ?? []), ...(o.use === 'shot.build' ? o.camera ?? [] : []), ...(o.labels ?? [])]) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } } resolveCues(s.visual.order, starts[i]); const len = +(ends[i] - starts[i]).toFixed(3); if (/^(shot|cut)\./.test(s.visual.order.use)) { const o = s.visual.order; if (o.labels?.length) s.pins = { list: o.labels, ends: (o.use === 'shot.build' ? o.camera ?? [] : []).map((c) => c.t).filter((t) => t > 0) }; } if (isFilm(s.visual.order.use)) { if (aspect !== '9:16' && s.visual.order.use !== 'film.flight') { console.error(`Scene ${i + 1}: ${s.visual.order.use} is made for 9:16, this story is ${aspect}. Only film.flight works in every shape.`); process.exit(1); } delete s.pins; s.visual = { ...expandFilm(s.visual.order, len), ...(aspect === '9:16' ? {} : { res: aspect === '16:9' ? '1920x1080' : '1080x1080' }), use: s.visual.order.use }; if (s.visual.note) console.log(`Scene ${i + 1}: ${s.visual.note}`); } else if (isShot(s.visual.order.use)) s.visual = shotOf(s.visual.order, i, len); else if (isCut(s.visual.order.use)) s.visual = expandCut({ seed: seedOf(i), ...s.visual.order }, len); else { s.visual.dur = len; s.visual.spec = expandScene(s.visual.order, len, { ...sceneBase, seed: seedOf(i) }); } syncLabels(s.visual.spec, allWords.filter((w) => w.start >= starts[i] - 0.05 && w.start < ends[i]).map((w) => ({ text: w.text, start: w.start - starts[i] }))); });
+for (const [i, s] of scenes.entries()) if (s.visual?.spec?.engine === 'film') try { await readyFilm(s.visual.spec, path.dirname(path.resolve(inFile))); } catch (e) { console.error(`Scene ${i + 1}: ${e.message}`); process.exit(1); }
 scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`Scene ${i + 1}: ${n}`); });
 { // areas and routes from own files (GeoJSON, KML, GPX)
   const { fillOwn } = await (await import('tsx/esm/api')).tsImport('../src/engine/geoFiles.ts', import.meta.url), near = path.dirname(path.resolve(process.argv[2])), read = (f) => { const p = [path.resolve(f), path.resolve(near, f), path.join(root, f)].find((x) => fs.existsSync(x)); if (!p) throw new Error('file not found'); return fs.readFileSync(p, 'utf8'); };
@@ -280,7 +299,7 @@ scenes.forEach((s, i) => {
     const blender = { final: mp4, spec: sf, opts: bo };
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
-    const credits = { library: [...objs.flatMap((o) => [o.library, ...(o.cast ?? []).map((c) => c.library)]), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
+    const credits = v.spec.engine === 'film' ? filmCredits(v.spec) : { library: [...objs.flatMap((o) => [o.library, ...(o.cast ?? []).map((c) => c.library)]), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
       imagery: [...new Set(objs.filter((o) => o.kind === 'place').map((o) => o.drape?.source ?? o.source ?? 's2'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 's2').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
     v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
@@ -421,9 +440,10 @@ if (story.sfx !== false || cueList.length) {
   if (auto) scenes.forEach((s, i) => {
     const tr = transOf(i, s), len = ends[i] - starts[i]; if (i > 0) events.push({ t: starts[i], kind: tr ? TRANS_SFX[tr.type] ?? 'cut' : 'cut' }); if (s.sfx === false) return;
     for (const x of [].concat(s.sfx ?? [])) { const e = typeof x === 'string' ? { t: 0.1, kind: x } : { ...x, kind: x.kind ?? x.sound }; const bad = checkSound(lib, e.kind); if (bad) { wrong.push(`scene ${i + 1}: ${bad}`); continue; } events.push({ ...e, own: true, t: Math.max(0, starts[i] + (e.t ?? 0.1)) }); }
-    const ev = s.visual?.type === 'scene' ? sceneSounds(s.visual.spec, s.visual.dur).map((e) => ({ ...e, t: starts[i] + e.t, ...(e.land !== undefined ? { land: starts[i] + e.land } : {}) })) : sceneEvents({ ...s.visual, dur: len }, starts[i]); events.push(...ev);
+    const ev = s.visual?.type === 'scene' || s.visual?.spec?.engine === 'film' ? sceneSounds(s.visual.spec, s.visual.dur ?? len).map((e) => ({ ...e, t: starts[i] + e.t, ...(e.land !== undefined ? { land: starts[i] + e.land } : {}) })) : sceneEvents({ ...s.visual, dur: len }, starts[i]); events.push(...ev); const first = events.length - ev.length;
     // every place has a background: what the scene itself brings, else what its words say, else wind over a map and still air behind a chart
     if (density !== 'low' && !ev.some((e) => e.kind.startsWith('bed:') && (e.dur ?? 0) > len * 0.7)) { const map = s.visual?.type === 'geo' || s.visual?.spec?.scene === 'map', o = s.visual?.order ?? s; events.push({ t: starts[i], kind: bedFor(`${o.bed ?? s.bed ?? ''} ${JSON.stringify([o.place, o.places, o.at, o.country, o.title, o.text, o.use])} ${s.narration ?? ''}`) ?? (map ? 'bed:wind' : 'bed:air'), dur: len }); }
+    if (typeof s.sfxVolume === 'number') for (const e of events.slice(first)) e.gain = +((e.gain ?? 1) * s.sfxVolume).toFixed(2);   // patch.mjs "scene 4 quieter"
   });
   if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
   if (auto) events.push(...overlayEvents, ...fxEvents);
@@ -438,6 +458,7 @@ if (story.music && j.audio.some((a) => a.role === 'music')) {   // strong beats 
   const parts = musicParts(story.music), b = parts.find((m) => m.big !== undefined)?.big; fitMusic(j.audio, { events: allEvents, starts, total, parts, big: b === undefined ? null : typeof b === 'number' ? starts[b - 1] ?? null : b.t !== undefined ? Number(b.t) : cueTime(b), log: (m) => console.log(m) });
 }
 
+{ let old = null; try { old = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch { /* the first time */ } const gone = stopUnneeded(old, j); if (gone.length) console.log(`stopped ${gone.length} render(s) of scenes that have changed`); }
 fs.writeFileSync(outFile, JSON.stringify(j, null, 2));
 console.log(`wrote ${outFile}: ${scenes.length} scenes, ${total.toFixed(1)}s, ${aspect}${story.voice ? ', synced to voice' : ', timed from text'}${sfxCount ? `, ${sfxCount} sfx${sfxNote}` : ''}`);
 starts.forEach((s, i) => console.log(`  scene ${i + 1}: ${s.toFixed(2)}–${ends[i].toFixed(2)}  ${(scenes[i].visual?.type ?? 'title')}`));

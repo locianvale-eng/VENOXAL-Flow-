@@ -1,4 +1,5 @@
-# Motion tracking (scripts/track.mjs) and cut-outs (scripts/cutout.mjs). All free, commercial use allowed: OpenCV Apache-2.0, ONNX Runtime MIT, NumPy BSD.
+# Motion tracking (scripts/track.mjs) and cut-outs (scripts/cutout.mjs). All free, commercial use allowed: OpenCV Apache-2.0, ONNX Runtime MIT, NumPy BSD, Pillow MIT-CMU.
 opencv-python-headless==5.1.0.95
 onnxruntime==1.32.0
 numpy
+pillow

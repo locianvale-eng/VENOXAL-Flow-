@@ -2,6 +2,7 @@
 // Phone review page: ONE self-contained HTML file (no server). Every scene = short looping preview + narration,
 // a comment box and an OK / change toggle. "Export feedback" downloads (or copies) a JSON you paste back to Claude.
 //   node scripts/review.mjs job.json [review.html] [--seconds 4] [--fps 6] [--width 360]
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

@@ -11,6 +11,8 @@
     "smoke:media": "tsx scripts/media-smoke.ts",
     "share": "tsx scripts/share.ts",
     "setup": "tsx scripts/setup.ts",
+    "ready": "node scripts/ready.mjs",
+    "video": "node scripts/video.mjs",
     "demo": "tsx scripts/demo.ts",
     "mcp": "tsx scripts/mcp-stdio.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js",

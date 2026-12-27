@@ -5,7 +5,7 @@
  *   a point          "28.61, 77.21" (latitude, longitude, as map apps show it)
  */
 import { flagCode } from './charts';
-import { checkOrder, isCut, isShot, MAP_STYLE_LIST, OVERLAYS, SCENES, type Order } from './presets';
+import { checkOrder, isCut, isFilm, isShot, MAP_STYLE_LIST, OVERLAYS, SCENES, type Order } from './presets';
 
 export type FieldKind = 'place' | 'places' | 'text' | 'long' | 'number' | 'choice' | 'rows' | 'pairs' | 'series' | 'list' | 'image' | 'side' | 'when';
 export interface FormField { key: string; label: string; kind: FieldKind; needed: boolean; hint?: string; options?: string[] }
@@ -13,7 +13,7 @@ export interface SceneChoice { use: string; name: string; what: string; group: S
 export type SceneGroup = 'Maps' | 'Charts' | 'Words' | 'Start' | 'End' | 'Overlays' | '3D';
 export const SCENE_GROUPS: SceneGroup[] = ['Maps', 'Charts', 'Words', 'Start', 'End', 'Overlays', '3D'];
 
-const GROUPS: Record<string, SceneGroup> = { map: 'Maps', chart: 'Charts', text: 'Words', hook: 'Start', end: 'End', overlay: 'Overlays', cut: '3D', shot: '3D', background: 'Words' };
+const GROUPS: Record<string, SceneGroup> = { map: 'Maps', chart: 'Charts', text: 'Words', hook: 'Start', end: 'End', overlay: 'Overlays', cut: '3D', shot: '3D', film: '3D', background: 'Words' };
 const PLACE = ['place', 'from', 'to', 'over', 'a', 'b', 'country', 'state', 'at'];
 const LABELS: Record<string, string> = { a: 'First place', b: 'Second place', at: 'Place', over: 'Laid over', as: 'False claim', sub: 'Small line', from: 'From', to: 'To', data: 'Values', unit: 'Unit', prefix: 'Sign before the number', by: 'Who said it', mark: 'Words to mark', answer: 'Right answer (1 = first)', of: 'Out of', at_: 'When' };
 const HINTS: Partial<Record<FieldKind, string>> = { rows: 'One per line: name = number', pairs: 'One per line: first = second', series: 'One per line: name: value, value, value', list: 'One per line', places: 'Separate with commas', side: 'A country or a name', when: 'Year: place, place' };
@@ -27,7 +27,7 @@ const overlayType = (use: string) => (use.startsWith('overlay.') ? use.slice(8) 
 const exampleOf = (use: string): Record<string, any> => { const o = overlayType(use); if (!o) return SCENES[use].example; const { type: _t, t: _a, dur: _d, ...rest } = OVERLAYS[o]; return rest; };
 
 export const SCENE_CHOICES: SceneChoice[] = [
-  ...Object.entries(SCENES).filter(([k]) => !SKIP.includes(k)).map(([use, s]) => ({ use, name: words(use.split('.')[1] ?? use), what: s.what.replace(/(\. Blender|; close:).*$/, ''), group: GROUPS[use.split('.')[0]] ?? 'Words', computer: isCut(use) || isShot(use) })),
+  ...Object.entries(SCENES).filter(([k]) => !SKIP.includes(k)).map(([use, s]) => ({ use, name: words(use.split('.')[1] ?? use), what: s.what.replace(/(\. Blender|; close:).*$/, ''), group: GROUPS[use.split('.')[0]] ?? 'Words', computer: isCut(use) || isShot(use) || isFilm(use) })),
   ...Object.keys(OVERLAYS).map((k) => ({ use: `overlay.${k}`, name: words(k), what: 'Lies on top of the picture that is already there', group: 'Overlays' as const, computer: false })),
 ];
 

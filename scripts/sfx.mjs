@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node scripts/sfx.mjs make [--force] -> generate + register the original synthesized SFX pack (offline, cc0); --force regenerates all
 // node scripts/sfx.mjs list        -> list sfx in the library
+import './lib/brief.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';

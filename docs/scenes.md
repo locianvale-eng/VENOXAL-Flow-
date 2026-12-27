@@ -122,6 +122,12 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
 | `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
 | `shot.build` | One scene built from several things and actions, each on its spoken word. place: arctic, sea, grass, desert, snow, steppe. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: move, land, takeoff, appear, disappear, dissolve, cut, drill, scan. camera: low, side, top, orbit, follow, section, away. Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","t":2.6}],"camera":[{"look":"heli","from":"low"},{"look":"island","from":"top","t":3.4}]}` |
+| `film.beach` | A real beach from above with parasols; its sand can go and come back | `{"use":"film.beach","actions":[{"do":"vanish","word":"stole"}]}` |
+| `film.dig` | Diggers and trucks take the sand of a beach away, at night with their lamps (time: "day") | `{"use":"film.dig","diggers":2}` |
+| `film.count` | A field full of trucks (or of your own cut-out picture), a number counts up while the camera goes back | `{"use":"film.count","value":500,"prefix":"Up to","unit":"truckloads"}` |
+| `film.building` | Hotels by the sea from a drone; the beach in front of them can vanish | `{"use":"film.building","actions":[{"do":"vanish","word":"no"}]}` |
+| `film.lineup` | Dark figures at a police height wall (people: 1 to 9), and a witness room beside it | `{"use":"film.lineup","people":5,"actions":[{"do":"witness","word":"witness"},{"do":"fall","text":"CASE","word":"case"},{"do":"leave","word":"Nobody"}]}` |
+| `film.flight` | Satellite flight with real heights, moving sea, clouds, pins, a flag in the country (km = width on the screen). Quicker than map.flight without a graphics card | `{"use":"film.flight","keys":[{"at":"Jamaica","km":1500},{"at":"Jamaica","word":"Jamaica"},{"at":[-77.58,18.49],"km":12,"pitch":44,"word":"here"}],"flag":"Jamaica"}` |
 | `hook.scale` | Opening, scale shock: a country is laid over another one at its true size | `{"use":"hook.scale","place":"Greenland","over":"India","text":"Greenland is *not* that big"}` |
 | `hook.border` | Opening, impossible border: at once along the border, two colours | `{"use":"hook.border","a":"Spain","b":"Morocco","text":"Why is this border *here*?"}` |
 | `hook.missing` | Opening, missing place: a country is struck off the map | `{"use":"hook.missing","place":"New Zealand","text":"Maps keep *forgetting* this country"}` |
@@ -429,6 +435,21 @@ to the other style is refused with the scene to use instead, so the two never mi
 `"seed": 7` in story.json (any number) varies camera direction, angle and speed, and which sound and music files are taken. The same seed gives the same video again.
 
 `node scripts/scenes.mjs sheet out.png [--only map,chart.bars] [--theme ggt]` makes one labelled picture of all scenes, about 90 seconds the first time.
+
+## Film scenes (`film.*`)
+Realistic scenes drawn by small Python programs (`scripts/film/`), quicker than Blender and than the browser maps without a graphics card. Everything
+happens on spoken words. `film.beach`, `dig`, `count`, `building`, `lineup` are upright only (9:16); `film.flight` works in every shape.
+- `actions`: `{ "do", "word", "offset" }`. beach: `vanish`, `plan` (building plan on the sand), `waves`, `return` (with `"start": "gone"`); building: `vanish`; lineup: `witness`, `phone`, `shadow`, `back`, `fall` (with `text`), `leave`.
+- `texts` on all of them: `[{ "text": "WEEK 1", "word": "One", "y", "size", "color" }]`. beach: `camera` in, out, still; `people` false = no parasols; `time` night.
+- `film.flight`: `keys` `[{ "at": "Jamaica" or [lon, lat], "km": width on the screen (3 to 4000), "pitch", "heading", "word" }]`, `pins`, `flag` (the flag in the shape of the country), `clouds`. Pictures: EOX Sentinel-2 2016 (CC BY 4.0).
+- The packs they need (`film-beach.zip` ...) lie in the Drive library, folder "12 Scene Packs": `packs.mjs need` names them, `packs.mjs import` takes them, `packs.mjs film out/` writes them again (with the map tiles of the flights made so far).
+
+## Free clips, own scenes, changes by words
+- `{ "use": "clip", "find": "police car night", "photo": true, "pick": 2, "offset": 1.5 }`: from the own library or Pixabay, licence and author are kept. Nothing found: fewer words are tried.
+- `node scripts/save-scene.mjs <name> --from story.json --scene 4 --field value=500` or `--code file.py`: a hand-made scene becomes `{ "use": "my.<name>", "value": 80 }`.
+- `node scripts/patch.mjs story.json "scene 4 slower" "music quieter" "captions higher" "scene 2 say \"New words.\"" undo`; `--make out/` renders at once.
+- `sfxVolume` on a scene: louder or quieter effects in this scene only.
+- `library/video-log.tsv`: one line per finished video (own code in KB, commands, pictures to look at).
 
 ## Good to know
 - India's borders follow Natural Earth's India point of view: all of Jammu and Kashmir, Ladakh with Aksai Chin, and Arunachal Pradesh are inside India.

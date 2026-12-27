@@ -3,6 +3,7 @@
 //   node scripts/gen.mjs image "a red torii gate at dusk" [--aspect 16:9] [--title T] [--tags a,b] [--model M]
 //   node scripts/gen.mjs voice "Namaste dosto..." [--voice Puck] [--style "Narrate like an energetic documentary storyteller:"] [--no-words] [--title T] [--model M]
 // Result is stored as an `ai-generated` library item; use it in a job with "library": "<id>".
+import './lib/brief.mjs';
 import 'dotenv/config';
 import path from 'node:path';
 import crypto from 'node:crypto';

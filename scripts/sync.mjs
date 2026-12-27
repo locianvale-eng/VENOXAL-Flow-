@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // node scripts/sync.mjs script.txt voice.wav [out.json]   -> per-sentence timings for captions/scene cuts
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import { splitSentences, detectSpeech, alignSentences } from './lib/sync.mjs';
 const [script, voice, out] = process.argv.slice(2);

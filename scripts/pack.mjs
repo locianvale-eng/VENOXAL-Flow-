@@ -5,6 +5,7 @@
 //   "titles": [..] = own title options; without them three are made from the story. {title} = project title, {places} = places of the maps.
 //   Sources for the description: story.json "sources": ["World Bank 2024, https://..."] and the "source" of a scene.
 //    Without --video the video-based checks are marked "not checked".
+import './lib/brief.mjs';
 import './lib/keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';

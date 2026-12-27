@@ -2,6 +2,7 @@
 // Are all words still heard under effects and music? Whisper compares; sounds that cover a word are moved or made quieter, mixed and heard again (up to 3 times).
 //   node scripts/fixsound.mjs job.json [--work dir] [--check]     --check = only listen, change nothing
 // Changes "audio" in the job file; pictures are not touched. make.mjs runs it before the render. Off for a story: "soundCheck": false
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

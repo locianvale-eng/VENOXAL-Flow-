@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs OpenCV and ONNX Runtime (motion tracking, cut-outs) into the app's own Python environment ~/.venoxal/visionenv.
 // Optional: when it cannot be installed the setup goes on and says so.
+import './lib/brief.mjs';
 import { spawnSync } from 'node:child_process';
 import { VISIONENV, VISION_REQUIREMENTS, hasVision, visionPython } from './lib/vision.mjs';
 

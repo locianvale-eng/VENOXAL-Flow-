@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Validates a Venoxal job file: { project, assets?, audio? }.  Usage: node scripts/validate.mjs job.json
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { imageryProblems } from './lib/imagery.mjs';

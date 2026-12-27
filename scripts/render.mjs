@@ -10,6 +10,7 @@
 //        [--captions-only]            draw only the texts again over the pictures in out.cache/ (made by --cache, as make.mjs does)
 //        [--no-resume]                ignore finished parts of an interrupted run
 // A run that was stopped goes on where it was: finished parts stay in out.parts/ (or out.cache/) until the video is complete.
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

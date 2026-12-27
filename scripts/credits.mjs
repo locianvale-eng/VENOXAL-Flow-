@@ -3,6 +3,7 @@
 //   node scripts/credits.mjs job.json [--out credits.txt]
 // Lines: EOX Sentinel-2, (c) OpenStreetMap contributors (if OSM data), Freesound/Pixabay/Sketchfab authors with licence + link,
 // Incompetech music. EXIT CODE 1 if any used asset is NC/ND, has an unknown licence or is not in the library.
+import './lib/brief.mjs';
 import './lib/keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';

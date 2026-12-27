@@ -3,6 +3,7 @@
 //   node scripts/osm.mjs fetch halifax --bbox -63.70,44.60,-63.50,44.70 --layers coast,buildings,roads
 //   node scripts/osm.mjs list
 // Use in a geo spec:  "osm": [{ "file": "halifax", "layer": "buildings", "color": "#ffffff", "alpha": 0.5, "t": 1.0 }]
+import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

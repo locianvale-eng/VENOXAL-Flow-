@@ -3,6 +3,8 @@
 //   node scripts/blender.mjs spec.json out.mp4 [--seconds 6] [--fps 30] [--res 540x960] [--samples 8] [--alpha]
 // Needs bpy:  python3 -m venv ~/.venoxal/bpyenv && ~/.venoxal/bpyenv/bin/pip install bpy   (or set BLENDER_PYTHON=/path/to/python)
 // Every second frame is rendered and the rest interpolated (--step 1 = all). See docs/job-files.md for measured times.
+import './lib/brief.mjs';
+import { renderFilm } from './lib/film.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { blenderSpecProblems } from './lib/speccheck.mjs';
@@ -40,6 +42,7 @@ export function renderBlender(specFile, outFile, o = {}) {
   const fps = o.fps ?? 30;
   // kind "place": resolve bbox + download elevation/satellite tiles here (node has the tile cache + fallbacks), then hand a resolved spec to Blender
   const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
+  if (spec.engine === 'film') return renderFilm(spec, specFile, outFile, o);   // film.* scenes: scripts/film, no Blender
   { const bad = blenderSpecProblems(spec); if (bad.length) throw new Error(`the Blender scene has ${bad.length} problem(s):\n- ${bad.join('\n- ')}`); }
   const py = blenderPython();
   const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);

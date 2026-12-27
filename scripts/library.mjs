@@ -13,6 +13,7 @@
 //        effects by the number in their name (licence lists in --lists, else freesound.org with your key). Not found = "unknown", refused by qa and pack
 //   verify                                  fail if any item has missing/blocked licence, missing or changed file
 //   credits <job.json>                      attribution lines needed for a job
+import './lib/brief.mjs';
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';

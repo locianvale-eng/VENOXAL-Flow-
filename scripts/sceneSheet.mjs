@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { readyFilm } from './lib/film.mjs';
 import { findChromium } from './lib/chromium.mjs';
 
 const W = 230, H = 409, SECONDS = 4, BATCH = 10;
@@ -21,7 +22,7 @@ export async function sceneSheet(out, { SCENES, only = [], theme, fresh = false,
   const order = (k) => JSON.parse(JSON.stringify({ use: k, ...SCENES[k].example }).replaceAll('/path/photo.jpg', photo));
   const file = (k) => path.join(keep, `${createHash('sha1').update(JSON.stringify([k, SCENES[k].example, theme, version])).digest('hex').slice(0, 14)}.png`);
   const run = (script, args) => { const r = spawnSync(process.execPath, [path.join(root, 'scripts', script), ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-6).join('\n')); };
-  const failed = {}, todo = names.filter((k) => fresh || !fs.existsSync(file(k))), cuts = todo.filter((k) => /^(cut|shot)\./.test(k)), flat = todo.filter((k) => !/^(cut|shot)\./.test(k));
+  const failed = {}, todo = names.filter((k) => fresh || !fs.existsSync(file(k))), cuts = todo.filter((k) => /^(cut|shot|film)\./.test(k)), flat = todo.filter((k) => !/^(cut|shot|film)\./.test(k));
   const shoot = (group) => {   // one job for several scenes: the app starts once
     const story = path.join(tmp, 'story.json'), job = path.join(tmp, 'job.json'), dir = path.join(tmp, 'frames');
     fs.writeFileSync(story, JSON.stringify({ title: 'sheet', music: false, transition: 'none', ...(theme ? { theme } : {}), scenes: group.map((k) => ({ ...order(k), duration: SECONDS, sfx: false })) }));
@@ -35,8 +36,8 @@ export async function sceneSheet(out, { SCENES, only = [], theme, fresh = false,
     console.log(`${Math.min(i + BATCH, flat.length)} of ${flat.length} flat scenes`);
   }
   if (cuts.length) {
-    const { tsImport } = await import('tsx/esm/api'), { expandCut, expandShot } = await tsImport('../src/engine/scenes/presets.ts', import.meta.url);
-    for (const k of cuts) { const spec = path.join(tmp, 'cut.json'); fs.writeFileSync(spec, JSON.stringify((k.startsWith('shot.') ? expandShot : expandCut)(order(k), SECONDS).spec)); try { run('blender.mjs', [spec, file(k), '--keys', '1', '--seconds', String(SECONDS), '--res', '270x480', '--samples', '4']); console.log(`${k} (Blender)`); } catch (e) { failed[k] = e.message; } }
+    const { tsImport } = await import('tsx/esm/api'), { expandCut, expandFilm, expandShot } = await tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+    for (const k of cuts) { const spec = path.join(tmp, 'cut.json'); fs.writeFileSync(spec, JSON.stringify(await readyFilm((k.startsWith('film.') ? expandFilm : k.startsWith('shot.') ? expandShot : expandCut)(order(k), SECONDS).spec, tmp))); try { run('blender.mjs', [spec, file(k), '--keys', '1', '--seconds', String(SECONDS), '--res', '270x480', '--samples', '4']); console.log(`${k} (Blender)`); } catch (e) { failed[k] = e.message; } }
   }
   // small pictures for the Scenes screen of the app
   if (thumbs) { fs.mkdirSync(thumbs, { recursive: true }); for (const k of names) if (fs.existsSync(file(k))) spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', file(k), '-vf', 'scale=168:-2', '-c:v', 'libwebp', '-quality', '62', path.join(thumbs, `${k}.webp`)]); }

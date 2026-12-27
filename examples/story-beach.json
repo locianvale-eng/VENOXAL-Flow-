@@ -1,0 +1,15 @@
+{
+  "title": "The Beach That Was Stolen",
+  "voice": "gemini",
+  "music": { "mood": "mystery" },
+  "scenes": [
+    { "use": "film.flight", "keys": [{ "at": "Jamaica", "km": 2250 }, { "at": "Jamaica", "word": "Jamaica" }, { "at": [-77.579, 18.489], "km": 12, "pitch": 44, "word": "right" }], "flag": "Jamaica",
+      "overlays": [{ "type": "year", "text": "2008", "t": { "word": "2008" }, "dur": 1.4, "y": 20 }], "say": "This is Jamaica. In 2008, a luxury resort was about to be built right here on the North Coast.",
+      "pins": [{ "at": [-77.579, 18.489], "label": "Coral Spring", "word": "Coast" }] },
+    { "use": "film.beach", "actions": [{ "do": "vanish", "word": "sand" }], "say": "There was just one problem. The sand was gone." },
+    { "use": "film.count", "value": 500, "prefix": "Up to", "unit": "truckloads", "say": "Up to 500 truckloads of it." },
+    { "use": "film.dig", "say": "So how do you steal a beach without getting caught? One truck at a time, for weeks.", "texts": [{ "text": "WEEK 1", "word": "One" }, { "text": "WEEK 2", "word": "time" }, { "text": "WEEK 3", "word": "weeks" }] },
+    { "use": "clip", "find": "hand sand", "say": "But why would anyone steal sand?" },
+    { "use": "film.building", "actions": [{ "do": "vanish", "word": "no" }], "say": "Because a beach hotel with no beach is just a hotel." }
+  ]
+}
