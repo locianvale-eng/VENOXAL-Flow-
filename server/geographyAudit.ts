@@ -37,6 +37,8 @@ const sceneSchema = timedRange.extend({
   path: ['endSec'],
 });
 
+export type GeoAuditScene = z.infer<typeof sceneSchema>;
+
 export const geoAuditInputShape = {
   claims: z.array(claimSchema).min(1).max(100),
   scenes: z.array(sceneSchema).max(200).default([]),
@@ -55,6 +57,63 @@ export interface GeoAuditIssue {
 
 const normalizePlace = (value: string) =>
   value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function projectMapScenes(project: unknown): GeoAuditScene[] {
+  if (!isRecord(project) || !Array.isArray(project.tracks)) {
+    throw new Error('The open editor did not return a valid project with tracks.');
+  }
+
+  const scenes: GeoAuditScene[] = [];
+  for (const track of project.tracks) {
+    if (!isRecord(track) || track.visible === false || !Array.isArray(track.clips)) continue;
+    for (const clip of track.clips) {
+      if (!isRecord(clip) || !isRecord(clip.scene) || !isRecord(clip.scene.spec)) continue;
+      if (clip.scene.spec.scene !== 'map') continue;
+
+      if (typeof clip.startTime !== 'number' || typeof clip.duration !== 'number') continue;
+      const startSec = clip.startTime;
+      const endSec = startSec + clip.duration;
+      if (!Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(endSec) || endSec <= startSec) continue;
+
+      const spec = clip.scene.spec;
+      const places = new Set<string>();
+      const addPlaces = (value: unknown) => {
+        if (typeof value === 'string' && value.trim()) places.add(value.trim());
+        else if (Array.isArray(value)) value.forEach(addPlaces);
+      };
+      const addEntries = (value: unknown, fields: string[]) => {
+        if (Array.isArray(value)) {
+          value.forEach((entry) => {
+            if (isRecord(entry)) fields.forEach((field) => addPlaces(entry[field]));
+          });
+        } else if (isRecord(value)) {
+          fields.forEach((field) => addPlaces(value[field]));
+        }
+      };
+
+      addEntries(spec.camera, ['fit', 'at']);
+      addEntries(spec.highlights, ['place']);
+      addEntries(spec.pins, ['at']);
+      addEntries(spec.routes, ['points']);
+      addEntries(spec.elements, ['place', 'at', 'from', 'to', 'country', 'places']);
+      addEntries(spec.ride, ['along']);
+      if (isRecord(spec.ride) && isRecord(spec.ride.along)) {
+        addPlaces(spec.ride.along.border);
+        addPlaces(spec.ride.along.river);
+        addPlaces(spec.ride.along.coast);
+      }
+      addPlaces(spec.states);
+      if (isRecord(spec.values) && isRecord(spec.values.data)) addPlaces(Object.keys(spec.values.data));
+      addEntries(spec.countries, ['name', 'place', 'group']);
+
+      scenes.push({ startSec, endSec, visiblePlaces: [...places] });
+    }
+  }
+  return scenes;
+}
 
 const overlaps = (a: { startSec: number; endSec: number }, b: { startSec: number; endSec: number }) =>
   a.startSec < b.endSec && b.startSec < a.endSec;

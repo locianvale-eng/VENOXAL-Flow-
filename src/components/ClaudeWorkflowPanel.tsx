@@ -11,7 +11,7 @@ const workflows = [
     title: 'Geography explainer',
     description: 'Map-led story with accurate places, narration and captions.',
     prompt:
-      'Use Venoxal MCP to make a polished geography explainer about [PLACE OR TOPIC] for a YouTube audience. First inspect available scenes and assets. Build a clear story with map-led scenes, accurate place names and no invented statistics; use available narration, captions, music and titles. Keep the visual style consistent. Before rendering, use audit_geo_claims with source URLs, evidence excerpts, data years, narration times and the expected map places/scenes. Fix any citation or map-alignment issues, then review the video and show me a preview before making a full export. Include asset credits. The audit checks supplied evidence and scene alignment; it does not independently verify facts.',
+      'Use Venoxal MCP to make a polished geography explainer about [PLACE OR TOPIC] for a YouTube audience. First inspect available scenes and assets. Build a clear story with map-led scenes, accurate place names and no invented statistics; use available narration, captions, music and titles. Keep the visual style consistent. Before rendering, use audit_geo_claims with checkCurrentProject=true, source URLs, evidence excerpts, data years and narration times. Fix any citation or map-alignment issues, then review the video and show me a preview before making a full export. Include asset credits. The audit checks supplied evidence and declared project scene alignment; it does not inspect rendered pixels or independently verify facts.',
   },
   {
     title: 'Make a video from my files',

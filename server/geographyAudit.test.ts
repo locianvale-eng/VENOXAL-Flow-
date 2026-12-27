@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { auditGeoClaims, geoAuditInputSchema } from './geographyAudit';
+import { auditGeoClaims, geoAuditInputSchema, projectMapScenes } from './geographyAudit';
 
 test('audits evidence, data year, and map-place coverage without claiming truth verification', () => {
   const report = auditGeoClaims({
@@ -103,4 +103,52 @@ test('requires positive time ranges and safe web source URLs', () => {
   assert.equal(geoAuditInputSchema.safeParse({
     claims: [{ ...base.claims[0], endSec: 5, sources: [{ ...base.claims[0].sources[0], url: 'https://example.org' }] }],
   }).success, true);
+});
+
+test('reads declared places and timeline ranges from visible map scenes in a project', () => {
+  const scenes = projectMapScenes({
+    tracks: [
+      {
+        visible: true,
+        clips: [{
+          startTime: 8,
+          duration: 6,
+          scene: {
+            spec: {
+              scene: 'map',
+              camera: [{ fit: ['India', 'Nepal'] }],
+              highlights: [{ place: 'Himalayas', t: 2 }],
+              routes: [{ points: ['Delhi', 'Kathmandu'] }],
+            },
+          },
+        }],
+      },
+      {
+        visible: false,
+        clips: [{
+          startTime: 1,
+          duration: 3,
+          scene: { spec: { scene: 'map', pins: [{ at: 'Hidden place' }] } },
+        }],
+      },
+      {
+        visible: true,
+        clips: [{
+          startTime: 2,
+          duration: 5,
+          scene: { spec: { scene: 'text.title' } },
+        }],
+      },
+    ],
+  });
+
+  assert.deepEqual(scenes, [{
+    startSec: 8,
+    endSec: 14,
+    visiblePlaces: ['India', 'Nepal', 'Himalayas', 'Delhi', 'Kathmandu'],
+  }]);
+});
+
+test('rejects an invalid project when current-project scene checking is requested', () => {
+  assert.throws(() => projectMapScenes({ clips: [] }), /valid project with tracks/);
 });
