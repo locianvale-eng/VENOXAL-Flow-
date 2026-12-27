@@ -1,7 +1,9 @@
 /** Ready-made overlays drawn on top of any picture (transparent): name strip, subscribe, location, source, handle, progress, stamp, highlight. */
 import { flagImage } from '../flags';
 import { alpha, c01, cover, font, frameOf, imageOf, inkOn, oneLine, outBack, outCubic, rr, smooth, type Look } from './kit';
-import { drawSticker, moment, setOf, stickerOf } from './stickers';
+import { drawSticker, moment, setOf, stickerOf, stickerSize } from './stickers';
+import { captionBand } from './captionBand';
+import { settle, STAY, type Moved } from './stickerPlace';
 import { flagCode } from './charts';
 import { subscribeButton } from './explainers';
 interface O { t?: number; dur?: number; color?: string }
@@ -14,7 +16,7 @@ export type OverlayItem =
   | (O & { type: 'progress' })
   | (O & { type: 'stamp'; text: string; at?: [number, number] })
   | (O & { type: 'breaking'; text: string; label?: string })
-  | (O & { type: 'sticker'; name?: string; image?: string; /** % of the frame */ at?: [number, number]; size?: number; label?: string; badge?: 'circle' | 'hexagon'; react?: number; do?: string; ban?: number; flip?: boolean; set?: string })
+  | (O & { type: 'sticker'; name?: string; image?: string; /** % of the frame */ at?: [number, number]; size?: number; label?: string; badge?: 'circle' | 'hexagon'; react?: number; do?: string; ban?: number; flip?: boolean; set?: string; drawn?: boolean; fixed?: boolean })
   | (O & { type: 'bet'; question: string; a: string; b: string; /** the answer: then this card shows who was right */ right?: 'a' | 'b' })
   | (O & { type: 'number'; value: string | number; text?: string });
 export const OVERLAY_TYPES = ['name', 'subscribe', 'location', 'source', 'handle', 'progress', 'stamp', 'breaking', 'number', 'sticker', 'bet'] as const;
@@ -22,8 +24,14 @@ export interface OverlaySpec { scene: 'overlay'; look?: string; items: OverlayIt
 
 export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, look: Look, items: OverlayItem[], t: number, dur: number): void {
   const { u, tall, box } = frameOf(W, H);
+  // stickers over a picture keep out of the captions and off each other
+  type Put = Moved & { x: number; y: number; h: number }; let puts: Map<object, Put> | null = null; const placed = (it: OverlayItem): Put => {
+    if (!puts) { const list = items.flatMap((o) => (o.type === 'sticker' ? [o] : [])), spots = list.map((o) => { const h = 300 * u * (o.size ?? 1), [ax, ay] = o.at ?? [50, tall ? 40 : 46], s = stickerOf(o, setOf(look, o.set)), [w, hh] = s ? stickerSize(s, h, o.badge ?? (!o.image && s.photo ? 'circle' : undefined)) : [h, h], y = (ay / 100) * H + h / 2; return { x: (ax / 100) * W, y, w, h: hh, whole: h, from: o.t ?? 0, to: o.dur ? (o.t ?? 0) + o.dur : dur, label: o.label ? { w: Math.min(box.w * 0.8, o.label.length * 31 * u), h: 84 * u } : undefined }; }), times = spots.map((s) => s.from + 0.3), band = captionBand(W, H), moves = settle(list.map((o, i) => ({ fixed: o.fixed, at: times.map((x) => (x >= spots[i].from && x < spots[i].to ? spots[i] : null)) })), times.map(() => (band ? [band] : [])), { x: W * 0.02, y: H * 0.02, w: W * 0.96, h: H * 0.96 }, 8 * u);
+      puts = new Map(list.map((o, i) => { const s = spots[i], f = s.h / s.whole; return [o, { ...moves[i], dx: moves[i].dx * f, dy: moves[i].dy * f, x: s.x, y: s.y, h: s.whole }]; })); }
+    return puts.get(it) ?? { ...STAY, x: W / 2, y: H / 2, h: 300 * u };
+  };
   for (const it of items) {
-    if (it.type === 'sticker') { const s = stickerOf(it.image ? { image: it.image } : { name: it.name }, setOf(look, it.set)); if (!s) continue; const h = 300 * u * (it.size ?? 1), [ax, ay] = it.at ?? [50, tall ? 40 : 46], x = (ax / 100) * W, y = (ay / 100) * H + h / 2, t1 = it.t ?? 0, stop = it.dur ? t1 + it.dur : dur + 9, on = moment(it.ban) ?? moment(it.react); drawSticker(ctx, s, { x, y, h, set: setOf(look, it.set), badge: it.badge, color: it.color, flip: it.flip, flat: true, life: { t: t - t1, gone: t - stop, seed: Math.round(t1 * 97) + 5, react: on === undefined ? -1 : t - on, does: it.ban !== undefined ? 'ban' : it.do } }); if (it.label) { ctx.save(); ctx.globalAlpha *= c01((t - t1 - 0.25) / 0.25) * (1 - c01((t - stop) / 0.25)); const z = oneLine(ctx, it.label, 54 * u, box.w * 0.8, 800, look.display); ctx.font = font(z, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = z * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(it.label, x, y + z); ctx.fillStyle = '#fff'; ctx.fillText(it.label, x, y + z); ctx.restore(); } continue; }
+    if (it.type === 'sticker') { const s = stickerOf(it, setOf(look, it.set)); if (!s) continue; const m = placed(it), h = m.h * m.k, x = m.x + m.dx * m.h, y = m.y + m.dy * m.h, badge = it.badge ?? (!it.image && s.photo ? 'circle' : undefined), t1 = it.t ?? 0, stop = it.dur ? t1 + it.dur : dur + 9, on = moment(it.ban) ?? moment(it.react); drawSticker(ctx, s, { x, y, h, set: setOf(look, it.set), badge, color: it.color, flip: it.flip, flat: true, life: { t: t - t1, gone: t - stop, seed: Math.round(t1 * 97) + 5, react: on === undefined ? -1 : t - on, does: it.ban !== undefined ? 'ban' : it.do } }); if (it.label) { ctx.save(); ctx.globalAlpha *= c01((t - t1 - 0.25) / 0.25) * (1 - c01((t - stop) / 0.25)); const z = oneLine(ctx, it.label, 54 * u, box.w * 0.8, 800, look.display); ctx.font = font(z, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = z * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(it.label, x, y + z); ctx.fillStyle = '#fff'; ctx.fillText(it.label, x, y + z); ctx.restore(); } continue; }
     const t0 = it.t ?? 0, end = it.dur ? t0 + it.dur : dur, p = c01((t - t0) / 0.5), q = 1 - c01((t - end + 0.35) / 0.35), c = it.color ?? look.accent; if (p <= 0 || q <= 0) continue;
     ctx.save(); ctx.globalAlpha *= it.type === 'progress' ? 1 : smooth(q); ctx.textBaseline = 'middle';
     if (it.type === 'progress') { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, W, 10 * u); ctx.fillStyle = c; ctx.fillRect(0, 0, W * c01((t - t0) / (end - t0)), 10 * u); }

@@ -6,11 +6,11 @@ import { DO, facesRight, findSticker, poseOf, searchStickers, STICKER_NAMES, sti
 
 test('every sticker has its picture, and every picture a name', () => {
   const files = fs.readdirSync('public/stickers').filter((f) => f.endsWith('.svg')).map((f) => f.slice(0, -4)).sort();
-  assert.deepEqual([...STICKER_NAMES].sort(), files); assert.ok(files.length > 200); assert.ok(fs.existsSync('public/stickers/LICENSE.txt'));
+  assert.deepEqual(STICKER_NAMES.filter((n) => n !== 'knight').sort(), files); /* the knight is only a realistic picture */ assert.ok(files.length > 200); assert.ok(fs.existsSync('public/stickers/LICENSE.txt'));
 });
 test('stickers are found by other words, and a wrong name says what is near', () => {
   assert.equal(findSticker('Lorry'), 'truck'); assert.equal(findSticker('unicornzz'), null); assert.match(stickerProblem('unicornzz'), /stickers/); assert.equal(stickerProblem('crown'), '');
-  assert.ok(searchStickers('ship').length >= 2); assert.ok(facesRight('tank') && !facesRight('truck')); assert.equal(stickerSound('cannon'), 'boom');
+  assert.ok(searchStickers('ship').length >= 2); assert.ok(facesRight('tank') && facesRight('truck') && !facesRight('truck', true)); assert.equal(stickerSound('cannon'), 'boom');
 });
 test('the four states: comes, lives, answers a word, goes; the same every time', () => {
   assert.ok(poseOf({ t: -0.1 }).a === 0); assert.ok(poseOf({ t: 2, seed: 4 }).a === 1); assert.ok(poseOf({ t: 5, gone: 1 }).a === 0);

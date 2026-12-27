@@ -1,5 +1,5 @@
 { "recipe": "journey", "theme": "ggt", "data": {
-  "title": "The man who could not stop travelling", "who": { "name": "Ibn Battuta", "sticker": "walker" }, "start": "Tangier",
+  "title": "The man who could not stop travelling", "who": { "name": "Ibn Battuta" }, "start": "Tangier",
   "hook": { "say": "In 1325 a young man left home for one short trip. He came back twenty four years later.", "text": "One trip. *24 years.*" },
   "stops": [
     { "to": "Cairo", "say": "He was twenty one, and he wanted to see Mecca. So he crossed the whole north of Africa.", "sticker": "camel", "q": "Where was he going?" },

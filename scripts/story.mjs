@@ -243,6 +243,7 @@ scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`S
   const { unknownPlaces, realmCredit } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/mapNames.ts', import.meta.url);
   const bad = scenes.flatMap((s, i) => (s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' ? unknownPlaces(s.visual.spec).map((m) => `Scene ${i + 1}: ${m}`) : [])); if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
   const old = scenes.map((s) => s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' && realmCredit(s.visual.spec)).find(Boolean); if (old) j.credits = [...new Set([...(j.credits ?? []), old])];
+  const { peopleCredits } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/people.ts', import.meta.url), art = peopleCredits(scenes); if (art.length) j.credits = [...new Set([...(j.credits ?? []), ...art])];
 }
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });

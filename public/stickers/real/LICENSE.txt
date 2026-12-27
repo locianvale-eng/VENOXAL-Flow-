@@ -1,0 +1,39 @@
+Realistic stickers (public/stickers/real)
+
+All pictures here were rendered by this project with one light (scripts/stickers/real). No attribution is required; the sources are named out of respect.
+
+Own 3D models (scripts/stickers/real/models.py): coin, moneybag, gold, cash, chains, wall, fort, treaty, passport, letterseal, bordercontrol, bomb, explosion, swords, oilpump, city, factory, mountain, volcano, bridge, house, wave, soldier, king, tank, train, locomotive, plane, ship, submarine, helicopter, rocket, satellite, truck.
+
+3D models from Poly Haven, CC0 (https://polyhaven.com/license):
+- cannon: https://polyhaven.com/a/cannon_01
+- galleon: https://polyhaven.com/a/dutch_ship_large_01
+- chest: https://polyhaven.com/a/treasure_chest
+- barrel: https://polyhaven.com/a/wine_barrel_01
+- oil: https://polyhaven.com/a/Barrel_01
+- crate: https://polyhaven.com/a/wooden_crate_01
+- package: https://polyhaven.com/a/cardboard_box_01
+- compass: https://polyhaven.com/a/seadogs_compass
+- sword: https://polyhaven.com/a/antique_estoc
+- dagger: https://polyhaven.com/a/ornate_medieval_dagger
+- axe: https://polyhaven.com/a/wooden_axe
+- shield: https://polyhaven.com/a/kite_shield
+- musket: https://polyhaven.com/a/bolt_action_rifle_7_62
+- statue: https://polyhaven.com/a/marble_bust_01
+- bread: https://polyhaven.com/a/croissant
+- banana: https://polyhaven.com/a/bananas
+- potato: https://polyhaven.com/a/sweet_potato
+- luggage: https://polyhaven.com/a/vintage_suitcase
+- fuel: https://polyhaven.com/a/metal_jerrycan_green
+- rat: https://polyhaven.com/a/street_rat
+- magnifier: https://polyhaven.com/a/magnifying_glass_01
+- clock: https://polyhaven.com/a/vintage_pocket_watch
+- camera: https://polyhaven.com/a/Camera_01
+- megaphone: https://polyhaven.com/a/Megaphone_01
+- tree: https://polyhaven.com/a/fir_tree_01
+
+3D scans of museums on Sketchfab, CC0 by their own record (Objaverse):
+- crown: "A royal crown – a prop" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/fcd365eacab747d58b8a54ccd178bcb4
+- helmet: "Closed helmet" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/c4bd07612f424fcd9f516cbccc2554e6
+- knight: "1964.88 Armor for Man and Horse" by clevelandart, https://sketchfab.com/3d-models/faca2ad557f64809b598c3a646a8804f
+- eagle: "Golden eagle" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/dd0552b1f93b441cbdd626a5b2abebbf
+- book: "Pierandrea Matthiolus’s Herbarium" by WirtualneMuzeaMalopolski, https://sketchfab.com/3d-models/bbc69e0e1f454c1cb682217379a238fb
