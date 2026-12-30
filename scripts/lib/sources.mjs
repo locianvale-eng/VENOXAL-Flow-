@@ -97,4 +97,13 @@ export const sources = {
       resolve_download: async () => { const x = await json(f, `https://api.sketchfab.com/v3/models/${m.uid}/download`, { headers }); if (!x.glb?.url) throw new Error(`sketchfab ${m.uid}: no GLB download offered`); return x.glb.url; },
     }));
   },
+
+  // Keyless CC0/CC-BY catalogs (Venoxal-3d-library + GitHub raw fallback)
+  async kenney(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.kenney(q, o); },
+  async toxsam(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.toxsam(q, o); },
+  async mint3d(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.mint3d(q, o); },
+  async freesfx(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.freesfx(q, o); },
+  async uisfx(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.uisfx(q, o); },
+  async cc0music(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.cc0music(q, o); },
+  async venoxal3d(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.venoxal3d(q, o); },
 };
