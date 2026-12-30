@@ -2,6 +2,11 @@
 
 Replicate the clean, high-retention animated geopolitics / map-documentary style of **Geo Globe Tales** without heavy token usage or paid AE plugins.
 
+## 0. Ready 15-Line Templates (Saves ~80% Claude Tokens)
+Clone and swap places/narration instead of writing scene JSON from scratch:
+- 16:9 Documentary: `examples/story-ggt-chokepoint.json` (`node scripts/make.mjs examples/story-ggt-chokepoint.json out/ --sheet-only`)
+- 9:16 Shorts: `examples/story-ggt-shorts.json` (`node scripts/make.mjs examples/story-ggt-shorts.json out/ --sheet-only`)
+
 ## 1. Visual & Camera Formula
 - **Look preset**: Set `"look": "ggt"` on map scenes in `VENOXAL-Flow-` (deep slate ocean, glowing two-end borders `"enter": "trace2"`, `"glow": 0.6`, crisp lifted labels `"lift": 1`).
 - **Motion discipline** (`"natural": true`):

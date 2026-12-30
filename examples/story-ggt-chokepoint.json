@@ -1,0 +1,16 @@
+{
+  "title": "Why the Strait of Hormuz matters",
+  "look": "ggt",
+  "aspect": "16:9",
+  "natural": true,
+  "robotCheck": true,
+  "music": "tense",
+  "transition": "dissolve",
+  "scenes": [
+    { "use": "map.country", "place": "Iran", "say": "Every day, nearly a fifth of the world's seaborne oil passes through one narrow strip of water." },
+    { "use": "text.title", "look": "ggt", "kicker": "CHOKEPOINT", "text": "Strait of *Hormuz*", "say": "The Strait of Hormuz." },
+    { "use": "map.route", "from": "Muscat", "to": "Dubai", "vehicle": "ship", "say": "Cargo tankers navigate just miles from competing coastlines along this busy shipping corridor." },
+    { "use": "map.versus", "a": "Iran", "b": "Saudi Arabia", "say": "Regional rivalries around the Gulf mean any tension here moves global energy markets within hours." },
+    { "use": "text.outro", "look": "ggt", "text": "Geography *explained*", "say": "Subscribe for more geopolitical map stories." }
+  ]
+}
