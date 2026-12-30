@@ -115,4 +115,38 @@ export function registerLibraryTools(server: McpServer, exportDir: string): void
   } catch (e) { return fail(e); } });
 
   server.registerTool('story_video_status', { title: 'How far is a story video', description: 'Percent, step and time left of a video started with make_story_video; when finished, its files and what needs fixing.', inputSchema: { name: z.string() } }, async ({ name }) => { try { return text({ name, ...storyStatus(storyFolder(exportDir, name)) }); } catch (e) { return fail(e); } });
+
+  server.registerTool('search_free_catalog', {
+    title: 'Search keyless 3D/SFX/music catalogs',
+    description: 'Searches 30,000+ free CC0/CC-BY 3D models, SFX, and documentary music across kenney, toxsam, mint3d, freesfx, uisfx, cc0music, and venoxal3d without API keys. Returns compact matches + ids.',
+    inputSchema: {
+      source: z.enum(['kenney', 'toxsam', 'mint3d', 'freesfx', 'uisfx', 'cc0music', 'venoxal3d']).default('venoxal3d'),
+      query: z.string().min(1).max(80),
+      limit: z.number().int().min(1).max(25).default(8),
+    },
+  }, async ({ source, query, limit }) => {
+    try {
+      const { venoxalSources } = await import('../scripts/lib/venoxalSources.mjs');
+      type CatalogItem = { id: string; type: string; title: string; license: string; download_url?: string };
+      const fn = venoxalSources[source] as (arg: { query: string; limit: number }) => Promise<CatalogItem[]>;
+      const items = await fn({ query, limit });
+      return text({ source, found: items.length, items: items.map((i) => ({ id: i.id, type: i.type, title: i.title, license: i.license, url: i.download_url })) });
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('qa_3d_render', {
+    title: 'QA check a Blender/3D render',
+    description: 'Inspects rendered PNGs, frame folders, or MP4/MOV clips for all-black unlit frames, blown-out exposure, empty camera frustums, or frozen 3D animation.',
+    inputSchema: {
+      target: z.string().min(1).describe('Path to a rendered image, frames folder, or video file.'),
+      fps: z.number().min(1).max(120).optional(),
+      expectMotion: z.boolean().default(true),
+    },
+  }, async ({ target, fps, expectMotion }) => {
+    try {
+      const { inspectBlenderOutput } = await import('../scripts/lib/blenderqa.mjs');
+      const res = await inspectBlenderOutput(target, { ...(fps ? { fps } : {}), expectMotion });
+      return text(res);
+    } catch (e) { return fail(e); }
+  });
 }

@@ -41,3 +41,11 @@ node scripts/robot.mjs job.json          # Catch stiff camera, empty gaps, pacin
 node scripts/blender-qa.mjs out.mp4      # Catch black/blank/overexposed/frozen 3D frames
 node scripts/qa.mjs job.json out.mp4     # Full caption, sync, license, and loudness QA
 ```
+
+## 5. Low-Token Claude MCP Integration
+Connect both **VENOXAL-Flow-** (`search_free_catalog`, `qa_3d_render`, `make_story_video`, etc.) and standalone **Blender MCP** (`blender-mcp`):
+```bash
+claude mcp add --transport http venoxal http://localhost:3000/mcp
+claude mcp add --scope user venoxal-blender -- blender-mcp
+```
+
