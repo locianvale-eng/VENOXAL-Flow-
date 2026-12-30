@@ -7,10 +7,10 @@
   "music": "tense",
   "transition": "dissolve",
   "scenes": [
-    { "use": "map.country", "place": "Iran", "say": "Every day, nearly a fifth of the world's seaborne oil passes through one narrow strip of water." },
+    { "use": "map.country", "place": "Iran", "say": "Nearly a fifth of all seaborne oil passes through one narrow strip.", "elements": [{ "type": "ring", "at": "Strait of Hormuz", "word": "oil" }] },
     { "use": "text.title", "look": "ggt", "kicker": "CHOKEPOINT", "text": "Strait of *Hormuz*", "say": "The Strait of Hormuz." },
-    { "use": "map.route", "from": "Muscat", "to": "Dubai", "vehicle": "ship", "say": "Cargo tankers navigate just miles from competing coastlines along this busy shipping corridor." },
-    { "use": "map.versus", "a": "Iran", "b": "Saudi Arabia", "say": "Regional rivalries around the Gulf mean any tension here moves global energy markets within hours." },
-    { "use": "text.outro", "look": "ggt", "text": "Geography *explained*", "say": "Subscribe for more geopolitical map stories." }
+    { "use": "map.route", "from": "Muscat", "to": "Dubai", "vehicle": "ship", "say": "Cargo tankers sail just miles from rival coastlines.", "elements": [{ "type": "card", "at": "Dubai", "text": "20% global oil", "word": "miles" }] },
+    { "use": "map.versus", "a": "Iran", "b": "Saudi Arabia", "say": "Tension here moves global energy markets within hours.", "elements": [{ "type": "ring", "at": "Saudi Arabia", "word": "markets" }] },
+    { "use": "text.outro", "look": "ggt", "text": "Geography *explained*", "say": "Subscribe for more map stories." }
   ]
 }
