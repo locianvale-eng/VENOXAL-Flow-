@@ -191,6 +191,46 @@ export const venoxalSources = {
         tags: i.tags,
       }));
   },
+
+  /** 1,545 CC0 low-poly GLBs across 33 Quaternius packs. */
+  async quaternius({ query, limit = 10 } = {}, opts = {}) {
+    const words = wordsOf(query);
+    const list = await loadCatalog('catalogs/quaternius-3d.json', opts);
+    return list
+      .filter((q) => q.url && matchWords(words, q.pack, q.name, q.path))
+      .slice(0, limit)
+      .map((q) => ({
+        source: 'quaternius',
+        type: 'model3d',
+        id: `quaternius-${slug(q.pack)}-${slug(q.name)}`,
+        title: `${q.name} (${q.pack})`,
+        creator: 'Quaternius (CC0)',
+        source_url: 'https://github.com/trebeljahr/quaternius-showcase',
+        download_url: q.url,
+        license: 'cc0',
+        tags: ['model3d', slug(q.pack), slug(q.name)],
+      }));
+  },
+
+  /** 599 NASA Public Domain spacecraft, rover, satellite & asteroid 3D models. */
+  async nasa3d({ query, limit = 10 } = {}, opts = {}) {
+    const words = wordsOf(query);
+    const list = await loadCatalog('catalogs/nasa-3d.json', opts);
+    return list
+      .filter((n) => n.url && /\.(glb|gltf)$/i.test(n.path) && matchWords(words, n.name, n.path))
+      .slice(0, limit)
+      .map((n) => ({
+        source: 'nasa3d',
+        type: 'model3d',
+        id: `nasa3d-${slug(n.name)}`,
+        title: `${n.name} [NASA]`,
+        creator: 'NASA 3D Resources',
+        source_url: 'https://github.com/nasa/NASA-3D-Resources',
+        download_url: n.url,
+        license: 'cc0',
+        tags: ['model3d', 'nasa', 'space', slug(n.name)],
+      }));
+  },
 };
 
 /** Sync curated assets/index.json items from local ../Venoxal-3d-library or GitHub raw fallback into library/. */

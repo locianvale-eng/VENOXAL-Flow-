@@ -106,4 +106,6 @@ export const sources = {
   async uisfx(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.uisfx(q, o); },
   async cc0music(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.cc0music(q, o); },
   async venoxal3d(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.venoxal3d(q, o); },
+  async quaternius(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.quaternius(q, o); },
+  async nasa3d(q, o) { return (await import('./venoxalSources.mjs')).venoxalSources.nasa3d(q, o); },
 };

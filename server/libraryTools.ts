@@ -120,7 +120,7 @@ export function registerLibraryTools(server: McpServer, exportDir: string): void
     title: 'Search keyless 3D/SFX/music catalogs',
     description: 'Searches 30,000+ free CC0/CC-BY 3D models, SFX, and documentary music across kenney, toxsam, mint3d, freesfx, uisfx, cc0music, and venoxal3d without API keys. Returns compact matches + ids.',
     inputSchema: {
-      source: z.enum(['kenney', 'toxsam', 'mint3d', 'freesfx', 'uisfx', 'cc0music', 'venoxal3d']).default('venoxal3d'),
+      source: z.enum(['kenney', 'quaternius', 'nasa3d', 'toxsam', 'mint3d', 'freesfx', 'uisfx', 'cc0music', 'venoxal3d']).default('venoxal3d'),
       query: z.string().min(1).max(80),
       limit: z.number().int().min(1).max(25).default(8),
     },
