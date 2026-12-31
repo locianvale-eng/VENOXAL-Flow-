@@ -800,7 +800,7 @@
         "default"
       ],
       "sha256": "08cc60caafe3d0937f3e12e72c28bcb96dfdb39763ac124bcd4da8adaea11ab9",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -830,7 +830,7 @@
         "jet"
       ],
       "sha256": "d91061ecff300c4e8951b571a476d6fcacd4d50dceb8e1d9a80cde7fa86b19f5",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -860,7 +860,7 @@
         "character"
       ],
       "sha256": "313d48882e2ba7bb25a340dbfd3d6f9bbc7f012372d54f518dc52e4299e3a24e",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -889,7 +889,7 @@
         "aircraft"
       ],
       "sha256": "fa1f96261ac9e29d0c7c9ce239fde72f1109029527e1540794e237d581435d2d",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -918,7 +918,7 @@
         "aircraft"
       ],
       "sha256": "3d7e235d73f071fee1c93bd751fc537416cac26540152464bd584133f0afc2d8",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -947,7 +947,7 @@
         "sea"
       ],
       "sha256": "a6fb3947833a6f110d813150b0c6eb2df8a6aeb962c6087d9bf26035e5602ef1",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -977,7 +977,7 @@
         "future"
       ],
       "sha256": "5709e70ca87e41798c9b4e3ef7e23ccd1f3e6bf06a1636ede1a9fb8bc0500d99",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "-z",
         "up": "+y",
@@ -1005,7 +1005,7 @@
         "animated"
       ],
       "sha256": "047f5e5fb3bb6d378bd1df16ca6137f2a596c99b3a1b5690b4020c05aaf6f319",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1013,23 +1013,7 @@
         "ground": 0,
         "sure": 1,
         "kind": "person"
-      },
-      "clips": [
-        "Dance",
-        "Death",
-        "Idle",
-        "Jump",
-        "No",
-        "Punch",
-        "Running",
-        "Sitting",
-        "Standing",
-        "ThumbsUp",
-        "Walking",
-        "WalkJump",
-        "Wave",
-        "Yes"
-      ]
+      }
     },
     {
       "id": "v3d-airship-01",
@@ -1052,7 +1036,7 @@
         "watercraft"
       ],
       "sha256": "8855249110f2acabf69dd6e82061a01feea35e11c615f68e56d6614265ed91a2",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1082,7 +1066,7 @@
         "watercraft"
       ],
       "sha256": "9b16f2b4419848bccc7fb2cc5b771b3aa4c4d8ee9037bc746ff19e002cb3900b",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1112,7 +1096,7 @@
         "watercraft"
       ],
       "sha256": "bc11bad128e88866ce005e7520f17930221f4725296193e681b93b22238a5591",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1142,7 +1126,7 @@
         "watercraft"
       ],
       "sha256": "546c5d0f1d41024faac7ea1bc078833cca6dc15f71e35fae14fd3000999c04c2",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1169,7 +1153,7 @@
         "stone"
       ],
       "sha256": "f3681603a3d6523f8298da7d4c8d00e653c6028136c3427af07952fa3ca10519",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1197,7 +1181,7 @@
         "vehicle"
       ],
       "sha256": "c11347dfaf7aada6627b5a4290d92ebe0ac8bbd79f43c6fe28bf8ebac89bc3c9",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1225,7 +1209,7 @@
         "vehicle"
       ],
       "sha256": "6685bac6b6ee32abfaaf9374993ad45baf3f84b7550d7926e331b3ab66b586e3",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1253,7 +1237,7 @@
         "vehicle"
       ],
       "sha256": "d273027e05306de31c9a242729c790872867ec4d17eb7bad876684fd14e2eb4a",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "-z",
         "up": "+y",
@@ -1281,7 +1265,7 @@
         "vehicle"
       ],
       "sha256": "3bc86fde8deb175ea6b990520288d2ed4bfb32e362f40af586996859d9306c0a",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1309,7 +1293,7 @@
         "vehicle"
       ],
       "sha256": "dc1d10dd704779f6a6d9d8672e6ae8a12200c46a41fc2975a0c33f9c632ebc34",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1337,7 +1321,7 @@
         "vehicle"
       ],
       "sha256": "eb2482c28fc219af1377b09d49ee37c32897039d12094bd39a739b22554174f0",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1365,7 +1349,7 @@
         "vehicle"
       ],
       "sha256": "aaac1a5bcd975d0dc19e8a8fd4e06b9bdbf4d07a8b54f2796d1740085ab51dbc",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1393,7 +1377,7 @@
         "vehicle"
       ],
       "sha256": "db669194efc0b3eaf65610e33950d4ba07e76d107cd5ab83879963b998abca67",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1422,7 +1406,7 @@
         "history"
       ],
       "sha256": "62fd83dc90e3005e260a8ae3c1bc3f8429371e9d6245599914f3d96fe70877e6",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1451,7 +1435,7 @@
         "history"
       ],
       "sha256": "3c9435e0613aa7d26410e8875d4824d1dadce423d4d6702d886afd240d1ca59c",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1480,7 +1464,7 @@
         "history"
       ],
       "sha256": "12b8bd244544a745b4b74713af4b7abbee1ef5fba8c94839221c9428cf378e5d",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1509,7 +1493,7 @@
         "architecture"
       ],
       "sha256": "9317409014122623907fa5a3ab6a9feca3d6c403ba495bc253c021f061e3fb8c",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1538,7 +1522,7 @@
         "architecture"
       ],
       "sha256": "e861243ae079e0ebc62f6cb3afa2216c0eca5b3366681b285cc25d75e0a420dd",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1567,7 +1551,7 @@
         "architecture"
       ],
       "sha256": "aebfe24fb1deee8e96273781949c48c6365675bc93ad55857afcb30cddcf3035",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1596,7 +1580,7 @@
         "architecture"
       ],
       "sha256": "e52f829f186c365c86758c5c6042d682db86c0d9e73927223c52869428a10481",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1625,7 +1609,7 @@
         "uav"
       ],
       "sha256": "b3b1089986443bec395c57852c68e1dbf5bf990e28472656d9b9ad6c377931d1",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1655,7 +1639,7 @@
         "history"
       ],
       "sha256": "82f9a74feecdcfad6a4da3c29f6b66f114d9375bb930ee8c73a81264001de2c0",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1685,7 +1669,7 @@
         "architecture"
       ],
       "sha256": "eef32512ddae9b1585b78a33a57108b508e581e8cd3d61c4091c1fb21d85254b",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1715,7 +1699,7 @@
         "architecture"
       ],
       "sha256": "b7d6a59b3abcec3b4fdca78bacebfab2e9eceef493fe5a73ce003eeca9afaa4b",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1742,7 +1726,7 @@
         "astronaut"
       ],
       "sha256": "9db62dd9790beadc1b8e45cf9623e99ade21751bb23f16dfe1b8cfb05a54f3b5",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1772,7 +1756,7 @@
         "watercraft"
       ],
       "sha256": "55b04ce16073131e1efbcff28eb0ee4a09d19b93e388db839bc97369cb79e6ba",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1801,7 +1785,7 @@
         "watercraft"
       ],
       "sha256": "3f63e79bc2d79c3d971dcc2b744d5892e871cfe335d6743174508dba9e5bb511",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1831,7 +1815,7 @@
         "watercraft"
       ],
       "sha256": "8762c15ad052c23cfcb321850c2c15b88609128ba9e2c182559a1015a6e969fd",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "-z",
         "up": "+y",
@@ -1859,7 +1843,7 @@
         "cargo"
       ],
       "sha256": "b9676e838c605699e164c4c1779262bf47db1562a1504ceb29764828cbaa80c2",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -1887,7 +1871,7 @@
         "base"
       ],
       "sha256": "cd1e61105d70a6d8ae4d5245b7c8655e6f13c879af9e4db7195191d64f01e2bd",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1918,7 +1902,7 @@
         "architecture"
       ],
       "sha256": "c9a2751a753d178577580f5ccc62944ad8f9252564e758e31e3fb9e5ed15c72b",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1949,7 +1933,7 @@
         "architecture"
       ],
       "sha256": "f9afd0f5b44f371b08dd515c5a1cdcbfcf8c8b7181feaed040cd8f4f45fbd89c",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -1977,7 +1961,7 @@
         "rail"
       ],
       "sha256": "767b0f43cb9a0e92d75fd7a1b3b75ed751ebbba46c03b44f71acc7661be8aec3",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -2006,7 +1990,7 @@
         "rail"
       ],
       "sha256": "702fddd2a9df6dbc8d2d5439a4ed834f331d7664202a7bb33944014a3b38a1ef",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -2035,7 +2019,7 @@
         "rail"
       ],
       "sha256": "e2ebc82c951baa839f74f1b14155f454e5c3fe4a779f78d8eace12ea6f6fb293",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -2063,7 +2047,7 @@
         "rail"
       ],
       "sha256": "d452c1d7e9de27b24b09d07e62c173d0f66dbd68096c819e4382b7c6b85c6d40",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -2091,7 +2075,7 @@
         "nature"
       ],
       "sha256": "562d29638c902de3c7bee465d3a53bb77117efbc392ae04ed894faf6b5dc691d",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -2119,7 +2103,7 @@
         "nature"
       ],
       "sha256": "27bbb23d26ed788d84de6df2f7fab0acc3fe0ff16c7d08cdcfa1fffcb11de324",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+z",
         "up": "+y",
@@ -2147,7 +2131,7 @@
         "nature"
       ],
       "sha256": "90be4d214ee2cbf79d317677cb87fc11dac9873b73e446b75e8c12825a374272",
-      "added": "2026-12-30",
+      "added": "2026-12-31",
       "pose": {
         "front": "+x",
         "up": "+y",
@@ -2180,7 +2164,7 @@
         "hdr"
       ],
       "sha256": "091d4edfa1c79035baad9de62ab7e6f9378546265110a15ae5d543ba506620a7",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vhdr-music-hall-01-1k",
@@ -2205,7 +2189,7 @@
         "hdr"
       ],
       "sha256": "23605901f991c37bb770457abe3db9bdfebaaae22a8f1cda63888c1781922fc3",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vhdr-spruit-sunrise-1k-hdr",
@@ -2229,7 +2213,7 @@
         "hdr"
       ],
       "sha256": "38199a31e945906f6778431e989256a92d9d78b0cfc0f902accad9f5244bf50f",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vhdr-whipple-creek-regional-park-04-1k",
@@ -2256,7 +2240,7 @@
         "hdr"
       ],
       "sha256": "adc5331e6654bd2a9e951425328ff8e5552fb26cba65c0a187a6650301b74d73",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-bell-ding",
@@ -2278,7 +2262,7 @@
         "notification-chime"
       ],
       "sha256": "f2ff475cf65456f1da810869729c4c31c765dd2ff65ea620580de24c918e9877",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-boom-deep",
@@ -2301,7 +2285,7 @@
         "sub"
       ],
       "sha256": "cc6dc1686b8351f97c9165365c46db89cdaeffba4f25cb9ec2f38ec0a4939921",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-click-button",
@@ -2323,7 +2307,7 @@
         "mouse-click"
       ],
       "sha256": "8a6c8ac46b9d5434ba195d267817d67056d5309db1a3e26b50fff59bb4b02b67",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-clock-tick",
@@ -2344,7 +2328,7 @@
         "tick"
       ],
       "sha256": "164a3bf0324a6914ddebf1593e1d718081ab91feb7ae38a09fe91200a2e0a54e",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-coin-drop",
@@ -2366,7 +2350,7 @@
         "ding"
       ],
       "sha256": "618325d7d3a72b17a5768c43bc7dc85087abcd10e0450106e19bc34ca601e579",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-crowd-applause",
@@ -2388,7 +2372,7 @@
         "crowd"
       ],
       "sha256": "c1160dca4777f6c1da405a5c6fdbcf14bdf6d61ef852223d67caaf608ef0cc46",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-data-tick",
@@ -2409,7 +2393,7 @@
         "digital-beep"
       ],
       "sha256": "a60916f54e990d5c67be412e5791e889f6b82d96dcf9a9b8d6e91f20b01517ab",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-engine-rev",
@@ -2431,7 +2415,7 @@
         "propeller-plane"
       ],
       "sha256": "7ba77d2d55a0abc53259514003c8b3c59121baa60c46eb37244cc6dff0fe673c",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-footsteps-stone",
@@ -2452,7 +2436,7 @@
         "march"
       ],
       "sha256": "852e19628fb5d689d1803f9585e18275759e502c3278c74d842987fcdad106ef",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-impact-deep",
@@ -2475,7 +2459,7 @@
         "sub"
       ],
       "sha256": "43ebc44857bab1899524e37eb3b5ed7cf2c564a4a1343c1114ca58185a64446e",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-ocean-wave",
@@ -2497,7 +2481,7 @@
         "splash"
       ],
       "sha256": "ca521a2bacb31f4c92f853ea1b2e812407c252632451439cac8076ec78c6cfd0",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-paper-slide",
@@ -2521,7 +2505,7 @@
         "card-flip"
       ],
       "sha256": "5c46a7e86caeb6f71249fa294b5e654866f283c0470d39ab756b671f7c4c2e17",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-paper-touch",
@@ -2543,7 +2527,7 @@
         "map-paper"
       ],
       "sha256": "37c6dd31840b0910df0f61b5714a8aba916c704a33eee6293a92603cea9e1360",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-pop-bubble",
@@ -2565,7 +2549,7 @@
         "appear"
       ],
       "sha256": "56f506f676c31359741540589958aab20151f947f5be1e76fe054e28d5bff38e",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-pop-celebration",
@@ -2586,7 +2570,7 @@
         "celebration"
       ],
       "sha256": "029c305b45aa3c74a63bacea2330053d609e8697844799c1afd45efb1b547df3",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-rain-burst",
@@ -2608,7 +2592,7 @@
         "water-drop"
       ],
       "sha256": "1a96d2a47cdb5c1c6ac151f9f0743544ea7c21578674036398db72d41cc2965f",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-swoosh-fast",
@@ -2631,7 +2615,7 @@
         "arrow-whoosh"
       ],
       "sha256": "73d80c69e46583e37640b89353b019114ea6f0b01bd3460faff7aa8cad5b80c3",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-thunder-short",
@@ -2653,7 +2637,7 @@
         "rumble"
       ],
       "sha256": "16e06153c0a16af7b222d1dc0d1d635db00177d79a9ffdad2ce5c451a2ad1679",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-train-loop",
@@ -2675,7 +2659,7 @@
         "chug"
       ],
       "sha256": "66df0466f73abf7a548b7a31bf5ce07c509d0dd85a96c1f4759fd3fb316239af",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-typewriter-ding",
@@ -2697,7 +2681,7 @@
         "notification-chime"
       ],
       "sha256": "abc1710ff6debb04ebc87b0ba3dda39d63a4fa8f53e1ce4c6209a2601a193dcf",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-close",
@@ -2718,7 +2702,7 @@
         "ui"
       ],
       "sha256": "e5a053853f24b3e510f27987417d6efa922f54e9418a51e56e9647839fee82c8",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-hover",
@@ -2739,7 +2723,7 @@
         "ui"
       ],
       "sha256": "6deaa58d725eb85f7540c6e18dae80c08190c4b3784b8d42aa83b019edf6319c",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-open",
@@ -2760,7 +2744,7 @@
         "ui"
       ],
       "sha256": "e0d9bdfd602e4aa1e3456afc79dbe3ff2388584e26254ad9354f8b3d5c4dabfa",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-press",
@@ -2781,7 +2765,7 @@
         "ui"
       ],
       "sha256": "d3de9c403511a1ee7e8c2877abb00f4718105d1c5dd8c15d115db49fc5a01aa0",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-select",
@@ -2803,7 +2787,7 @@
         "ui"
       ],
       "sha256": "4800158d8879420358e003bece28c83bfb80c4e70d78c398ee2f39bfed6bd92d",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-uisfx-minimal-toggle-on",
@@ -2824,7 +2808,7 @@
         "ui"
       ],
       "sha256": "3ff2ade53a149e734990f10bedf5d4faa457febc7695d9323377185dc79a58ca",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-whoosh-long-soft",
@@ -2847,7 +2831,7 @@
         "wind"
       ],
       "sha256": "f619338ddc12bf552a14a443e47bff0b9a374bfef35c631df405c4665b5bc088",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-whoosh-long-strong",
@@ -2870,7 +2854,7 @@
         "air-rush"
       ],
       "sha256": "72b515a9753c1d13e7d4ebb2f8d841c2bc4c2f5b16152f8d6e469351b5d7b332",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vsfx-wind-gust",
@@ -2892,7 +2876,7 @@
         "desert-wind"
       ],
       "sha256": "6e979317ecb4b2639be2a0f4c7983df9dd1ac02edacc915a4ddc5df8fc9a9db4",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-breaking-barriers-epic",
@@ -2918,7 +2902,7 @@
         "woodwinds"
       ],
       "sha256": "8989dbad4d6e5eb05bd1093041a6035e3cfe962b79d1b6001e55ad3e2b693c46",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-centennial-prelude-cinematic",
@@ -2942,7 +2926,7 @@
         "woodwinds"
       ],
       "sha256": "608f7d37b2a9dcf099991c874e057385b2635ebead479919eb5c1ebe154b3021",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-duru-modern-bed",
@@ -2963,7 +2947,7 @@
         "electronic-modern"
       ],
       "sha256": "f89f7ea7dc285ab4090e06689bc8a2cac370c6b743a11a09e57b48b49cc8764b",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-grieg-mountain-king",
@@ -2990,7 +2974,7 @@
         "woodwinds"
       ],
       "sha256": "9885f30dee0e1f1da11a17aa7d65fb4bfde9d740dc61d850b486c611f7543e60",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-holizna-mystery-piano",
@@ -3014,7 +2998,7 @@
         "piano"
       ],
       "sha256": "710e78005a2ed870bf2f7e837bc5bf10710816f6e85701eceee67e0c6d0756f5",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-marchant-scots-lute",
@@ -3037,7 +3021,7 @@
         "guitar"
       ],
       "sha256": "1fa6872503b9e33ecc0b578c9c1d9673031bbc8c297a78dfda4aaf0cefde9544",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-neolein-guzheng-asia",
@@ -3061,7 +3045,7 @@
         "strings"
       ],
       "sha256": "9586c2e436b13bd06f0b1c42403b61b1869cc84c49843cd0af45d8465f9fb603",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
     },
     {
       "id": "vmus-neolein-karst-calm",
@@ -3084,7 +3068,329 @@
         "piano"
       ],
       "sha256": "b58319f14e8f9f6627f1fe0563998dac709a7a6e740da5c96280817cda3aa2aa",
-      "added": "2026-12-30"
+      "added": "2026-12-31"
+    },
+    {
+      "id": "v3d-landmark-burj-khalifa",
+      "type": "model3d",
+      "title": "Burj Khalifa (828m Scale)",
+      "file": "media/model3d/landmark-burj-khalifa.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "landmark",
+        "skyscraper",
+        "dubai",
+        "tallest",
+        "scale",
+        "architecture"
+      ],
+      "sha256": "c886032738172056ecaadb0ccabbeaebfb24cef7baf4e0dc49731982a8a9eeed",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+y",
+        "up": "+z",
+        "lengthM": 140,
+        "heightM": 828,
+        "ground": 0,
+        "sure": 1,
+        "kind": "landmark"
+      }
+    },
+    {
+      "id": "v3d-landmark-eiffel-tower",
+      "type": "model3d",
+      "title": "Eiffel Tower (330m Scale)",
+      "file": "media/model3d/landmark-eiffel-tower.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "landmark",
+        "tower",
+        "paris",
+        "france",
+        "scale",
+        "architecture"
+      ],
+      "sha256": "5a05475425ec47c4d492a2db917379d33592dc1613bd09d6e343681a53c0e2af",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+y",
+        "up": "+z",
+        "lengthM": 125,
+        "heightM": 330,
+        "ground": 0,
+        "sure": 1,
+        "kind": "landmark"
+      }
+    },
+    {
+      "id": "v3d-landmark-golden-gate",
+      "type": "model3d",
+      "title": "Golden Gate Bridge Span (227m Tower)",
+      "file": "media/model3d/landmark-golden-gate.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "landmark",
+        "bridge",
+        "usa",
+        "san-francisco",
+        "scale"
+      ],
+      "sha256": "fc263c25199322674797ed274f4189638af2213d08cf29047db53686a748c372",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+x",
+        "up": "+z",
+        "lengthM": 600,
+        "heightM": 227,
+        "ground": 0,
+        "sure": 1,
+        "kind": "bridge"
+      }
+    },
+    {
+      "id": "v3d-landmark-statue-of-liberty",
+      "type": "model3d",
+      "title": "Statue of Liberty (93m Scale)",
+      "file": "media/model3d/landmark-statue-of-liberty.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "landmark",
+        "monument",
+        "usa",
+        "new-york",
+        "scale"
+      ],
+      "sha256": "c12b1de2e5d952385da97d035a7a9a6f131d26f6ceb11bedbe1136715dcbbb76",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+y",
+        "up": "+z",
+        "lengthM": 30,
+        "heightM": 93,
+        "ground": 0,
+        "sure": 1,
+        "kind": "landmark"
+      }
+    },
+    {
+      "id": "v3d-map-arrow-3d",
+      "type": "model3d",
+      "title": "3D Map Pointer Arrow",
+      "file": "media/model3d/map-arrow-3d.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "map",
+        "arrow",
+        "pointer",
+        "ui",
+        "geography"
+      ],
+      "sha256": "2cac42b7dddd76ae048d2bc7718c94c1ffa0ce2c2c159d38bc892b57e517df66",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+y",
+        "up": "+z",
+        "lengthM": 10,
+        "heightM": 3,
+        "ground": 0,
+        "sure": 1,
+        "kind": "prop"
+      }
+    },
+    {
+      "id": "v3d-map-pin-3d",
+      "type": "model3d",
+      "title": "3D Map Target Pin",
+      "file": "media/model3d/map-pin-3d.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "locianvale-eng/Venoxal-3d-library",
+      "source_url": "https://github.com/locianvale-eng/Venoxal-3d-library",
+      "creator": "Venoxal Procedural",
+      "tags": [
+        "map",
+        "pin",
+        "marker",
+        "ui",
+        "geography"
+      ],
+      "sha256": "7b6b7c2a5dd67ec1d6b06af791a6794f649b2bd04bca415f8ee8d034e5e9510c",
+      "added": "2026-12-31",
+      "pose": {
+        "front": "+y",
+        "up": "+z",
+        "lengthM": 4,
+        "heightM": 10,
+        "ground": 0,
+        "sure": 1,
+        "kind": "prop"
+      }
+    },
+    {
+      "id": "v3d-ocean-bridge",
+      "type": "model3d",
+      "title": "Ocean Bridge",
+      "file": "media/model3d/ocean-bridge.glb",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "shorepine/kenney",
+      "source_url": "https://kenney.nl",
+      "creator": "Kenney",
+      "tags": [
+        "ocean",
+        "bridge"
+      ],
+      "sha256": "4811ea1728b141eb47179002fc3b28cdc1f3bda82d7adce966fadcd2a9ecf853",
+      "added": "2026-12-31"
+    },
+    {
+      "id": "vsfx-counter-tick-fast",
+      "type": "audio",
+      "title": "counter tick fast",
+      "file": "media/sfx/counter-tick-fast.wav",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "Robj1925/free-sfx-library",
+      "source_url": "https://github.com/Robj1925/free-sfx-library",
+      "creator": "CC0 SFX Library",
+      "tags": [
+        "sfx",
+        "tick",
+        "counter",
+        "clock-tick",
+        "number"
+      ],
+      "sha256": "bc75d8301b0d64f06880d1dd503d70fdcf1766aa499dd121f50a0befa90678d4",
+      "added": "2026-12-31"
+    },
+    {
+      "id": "vsfx-earthquake-rumble",
+      "type": "audio",
+      "title": "earthquake rumble",
+      "file": "media/sfx/earthquake-rumble.wav",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "Robj1925/free-sfx-library",
+      "source_url": "https://github.com/Robj1925/free-sfx-library",
+      "creator": "CC0 SFX Library",
+      "tags": [
+        "sfx",
+        "rumble",
+        "earthquake",
+        "tectonic",
+        "sub",
+        "thunder"
+      ],
+      "sha256": "d508f7a66d124d7b3e4586a5cf8c98f2f8574c54d8a0c4471f23843b7ea1aaf7",
+      "added": "2026-12-31"
+    },
+    {
+      "id": "vsfx-map-pin-drop",
+      "type": "audio",
+      "title": "map pin drop",
+      "file": "media/sfx/map-pin-drop.wav",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "Robj1925/free-sfx-library",
+      "source_url": "https://github.com/Robj1925/free-sfx-library",
+      "creator": "CC0 SFX Library",
+      "tags": [
+        "sfx",
+        "pin",
+        "pop",
+        "map",
+        "marker",
+        "ui-click"
+      ],
+      "sha256": "9465ce473a4369cc0382dd7f91d81fe0aa8a65a9e8bf9da0611f8accab3dd215",
+      "added": "2026-12-31"
+    },
+    {
+      "id": "vsfx-riser-sub-sweep",
+      "type": "audio",
+      "title": "riser sub sweep",
+      "file": "media/sfx/riser-sub-sweep.wav",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "Robj1925/free-sfx-library",
+      "source_url": "https://github.com/Robj1925/free-sfx-library",
+      "creator": "CC0 SFX Library",
+      "tags": [
+        "sfx",
+        "riser",
+        "sub",
+        "sweep",
+        "zoom-in",
+        "tension",
+        "transition-swish"
+      ],
+      "sha256": "db15232825517f59d97001742b040733d39063b5a3158e9ccca915d05a3fc03f",
+      "added": "2026-12-31"
+    },
+    {
+      "id": "vsfx-riser-tension-build",
+      "type": "audio",
+      "title": "riser tension build",
+      "file": "media/sfx/riser-tension-build.wav",
+      "license": "cc0",
+      "risk": "none",
+      "commercial_ok": true,
+      "attribution_required": false,
+      "source": "Robj1925/free-sfx-library",
+      "source_url": "https://github.com/Robj1925/free-sfx-library",
+      "creator": "CC0 SFX Library",
+      "tags": [
+        "sfx",
+        "riser",
+        "tension",
+        "suspense",
+        "swell",
+        "dramatic"
+      ],
+      "sha256": "cf696b97be9796ee1cf565ac73fafe37bc8bb67a1b507d5064b22311a708cabe",
+      "added": "2026-12-31"
     }
   ]
 }

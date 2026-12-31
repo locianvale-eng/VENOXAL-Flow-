@@ -76,19 +76,7 @@ VIEW = spec.get('view', 'Khronos PBR Neutral' if any(o.get('kind') == 'place' fo
 try: sc.view_settings.view_transform = VIEW; sc.view_settings.look = spec.get('look', 'None') if VIEW == 'AgX' else 'None'
 except Exception: pass
 sc.view_settings.exposure = spec.get('exposure', 0.0)
-if spec.get('bloom') and not a.alpha:
-    try:
-        nt_c = bpy.data.node_groups.new('VenoxalComp', 'CompositorNodeTree')
-        sc.compositing_node_group = nt_c
-        nt_c.interface.new_socket(name='Image', in_out='OUTPUT', socket_type='NodeSocketColor')
-        rl_c = nt_c.nodes.new('CompositorNodeRLayers'); gl_c = nt_c.nodes.new('CompositorNodeGlare'); out_c = nt_c.nodes.new('NodeGroupOutput')
-        try: gl_c.inputs['Type'].default_value = 'Fog Glow'
-        except Exception: pass
-        for k_, v_ in (('Threshold', 1.05), ('Strength', float(spec.get('bloomStrength', 0.22))), ('Size', 0.65)):
-            try: gl_c.inputs[k_].default_value = v_
-            except Exception: pass
-        nt_c.links.new(rl_c.outputs['Image'], gl_c.inputs['Image']); nt_c.links.new(gl_c.outputs['Image'], out_c.inputs['Image'])
-    except Exception: pass
+# (compositor setup moved below world creation so Mist/Defocus/Glare share one VenoxalComp tree)
 
 OIDN_BIN = shutil.which('oidnDenoise') or os.path.expanduser('~/.local/bin/oidnDenoise')
 USE_OIDN = bool(OIDN_BIN and os.path.exists(OIDN_BIN) and spec.get('denoise', True) is not False and not a.alpha and sc.render.engine == 'CYCLES')
@@ -331,6 +319,65 @@ lo = bpy.data.objects.new('sun', ld); sc.collection.objects.link(lo)
 # azimuth: compass degrees the sun shines FROM (0 = north, 90 = east)
 sdir = Vector((math.sin(SUN_AZ) * math.cos(SUN_EL), math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL)))
 lo.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
+
+_has_glow_routes = any(o.get('kind') in ('route3d', 'border3d') and float(o.get('glow', 2.0)) > 0 for o in spec.get('objects', []))
+_mist_cfg = spec.get('mist')
+_defocus_cfg = spec.get('defocus')
+_bloom_on = bool(spec.get('bloom') or _has_glow_routes)
+if (_bloom_on or _mist_cfg or _defocus_cfg) and not a.alpha:
+    try:
+        nt_c = bpy.data.node_groups.new('VenoxalComp', 'CompositorNodeTree')
+        sc.compositing_node_group = nt_c
+        nt_c.interface.new_socket(name='Image', in_out='OUTPUT', socket_type='NodeSocketColor')
+        rl_c = nt_c.nodes.new('CompositorNodeRLayers'); out_c = nt_c.nodes.new('NodeGroupOutput')
+        cur_c = rl_c.outputs['Image']
+        if _mist_cfg:
+            mc_ = _mist_cfg if isinstance(_mist_cfg, dict) else {}
+            sc.view_layers[0].use_pass_mist = True
+            ms_ = sc.world.mist_settings
+            ms_.use_mist = True
+            ms_.start = float(mc_.get('start', 150.0))
+            ms_.depth = float(mc_.get('depth', 2400.0))
+            ms_.falloff = str(mc_.get('falloff', 'QUADRATIC')).upper()
+            str_ = max(0.0, min(1.0, float(mc_.get('strength', 0.32))))
+            if str_ != 1.0:
+                mf_ = nt_c.nodes.new('ShaderNodeMath'); mf_.operation = 'MULTIPLY'
+                mf_.inputs[1].default_value = str_
+                nt_c.links.new(rl_c.outputs['Mist'], mf_.inputs[0])
+                mist_fac = mf_.outputs[0]
+            else:
+                mist_fac = rl_c.outputs['Mist']
+            mx_c = nt_c.nodes.new('ShaderNodeMix'); mx_c.data_type = 'RGBA'
+            mx_c.inputs[7].default_value = lin(mc_.get('color', '#c6dced'))
+            nt_c.links.new(mist_fac, mx_c.inputs[0])
+            nt_c.links.new(cur_c, mx_c.inputs[6])
+            cur_c = mx_c.outputs[2]
+        if _defocus_cfg:
+            dc_ = _defocus_cfg if isinstance(_defocus_cfg, dict) else {}
+            sc.view_layers[0].use_pass_z = True
+            df_c = nt_c.nodes.new('CompositorNodeDefocus')
+            df_c.use_zbuffer = True; df_c.scene = sc
+            try: df_c.f_stop = float(dc_.get('fstop', 2.8))
+            except Exception: pass
+            try: df_c.blur_max = float(dc_.get('maxBlur', 10.0))
+            except Exception: pass
+            try: df_c.z_scale = float(dc_.get('zscale', 1.0))
+            except Exception: pass
+            nt_c.links.new(cur_c, df_c.inputs['Image'])
+            nt_c.links.new(rl_c.outputs['Depth'], df_c.inputs['Z'])
+            cur_c = df_c.outputs['Image']
+        if _bloom_on:
+            gl_c = nt_c.nodes.new('CompositorNodeGlare')
+            try: gl_c.inputs['Type'].default_value = 'Fog Glow'
+            except Exception: pass
+            for k_, v_ in (('Threshold', float(spec.get('bloomThreshold', 1.05))), ('Strength', float(spec.get('bloomStrength', 0.22))), ('Size', 0.65)):
+                try: gl_c.inputs[k_].default_value = v_
+                except Exception: pass
+            nt_c.links.new(cur_c, gl_c.inputs['Image'])
+            cur_c = gl_c.outputs['Image']
+        nt_c.links.new(cur_c, out_c.inputs['Image'])
+    except Exception as e:
+        log('compositor skip:', e)
 
 # distance haze for the big surfaces (terrain + water): mix toward the haze colour by camera distance
 # Like the 2D map: haze starts just past the look point and grows toward the horizon; it is OFF below 15 deg pitch and full at 45+.
@@ -835,7 +882,160 @@ def build_terrain(o):
         if o.get('smoke', True):
             _build_smoke_plumes(o, float(Zg.max()) * 0.85, size, amp)
     L.new(add_haze(m, b.outputs[0]), N['Material Output'].inputs[0])
-    ob.data.materials.append(m); GROUND.append(ob); return ob
+    ob.data.materials.append(m); GROUND.append(ob)
+    if o.get('cutaway') or o.get('kind') == 'terrain_cutaway':
+        _build_terrain_cutaway_slab(o, n, size, Zg, amp)
+    return ob
+
+def _build_terrain_cutaway_slab(o, n, size, Zg, amp):
+    """Extrude terrain perimeter down to floor_z into a matte geological cross-section slab."""
+    floor_z = float(o.get('floor', -max(40.0, amp * 0.45)))
+    rows = int(o.get('strataSteps', 12))
+    half = size * 0.5
+    top_ring = []
+    # Trace outer perimeter counter-clockwise: south edge (left->right), east edge, north edge, west edge
+    for i in range(n): top_ring.append(((i / n - 0.5) * size, -half, float(Zg[n, i])))
+    for j in range(n, 0, -1): top_ring.append((half, -(j / n - 0.5) * size, float(Zg[j, n])))
+    for i in range(n, 0, -1): top_ring.append(((i / n - 0.5) * size, half, float(Zg[0, i])))
+    for j in range(n): top_ring.append((-half, -(j / n - 0.5) * size, float(Zg[j, 0])))
+    m_pts = len(top_ring)
+    verts, faces = [], []
+    for r in range(rows + 1):
+        u = (r / rows) ** 1.15
+        for x, y, zt in top_ring:
+            verts.append((x, y, zt + (floor_z - zt) * u))
+    for r in range(rows):
+        b0, b1 = r * m_pts, (r + 1) * m_pts
+        for k in range(m_pts):
+            k2 = (k + 1) % m_pts
+            faces.append((b0 + k, b0 + k2, b1 + k2, b1 + k))
+    # Bottom cap
+    bot_off = rows * m_pts
+    faces.append(tuple(bot_off + k for k in range(m_pts - 1, -1, -1)))
+    me_s = bpy.data.meshes.new('terrain_slab'); me_s.from_pydata(verts, [], faces); me_s.update()
+    ob_s = bpy.data.objects.new('terrain_slab', me_s); sc.collection.objects.link(ob_s)
+    ms = bpy.data.materials.new('terrain_slab_mat'); ms.use_nodes = True; t = ms.node_tree; N = t.nodes; L = t.links
+    bs = N['Principled BSDF']; bs.inputs['Roughness'].default_value = 0.92
+    try: bs.inputs['Specular IOR Level'].default_value = 0.12
+    except Exception: pass
+    geo = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Position'], sep.inputs[0])
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 18.0 / size; nz.inputs['Detail'].default_value = 8; L.new(geo.outputs['Position'], nz.inputs['Vector'])
+    zw = N.new('ShaderNodeMath'); zw.operation = 'MULTIPLY_ADD'; zw.inputs[1].default_value = max(6.0, amp * 0.14); L.new(nz.outputs['Fac'], zw.inputs[0]); L.new(sep.outputs['Z'], zw.inputs[2])
+    mr = N.new('ShaderNodeMapRange'); mr.inputs[1].default_value = floor_z; mr.inputs[2].default_value = max(10.0, float(Zg.max()) * 0.75); L.new(zw.outputs[0], mr.inputs[0])
+    rmp = N.new('ShaderNodeValToRGB'); els = rmp.color_ramp.elements
+    els[0].position = 0.0; els[0].color = lin('#121014')
+    els[1].position = 0.96; els[1].color = lin('#5a4636')
+    for pos_, hex_ in ((0.22, '#221c1e'), (0.45, '#3b2d26'), (0.68, '#4e3c31'), (0.84, '#6d5743')):
+        e_ = els.new(pos_); e_.color = lin(hex_)
+    L.new(mr.outputs[0], rmp.inputs[0])
+    L.new(rmp.outputs[0], bs.inputs['Base Color'])
+    bp_n = N.new('ShaderNodeTexNoise'); bp_n.inputs['Scale'].default_value = 60.0 / size; bp_n.inputs['Detail'].default_value = 10; L.new(geo.outputs['Position'], bp_n.inputs['Vector'])
+    bp = N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.45; bp.inputs['Distance'].default_value = max(1.0, size / 350.0)
+    L.new(bp_n.outputs[0], bp.inputs['Height']); L.new(bp.outputs['Normal'], bs.inputs['Normal'])
+    L.new(add_haze(ms, bs.outputs[0]), N['Material Output'].inputs[0])
+    ob_s.data.materials.append(ms)
+    return ob_s
+
+def _sample_polyline_3d(pts_xy, segs, arc_h, snap, lift, legacy_tr):
+    if len(pts_xy) < 2: return []
+    acc = [0.0]
+    for i in range(1, len(pts_xy)): acc.append(acc[-1] + math.hypot(pts_xy[i][0] - pts_xy[i - 1][0], pts_xy[i][1] - pts_xy[i - 1][1]))
+    tot = max(1e-6, acc[-1])
+    out = []
+    for k in range(max(2, segs) + 1):
+        u = k / max(2, segs); d = u * tot
+        idx = max(1, next((i for i in range(1, len(acc)) if acc[i] >= d), len(acc) - 1))
+        lu = (d - acc[idx - 1]) / max(1e-6, acc[idx] - acc[idx - 1])
+        x = pts_xy[idx - 1][0] + (pts_xy[idx][0] - pts_xy[idx - 1][0]) * lu
+        y = pts_xy[idx - 1][1] + (pts_xy[idx][1] - pts_xy[idx - 1][1]) * lu
+        z0 = (terrain_h(legacy_tr, x, -y) if (legacy_tr and not places) else ground_z(x, y)) if snap else 0.0
+        out.append((x, y, z0 + lift + arc_h * 4.0 * u * (1.0 - u)))
+    return out
+
+def build_route3d(o, legacy_tr=None):
+    """Animated 3D glowing route arc or ground-hugging border via Geometry Nodes Trim Curve."""
+    is_border = o.get('kind') == 'border3d'
+    col_hex = o.get('color', '#ff5733' if not is_border else '#ffd60a')
+    glow = float(o.get('glow', 4.5))
+    width = float(o.get('width', 2.4 if is_border else 3.2))
+    lift = float(o.get('lift', 3.0 if is_border else 2.5))
+    snap = o.get('snap', True)
+    dashed = bool(o.get('dashed', not is_border))
+    dash_count = float(o.get('dashes', 22.0))
+    t0 = float(o.get('t', 0.0))
+    dur = float(o.get('dur', 0.0))
+
+    raw_paths = []
+    if o.get('file'):
+        fp = o['file'] if os.path.exists(o['file']) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f"{o['file']}.geojson")
+        if os.path.exists(fp):
+            gj = json.load(open(fp))
+            want = o.get('layer', 'border')
+            for ft in gj.get('features', []):
+                pr = ft.get('properties', {}) or {}; g = ft.get('geometry') or {}
+                if want and pr.get('kind') not in (want, want.rstrip('s')): continue
+                if g.get('type') == 'LineString': raw_paths.append([ll2xy(*p[:2]) for p in g['coordinates']])
+                elif g.get('type') == 'MultiLineString':
+                    for ln in g['coordinates']: raw_paths.append([ll2xy(*p[:2]) for p in ln])
+                elif g.get('type') == 'Polygon': raw_paths.append([ll2xy(*p[:2]) for p in g['coordinates'][0]])
+            raw_paths = raw_paths[:int(o.get('limit', 12))]
+    elif o.get('from') and o.get('to'):
+        raw_paths = [[to_xy(o['from']), to_xy(o['to'])]]
+    elif o.get('points'):
+        raw_paths = [[to_xy(p) for p in o['points']]]
+    if not raw_paths: return None
+
+    mat_r = bpy.data.materials.new('route3d_mat'); mat_r.use_nodes = True; mt = mat_r.node_tree; N = mt.nodes; L = mt.links
+    N.clear(); mout = N.new('ShaderNodeOutputMaterial')
+    em = N.new('ShaderNodeEmission'); em.inputs['Color'].default_value = lin(col_hex); em.inputs['Strength'].default_value = max(0.2, glow)
+    if dashed:
+        att = N.new('ShaderNodeAttribute'); att.attribute_name = 'route_u'
+        mul = N.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = dash_count; L.new(att.outputs['Fac'], mul.inputs[0])
+        frc = N.new('ShaderNodeMath'); frc.operation = 'FRACT'; L.new(mul.outputs[0], frc.inputs[0])
+        lt = N.new('ShaderNodeMath'); lt.operation = 'LESS_THAN'; lt.inputs[1].default_value = float(o.get('duty', 0.58)); L.new(frc.outputs[0], lt.inputs[0])
+        tr = N.new('ShaderNodeBsdfTransparent')
+        mx = N.new('ShaderNodeMixShader'); L.new(lt.outputs[0], mx.inputs[0]); L.new(tr.outputs[0], mx.inputs[1]); L.new(em.outputs[0], mx.inputs[2])
+        L.new(mx.outputs[0], mout.inputs[0])
+        try: mat_r.surface_render_method = 'DITHERED'
+        except Exception: pass
+    else:
+        L.new(em.outputs[0], mout.inputs[0])
+
+    roots = []
+    for idx_r, pts_xy in enumerate(raw_paths):
+        span = math.hypot(pts_xy[-1][0] - pts_xy[0][0], pts_xy[-1][1] - pts_xy[0][1]) if len(pts_xy) >= 2 else 100.0
+        arc_h = 0.0 if is_border else float(o.get('arcHeight', span * 0.18))
+        pts3 = _sample_polyline_3d(pts_xy, int(o.get('segments', 56 if not is_border else max(len(pts_xy), 32))), arc_h, snap, lift, legacy_tr)
+        if len(pts3) < 2: continue
+        cd = bpy.data.curves.new(f'route3d_{idx_r}', 'CURVE'); cd.dimensions = '3D'
+        sp = cd.splines.new('POLY'); sp.points.add(len(pts3) - 1)
+        for i, p3 in enumerate(pts3): sp.points[i].co = (p3[0], p3[1], p3[2], 1.0)
+        ob_r = bpy.data.objects.new(o.get('name', f'route3d_{idx_r}'), cd); sc.collection.objects.link(ob_r)
+        md = ob_r.modifiers.new('VenoxalTrimRoute', 'NODES')
+        gt = bpy.data.node_groups.new(f'TrimRouteGN_{idx_r}', 'GeometryNodeTree')
+        gt.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+        gt.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        md.node_group = gt
+        gi = gt.nodes.new('NodeGroupInput'); go = gt.nodes.new('NodeGroupOutput')
+        spp = gt.nodes.new('GeometryNodeSplineParameter')
+        sna = gt.nodes.new('GeometryNodeStoreNamedAttribute'); sna.domain = 'POINT'; sna.data_type = 'FLOAT'; sna.inputs[2].default_value = 'route_u'
+        trm = gt.nodes.new('GeometryNodeTrimCurve')
+        cir = gt.nodes.new('GeometryNodeCurvePrimitiveCircle'); cir.inputs['Resolution'].default_value = 8; cir.inputs['Radius'].default_value = width
+        c2m = gt.nodes.new('GeometryNodeCurveToMesh'); c2m.inputs['Fill Caps'].default_value = True
+        sma = gt.nodes.new('GeometryNodeSetMaterial'); sma.inputs['Material'].default_value = mat_r
+        gt.links.new(gi.outputs[0], sna.inputs[0]); gt.links.new(spp.outputs['Factor'], sna.inputs[3])
+        gt.links.new(sna.outputs[0], trm.inputs[0])
+        gt.links.new(trm.outputs[0], c2m.inputs[0]); gt.links.new(cir.outputs['Curve'], c2m.inputs[1])
+        gt.links.new(c2m.outputs[0], sma.inputs[0]); gt.links.new(sma.outputs[0], go.inputs[0])
+        if dur > 0:
+            f0 = max(1, int(round(t0 * a.fps)) + 1); f1 = max(f0 + 1, int(round((t0 + dur) * a.fps)) + 1)
+            trm.inputs[3].default_value = 0.0; trm.inputs[3].keyframe_insert('default_value', frame=f0)
+            trm.inputs[3].default_value = 1.0; trm.inputs[3].keyframe_insert('default_value', frame=f1)
+        else:
+            trm.inputs[3].default_value = float(o.get('end', 1.0))
+        roots.append(ob_r)
+    return roots[0] if roots else None
+
 
 # ------------------------------------------------------------------ OSM buildings (optional, library/osm/<file>.geojson)
 def _facade_material(base_hex):
@@ -1601,15 +1801,41 @@ for o in objs:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
             city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
         else: build_osm(o, o)
-    elif o.get('kind') == 'terrain': build_terrain(o)
+    elif o.get('kind') in ('terrain', 'terrain_cutaway'): build_terrain(o)
 water_noise = None
 wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
 for o in wobj: _, water_noise = build_water(o)
-legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
+legacy_terrain = next((o for o in objs if o.get('kind') in ('terrain', 'terrain_cutaway')), None)
 built = []
 for o in objs:
     k = o.get('kind')
-    if k in ('place', 'terrain', 'water', 'cut', 'shot'): continue
+    if k in ('place', 'terrain', 'terrain_cutaway', 'water', 'cut', 'shot'): continue
+    if k in ('route3d', 'border3d'):
+        ob = build_route3d(o, legacy_terrain)
+        if ob is not None: built.append((o, ob))
+        continue
+    if k == 'osm_city':
+        fp_ = _osm_file({'osm': o.get('osm') or o.get('file')})
+        if fp_:
+            gj_ = json.load(open(fp_))
+            if not GEO_FRAME:
+                xs_, ys_ = [], []
+                for ft_ in gj_.get('features', []):
+                    g_ = ft_.get('geometry') or {}
+                    cs_ = g_.get('coordinates') or []
+                    if g_.get('type') == 'Polygon' and cs_: pts_ = cs_[0]
+                    elif g_.get('type') == 'LineString': pts_ = cs_
+                    else: pts_ = []
+                    for q_ in pts_[:4]:
+                        if isinstance(q_, (list, tuple)) and len(q_) >= 2: xs_.append(q_[0]); ys_.append(q_[1])
+                if xs_:
+                    ORIGIN = (sum(xs_) / len(xs_), sum(ys_) / len(ys_))
+                    MX0, MY0 = merc(*ORIGIN); K0 = math.cos(math.radians(ORIGIN[1]))
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
+            co_ = dict(o, city=o.get('city', True), center=o.get('center', list(ORIGIN)))
+            city.build(co_, gj_, {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
+        else: log('osm_city file missing:', o.get('osm') or o.get('file'))
+        continue
     ob = build_glb(o) if k == 'glb' else add_simple(o)
     if ob is None: continue
     built.append((o, ob))
@@ -1832,6 +2058,11 @@ for f in range(1, nframes + 1):
     cam.matrix_world = Matrix((xr, yu, zc)).transposed().to_4x4() @ Matrix.Identity(4)
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
+    if _defocus_cfg:
+        cam_d.dof.use_dof = True
+        dc_ = _defocus_cfg if isinstance(_defocus_cfg, dict) else {}
+        cam_d.dof.focus_distance = float(dc_.get('focusDistance')) if dc_.get('focusDistance') not in (None, 'auto') else max(1.0, (look - pos).length)
+        cam_d.dof.keyframe_insert('focus_distance', frame=f)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
     m_ = Matrix((xr, yu, zc)).transposed().to_4x4(); m_.translation = pos; CAM_M[f] = (m_, cam_d.angle, look.copy())   # matrix_world itself is only brought up to date with the next picture
     CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
