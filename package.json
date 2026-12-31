@@ -32,6 +32,7 @@
     "doctor": "node scripts/doctor.mjs",
     "qa:3d": "node scripts/blender-qa.mjs",
     "gen": "node scripts/gen.mjs",
+    "director": "node scripts/director.mjs",
     "inspect": "node scripts/inspect.mjs"
   },
   "dependencies": {

@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+/**
+ * VENOXAL Video Director Helper:
+ *   node scripts/director.mjs check <story.json>
+ *   node scripts/director.mjs scaffold <ggt-pro|knowledgia-pro|city-zoom|volcano-island> --place "Los Angeles" --out my-story.json [--title "..."]
+ *
+ * Audits a story for GeoGlobeTales / Knowledgia quality, Blender CPU photorealism,
+ * 3D city zoom, dynamic scene diversity, and YouTube Shorts readiness.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '..');
+const argv = process.argv.slice(2);
+const cmd = argv[0];
+const flag = (n, def) => {
+  const i = argv.indexOf('--' + n);
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
+};
+
+if (cmd === 'check') {
+  const file = argv[1];
+  if (!file || !fs.existsSync(file)) {
+    console.error('usage: node scripts/director.mjs check <story.json>');
+    process.exit(2);
+  }
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const scenes = st.scenes ?? [];
+  const tips = [];
+  const ok = [];
+
+  if (st.natural === true) ok.push('natural camera motion enabled');
+  else tips.push('Add `"natural": true` and `"robotCheck": true` so maps never look robotic.');
+
+  if (st.upload?.title && st.upload.title.length >= 60) {
+    tips.push(`Shorten upload.title (${st.upload.title.length} chars) under 60 characters for mobile YouTube Shorts.`);
+  } else if (st.upload?.title) {
+    ok.push(`upload.title compact (${st.upload.title.length} chars)`);
+  }
+
+  if (!Array.isArray(st.sources) || !st.sources.length) {
+    tips.push('Add top-level `"sources": ["..."]` for documentary credibility & clean upload.txt.');
+  } else {
+    ok.push(`${st.sources.length} source(s) listed`);
+  }
+
+  const uses = scenes.map((s) => s.use ?? s.visual?.type ?? 'map');
+  const has3d = uses.some((u) => /^(shot|cut|film)\.|blender/.test(u));
+  if (!has3d) {
+    tips.push('All scenes are 2D/WebGL maps: upgrade key moments with `film.flight` (10x faster 3D satellite + DEM), `cut.volcano`, `shot.ship`, or `shot.city` (real 3D OSM buildings).');
+  } else {
+    ok.push(`includes 3D/film scenes (${uses.filter((u) => /^(shot|cut|film)\.|blender/.test(u)).join(', ')})`);
+  }
+
+  scenes.forEach((s, i) => {
+    const idx = i + 1;
+    if (s.visual?.type === 'blender') {
+      const res = s.visual.res ?? st.resolution ?? '540x960';
+      if (String(res).startsWith('540')) {
+        tips.push(`Scene ${idx}: Blender res is ${res}; raise to "720x1280" (with OIDN denoiser, samples 8-10) for sharp 1080p YouTube output.`);
+      }
+      for (const o of s.visual.spec?.objects ?? []) {
+        if (o.kind === 'terrain' && (!o.segments || o.segments < 180)) {
+          tips.push(`Scene ${idx}: Terrain has low segments (${o.segments ?? 128}); set segments>=200 and style:"volcano" or realistic cliff bump.`);
+        }
+      }
+    }
+    const text = `${s.narration ?? ''} ${s.say ?? ''}`;
+    if (/\b(Los Angeles|New York|Tokyo|London|Paris|Dubai|Mumbai|Delhi|Istanbul|Rome|Chicago|Singapore)\b/i.test(text) && !uses.some((u) => u === 'shot.city')) {
+      tips.push(`Scene ${idx} mentions a major city: consider adding a \`{"use":"shot.city","place":"...","time":"sunset"}\` 3D OSM building dive!`);
+    }
+  });
+
+  console.log(`Director audit for ${path.basename(file)} (${scenes.length} scenes):`);
+  for (const x of ok) console.log(`  ✓ ${x}`);
+  for (const t of tips) console.log(`  → ${t}`);
+  if (!tips.length) console.log('  READY: high visual diversity, 3D realism, and YouTube checklist look solid.');
+  process.exit(0);
+}
+
+if (cmd === 'templates') {
+  console.log('Available low-token presets (npm run director -- scaffold <preset> --out story.json):');
+  console.log('  ggt-pro          GeoGlobeTales style: EOX 3D satellite flight + volcano cutaway + dark rival map');
+  console.log('  knowledgia-pro   Knowledgia style: historical map highlights + ship route + castle/city dive');
+  console.log('  city-zoom        3D Earth -> real OpenStreetMap 3D city buildings (Los Angeles, Tokyo, Paris...)');
+  console.log('  ocean-storm      Real 3D Gerstner ocean swells + crest whitecaps + ship + EOX satellite flight');
+  console.log('  us-india-bridge  What-If viral story: 13,000 km Ocean Bridge + 3D waves + ship + tectonic science');
+  process.exit(0);
+}
+
+if (cmd === 'vault') {
+  const vaultFile = path.resolve(root, '../Venoxal-story-vault/ideas.json');
+  if (!fs.existsSync(vaultFile)) {
+    console.error('Venoxal-story-vault not found at ../Venoxal-story-vault');
+    process.exit(1);
+  }
+  const v = JSON.parse(fs.readFileSync(vaultFile, 'utf8'));
+  console.log(`Venoxal Story Vault (${v.ideas.length} high-retention What-If concepts):`);
+  for (const it of v.ideas) {
+    console.log(`  - ${it.id}: ${it.title}${it.blueprint ? ' [READY BLUEPRINT]' : ''}`);
+  }
+  process.exit(0);
+}
+
+if (cmd === 'workspace') {
+  const wf = path.join(root, 'venoxal.workspace.json');
+  const w = JSON.parse(fs.readFileSync(wf, 'utf8'));
+  console.log('Venoxal Unified Studio Workspace:');
+  for (const [k, info] of Object.entries(w.repos)) {
+    const ok = fs.existsSync(path.resolve(root, info.localPath));
+    console.log(`  [${ok ? 'OK' : 'MISSING'}] ${k}: ${info.repo} -> ${info.role}`);
+  }
+  process.exit(0);
+}
+
+if (cmd === 'scaffold') {
+  const preset = argv[1] || 'ggt-pro';
+  const map = {
+    'ggt-pro': 'examples/story-ggt-pro.json',
+    'knowledgia-pro': 'examples/story-knowledgia-pro.json',
+    'city-zoom': 'examples/story-earth-city-zoom.json',
+    'volcano-island': 'examples/story-ggt-pro.json',
+    'ocean-storm': 'examples/story-ocean-storm.json',
+    'us-india-bridge': 'examples/story-us-india-bridge.json',
+  };
+  const srcRel = map[preset];
+  if (!srcRel) {
+    console.error(`Unknown preset "${preset}". Choose: ${Object.keys(map).join(', ')}`);
+    process.exit(2);
+  }
+  const tpl = JSON.parse(fs.readFileSync(path.join(root, srcRel), 'utf8'));
+  const place = flag('place', null);
+  const title = flag('title', null);
+  const out = flag('out', null);
+  if (title) {
+    tpl.title = title;
+    tpl.upload = { ...(tpl.upload ?? {}), title: `${title} #shorts`.slice(0, 59) };
+  }
+  if (place) {
+    for (const s of tpl.scenes ?? []) {
+      if (s.place) s.place = place;
+      if (s.places) s.places = [place];
+      if (s.use === 'map.flight' && Array.isArray(s.keys)) {
+        s.keys = s.keys.map((k, kIdx) => (kIdx > 0 && k.place ? { ...k, place } : k));
+      }
+      if (s.use === 'end.pullback') s.place = place;
+    }
+  }
+  const json = JSON.stringify(tpl, null, 2) + '\n';
+  if (out) {
+    fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+    fs.writeFileSync(out, json);
+    console.log(`wrote ${out} (preset: ${preset}${place ? `, place: ${place}` : ''})`);
+  } else {
+    process.stdout.write(json);
+  }
+  process.exit(0);
+}
+
+console.error('usage:\n  node scripts/director.mjs templates\n  node scripts/director.mjs vault\n  node scripts/director.mjs workspace\n  node scripts/director.mjs check <story.json>\n  node scripts/director.mjs scaffold <ggt-pro|knowledgia-pro|city-zoom|ocean-storm|us-india-bridge> [--place "Los Angeles"] [--title "..."] [--out file.json]');
+process.exit(2);

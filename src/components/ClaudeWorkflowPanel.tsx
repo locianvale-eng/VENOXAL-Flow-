@@ -8,16 +8,28 @@ interface ClaudeWorkflowPanelProps {
 
 const workflows = [
   {
-    title: 'Geography explainer',
-    description: 'Map-led story with accurate places, narration and captions.',
+    title: 'Low-Token GeoGlobe / Knowledgia Short (70% Less Usage)',
+    description: 'Uses pre-built director presets, EOX 3D satellite + OIDN Blender instead of writing raw code.',
     prompt:
-      'Use Venoxal MCP to make a polished geography explainer about [PLACE OR TOPIC] for a YouTube audience. First inspect available scenes and assets. Build a clear story with map-led scenes, accurate place names and no invented statistics; use available narration, captions, music and titles. Keep the visual style consistent. Before rendering, use audit_geo_claims with checkCurrentProject=true, source URLs, evidence excerpts, data years and narration times. Fix any citation or map-alignment issues, then review the video and show me a preview before making a full export. Include asset credits. The audit checks supplied evidence and declared project scene alignment; it does not inspect rendered pixels or independently verify facts.',
+      'Use VENOXAL low-token workflow (no custom boilerplate): run `npm run director -- scaffold ggt-pro --place "[PLACE]" --title "[TITLE]" --out exports/[SLUG]/story.json`, edit only the short narration/pins, validate with `npm run director -- check`, run `make.mjs --sheet-only` first, then render full 1080p + QA (`qa.mjs --shorts`, `inspect --strict`, `look.mjs`) and upload to Google Drive 10 Finished Videos.',
   },
   {
-    title: 'Make a video from my files',
-    description: 'Find local clips, assemble a cut and check it before export.',
+    title: '3D Earth -> 3D City Buildings Zoom',
+    description: 'Real OpenStreetMap 3D buildings, streets, cars & golden-hour skyline for any city.',
     prompt:
-      'Use Venoxal MCP. List the media files in [FOLDER], import the selected footage and music, and make a polished [REEL / YOUTUBE VIDEO] about [TOPIC]. Keep the story easy to follow, add readable captions and a suitable title, then review the whole video and fix any problems. Show me a preview and wait for my approval before the full export.',
+      'Run `npm run director -- scaffold city-zoom --place "[CITY NAME]" --title "[TITLE]" --out exports/[SLUG]/story.json`, customize the short script, inspect `sheet-small.jpg` via `make.mjs --sheet-only`, then run full render + QA and export Drive copy.',
+  },
+  {
+    title: 'Realistic 3D Ocean Waves & Volcano (Blender + OIDN)',
+    description: 'Physical 3D Gerstner ocean swells, whitecap seafoam, or volcanic smoke on CPU.',
+    prompt:
+      'Run `npm run director -- scaffold ocean-storm --out exports/[SLUG]/story.json` (uses Gerstner 3D ocean waves + OIDN denoiser + EOX satellite). Use `blender-gen sdf/cad` and `blender-mcp` (`asset_search`) to drop ready CC0 GLB/STL props instead of coding meshes from scratch.',
+  },
+  {
+    title: '95-Skill Blender Studio + Mint 9,000+ CC0 Models',
+    description: 'Connects Blender MCP, Mint free 3D MCP, and awesome-blender add-on search.',
+    prompt:
+      'Work in `../blender` using `blender-mcp` (`asset_search`, `generate_sdf_mesh`, `generate_cad_mesh`, `blender_preview`, `blender_qa`) and `mint-free-3d` MCP (`https://mcp.mint.gg/mcp`). Keep logs short with `blender-run --check` and `blender-run --preview` before full render.',
   },
   {
     title: 'Review this project',

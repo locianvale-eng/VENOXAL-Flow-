@@ -1,0 +1,58 @@
+{
+  "title": "Inside Los Angeles from Space",
+  "look": "ggt",
+  "aspect": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "brand": "venoxal-geo",
+  "natural": true,
+  "robotCheck": true,
+  "loop": 0.4,
+  "music": [
+    { "mood": "mystery" },
+    { "mood": "cinematic", "at": 2 }
+  ],
+  "sources": [
+    "Satellite imagery: Sentinel-2 cloudless by EOX (CC BY 4.0); Elevation: Mapzen Terrarium",
+    "3D City Buildings & Streets: OpenStreetMap contributors (ODbL)"
+  ],
+  "upload": {
+    "title": "Zooming From Space Into Los Angeles 3D #shorts"
+  },
+  "scenes": [
+    {
+      "use": "map.globe",
+      "places": ["United States"],
+      "say": "Zoom from Earth orbit straight down into the sprawling basin of Southern California.",
+      "overlay": [
+        { "type": "location", "text": "California, USA", "sub": "3D Earth View", "t": 0.4, "dur": 2.6 }
+      ]
+    },
+    {
+      "use": "map.flight",
+      "style": "satellite",
+      "alive": true,
+      "keys": [
+        { "place": "United States", "width": 4500000, "pitch": 18, "t": 0 },
+        { "place": "Los Angeles", "width": 42000, "pitch": 38, "heading": 20, "word": "city" },
+        { "place": "Los Angeles", "width": 2800, "pitch": 46, "heading": 30, "word": "downtown" }
+      ],
+      "say": "Cross the coastline into the second largest city in America, right into downtown."
+    },
+    {
+      "use": "shot.city",
+      "place": "Los Angeles",
+      "width": 1100,
+      "time": "sunset",
+      "res": "720x1280",
+      "samples": 8,
+      "say": "Real three dimensional skyscrapers, golden-hour glass reflections, streets and trees appear without a single cut."
+    },
+    {
+      "use": "end.pullback",
+      "place": "Los Angeles",
+      "zoom": 4,
+      "say": "Every city on Earth, built straight from real map data."
+    }
+  ]
+}

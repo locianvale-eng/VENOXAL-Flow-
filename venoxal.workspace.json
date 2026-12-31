@@ -1,0 +1,34 @@
+{
+  "name": "venoxal-unified-studio",
+  "version": "1.0.0",
+  "description": "Unified zero-API-key 3D + Video Production Hub linking all active Venoxal repositories without repo bloat.",
+  "repos": {
+    "flow": {
+      "repo": "locianvale-eng/VENOXAL-Flow-",
+      "localPath": "../VENOXAL-Flow-",
+      "role": "Director CLI, React Studio UI, EOX Satellite Film, OSM 3D Cities, QA & Export"
+    },
+    "blender": {
+      "repo": "locianvale-eng/blender",
+      "localPath": "../blender",
+      "role": "Headless Blender 5.4 + OIDN 2.5.1, 95 specialist skills, SDF/CAD generator, MCP server"
+    },
+    "library": {
+      "repo": "locianvale-eng/Venoxal-3d-library",
+      "localPath": "../Venoxal-3d-library",
+      "role": "17,155+ CC0/PD 3D model catalogs, 7,906 SFX, 13,151 music tracks, HDRIs"
+    },
+    "vault": {
+      "repo": "locianvale-eng/Venoxal-story-vault",
+      "localPath": "../Venoxal-story-vault",
+      "role": "High-retention What-If Geo/Science hooks, retention blueprints, minimal-token story presets"
+    }
+  },
+  "toolForks": [
+    "locianvale-eng/blender-skills",
+    "locianvale-eng/awesome-blender",
+    "locianvale-eng/free-3d-models",
+    "locianvale-eng/sdf",
+    "locianvale-eng/build123d"
+  ]
+}

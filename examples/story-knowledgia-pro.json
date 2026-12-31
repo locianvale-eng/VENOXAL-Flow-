@@ -1,0 +1,59 @@
+{
+  "title": "How Empires Won the Sea",
+  "look": "knowledgia",
+  "aspect": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "brand": "venoxal-geo",
+  "natural": true,
+  "robotCheck": true,
+  "music": [
+    { "mood": "medieval" },
+    { "mood": "epic", "at": 2 }
+  ],
+  "sources": [
+    "Historical borders: CShapes / Natural Earth",
+    "Relief & bathymetry: ETOPO / NASA Blue Marble"
+  ],
+  "upload": {
+    "title": "How One Strait Controlled Whole Empires #shorts"
+  },
+  "scenes": [
+    {
+      "use": "map.realms",
+      "style": "relief",
+      "realms": ["Ottoman Empire"],
+      "year": 1453,
+      "title": "The *Gateway* of 1453",
+      "elements": [
+        { "type": "banner", "name": "Mehmed II", "sub": "Sultan", "side": "left", "t": 0.6 }
+      ],
+      "say": "In 1453, one narrow strait decided the fate of Europe and Asia."
+    },
+    {
+      "use": "map.realms",
+      "style": "relief",
+      "realms": [{ "place": "Ottoman Empire", "stays": true }],
+      "from": 1453,
+      "to": 1683,
+      "elements": [
+        { "type": "arrow", "from": "Istanbul", "to": "Vienna", "color": "#b3202e", "t": 1.2 },
+        { "type": "year", "to": 1683 }
+      ],
+      "say": "Over two centuries, armies and fleets pushed outward across the Mediterranean and the Balkans."
+    },
+    {
+      "use": "shot.ship",
+      "model": "galleon",
+      "res": "720x1280",
+      "samples": 8,
+      "say": "Naval power locked down every major trade route from the Black Sea to the Atlantic."
+    },
+    {
+      "use": "end.pullback",
+      "place": "Istanbul",
+      "zoom": 5,
+      "say": "Whoever held the water held the empire."
+    }
+  ]
+}
