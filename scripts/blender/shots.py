@@ -216,7 +216,8 @@ class Shot(cutaway.Cut):
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
         root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new)
         if speech is not None: poses.mouth(p, speech, self.fps, self.n)
-        if p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') else 3, seed=phase, speech=speech)
+        if p.ok and p.rich: p.play_rich([(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if hasattr(self, 'G') else None)
+        elif p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') else 3, seed=phase, speech=speech)
         else: self.R['log'](f'{c.get("file")}: no arms and legs found, stands still')
         if speed: self.move(root, lambda t: (x, y + speed * t, float(self.z(x, y + speed * t)), heading, 0, 0), name)
         else: self.R['follow'][name] = {1: Vector((x, y, 0))}

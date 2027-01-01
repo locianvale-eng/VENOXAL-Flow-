@@ -6,7 +6,7 @@
 type Key = [at: number, radius: number, azimuth: number, elevation: number, up: number, /** looks at a point this far behind the leader */ back?: number];
 interface Shot { what: string; /** words for the 3D models, first = leader */ models: string[]; may?: string[]; choices?: Record<string, string[]>; camera: Key[]; fov?: number; example: Record<string, unknown> }
 
-const GROUND = ['grass', 'desert', 'snow', 'steppe'], ACTIONS = ['idle', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute'];
+const GROUND = ['grass', 'desert', 'snow', 'steppe'], ACTIONS = ['idle', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump'];
 export const SHOTS: Record<string, Shot> = {
   'shot.ground': { what: 'The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture', models: [], may: ['place', 'width', 'pitch', 'heading'], camera: [], example: { place: 'Istanbul' } },
   'shot.city': { what: 'The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place', models: [], may: ['place', 'width', 'heading', 'end'], choices: { end: ['street', 'air'] }, camera: [], example: { place: 'New York', time: 'sunset' } },
