@@ -9,6 +9,7 @@ import { FREE, byId, choose, findAll, gotId, licenceName } from './find.mjs';
 import { packGlb, place, readGlb, shrinkImages, triangles, unpackShapes, writeGlb } from './glb.mjs';
 import { keptItems, keptOne, restore } from './kept.mjs';
 import { licenseSlug, personWord } from './library.mjs';
+import { letTurn } from './parts.mjs';
 
 export const MAX_BYTES = 5e6, MAX_LOAD = 150e6;
 const LIBRARY = path.resolve(import.meta.dirname, '../../library');
@@ -45,7 +46,7 @@ async function direction(e, glb, fix) {
   try { const { checkModels } = await import('./modelcheck.mjs'), [r] = await checkModels({}, [{ file, name: e.title }]); if (r.error) throw new Error(r.error); return r.pose; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 const credit = (e) => e.attribution ?? `"${e.title}" by ${e.creator || 'unknown'} (${e.licenceText && e.license === 'by' ? e.licenceText.replace(/^CC-BY-/, 'CC BY ') : licenceName(e.license)}) ${e.page ?? ''}`.trim();
-/** -> the library item. fix: { lengthM, front, up } by hand. asked: the words of a story, so that it finds the same thing again */
+/** -> the library item. fix: { lengthM, front, up } by hand, whole: true leaves rotors and wheels as they are. asked: the words of a story, so that it finds the same thing again */
 export async function getOne(lib, e, { fix = {}, asked, f = fetch, say = () => {} } = {}) {
   if (!FREE.includes(e.license) || (e.license !== 'own' && !['cc0', 'pdm', 'by'].includes(licenseSlug(e.license)))) throw new Error(`the licence of "${e.title}" is "${e.license}": only CC0, public domain and CC BY are taken`);
   const note = (rec) => { const t = asked && `find:${asked}`; if (t && !(rec.tags ?? []).includes(t)) { const own = lib.get(rec.id); own.tags = [...(own.tags ?? []), t]; if (!own.starter) lib.save(); } return rec; };
@@ -63,9 +64,10 @@ export async function getOne(lib, e, { fix = {}, asked, f = fetch, say = () => {
     return note(lib.add({ ...base, type: 'audio', file: rel, duration: +sec.toFixed(2), tags: [e.kind === 'music' ? 'music' : 'sfx', id, ...e.tags.filter(Boolean)] }));
   }
   const glb = await unpackShapes(await rawModel(e, f)), was = Math.round(triangles(glb)), dir = await direction(e, glb, fix), lengthM = fix.lengthM ?? e.metres ?? (e.keepsSize ? 0 : 1);
-  const { size } = place(glb, { front: dir.front, up: dir.up, lengthM: fix.lengthM ?? (e.keepsSize ? 0 : lengthM), tall: e.tall && !fix.lengthM }), out = await underLimit(glb, { say }), rel = `media/model3d/${id}.glb`, to = path.join(lib.root, rel), final = readGlb(out), { kindOf } = process.versions.bun ? await import('../../src/engine/modelPose.ts') : await (await import('tsx/esm/api')).tsImport('../../src/engine/modelPose.ts', import.meta.url), kind = kindOf(e.title);
+  const { size } = place(glb, { front: dir.front, up: dir.up, lengthM: fix.lengthM ?? (e.keepsSize ? 0 : lengthM), tall: e.tall && !fix.lengthM }), small = await underLimit(glb, { say }), { kindOf } = process.versions.bun ? await import('../../src/engine/modelPose.ts') : await (await import('tsx/esm/api')).tsImport('../../src/engine/modelPose.ts', import.meta.url), kind = kindOf(e.title), rel = `media/model3d/${id}.glb`, to = path.join(lib.root, rel);
+  const moved = fix.whole ? { parts: [], why: 'asked for with --whole' } : letTurn(readGlb(small), { kind, name: e.title }), split = moved.parts.length ? writeGlb(moved.glb) : small, out = split.length <= MAX_BYTES ? split : small, final = readGlb(out), turns = out === small ? [] : [...new Set(moved.parts)].map((w) => (moved.parts.filter((p) => p === w).length > 1 ? `${w}s` : w)), whole = turns.length ? '' : moved.parts.length ? 'cut up it would be over 5 MB' : moved.why;
   fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, out);
-  return note(lib.add({ ...base, type: 'model3d', file: rel, tags: ['model3d', ...e.tags.filter(Boolean)], sizeM: size, sizeSure: !!(fix.lengthM || e.keepsSize || e.metresSure), triangles: Math.round(triangles(final)), ...(was > triangles(final) * 1.05 ? { trianglesBefore: was } : {}), ...(final.json.animations?.length ? { clips: final.json.animations.map((a) => a.name) } : {}),
+  return note(lib.add({ ...base, type: 'model3d', file: rel, tags: ['model3d', ...e.tags.filter(Boolean)], sizeM: size, sizeSure: !!(fix.lengthM || e.keepsSize || e.metresSure), triangles: Math.round(triangles(final)), ...(was > triangles(final) * 1.05 ? { trianglesBefore: was } : {}), ...(final.json.animations?.length ? { clips: final.json.animations.map((a) => a.name) } : {}), ...(turns.length ? { turns } : {}), ...(whole ? { whole } : {}),
     pose: { front: '+z', up: '+y', lengthM: e.tall ? size[1] : Math.max(...size), ground: kind === 'ship' ? 0.12 : 0, sure: dir.sure, kind } }));
 }
 

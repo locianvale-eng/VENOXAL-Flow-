@@ -103,3 +103,60 @@ export async function unpackShapes(glb) {
   draco.destroy(decoder); for (const k of ['extensionsUsed', 'extensionsRequired']) if (json[k]) { json[k] = json[k].filter((e) => e !== 'KHR_draco_mesh_compression'); if (!json[k].length) delete json[k]; }
   const all = Buffer.concat(parts); return { json, bin: repack(json, (v) => all.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength), Object.fromEntries([...gone].map((i) => [i, Buffer.alloc(4)]))) };
 }
+
+/** every drawn piece: { node, prim, world, points (where it stands in the scene), index (three corners for each triangle) }; null when a piece cannot be read here or is bent by a skeleton */
+export function meshes(glb) {
+  const { json } = glb, out = [], roots = json.scenes?.[json.scene ?? 0]?.nodes ?? (json.nodes ?? []).map((_, i) => i); let bad = false;
+  const walk = (i, m) => { const n = json.nodes[i], world = mul(m, local(n)); if (n.mesh !== undefined) for (const prim of json.meshes[n.mesh].primitives) { const pos = prim.extensions?.KHR_draco_mesh_compression ? null : numbers(glb, prim.attributes.POSITION), ix = prim.indices === undefined ? null : numbers(glb, prim.indices); if (!pos || n.skin !== undefined || prim.targets || (prim.mode ?? 4) !== 4 || (prim.indices !== undefined && !ix)) { bad = true; continue; }
+    out.push({ node: i, prim, world, points: Array.from({ length: pos.length / 3 }, (_, k) => at(world, pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2])), index: ix ? Array.from(ix) : Array.from({ length: pos.length / 3 }, (_, k) => k) }); } for (const c of n.children ?? []) walk(c, world); };
+  for (const r of roots) walk(r, ID); return bad ? null : out;
+}
+/**
+ * Cuts parts out of the model and lets them turn for ever, in one clip "Move" of `seconds`.
+ * parts: [{ name, center, axis [x, y, z], turns (whole ones in the clip), tris: [[piece, triangle], ...], stay: those of them that the body keeps as well }], pieces as in meshes()
+ */
+export function turnParts(glb, parts, { seconds = 0.7 } = {}) {
+  const { json } = glb, list = meshes(glb), chunks = [pad4(glb.bin)]; let end = chunks[0].length; if (!list || json.animations?.length) throw new Error('the model has movements or a skeleton already');
+  const keep = (data, type, componentType, count, more = {}) => { const b = pad4(Buffer.from(data.buffer, data.byteOffset, data.byteLength)); json.bufferViews.push({ buffer: 0, byteOffset: end, byteLength: data.byteLength }); chunks.push(b); end += b.length; json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType, count, type, ...more }); return json.accessors.length - 1; };
+  const corners = (piece, tris) => keep(Uint32Array.from(tris.flatMap((t) => list[piece].index.slice(t * 3, t * 3 + 3))), 'SCALAR', 5125, tris.length * 3), gone = list.map(() => new Set()), scene = json.scenes[json.scene ?? 0], anim = { name: 'Move', samplers: [], channels: [] };
+  for (const p of parts) {
+    const per = new Map(); const stay = new Set((p.stay ?? []).map((x) => x.join())); for (const [n, t] of p.tris) { if (!stay.has(`${n},${t}`)) gone[n].add(t); if (!per.has(n)) per.set(n, []); per.get(n).push(t); } const kids = [];
+    for (const [n, tris] of per) { const { indices: _i, ...prim } = list[n].prim, back = [...ID]; for (let k = 0; k < 3; k++) back[12 + k] = -p.center[k]; json.meshes.push({ name: p.name, primitives: [{ ...structuredClone(prim), indices: corners(n, tris) }] }); json.nodes.push({ name: `${p.name} shape`, mesh: json.meshes.length - 1, matrix: mul(back, list[n].world) }); kids.push(json.nodes.length - 1); }
+    json.nodes.push({ name: p.name, translation: p.center, rotation: [0, 0, 0, 1], children: kids, ...(p.radius ? { extras: { radius: p.radius } } : {}) }); scene.nodes.push(json.nodes.length - 1); const steps = Math.max(1, Math.abs(p.turns)) * 12, time = new Float32Array(steps + 1), turn = new Float32Array((steps + 1) * 4);
+    for (let i = 0; i <= steps; i++) { const a = (i / steps) * p.turns * Math.PI; time[i] = (i / steps) * seconds; turn.set([...p.axis.map((x) => x * Math.sin(a)), Math.cos(a)], i * 4); }
+    anim.samplers.push({ input: keep(time, 'SCALAR', 5126, steps + 1, { min: [0], max: [time[steps]] }), output: keep(turn, 'VEC4', 5126, steps + 1), interpolation: 'LINEAR' }); anim.channels.push({ sampler: anim.samplers.length - 1, target: { node: json.nodes.length - 1, path: 'rotation' } });
+  }
+  list.forEach((m, n) => { if (!gone[n].size) return; const rest = Array.from({ length: m.index.length / 3 }, (_, t) => t).filter((t) => !gone[n].has(t)); if (rest.length) m.prim.indices = corners(n, rest); else for (const x of json.meshes) x.primitives = x.primitives.filter((q) => q !== m.prim); });
+  json.animations = [anim]; return tidy({ json, bin: Buffer.concat(chunks) });
+}
+/**
+ * Splits triangles along a surface, so that a part can be cut out with a clean edge. cuts: [{ near: (point) => does it matter here?, d: (point) => distance to the surface }]
+ * New corners get everything (direction, picture place, colour) from the two corners they lie between.
+ */
+export function slice(glb, cuts) {
+  const { json } = glb, list = meshes(glb); if (!list) return glb; const chunks = [pad4(glb.bin)]; let end = chunks[0].length;
+  const keep = (data, like, n) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength); json.bufferViews.push({ buffer: 0, byteOffset: end, byteLength: b.length }); chunks.push(b); end += b.length; json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: like.componentType, count: n, type: like.type }); return json.accessors.length - 1; };
+  for (const [n, m] of list.entries()) {
+    const names = Object.keys(m.prim.attributes), data = Object.fromEntries(names.map((k) => [k, numbers(glb, m.prim.attributes[k])])), wide = Object.fromEntries(names.map((k) => [k, SIZE[json.accessors[m.prim.attributes[k]].type]])); if (names.some((k) => !data[k])) continue;
+    const more = Object.fromEntries(names.map((k) => [k, []])), points = m.points.map((p) => p); let tris = []; for (let i = 0; i < m.index.length; i += 3) tris.push([m.index[i], m.index[i + 1], m.index[i + 2]]); let changed = false; const first = points.length, value = (k, i, c) => (i < first ? data[k][i * wide[k] + c] : more[k][(i - first) * wide[k] + c]);
+    for (const cut of cuts) {
+      const next = [], mid = new Map(), between = (i, j, a, b) => { const key = i < j ? `${i},${j}` : `${j},${i}`; if (mid.has(key)) return mid.get(key); const f = a / (a - b), at = points.length; points.push(points[i].map((v, c) => v + (points[j][c] - v) * f)); for (const k of names) for (let c = 0; c < wide[k]; c++) more[k].push(value(k, i, c) + (value(k, j, c) - value(k, i, c)) * f); mid.set(key, at); return at; };
+      for (const t of tris) { if (!t.slice(0, 3).some((i) => cut.near(points[i]))) { next.push(t); continue; } const d = t.slice(0, 3).map((i) => cut.d(points[i])); if (d.every((x) => x >= 0) || d.every((x) => x <= 0)) { next.push(t); continue; }
+        const one = [0, 1, 2].find((c) => d[c] !== 0 && [0, 1, 2].every((o) => o === c || Math.sign(d[o]) !== Math.sign(d[c]))), a = one, b = (one + 1) % 3, c = (one + 2) % 3, ab = d[b] === 0 ? t[b] : between(t[a], t[b], d[a], d[b]), ac = d[c] === 0 ? t[c] : between(t[a], t[c], d[a], d[c]); changed = true;
+        next.push([t[a], ab, ac]); if (d[b] !== 0) next.push([ab, t[b], t[c]]); if (d[c] !== 0) next.push([ab, t[c], ac]); }
+      tris = next;
+    }
+    if (!changed) continue;
+    for (const k of names) { const old = json.accessors[m.prim.attributes[k]], top = TYPE[old.componentType][2], C = old.componentType === 5126 || !old.normalized ? Float32Array : { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array }[old.componentType], all = new Float64Array(data[k].length + more[k].length); all.set(data[k]); all.set(more[k], data[k].length);
+      let out = Float32Array.from(all), type = 5126; if (C !== Float32Array && wide[k] * C.BYTES_PER_ELEMENT % 4 === 0) { out = C.from(all, (v) => Math.round(v * top)); type = old.componentType; }
+      const i = keep(out, { componentType: type, type: old.type }, points.length); if (type !== 5126) json.accessors[i].normalized = true; if (k === 'POSITION') { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; out.forEach((v, q) => { lo[q % 3] = Math.min(lo[q % 3], v); hi[q % 3] = Math.max(hi[q % 3], v); }); Object.assign(json.accessors[i], { min: lo, max: hi }); } m.prim.attributes[k] = i; }
+    m.prim.indices = keep(Uint32Array.from(tris.flat()), { componentType: 5125, type: 'SCALAR' }, tris.length * 3);
+  }
+  const all = Buffer.concat(chunks); return tidy({ json, bin: all });
+}
+/** throws away the numbers nobody uses any more */
+function tidy({ json, bin }) {
+  const used = new Set(); for (const p of (json.meshes ?? []).flatMap((m) => m.primitives)) { for (const a of Object.values(p.attributes)) used.add(a); if (p.indices !== undefined) used.add(p.indices); for (const t of p.targets ?? []) for (const a of Object.values(t)) used.add(a); } for (const s of json.skins ?? []) if (s.inverseBindMatrices !== undefined) used.add(s.inverseBindMatrices); for (const a of json.animations ?? []) for (const s of a.samplers) { used.add(s.input); used.add(s.output); }
+  const live = new Set((json.images ?? []).map((i) => i.bufferView)), swap = {}; json.accessors.forEach((a, i) => { if (used.has(i) || a.sparse) live.add(a.bufferView); }); json.accessors.forEach((a, i) => { if (!used.has(i) && !live.has(a.bufferView)) { Object.assign(a, { componentType: 5121, type: 'SCALAR', count: 1, byteOffset: 0 }); delete a.min; delete a.max; delete a.normalized; } });
+  json.bufferViews.forEach((v, i) => { if (!live.has(i) && !v.extensions) { swap[i] = Buffer.alloc(4); delete v.byteStride; } }); return { json, bin: repack(json, (v) => bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength), swap) };
+}

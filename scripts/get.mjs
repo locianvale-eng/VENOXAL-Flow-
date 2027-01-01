@@ -3,7 +3,7 @@
 //   npm run get -- "helicopter"               at most 6 results on one picture (realistic first), with licence and size
 //   npm run get -- "helicopter" --pick 2      brings number 2 into the library: licence checked, turned, real size, under 5 MB, source and author saved
 //   npm run get -- "siren sound"              a word for the kind at the end: sound, music, story, model, person (or --type sound)
-//   --length 13 (metres) and --front -z put a model right by hand.   In a story:  "model": "find:civilian helicopter"
+//   --length 13 (metres) and --front -z put a model right by hand, --whole keeps its rotor, propeller and wheels still.   In a story:  "model": "find:civilian helicopter"
 import './lib/brief.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -41,10 +41,11 @@ if (flags.pick) {
     if (e.kind === 'person') { console.log(`${n}. ${e.title}: nothing to fetch, walks, talks and waves. In a story: "model": "${e.title}"`); continue; }
     if (e.kind === 'story') { console.log(`${n}. ${e.title}\n   ${e.hook}\n   ${e.local ? `its story.json: npm run director -- scaffold ${e.key.slice(6)} --out <folder>/story.json` : 'only the idea, no story yet'}`); continue; }
     try {
-      const it = await getOne(lib, e, { fix: { lengthM: flags.length && Number(flags.length), front: flags.front }, say: (t) => console.log(`   ${t}`) }), kb = fs.statSync(lib.filePath(it)).size;
+      const it = await getOne(lib, e, { fix: { lengthM: flags.length && Number(flags.length), front: flags.front, whole: flags.whole }, say: (t) => console.log(`   ${t}`) }), kb = fs.statSync(lib.filePath(it)).size;
       console.log(`${n}. ${it.title} is in the library: ${it.id}\n   ${licenceName(licenseSlug(it.license))}, ${it.creator}, ${it.source_url ?? ''}`);
       if (it.type === 'audio') { console.log(`   ${it.duration ?? e.seconds ?? '?'} s, ${Math.round(kb / 1000)} KB. In a story: ${e.kind === 'music' ? `"music": {"library": "${it.id}"}` : `"sfx": [{"sound": "${it.id}", "t": 0.5}]`}`); continue; }
       console.log(`   ${(kb / 1e6).toFixed(1)} MB${it.trianglesBefore ? `, ${it.trianglesBefore} triangles became ${it.triangles}` : ''}, ${it.sizeM ? `${it.sizeM.map(metres).join(' x ')} (wide, high, long)${it.sizeSure ? '' : ', a guess: set it with --length'}` : it.pose ? metres(it.pose.lengthM) : ''}. In a story: "model": "${it.id}"`);
+      if (it.turns) console.log(`   turns by itself: ${it.turns.join(', ')} (--whole brings it as one piece)`); else if (it.whole) console.log(`   stays one piece, nothing turns: ${it.whole}`);
       if (it.sizeM) { const pose = it.pose, { checkModels } = await import('./lib/modelcheck.mjs'), [r] = await checkModels(lib, [it], { fix: { front: '+z', up: '+y', lengthM: pose.lengthM } }); it.pose = pose; lib.save(); if (r.error) { bad++; console.error(`   WARNING: it does not open: ${r.error}`); } else console.log(`   ${pose.sure < 0.5 ? 'the direction is a GUESS, look at' : 'picture with its front'}: ${path.relative(process.cwd(), r.picture)}`); }
     } catch (x) { bad++; console.error(`${n}. ${e.title}: ${x.message}`); }
   }
