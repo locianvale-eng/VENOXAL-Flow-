@@ -1,4 +1,7 @@
 import { test, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { venoxalSources } from './lib/venoxalSources.mjs';
 
 const mockJsonFetch = (payload) => async () => ({ ok: true, json: async () => payload, text: async () => String(payload) });
@@ -29,4 +32,25 @@ test('venoxalSources.cc0music normalizes instrumental CC0/PDM tracks', async () 
   expect(res[0].license).toBe('cc0');
   expect(res[0].tags.includes('music')).toBe(true);
   expect(res[0].tags.includes('mystery')).toBe(true);
+});
+
+test('a library that cannot be reached says what to do, not only 404', async () => {
+  const f = async () => ({ ok: false, status: 404 });
+  await expect(venoxalSources.kenney({ query: 'ship' }, { f })).rejects.toThrow(/private repository.*VENOXAL_3D_LIBRARY.*404/s);
+});
+
+test('mint3d never offers a withdrawn model', async () => {
+  const f = mockJsonFetch([{ slug: 'cartoon-tow-truck', name: 'Cartoon Tow Truck', category: 'cars', glbUrl: 'https://x/1' }, { slug: 'flatbed-tow-truck', name: 'Flatbed Tow Truck', category: 'cars', glbUrl: 'https://x/2' }]);
+  const res = await venoxalSources.mint3d({ query: 'tow truck' }, { f });
+  expect(res.map((r) => r.id)).toEqual(['mint3d-flatbed-tow-truck']);
+});
+
+test('a copy of the library on this computer is read, also for the file itself', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v3d-'));
+  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'assets/models/a.glb'), 'x');
+  fs.writeFileSync(path.join(dir, 'assets/index.json'), JSON.stringify({ items: [{ id: 'v3d-a', type: 'model3d', title: 'A ship', file: 'models/a.glb', license: 'cc0', tags: [] }] }));
+  const [r] = await venoxalSources.venoxal3d({ query: 'ship' }, { env: { VENOXAL_3D_LIBRARY: dir } });
+  expect(r.local_file).toBe(path.join(dir, 'assets/models/a.glb'));
+  fs.rmSync(dir, { recursive: true });
 });

@@ -104,9 +104,9 @@ else if (cmd === 'credits') {
         file = `${dir}/${c.download_files[0].path}`;
       } else {
         file = `media/${c.type}/${c.id}${extFor(c.type, c.download_url)}`;
-        const p = path.join(lib.root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, await download(c.download_url));
+        const p = path.join(lib.root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c.local_file ? fs.readFileSync(c.local_file) : await download(c.download_url));
       }
-      const { download_url, download_files, resolve_download, ...meta } = c;
+      const { download_url, download_files, resolve_download, local_file, ...meta } = c;
       const rec = lib.add({ ...meta, file, attribution: c.attribution || `"${c.title}" by ${c.creator} (${c.license}) ${c.source_url}` });
       console.log('saved', row(rec)); await poses([rec]);
     }

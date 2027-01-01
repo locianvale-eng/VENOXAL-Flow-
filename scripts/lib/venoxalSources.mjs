@@ -7,26 +7,38 @@ import { fileURLToPath } from 'node:url';
 const flowRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const VENOXAL_RAW_BASE = 'https://raw.githubusercontent.com/locianvale-eng/Venoxal-3d-library/main';
 
+// The free-3d-models fork is public, so this source works without the (private) library too.
+const MINT_RAW = 'https://raw.githubusercontent.com/locianvale-eng/free-3d-models/main/catalog.json';
+// Models that Mint took back after the snapshot was made: never offered.
+const withdrawn = new Set(JSON.parse(fs.readFileSync(path.join(flowRoot, 'library/mint-withdrawn.json'), 'utf8')).slugs);
+
+/** Folders that may hold a copy of the library, first the one that was named (git clones can be in lower case). */
 const catalogDirs = (env = process.env) => [
   env.VENOXAL_3D_LIBRARY && path.resolve(env.VENOXAL_3D_LIBRARY),
   path.resolve(flowRoot, '../Venoxal-3d-library'),
+  path.resolve(flowRoot, '../venoxal-3d-library'),
 ].filter(Boolean);
+/** A file of the local copy, or null. */
+const localFile = (relPath, env) => catalogDirs(env).map((dir) => path.join(dir, relPath)).find((f) => fs.existsSync(f)) ?? null;
 
-async function loadCatalog(relPath, { f = fetch, env = process.env, asText = false } = {}) {
-  // Always honour injected mock fetch in tests; only read local disk when using global fetch.
-  if (f === fetch) {
-    for (const dir of catalogDirs(env)) {
-      const full = path.join(dir, relPath);
-      if (fs.existsSync(full)) {
-        const raw = fs.readFileSync(full, 'utf8');
-        return asText ? raw : JSON.parse(raw);
-      }
-    }
-  }
-  const url = `${VENOXAL_RAW_BASE}/${relPath}`;
+async function getUrl(url, { f, asText }) {
   const res = await f(url, { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}`);
   return asText ? res.text() : res.json();
+}
+
+async function loadCatalog(relPath, { f = fetch, env = process.env, asText = false } = {}) {
+  // Always honour injected mock fetch in tests; only read local disk when using global fetch.
+  const local = f === fetch ? localFile(relPath, env) : null;
+  if (local) {
+    const raw = fs.readFileSync(local, 'utf8');
+    return asText ? raw : JSON.parse(raw);
+  }
+  try {
+    return await getUrl(`${VENOXAL_RAW_BASE}/${relPath}`, { f, asText });
+  } catch (e) {
+    throw new Error(`${relPath} not found: Venoxal-3d-library is a private repository, so the app needs a copy of it on this computer. Put it next to this folder (../Venoxal-3d-library) or set VENOXAL_3D_LIBRARY (${e.message})`, { cause: e });
+  }
 }
 
 const wordsOf = (q) => String(q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -77,12 +89,13 @@ export const venoxalSources = {
       }));
   },
 
-  /** 9,251 CC0 GLBs indexed from MintDotGG. */
+  /** 8,497 CC0 GLBs by Mint (the snapshot without the 32 withdrawn ones). */
   async mint3d({ query, limit = 10 } = {}, opts = {}) {
     const words = wordsOf(query);
-    const list = await loadCatalog('catalogs/mintdotgg-3d.json', opts);
+    const { f = fetch, env = process.env } = opts;
+    const list = f === fetch && !localFile('catalogs/mintdotgg-3d.json', env) ? await getUrl(MINT_RAW, { f }) : await loadCatalog('catalogs/mintdotgg-3d.json', opts);
     return list
-      .filter((m) => m.glbUrl && matchWords(words, m.name, m.category, m.description))
+      .filter((m) => m.glbUrl && !withdrawn.has(m.slug) && matchWords(words, m.name, m.category, m.description))
       .slice(0, limit)
       .map((m) => ({
         source: 'mint3d',
@@ -186,6 +199,7 @@ export const venoxalSources = {
         creator: i.creator,
         source_url: i.source_url,
         download_url: `${VENOXAL_RAW_BASE}/assets/${i.file}`,
+        local_file: localFile(`assets/${i.file}`, opts.env),   // the repository is private: the copy on this computer is the way to it
         license: i.license === 'pdm' ? 'cc0' : i.license,
         attribution: i.attribution,
         tags: i.tags,
