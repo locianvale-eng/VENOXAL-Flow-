@@ -33,6 +33,8 @@
     "qa:3d": "node scripts/blender-qa.mjs",
     "gen": "node scripts/gen.mjs",
     "director": "node scripts/director.mjs",
+    "repos": "node scripts/repos.mjs",
+    "model": "node scripts/model.mjs",
     "inspect": "node scripts/inspect.mjs"
   },
   "dependencies": {

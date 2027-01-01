@@ -134,6 +134,29 @@ export function registerLibraryTools(server: McpServer, exportDir: string): void
     } catch (e) { return fail(e); }
   });
 
+  server.registerTool('make_3d_shape', {
+    title: 'Make a 3D model from a ready shape',
+    description: 'Makes a GLB for Blender scenes and puts it in the library (CC0). sdf: boulder, caisson, chamfer_cube, hollow_frame, twisted_torus, arch_gateway. cad: deep_pier, ocean_bridge, arch_bridge, column, pedestal, dome_pavilion. Needs the connected repositories (npm run repos).',
+    inputSchema: {
+      kind: z.enum(['sdf', 'cad']),
+      shape: z.string().regex(/^[a-z_]+$/),
+      seed: z.number().int().min(1).max(9999).optional().describe('Another boulder for every number.'),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      id: z.string().regex(/^[a-z0-9-]+$/).optional().describe('Name in the library.'),
+    },
+  }, ({ kind, shape, seed, color, id }) => new Promise((done) => {
+    const more = Object.entries({ seed, color, id }).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, String(v)]));
+    execFile(process.execPath, [path.join(ROOT, 'scripts/model.mjs'), kind, shape, ...more], { cwd: ROOT, timeout: 300000 }, (e, out, err) => done(e ? fail(new Error(err.trim() || e.message)) : text(out.trim())));
+  }));
+
+  server.registerTool('blender_help', {
+    title: 'Blender know-how and tools',
+    description: 'For a question like "underwater light": the best skill files (blender-skills, read the named file) and the best add-ons or free sources (awesome-blender).',
+    inputSchema: { query: z.string().min(1).max(80), limit: z.number().int().min(1).max(10).default(4) },
+  }, async ({ query, limit }) => {
+    try { const { blenderHelp } = await import('../scripts/lib/repos.mjs'); return text(blenderHelp(query, { limit })); } catch (e) { return fail(e); }
+  });
+
   server.registerTool('qa_3d_render', {
     title: 'QA check a Blender/3D render',
     description: 'Inspects rendered PNGs, frame folders, or MP4/MOV clips for all-black unlit frames, blown-out exposure, empty camera frustums, or frozen 3D animation.',

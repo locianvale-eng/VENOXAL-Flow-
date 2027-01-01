@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { repoDir, workspace } from './lib/repos.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
@@ -88,28 +89,26 @@ if (cmd === 'templates') {
   process.exit(0);
 }
 
+const vaultIdeas = () => {
+  const dir = repoDir('vault');
+  return dir ? { dir, ideas: JSON.parse(fs.readFileSync(path.join(dir, 'ideas.json'), 'utf8')).ideas } : null;
+};
 if (cmd === 'vault') {
-  const vaultFile = path.resolve(root, '../Venoxal-story-vault/ideas.json');
-  if (!fs.existsSync(vaultFile)) {
-    console.error('Venoxal-story-vault not found at ../Venoxal-story-vault');
+  const v = vaultIdeas();
+  if (!v) {
+    console.error('Venoxal-story-vault is not on this computer: npm run repos -- vault');
     process.exit(1);
   }
-  const v = JSON.parse(fs.readFileSync(vaultFile, 'utf8'));
   console.log(`Venoxal Story Vault (${v.ideas.length} high-retention What-If concepts):`);
   for (const it of v.ideas) {
-    console.log(`  - ${it.id}: ${it.title}${it.blueprint ? ' [READY BLUEPRINT]' : ''}`);
+    console.log(`  - ${it.id}: ${it.title}${it.blueprint ? ` [READY: scaffold ${it.id}]` : ''}`);
   }
   process.exit(0);
 }
 
 if (cmd === 'workspace') {
-  const wf = path.join(root, 'venoxal.workspace.json');
-  const w = JSON.parse(fs.readFileSync(wf, 'utf8'));
-  console.log('Venoxal Unified Studio Workspace:');
-  for (const [k, info] of Object.entries(w.repos)) {
-    const ok = fs.existsSync(path.resolve(root, info.localPath));
-    console.log(`  [${ok ? 'OK' : 'MISSING'}] ${k}: ${info.repo} -> ${info.role}`);
-  }
+  console.log('Venoxal repositories (npm run repos fetches and tests them):');
+  for (const [k, info] of Object.entries(workspace())) console.log(`  [${repoDir(k) ? 'OK' : 'MISSING'}] ${k}: ${info.repo} -> ${info.role}`);
   process.exit(0);
 }
 
@@ -123,12 +122,13 @@ if (cmd === 'scaffold') {
     'ocean-storm': 'examples/story-ocean-storm.json',
     'us-india-bridge': 'examples/story-us-india-bridge.json',
   };
-  const srcRel = map[preset];
+  const v = map[preset] ? null : vaultIdeas(), fromVault = v?.ideas.find((i) => i.id === preset && i.blueprint);   // a ready story of the vault, by its id
+  const srcRel = map[preset] ?? (fromVault && path.join(v.dir, fromVault.blueprint));
   if (!srcRel) {
     console.error(`Unknown preset "${preset}". Choose: ${Object.keys(map).join(', ')}`);
     process.exit(2);
   }
-  const tpl = JSON.parse(fs.readFileSync(path.join(root, srcRel), 'utf8'));
+  const tpl = JSON.parse(fs.readFileSync(path.resolve(root, srcRel), 'utf8'));
   const place = flag('place', null);
   const title = flag('title', null);
   const out = flag('out', null);
