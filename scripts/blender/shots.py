@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 import cutaway, poses
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
@@ -216,7 +216,7 @@ class Shot(cutaway.Cut):
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
         root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new)
         if speech is not None: poses.mouth(p, speech, self.fps, self.n)
-        if p.ok and p.rich: p.play_rich([(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if hasattr(self, 'G') else None)
+        if p.ok and p.rich: p.play_rich(action if isinstance(action, list) else [(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if hasattr(self, 'G') else None)
         elif p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') else 3, seed=phase, speech=speech)
         else: self.R['log'](f'{c.get("file")}: no arms and legs found, stands still')
         if speed: self.move(root, lambda t: (x, y + speed * t, float(self.z(x, y + speed * t)), heading, 0, 0), name)
@@ -423,6 +423,26 @@ class Shot(cutaway.Cut):
     def walk(self):
         run = self.o.get('action') == 'run'; v = 3.9 if run else 1.4; self.road(v); self.person('hero', self.c(), 0, 0, 0, 'run' if run else 'walk', speed=v)
         self.trees(150, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'bush']), 9, 260, -60, 240); self.litter(6.6, 26, -12, 45, 700)
+
+    def hole(self):
+        """runs, leaps into a round hole in the ground and falls (not in the story language yet)"""
+        v = 3.9; go = self.dur * .36; R = 1.7; T = .52; y1 = v * go; cy = y1 + v * T + .55; self.kind = self.o.get('ground', 'grass'); self.land(4000, cy, road=9, hills=.9); g = bpy.data.objects['ground']; import bmesh
+        bm = bmesh.new(); bm.from_mesh(g.data)
+        for _ in range(7): bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .16 and ((e.verts[0].co + e.verts[1].co) / 2 - Vector((0, cy, 0))).length < R * 1.3 + e.calc_length() * .8], cuts=1, use_grid_fill=True)
+        bmesh.ops.delete(bm, geom=[q for q in bm.verts if math.hypot(q.co.x, q.co.y - cy) < R + .12], context='VERTS'); bm.to_mesh(g.data); bm.free()
+        n, m = 96, 90; a = np.linspace(0, 2 * math.pi, n); z = -np.concatenate([[.05, 0, 0, .06], np.linspace(.2, 60, m - 4) ** 1.0]); A, Z = np.meshgrid(a, z); ca, sa = np.cos(A), np.sin(A); rr = R * (1 + .13 * fbm(ca * 2 + 9, sa * 2 + Z * .8 + 9, self.seed + 4, 4) + .05 * fbm(ca * 7 + 3, sa * 7 + Z * 2.5, 8, 3)); rim = .20 * fbm(ca[0] * 4 + 5, sa[0] * 4 + 5, 21, 3); rr[0] = R + .50 + rim; rr[1] = R + .32 + rim * .6; rr[2] = R + .16; rr[3] = rr[4]; Z[1] += .09; Z[2] += .07; Z[3] += .0
+        C = self.col('#7a5636') * (1 + .9 * fbm(ca * 5, sa * 5 + Z * 1.7, 12, 4)[..., None]); self.box(-3, 3, cy - 3, cy + 3, -61, -59.5, '#120b06'); self.mesh('shaft', np.stack([rr * ca, rr * sa + cy, Z], -1), self.quads(m, n), np.clip(C, 0, 1), self.material('shaft', rough=.95, bump=.8, scale=2))
+        def at(t):
+            u = t - go
+            if u <= 0: return (0, v * t, 0, 0, 0, 0)
+            y = y1 + v * u if u < T else y1 + v * T + .55 * (1 - math.exp(-(u - T) * v / .55)); z = 2.6 * u - 4.9 * u * u; fast = 7.5; tv = (2.6 + fast) / 9.8
+            if u > tv: z = 2.6 * tv - 4.9 * tv * tv - fast * (u - tv)
+            e = min(1, max(0, (u - T + .1) / .8)); e = e * e * (3 - 2 * e); p = 1.12 * e; return (0, y + .95 * math.sin(p), z + .95 * (1 - math.cos(p)), .25 * e * math.sin(u * 2.2), p, .07 * math.sin(u * 5) * e)      # tips over onto his back, turning about the hips
+        root = self.person('hero', self.c(), 0, 0, 0, [(0, 'run'), (go - .05, 'leap'), (go + T - .1, 'fall')], speed=v); root.animation_data_clear(); self.move(root, at, 'hero')
+        for f, v_ in self.R['follow']['hero'].items(): p = at((f - 1) / self.fps)[4]; v_.y -= .95 * math.sin(p); v_.z -= .95 * (1 - math.cos(p))      # the camera looks at the hips, not at the feet
+        lamp = bpy.data.objects.new('lamp', bpy.data.lights.new('lamp', 'POINT')); bpy.context.scene.collection.objects.link(lamp); lamp.data.shadow_soft_size = .6; lamp.data.color = (1, .93, .82)      # daylight that falls into the shaft with him
+        for f in range(1, self.n + 1, 2): u = (f - 1) / self.fps - go - T; q = at((f - 1) / self.fps); lamp.location = (.5, q[1] - .3, min(q[2] + 4.2, 1.0) if u > 0 else 1.0); lamp.data.energy = 700 * min(1, max(0, (u - .15) / .7)); lamp.keyframe_insert('location', frame=f); lamp.data.keyframe_insert('energy', frame=f)
+        self.trees(120, ['broad', 'conifer', 'bush'], 11, 240, -60, 200)
 
     def talk(self):
         """two people face to face; speech = {"a": levels, "b": levels} from the voice, else they take turns"""

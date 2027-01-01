@@ -7,7 +7,7 @@ import math, re
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-NAMES = ('idle', 'walk', 'run', 'march', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump', 'fall')
+NAMES = ('idle', 'walk', 'run', 'march', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump', 'leap', 'fall')
 S, C = math.sin, math.cos
 def _e(u): u = min(1, max(0, u)); return u * u * (3 - 2 * u)
 def _mix(a, b, k): return tuple(x + (y - x) * k for x, y in zip(a, b))
@@ -45,9 +45,12 @@ def pose(name, t, dur=5.0, seed=0, speech=None, speed=1.0):
     elif name == 'fall':      # nothing under the feet: arms row in circles, legs kick, the back bends
         a = t * 8.5 + ph; b = t * 6.2 + ph
         for s, q in (('L', 0.0), ('R', 2.3)):
-            p['arm' + s] = (1, .5 * C(a + q), .42 + .5 * S(a + q)); p['fore' + s] = (.55 + .25 * S(a + q), .35 * C(a + q - .7), 1)
+            p['arm' + s] = (1, .45 + .5 * C(a + q), .35 + .5 * S(a + q)); p['fore' + s] = (.55 + .25 * S(a + q), .75 + .35 * C(a + q - .7), .7)
             g = b + q * 1.37; p['leg' + s] = (.2, .42 + .5 * S(g), -1); p['shin' + s] = (.06, -.45 + .5 * S(g - .9), -1)
-        p['head'] = (7 * S(t * 3.1), 16); p['lean'] = 12 + 5 * S(t * 4.1)
+        p['head'] = (7 * S(t * 3.1), -14); p['lean'] = 4 + 5 * S(t * 4.1)
+    elif name == 'leap':      # over something while running: one knee in front, the other leg behind, arms up
+        for s, a, b, c in (('L', .95, -.15, 1.9), ('R', -.75, -1.25, 1.2)): p['leg' + s] = (.1, S(a), -C(a)); p['shin' + s] = (.04, S(b), -C(b)); p['arm' + s] = (.55, S(c), -C(c)); p['fore' + s] = (.3, S(c + .6), -C(c + .6))
+        p['head'] = (0, -4); p['lean'] = 10
     elif name == 'salute':
         p['armR'] = _mix(p['armR'], (1, .3, -.02), k); p['foreR'] = _mix(p['foreR'], (-.86, .3, .62), k); p['armL'] = _mix(p['armL'], (.08, 0, -1), k); p['foreL'] = _mix(p['foreL'], (.02, .04, -1), k); p['head'] = (0, -3 * k); p['lean'] = -1.5 * k
     return p
@@ -70,7 +73,7 @@ def jump(p, t, up=.42):
     return p
 
 
-OPEN, LOOSE, FIST = (4, 6, 8, 10, 12), (14, 24, 30, 34, 38), (30, 62, 68, 70, 72)      # how far thumb, index, middle, ring and little finger bend at each joint, degrees
+OPEN, LOOSE, FIST = (4, 6, 8, 10, 12), (-16, 14, 20, 26, 30), (30, 62, 68, 70, 72)      # how far thumb, index, middle, ring and little finger bend at each joint, degrees
 def alive(name, t, p, seed=0, v=0.0, rate=1.0):
     """what only a body with fingers can show. Adds to a pose: 'handL/R' (five bends), 'hips' (turn, tilt) and 'chest' (turn, breath) in degrees,
     'footL/R' = (hold 0..1, metres ahead, metres up, heel up in degrees, toes up in degrees): hold 1 = the foot is fixed to the ground"""
@@ -86,7 +89,7 @@ def alive(name, t, p, seed=0, v=0.0, rate=1.0):
             p['foot' + s] = (hold, -v * q / om - (.02 if run else .045), 0.0, (40 if run else 46) * last, (6 if run else 17) * first)
         m = C(w); p['drop'] = (.26 * m * m - .10 * (1 - m * m)) if run else .085 * S(w) ** 2 + .035; p['hips'] = ((9 if run else 5) * S(w), (3 if run else 2.2) * C(w)); p['chest'] = ((-15 if run else -8) * S(w), br)
     elif name == 'sit': p['footL'] = p['footR'] = (0, 0, 0, 0, 0)
-    elif name == 'fall': p['floor'] = 0.0; p['footL'] = p['footR'] = (0, 0, 0, 24, 0); p['chest'] = (9 * S(t * 4.3), 0)
+    elif name in ('fall', 'leap'): p['floor'] = 0.0; p['footL'] = p['footR'] = (0, 0, 0, 24, 0); p['chest'] = (9 * S(t * 4.3) * (name == 'fall'), 0)
     elif name == 'jump':
         off = p.pop('air', 0); push = JUMP[0] + JUMP[1]; k = _e((t - push) / JUMP[2]) * (1 - off); k = k if t < push + JUMP[2] else 0
         p['footL'] = p['footR'] = (1 - off, 0, 0, 38 * k if not off else 26, 0)
@@ -175,7 +178,37 @@ class Person:
         self.back = [n for n in names if re.search(r'spine|chest', n, re.I)]; self.neck = next((n for n in names if re.search('neck', n, re.I)), None); self.toe = {s: next((n for n in names if re.search(r'toe|ball', n, re.I) and side(n) == s and not re.search('leaf|end', n, re.I)), None) for s in 'LR'}
         self.rich = len(self.curl) >= 20 and all(self.map.get(k) for k in ('hips', 'footL', 'footR', 'shinL', 'shinR'))
 
+    def soles(self):
+        """the points under the shoes, in the space of the bone that carries them"""
+        out = {'L': [], 'R': []}; at = {b: s for s in 'LR' for b in (self.map['foot' + s], self.toe[s]) if b}; A = self.arm.matrix_world; self.base = 9.0; O = self.root.matrix_world.translation; up = self.root.matrix_world.to_quaternion() @ Vector((0, 0, 1)); side = self.root.matrix_world.to_quaternion() @ Vector((0, 1, 0))
+        for o in self.objs:
+            if o.type != 'MESH' or o.hide_render: continue
+            g = {x.index: x.name for x in o.vertex_groups if x.name in at}; M = A.inverted() @ o.matrix_world
+            for v in o.data.vertices if g else ():
+                b = max(((x.weight, g[x.group]) for x in v.groups if x.group in g), default=(0, ''))
+                if b[0] > .5: out[at[b[1]]].append((A @ (M @ v.co) - O, b[1], M @ v.co))
+        for s, pts in out.items():
+            if not pts: continue
+            low = min(q[0].dot(up) for q in pts); self.base = min(self.base, low); pts = [q for q in pts if q[0].dot(up) < low + .03 * self.thigh / .4]; cell = {}
+            for q in pts: cell.setdefault(round(q[0].dot(side) / (.02 * self.thigh / .4)), []).append(q)
+            out[s] = [(q[1], self.rest[q[1]].inverted() @ q[2]) for c in cell.values() for q in [min(c, key=lambda q: q[0].dot(up))]]
+        self.sole = out
+
     def set_rich(self, p, frame, ground=None):
+        """the pose, then once or twice more with the feet lifted where a shoe went into the ground"""
+        lift = {'L': 0.0, 'R': 0.0}; P = self.shape(p, frame, ground, lift, False)
+        if p.get('floor', 1) > .5:
+            up = self.root.matrix_world.to_quaternion() @ Vector((0, 0, 1)); O = self.root.matrix_world.translation; A = self.arm.matrix_world
+            for _ in range(3):
+                deep = {}
+                for s in 'LR':
+                    pts = [A @ (P[b] @ v) for b, v in self.sole[s]]; deep[s] = max([(self.base + (ground(q) if ground else 0)) - (q - O).dot(up) for q in pts] or [0])
+                if max(deep.values()) < .0008: break
+                for s in 'LR': lift[s] += max(0, deep[s])
+                P = self.shape(p, frame, ground, lift, False)
+        self.shape(p, frame, ground, lift, True)
+
+    def shape(self, p, frame, ground, lift, keep):
         """like set(), for a body with fingers: the legs are bent so that a standing foot stays on its spot"""
         d, side, up = self.dirs(p); arm = self.arm; q = self.root.matrix_world.to_quaternion(); fwd = q @ Vector((0, 1, 0)); W = arm.matrix_world.to_quaternion(); Wi = W.inverted(); sc = arm.matrix_world.to_scale().x or 1; size = self.thigh / .4; inv = {n: k for k, n in self.map.items()}; toes = {n: s for s, n in self.toe.items() if n}; P = {}; nb = max(1, len(self.back))
         R = lambda ax, deg: Quaternion(ax, math.radians(deg)); O = self.root.matrix_world.translation; A = arm.matrix_world; flat = {}
@@ -194,7 +227,7 @@ class Person:
                 goal = free.lerp(spot, hold)
                 if hold < 1 and p.get('floor', 1) > .5:      # a foot in the air keeps off the ground, its heel and its toes too
                     sh_ = d['shin' + s]; own = math.degrees(math.atan2(sh_.dot(fwd), -sh_.dot(up))); tilt = math.radians((own - heel) * (1 - hold) + (toe - heel) * hold); h = (stand - O).dot(up); bot = min(x * math.sin(tilt) - h * math.cos(tilt) for x in (-.06 * size, tip.dot(fwd), tip.dot(fwd) + .03 * size)); here = (ground(goal) if ground else 0) + .008 * size * (1 - hold); goal += up * max(0, here - bot - (goal - O).dot(up))
-                v = goal - hip; L = min(v.length, (a + b) * .9985); v.normalize(); ca = max(-1, min(1, (a * a + L * L - b * b) / (2 * a * L))); pole = d['leg' + s] * .25 + fwd + side * ((-1 if s == 'L' else 1) * .10); pole = (pole - v * pole.dot(v)).normalized(); kn = hip + v * (a * ca) + pole * (a * math.sqrt(1 - ca * ca)); end = hip + v * L
+                goal += up * lift[s]; v = goal - hip; L = min(v.length, (a + b) * .9985); v.normalize(); ca = max(-1, min(1, (a * a + L * L - b * b) / (2 * a * L))); pole = d['leg' + s] * .25 + fwd + side * ((-1 if s == 'L' else 1) * .10); pole = (pole - v * pole.dot(v)).normalized(); kn = hip + v * (a * ca) + pole * (a * math.sqrt(1 - ca * ca)); end = hip + v * L
                 d['leg' + s] = (kn - hip).normalized(); d['shin' + s] = (end - kn).normalized(); flat[s] = (hold, heel, toe)
             if k in d: rot = (W @ (bq @ self.axis[n])).rotation_difference(d[k])
             if k in ('armL', 'armR'):      # the upper arm turns so that the elbow bends like a hinge
@@ -207,9 +240,10 @@ class Person:
             elif n in toes: M = Matrix.LocRotScale(at, Wi @ R(side, flat[toes[n]][1] * (.5 + .5 * flat[toes[n]][0])) @ W @ bq, base.to_scale())
             elif n in self.curl: s, i, ax = self.curl[n]; M = base @ Matrix.Rotation(math.radians(p['hand' + s][i] * (.55 if i == 0 else 1)), 4, ax)
             P[n] = M
-            if k or n in toes or n in self.curl or n in self.back or n == self.neck:
+            if keep and (k or n in toes or n in self.curl or n in self.back or n == self.neck):
                 b = arm.pose.bones[n]; real = P[self.par[n]] @ (self.rest[self.par[n]].inverted() @ self.rest[n]) if self.par[n] else self.rest[n]; B = real.inverted() @ M; x = B.to_quaternion(); old = self.last.get(n); x = -x if old and old.dot(x) < 0 else x; self.last[n] = x; b.rotation_quaternion = x; b.keyframe_insert('rotation_quaternion', frame=frame)
                 if k == 'hips' or n in self.first: b.location = B.translation; b.keyframe_insert('location', frame=frame)
+        return P
 
     def need(self, p):
         """how far the hips must come down (share of the upper leg) so that the standing feet can be reached"""
@@ -223,7 +257,7 @@ class Person:
 
     def play_rich(self, plan, fps, frames, dur, v=0.0, seed=0, speech=None, ground=None):
         """plan = [(second, movement), ...]; each goes over into the next in 0.2 seconds"""
-        self.last = {}; rate = .4 / self.thigh if v else 1      # short legs take quicker steps
+        face(self, plan, fps, frames, seed); self.soles(); self.last = {}; rate = .4 / self.thigh if v else 1      # short legs take quicker steps
         def one(i, t):
             at, name = plan[i]; u = t - at if name in ('jump', 'point', 'wave', 'shocked', 'salute') else t; return alive(name, u, pose(name, max(0, u), dur, seed=seed, speech=speech, speed=rate), seed=seed, v=v, rate=rate)
         ps, low = [], []
@@ -283,7 +317,7 @@ def mouth(person, speech, fps, frames):
     keys = [(o, k) for o in person.objs if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks if re.search(r'jaw_?open|mouth_?open|viseme_aa|^aa?$', k.name, re.I)]
     if keys:
         for _, k in keys:
-            for f in every: k.value = min(1, level(speech, (f - 1) / fps) * 1.1); k.keyframe_insert('value', frame=f)
+            for f in every: k.value = min(1, level(speech, (f - 1) / fps) * (.62 if person.rich else 1.1)); k.keyframe_insert('value', frame=f)
         return 'shape'
     if jaw:
         jaw.rotation_mode = 'XYZ'
@@ -295,6 +329,26 @@ def mouth(person, speech, fps, frames):
         for f in every: own.scale = (s0.x, s0.y * (1 - .1 * level(speech, (f - 1) / fps)), s0.z * (1 + 3.4 * level(speech, (f - 1) / fps))); own.keyframe_insert('scale', frame=f)
         return 'own'
     return draw_mouth(person, speech, fps, every)
+
+
+def face(person, plan, fps, frames, seed=0):
+    """blinks every two to five seconds; brows and mouth show fear or surprise"""
+    import random
+    keys = {k.name: k for o in person.objs if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks}; rnd = random.Random(seed * 977 + 5); t = rnd.uniform(.5, 1.6)
+    def key(k, at, v): k.value = v; k.keyframe_insert('value', frame=max(1, at * fps + 1))
+    if 'blink' in keys:
+        key(keys['blink'], 0, 0)
+        while t < frames / fps:
+            for at, v in ((t, 0), (t + .06, 1), (t + .09, 1), (t + .19, 0)): key(keys['blink'], at, v)
+            t += .32 if rnd.random() < .15 else rnd.uniform(2, 4.6)
+    wide = {'fall': (1, .8), 'leap': (1, .35), 'shocked': (1, .45), 'jump': (.5, .12)}
+    for i, (at, name) in enumerate(plan):
+        up, open_ = wide.get(name, (0, 0)); talk = any(n == 'talk' for _, n in plan)
+        for k, v in (('browUp', up), ('mouthOpen', open_)):
+            if k in keys and not (k == 'mouthOpen' and talk):
+                if i == 0: key(keys[k], 0, 0 if len(plan) == 1 else v)
+                else: key(keys[k], at, wide.get(plan[i - 1][1], (0, 0))[k == 'mouthOpen'])
+                key(keys[k], at + .22, v)
 
 
 def draw_mouth(person, speech, fps, every):
