@@ -6,7 +6,10 @@
 type Key = [at: number, radius: number, azimuth: number, elevation: number, up: number, /** looks at a point this far behind the leader */ back?: number];
 interface Shot { what: string; /** words for the 3D models, first = leader */ models: string[]; may?: string[]; choices?: Record<string, string[]>; camera: Key[]; fov?: number; example: Record<string, unknown> }
 
-const GROUND = ['grass', 'desert', 'snow', 'steppe'], ACTIONS = ['idle', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump'];
+import { ACTIONS, checkBuild, DOES, FROMS, PEOPLE, PLACES, planBuild, tallOf } from './build';
+const GROUND = ['grass', 'desert', 'snow', 'steppe'];
+/** who can be "model" in the scenes with people */
+const WHO = 'man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut';
 export const SHOTS: Record<string, Shot> = {
   'shot.ground': { what: 'The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture', models: [], may: ['place', 'width', 'pitch', 'heading'], camera: [], example: { place: 'Istanbul' } },
   'shot.city': { what: 'The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place', models: [], may: ['place', 'width', 'heading', 'end'], choices: { end: ['street', 'air'] }, camera: [], example: { place: 'New York', time: 'sunset' } },
@@ -18,9 +21,10 @@ export const SHOTS: Record<string, Shot> = {
   'shot.submarine': { what: 'A submarine under water, light from above', models: ['submarine'], camera: [[0, 0.8, 145, 2, 0], [0.5, 1.15, 95, 4, 0], [1, 2.1, 50, 10, 0]], example: {} },
   'shot.caravan': { what: 'Camels walk through the dunes behind their leader (count 1 to 9)', models: ['camel', 'man'], may: ['ground', 'count'], choices: { ground: GROUND }, camera: [[0, 2.4, 140, 6, 0.45], [0.5, 4.2, 105, 9, 0.2, 0.3], [1, 11, 120, 15, 0, 3.6]], example: {} },
   'shot.soldiers': { what: 'Soldiers march in step (count 1 to 16)', models: ['soldier'], may: ['ground', 'count'], choices: { ground: GROUND }, camera: [[0, 2.6, 165, 5, 0.6], [0.5, 4, 142, 9, 0.4], [1, 7.5, 135, 20, 0.2, 1]], example: {} },
-  'shot.walk': { what: 'One person walks (action: "run" = runs) along a road', models: ['man'], may: ['ground', 'action'], choices: { ground: GROUND, action: ['walk', 'run'] }, camera: [[0, 2.1, 160, 4, 0.62], [0.5, 2.8, 110, 6, 0.55], [1, 7.5, 25, 14, 0.4]], example: {} },
-  'shot.talk': { what: `Two people face to face, the lips follow the voice (actions for both: ${ACTIONS.join(', ')})`, models: ['man', 'woman'], may: ['ground', 'actions'], choices: { ground: GROUND }, camera: [[0, 2.05, 24, 3, 0.74], [0.5, 1.95, -20, 3, 0.76], [1, 3, 0, 6, 0.62]], fov: 42, example: {} },
-  'shot.person': { what: `One person faces the camera (action: ${ACTIONS.join(', ')}); with "talk" the lips follow the voice`, models: ['man'], may: ['ground', 'action'], choices: { ground: GROUND, action: ACTIONS }, camera: [[0, 1.3, 172, 2, 0.74], [0.5, 1.7, 186, 3, 0.68], [1, 2.6, 196, 5, 0.58]], fov: 42, example: { action: 'wave' } },
+  'shot.walk': { what: `One person (model: ${WHO}) walks along a road (action: "run" = runs, "swim" = swims in the sea, "dive" = under water, "climb" = up a ladder on a cliff)`, models: ['man'], may: ['ground', 'action'], choices: { ground: GROUND, action: ['walk', 'run', 'swim', 'dive', 'climb'] }, camera: [[0, 2.1, 160, 4, 0.62], [0.5, 2.8, 110, 6, 0.55], [1, 7.5, 25, 14, 0.4]], example: {} },
+  'shot.talk': { what: `Two people face to face, the lips follow the voice (actions for both: ${ACTIONS.join(', ')}; or on a word: [{"who": 2, "do": "shocked", "word": "gone"}])`, models: ['man', 'woman'], may: ['ground', 'actions'], choices: { ground: GROUND }, camera: [[0, 2.05, 24, 3, 0.74], [0.5, 1.95, -20, 3, 0.76], [1, 3, 0, 6, 0.62]], fov: 42, example: {} },
+  'shot.person': { what: `One person faces the camera (action: ${ACTIONS.join(', ')}); with "talk" the lips follow the voice. Several on words: actions: [{"do": "scared", "word": "noise"}]`, models: ['man'], may: ['ground', 'action', 'actions'], choices: { ground: GROUND, action: ACTIONS }, camera: [[0, 1.3, 172, 2, 0.74], [0.5, 1.7, 186, 3, 0.68], [1, 2.6, 196, 5, 0.58]], fov: 42, example: { action: 'wave' } },
+  'shot.fall': { what: 'One person falls: place "hole" (runs and leaps into a hole in the ground), "sky" (from high above the clouds) or "tunnel" (deep into the earth). at = second of the leap into the hole', models: ['man'], may: ['place', 'ground', 'at'], choices: { place: ['hole', 'sky', 'tunnel'], ground: GROUND }, camera: [[0, 2.5, 128, 7, 0.54], [0.325, 2.6, 112, 18, 0.54], [0.525, 2.85, 128, 56, 0.46], [0.7, 2.5, 160, 78, 0.46], [1, 2.8, 176, 80, 0.46]], fov: 46, example: { place: 'tunnel' } },
   'shot.explosion': { what: 'A building blows up: flash, fire, smoke, flying pieces (at = second of the blast)', models: [], may: ['ground', 'at'], choices: { ground: GROUND }, camera: [[0, 46, 24, 5, 6], [0.3, 50, 20, 6, 9], [1, 98, 6, 11, 17]], example: { ground: 'desert' } },
   'shot.storm': { what: 'A ship in a storm: high waves, rain, lightning (over: "land" = palms on the shore)', models: ['ship'], may: ['over', 'ground'], choices: { over: ['sea', 'land'], ground: GROUND }, camera: [[0, 1.15, 145, 5, 0.04], [0.5, 1.5, 110, 7, 0.04], [1, 2.5, 66, 11, 0]], example: {} },
   'shot.scan': { what: 'A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often)', models: ['ship'], may: ['color', 'sweeps'], camera: [[0, 1.9, 150, 14, 0], [0.55, 2.35, 112, 17, 0], [1, 2.45, 62, 21, 0]], fov: 42, example: { model: 'submarine' } },
@@ -28,15 +32,19 @@ export const SHOTS: Record<string, Shot> = {
   'shot.build': { what: `One scene built from several things and actions, each on its spoken word. place: ${PLACES.join(', ')}. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: ${DOES.join(', ')}. camera: ${FROMS.join(', ')}`, models: [], may: ['place', 'objects', 'actions', 'camera'], choices: {}, camera: [], example: { place: 'arctic', objects: [{ name: 'island', model: 'island', size: [30, 60], cover: 'dirt' }, { name: 'heli', model: 'helicopter' }], actions: [{ who: 'heli', do: 'land', on: 'island', t: 2.6 }], camera: [{ look: 'heli', from: 'low' }, { look: 'island', from: 'top', t: 3.4 }] } },
 };
 export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples', 'stand', 'labels'];
-import { checkBuild, DOES, FROMS, PLACES, planBuild } from './build';
 import { zoomOfWidth } from './flightPath';
 import { resolvePlace } from './places';
 export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
 /** metres of a model by its word (people: how tall) */
 const SIZES: [RegExp, number][] = [[/fighter|jet|hornet/, 17], [/helicopter/, 14], [/submarine/, 110], [/caravel|galleon|viking/, 30], [/boat|canoe|trawler/, 14], [/ship|tanker|carrier/, 180], [/train|locomotive/, 75], [/truck|tank|bus/, 14], [/car|taxi|jeep/, 4.5], [/camel|horse|elephant/, 3.1], [/plane|airliner|globemaster/, 60]];
 /** the id of a library model, such as v3d-a320-nologo: its name need not say what it is, so the scene does */
-const isId = (word: string): boolean => /^[a-z0-9]+-[a-z0-9-]+$/i.test(word) && !/man|woman|person|walk|worker|soldier|leader|male/i.test(word);
-export const sizeOf = (word: string, use = ''): number => SIZES.find(([r]) => r.test(word.toLowerCase()))?.[1] ?? { 'shot.plane': 60, 'shot.helicopter': 14, 'shot.ship': 180, 'shot.storm': 180, 'shot.train': 75, 'shot.trucks': 14, 'shot.submarine': 110, 'shot.caravan': 3.1 }[use] ?? 1.75;
+const isId = (word: string): boolean => /^[a-z0-9]+-[a-z0-9-]+$/i.test(word) && !PEOPLE.test(word);
+/** other views for other moves: shot.walk by its action, shot.fall by its place */
+const VIEWS: Record<string, Key[]> = {
+  swim: [[0, 1.9, 62, 12, 0], [0.5, 2.2, 100, 9, 0], [1, 4.6, 35, 24, 0]], dive: [[0, 1.9, 118, -4, 0], [0.5, 1.8, 84, 3, 0], [1, 3, 48, 14, 0]], climb: [[0, 1.75, 62, 4, 0.66], [0.5, 2.3, 42, -8, 0.6], [1, 5.2, 28, 22, 0.35]],
+  sky: [[0, 1.95, 150, -14, 0], [0.5, 2.3, 118, 12, 0], [1, 3.4, 92, 40, 0]], tunnel: [[0, 1.55, 130, 54, 0], [0.5, 1.6, 168, 70, 0], [1, 2.6, 200, 82, 0]],
+};
+export const sizeOf = (word: string, use = ''): number => PEOPLE.test(word) && !isId(word) ? tallOf(word) : SIZES.find(([r]) => r.test(word.toLowerCase()))?.[1] ?? { 'shot.plane': 60, 'shot.helicopter': 14, 'shot.ship': 180, 'shot.storm': 180, 'shot.train': 75, 'shot.trucks': 14, 'shot.submarine': 110, 'shot.caravan': 3.1 }[use] ?? 1.75;
 const TIMES: Record<string, any> = {
   day: { sun: { azimuth: 140, elevation: 40, energy: 3.2 }, haze: { color: '#bdd2e4', byPitch: false }, clouds: 0.45 },
   sunset: { sun: { azimuth: 215, elevation: 9, energy: 3, color: '#ffb072' }, haze: { color: '#e6b58f', byPitch: false }, clouds: 0.55 },
@@ -44,6 +52,7 @@ const TIMES: Record<string, any> = {
   night: { sun: { azimuth: 230, elevation: 32, energy: 0.22, color: '#9db8ff' }, haze: { color: '#1a2740', byPitch: false }, sky: ['#060b18', '#1f2f4d'] },
 };
 
+const PERSON = new Set(['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall']);
 /** rotors, a laser sheet change too much from picture to picture: made-up frames would not be used there, trying them only costs time (measured: 65 s became 73 s) */
 const EVERY_FRAME = new Set(['shot.helicopter', 'shot.scan']);
 
@@ -58,7 +67,15 @@ export function checkShot(o: any): string {
   if ((o.model !== undefined || o.models !== undefined) && !s.models.length) return `${o.use} has no model to choose.`;
   if (o.model !== undefined && (typeof o.model !== 'string' || !o.model)) return `${o.use}: "model" is a word, such as "${s.models[0]}".`;
   if (o.models !== undefined && (!Array.isArray(o.models) || !o.models.length || o.models.some((m: any) => typeof m !== 'string' || !m))) return `${o.use}: "models" is a list of words, such as ${JSON.stringify(s.models)}.`;
-  if (o.actions !== undefined && (!Array.isArray(o.actions) || o.actions.length !== 2 || o.actions.some((a: any) => !ACTIONS.includes(a)))) return `${o.use}: "actions" is a list of two of ${ACTIONS.join(', ')}.`;
+  const timed = Array.isArray(o.actions) && o.actions.length && o.actions.every((a: any) => a && typeof a === 'object');
+  if (timed) for (const [i, a] of o.actions.entries()) {
+    const odd = Object.keys(a).find((k) => !['do', 'who', 'word', 'occ', 'offset', 't'].includes(k)); if (odd) return `${o.use}: actions[${i}] does not know "${odd}". It takes do, word (or t)${o.use === 'shot.talk' ? ', who (1 or 2)' : ''}.`;
+    if (!ACTIONS.includes(a.do) || a.do === 'sit') return `${o.use}: actions[${i}] "do" is one of ${ACTIONS.filter((x) => x !== 'sit').join(', ')}.`;
+    if (a.word === undefined && a.t === undefined) return `${o.use}: actions[${i}] (${a.do}) needs "word" (a spoken word) or "t" (seconds into the scene).`;
+    if (a.who !== undefined && !(o.use === 'shot.talk' && [1, 2].includes(Number(a.who)))) return `${o.use}: "who" is 1 or 2, and only in shot.talk.`;
+  } else if (o.use === 'shot.person' && o.actions !== undefined) return 'shot.person: "actions" is a list such as [{"do": "scared", "word": "noise"}]. For one movement take "action".';
+  if (timed && o.action === 'sit') return `${o.use}: who sits stays seated. Take another "action" before the others.`;
+  if (!timed && o.actions !== undefined && (!Array.isArray(o.actions) || o.actions.length !== 2 || o.actions.some((a: any) => !ACTIONS.includes(a)))) return `${o.use}: "actions" is a list of two of ${ACTIONS.join(', ')}.`;
   if (o.area !== undefined && !(Array.isArray(o.area) && o.area.length === 2 && o.area.every((x: any) => Number(x) > 0))) return `${o.use}: "area" is width and length in metres, such as [30, 60].`;
   if (o.to !== undefined && !(o.to && typeof o.to === 'object' && Number(o.to.distance) > 0)) return `${o.use}: "to" needs a distance in metres, such as {"name": "Next island", "distance": 700}.`;
   if (o.to && o.use === 'shot.size' && Number(o.to.distance) < Math.max(...(o.area ?? [30, 60])) * 1.6) return `${o.use}: the second place is only ${o.to.distance} m away, that is inside or beside the first one.`;
@@ -69,8 +86,10 @@ export function checkShot(o: any): string {
 /** order -> visual for story.mjs: {type:"blender", spec} for a scene of `dur` seconds. `cast` holds words; scripts/blender.mjs finds the models */
 export function expandShot(o: any, dur: number, /** width / height of the picture */ aspect = 9 / 16): { type: 'blender'; spec: any; res?: string; samples?: number } {
   const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, stand: _s, labels: _l, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
-  const words: string[] = models ?? (model ? [model, ...s.models.slice(1)] : s.models), side = Number(rest.seed ?? 0) % 2 ? -1 : 1, unit = s.models.length ? Number(size ?? (/^(iceberg|island)$/.test(words[0]) ? 60 : sizeOf(words[0], use))) : 1;
-  const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine';
+  const words: string[] = models ?? (model ? [model, ...s.models.slice(1)] : s.models), side = Number(rest.seed ?? 0) % 2 ? -1 : 1, unit = s.models.length ? PERSON.has(use) ? Math.max(...words.slice(0, 2).map(tallOf)) : Number(size ?? (/^(iceberg|island)$/.test(words[0]) ? 60 : sizeOf(words[0], use))) : 1;
+  const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine' || rest.action === 'dive';
+  if (use !== 'shot.build' && rest.actions?.[0] && typeof rest.actions[0] === 'object') { const all = rest.actions as any[], plan = (who: number, first: string) => [[0, first], ...all.filter((a) => Number(a.who ?? 1) === who).map((a) => [r2(Math.max(0, Math.min(dur, Number(a.t)))), a.do]).sort((a: any, b: any) => a[0] - b[0])]; if (use === 'shot.talk') rest.plans = [plan(1, 'talk'), plan(2, 'talk')]; else rest.plan = plan(1, rest.action ?? 'idle'); delete rest.actions; }
+  const view = VIEWS[use === 'shot.walk' ? rest.action : use === 'shot.fall' ? rest.place : ''], keys = view ?? (use === 'shot.fall' && rest.at ? s.camera.map(([at, ...k], i) => [[0, at * (Number(rest.at) / dur) / 0.36, Math.min(0.9, Number(rest.at) / dur + 0.17), Math.min(0.95, Number(rest.at) / dur + 0.34), 1][i], ...k] as Key) : s.camera);
   const front = use === 'shot.person', lit = TIMES[time ?? 'day'];   // a face needs the sun in front of it
   const air = front ? { ...lit, sun: { ...lit.sun, azimuth: 330 } } : storm ? { sun: { azimuth: 150, elevation: 50, energy: 0.9 }, haze: { color: '#6f7f88', byPitch: false }, sky: ['#2f3b44', '#7d8b93'] } : wet ? { sun: { azimuth: 170, elevation: 74, energy: 2.2, color: '#9fe3ff' }, haze: { color: '#0b5570', byPitch: false }, sky: ['#2b93b0', '#0b5570'] } : TIMES[time ?? 'day'];
   if (use === 'shot.ground') return groundShot(rest, dur, res, samples, lit);
@@ -80,8 +99,8 @@ export function expandShot(o: any, dur: number, /** width / height of the pictur
   const lumpy = use === 'shot.scan' && /^(iceberg|island)$/.test(words[0]) ? words[0] : null;
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: {
     ...(use === 'shot.scan' ? { ...air, sun: { azimuth: 330, elevation: 40, energy: 2.2 }, sky: ['#03070d', '#0b1a28'] } : air), haze: false, view: 'Khronos PBR Neutral', ...(EVERY_FRAME.has(use) ? { interpolate: false } : {}),
-    objects: [{ kind: 'shot', name: 'hero', air: air.haze.color, ...rest, model: use.slice(5), ...(lumpy ? { what: lumpy, size: Number(size ?? 60) } : {}), cast: lumpy ? [] : words.map((word, i) => ({ word, lengthM: people || (sizeOf(word) === 1.75 && !(i === 0 && isId(word))) ? 1.75 : Number(size ?? sizeOf(word, use)) })) }],
-    camera: s.camera.map(([at, radius, azimuth, elevation, up, back = 0]) => ({ t: r2(at * dur), ease: 'inOut', orbit: { target: { follow: 'hero', offset: [0, r2(-back * unit), r2(up * unit + (s.models.length && !people && use !== 'shot.caravan' ? unit * 0.05 : 0))] }, radius: r2(radius * unit), azimuth: azimuth * side, elevation }, fov: s.fov ?? 50 })) } };
+    objects: [{ kind: 'shot', name: 'hero', air: air.haze.color, ...rest, model: use.slice(5), ...(lumpy ? { what: lumpy, size: Number(size ?? 60) } : {}), cast: lumpy ? [] : words.map((word, i) => ({ word, lengthM: PERSON.has(use) || (PEOPLE.test(word) && !(i === 0 && isId(word))) ? tallOf(word) : people || (sizeOf(word) === 1.75 && !(i === 0 && isId(word))) ? 1.75 : Number(size ?? sizeOf(word, use)) })) }],
+    camera: keys.map(([at, radius, azimuth, elevation, up, back = 0]) => ({ t: r2(at * dur), ease: 'inOut', orbit: { target: { follow: 'hero', offset: [0, r2(-back * unit), r2(up * unit + (s.models.length && !people && use !== 'shot.caravan' ? unit * 0.05 : 0))] }, radius: r2(radius * unit), azimuth: azimuth * side, elevation }, fov: s.fov ?? 50 })) } };
 }
 
 /** straight down on a place, then back until the second one is in the picture too */

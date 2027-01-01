@@ -16,6 +16,7 @@ import { flagImage, flagReady } from '../flags';
 import { bandFade, bandLift, captionBand, spokenUntil, type Spoken } from './captionBand';
 import { badgesApart, fillWithFlag, FLAG_WAYS, poleFlagBox, standApart, type FlagWay } from '../flagShapes';
 import { alpha, c01, drawLines, fitText, font, frameOf, imageOf, lerp, loadImage, lookOf, mix, num, outBack, outCubic, rr, smooth, stars, type Box, type Look } from './kit';
+import type { Clips } from '../modelLoader';
 import { builtInVehicle, fileVehicle, isVehicle, SPAN, vehiclePicture, type Vehicle, type Vehicle3D } from '../vehicles3d';
 import { type ModelPose } from '../modelPose';
 import { groundFineness, drawGround, loadHiRelief, prepareGround, type HiRelief } from './mapGround';
@@ -120,7 +121,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   for (const p of parts) r.hi.push({ from: p.from, to: p.to, pic: await loadHiRelief(p.box) });
   flagWays(spec, r, duration);
   r.riders = await Promise.all((spec.routes ?? []).map((x) => riderOf(x, x.color ?? style.hi)));
-  for (const e of els) if (e.type === 'object') { const v = await riderOf({ points: [], vehicle: e.vehicle ?? 'plane', model: e.model }, e.color ?? style.hi); if (v) r.objects.set(e, v); }
+  for (const e of els) if (e.type === 'object') { const v = await riderOf({ points: [], vehicle: e.vehicle ?? 'plane', model: e.model, t: e.t, acts: e.acts }, e.color ?? style.hi); if (v) r.objects.set(e, v); }
   for (const e of els) if (e.type === 'card') { const t = Math.min(Math.max(duration - 0.2, 0), (e.t ?? 0.4) + 0.8); r.cards.set(e, cardSpot(mapView(r.kind, r.cam(t), W, H, r.box).at(Array.isArray(e.at) ? e.at as LL : places.get(areaKey(e.at, 'point'))!.lonLat) ?? null, W, H, r.box)); }
   for (const e of els) if (e.type === 'name' || e.type === 'realm') { // size and place are chosen for the moment in which it is read
     const t = Math.min(Math.max(duration - 0.2, 0), (e.t ?? 0.4) + 1.3), viewAt = (t: number) => { const c = r.cam(t), far = spec.view === 'dive' && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); }, v = viewAt(t); if (e.type === 'realm') { layoutRealm(e, viewAt, r.box, duration, W, H, els.filter((x) => x.type === 'realm').length < 2); continue; } const land = e.inside ? places.get(areaKey(e.inside, 'area'))! : null, ins = land?.feature ? fitInside(land.feature, nameOf(e), { seen: seenMerc(v, land.lonLat, r.box) }) : null; if (ins) { r.texts.set(e, layoutText({ text: nameOf(e), line: ins.line, side: 'on', em: ins.em * (typeof e.size === 'number' ? e.size : 1), gap: ins.gap, family: SANS }, v, r.box)); continue; } const at = e.inside ? places.get(areaKey(e.inside, 'area'))!.lonLat : e.at && (Array.isArray(e.at) ? e.at as LL : places.get(areaKey(e.at, 'point'))!.lonLat);
@@ -207,11 +208,16 @@ export function mapTileKeys(spec: MapSpec, W: number, H: number, duration: numbe
 /** does this scene read tiles at all */
 export const needsTiles = (spec: MapSpec): boolean => !!closeSource(spec) || (spec.after?.spec?.scene === 'map' && !!closeSource(spec.after.spec)) || (!!spec.from && photo(spec) && spec.from.zoom > softFrom(spec)) || (spec.elements ?? []).some(isEarth);
 const earthOf = (spec: MapSpec, r: Ready, W: number, H: number): EarthScene => (r.earth ??= { dur: r.end, point: (p) => (Array.isArray(p) ? (p as LL) : r.places.get(areaKey(p as PlaceRef, 'point'))?.lonLat ?? null), plan: new Map(), box: new Map(), view: (t) => { const c = r.cam(t), far = spec.view === 'dive' && !sheetOf(spec) && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); } });
+/** a person walks until the place is reached and then stands; moves on words come one after the other, a jump only once */
+function clipsOf(x: { t?: number; dur?: number; acts?: { do: string; t?: number }[] }, clip?: string | number): Clips | undefined {
+  if (x.acts?.length) return [[0, String(clip ?? 'idle')], ...x.acts.flatMap((a): [number, string][] => { const t = Math.max(0, (a.t ?? 0) - (x.t ?? 0.4)); return a.do === 'jump' ? [[t, 'jump'], [t + 1.85, 'idle']] : [[t, a.do]]; })];
+  return x.dur && typeof clip === 'string' && /^(walk|run|march)$/.test(clip) ? [[0, clip], [x.dur, 'idle']] : clip;
+}
 /** the 3D vehicle of a route; null = the flat icon is drawn instead */
-async function riderOf(x: MapRoute, color: string): Promise<Vehicle3D | null> {
+async function riderOf(x: MapRoute & { /** moves on spoken words */ acts?: { do: string; t?: number }[] }, color: string): Promise<Vehicle3D | null> {
   const kind = x.vehicle ?? 'plane'; if (kind === 'dot' || kind === 'none') return null;
   try {
-    if (x.model && typeof x.model === 'object') return await fileVehicle(x.model.url, x.model.pose ?? null, { clip: x.model.clip, name: x.model.name });
+    if (x.model && typeof x.model === 'object') return await fileVehicle(x.model.url, x.model.pose ?? null, { clip: clipsOf(x, x.model.clip), name: x.model.name });
     return isVehicle(kind) ? builtInVehicle(kind, color) : null;
   } catch (e) { console.warn(`3D vehicle not usable (${(e as Error).message}); the icon is drawn instead`); return null; }
 }
@@ -746,7 +752,7 @@ function route(ctx: CanvasRenderingContext2D, v: MapView, r: Ready, spec: MapSpe
     else {
       const air = ['plane', 'fighter', 'helicopter', 'rocket'].includes(vehicle), tall = ['walk', 'soldier', 'camel'].includes(vehicle), deg = (v.kind === 'flat' ? Math.asin(v.sinP) : 0.5) * 57.3, tilt = Math.max(air ? 32 : tall ? 58 : 44, Math.min(74, deg)), ct = Math.max(0.35, v.kind === 'flat' ? v.cosP : 0.9);
       // grows out of its start, stands still a little smaller at the end
-      const size = ({ ship: 215, train: 230, truck: 170, plane: 200, car: 130, walk: 150, soldier: 150, camel: 150, helicopter: 250 } as Record<string, number>)[vehicle] ?? 180, px = size * u * (rt.size ?? 1) * lerp(0.55, 1, outCubic((t - t0 + 0.3) / 0.5));
+      const size = ({ ship: 215, train: 230, truck: 170, plane: 200, car: 130, walk: 150, soldier: 150, camel: 150, helicopter: 250, person: 230 } as Record<string, number>)[vehicle === 'walk' && rt.model ? 'person' : vehicle] ?? 180, px = size * u * (rt.size ?? 1) * lerp(0.55, 1, outCubic((t - t0 + 0.3) / 0.5));
       const dirAt = (m: number): number | null => { const p0 = mix2('p', m - 2), p1 = mix2('p', m + 2); return p0 && p1 && Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.01 ? Math.atan2((p1[1] - p0[1]) / ct, p1[0] - p0[0]) : null; };
       const d = dirAt(n) ?? 0, e0 = dirAt(n - 5) ?? d, e1 = dirAt(n + 5) ?? d, turn = Math.atan2(Math.sin(e1 - e0), Math.cos(e1 - e0)), bank = air ? Math.max(-0.6, Math.min(0.6, turn * 1.6)) : 0, dir: [number, number] = [Math.cos(d), Math.sin(d)];
       const shot = () => vehiclePicture(rider, { dir, tilt, bank, t: Math.max(0, t - t0), size: px }), pic = shot(), w = px * SPAN, foot = rider.mid * Math.sin((tilt * Math.PI) / 180) * px, g = mix2('g', n) ?? [x, y];

@@ -36,6 +36,11 @@ A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "shi
 | end.question | question at the end | text |
 | clip | free film or photo | find, photo, pick |
 
+**People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut. They need the 3D library (`npm run repos -- library`).
+`{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel.
+`shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
+On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
+
 ## The 10 rules
 1. No own render code. If it cannot be avoided: `save-scene.mjs` afterwards, so it is there next time.
 2. Read only this page. Details: `scenes.mjs <name>`; rare subjects: search docs/guide.md.

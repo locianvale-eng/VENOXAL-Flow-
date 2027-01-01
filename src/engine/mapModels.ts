@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clipPlayer } from './modelLoader';
 import { measurePose } from './modelMeasure';
 import { poseBasis, type Axis } from './modelPose';
 import { lonLatToWorld, metresPerPixel, type View } from './mapCamera';
@@ -34,11 +35,12 @@ export interface MapModel {
   clip?: string | number; animSpeed?: number; loop?: boolean;
   /** pop-in seconds (scale overshoot), default 0.4 */
   pop?: number;
+  /** a person of the 3D library (job: "model": "farmer"): walks or runs along its path, stands before and after */ person?: boolean;
   shadow?: number;
 }
 export interface Sun { azimuth?: number; elevation?: number; intensity?: number; ambient?: number }
 
-interface Loaded { m: MapModel; root: THREE.Group; holder: THREE.Group; mixer?: THREE.AnimationMixer; clipDur: number; size: number }
+interface Loaded { play?: (t: number) => void; m: MapModel; root: THREE.Group; holder: THREE.Group; mixer?: THREE.AnimationMixer; clipDur: number; size: number }
 let loaded: Loaded[] = [], loadedFor: MapModel[] | null = null;
 const loader = new GLTFLoader();
 
@@ -57,13 +59,15 @@ export async function prepareModels(models: MapModel[]): Promise<void> {
     // a file saved far away from its own zero point would stand somewhere else on the map
     if (Math.abs(c.x) > size.x / 2 || Math.abs(c.z) > size.z / 2) { root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y; }
     g.scene.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = false; me.frustumCulled = false; } });
-    let mixer: THREE.AnimationMixer | undefined, clipDur = 1;
-    if (g.animations.length) {
+    let mixer: THREE.AnimationMixer | undefined, clipDur = 1, play: Loaded['play'];
+    if (m.person && g.animations.length && m.clip === undefined && m.path?.length) {
+      const ks = [...m.path].sort((a, b) => a.t - b.t), t0 = m.t ?? 0; play = clipPlayer(g.scene, g.animations, [[0, 'idle'], [Math.max(0.01, ks[0].t - t0), 'walk'], [ks[ks.length - 1].t - t0, 'idle']], m.animSpeed) ?? undefined;
+    } else if (g.animations.length) {
       mixer = new THREE.AnimationMixer(g.scene);
-      const clip = typeof m.clip === 'string' ? THREE.AnimationClip.findByName(g.animations, m.clip) : g.animations[m.clip ?? 0];
+      const clip = typeof m.clip === 'string' ? THREE.AnimationClip.findByName(g.animations, m.clip) : (m.person && m.clip === undefined && g.animations.find((a) => a.name === 'idle')) || g.animations[m.clip ?? 0];
       if (clip) { mixer.clipAction(clip).play(); clipDur = clip.duration || 1; }
     }
-    loaded.push({ m, root, holder, mixer, clipDur, size: big });
+    loaded.push({ m, play, root, holder, mixer, clipDur, size: big });
   }
   loadedFor = models;
 }
@@ -122,7 +126,7 @@ export function renderModels(v: View, models: MapModel[], t: number, resolve: (p
     L.holder.position.set(dx, ((m.heightM ?? 0) / mpp), dz);
     L.holder.rotation.y = Math.PI - (hd * Math.PI) / 180;      // model forward = +Z; compass heading is clockwise from north (-Z)
     L.holder.scale.setScalar(unit * pop * Math.max(0.001, out));
-    if (L.mixer) { const lt = Math.max(0, t - t0) * (m.animSpeed ?? 1); L.mixer.setTime(m.loop === false ? Math.min(lt, L.clipDur - 1e-3) : lt % L.clipDur); }
+    if (L.play) L.play(Math.max(0, t - t0)); else if (L.mixer) { const lt = Math.max(0, t - t0) * (m.animSpeed ?? 1); L.mixer.setTime(m.loop === false ? Math.min(lt, L.clipDur - 1e-3) : lt % L.clipDur); }
     world!.add(L.holder);
     const foot = (m.sizeM ? m.sizeM : L.size) / mpp, bm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: (m.shadow ?? 1) * pop * out }));
     bm.rotation.x = -Math.PI / 2; bm.position.set(dx, 0.2, dz); bm.scale.setScalar(foot * 0.9 * Math.min(pop, 1.2)); bm.renderOrder = -1; world!.add(bm); blobs.push(bm); shown++;

@@ -4,9 +4,16 @@
  */
 type P2 = [number, number]; type P3 = [number, number, number];
 export const PLACES = ['arctic', 'sea', 'grass', 'desert', 'snow', 'steppe'], COVERS = ['dirt', 'grass', 'forest', 'snow', 'sand', 'rock', 'ice'], INSIDES = ['ice', 'rock', 'earth'];
+/** what a person can do on the spot */
+export const ACTIONS = ['idle', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump', 'land', 'look', 'scared', 'happy'];
+/** people: their word and how tall they are in metres (first fit) */
+const TALL: [RegExp, number][] = [[/\bgirl/, 1.26], [/\b(boy|child|kid)/, 1.42], [/\b(old|elderly)\b.*(wom[ae]n|lady)|\bgrand(ma|mother)|granny/, 1.52], [/\b(old|elderly)\b.*m[ae]n|\bgrand(pa|father)/, 1.68], [/wom[ae]n|\blady/, 1.7], [/astronaut|cosmonaut/, 1.95], [/scientist|doctor|\bchemist/, 1.8], [/soldier|\bpilot|\bdiver|worker|builder|engineer/, 1.84], [/\bm[ae]n\b|person|people|walk|leader|farmer|male/, 1.75]];
+export const PEOPLE = new RegExp(TALL.map(([r]) => r.source).join('|'), 'i');
+export const tallOf = (word: string): number => TALL.find(([r]) => r.test(word.toLowerCase().replace(/[_-]/g, ' ')))?.[1] ?? 1.75;
 export const DOES = ['move', 'land', 'takeoff', 'appear', 'disappear', 'dissolve', 'cut', 'drill', 'scan'], FROMS = ['low', 'side', 'top', 'orbit', 'follow', 'section', 'away'];
 /** made here from numbers; every other word is a 3D model (library or built in) */
-const LUMPS = ['island', 'iceberg'], MADE = ['drill', 'house', 'flag'], MADE_SIZE: Record<string, P3> = { drill: [5, 5, 11], house: [9, 7, 6], flag: [3, 1, 7] }, FLIES = /heli|plane|jet|fighter|drone|rocket|airliner/i, PEOPLE = /man|woman|person|walk|worker|soldier|leader/i;
+const LUMPS = ['island', 'iceberg'], MADE = ['drill', 'house', 'flag'], MADE_SIZE: Record<string, P3> = { drill: [5, 5, 11], house: [9, 7, 6], flag: [3, 1, 7] }, FLIES = /heli|plane|jet|fighter|drone|rocket|airliner/i;
+const GESTURES = ACTIONS.filter((a) => a !== 'sit' && a !== 'land');
 const OBJECT_FIELDS = ['name', 'model', 'size', 'at', 'on', 'height', 'depth', 'heading', 'cover', 'inside', 'layer'], ACTION_FIELDS = ['who', 'do', 'on', 'to', 'word', 'occ', 'offset', 't', 'dur', 'depth', 'color'], CAMERA_FIELDS = ['look', 'from', 'with', 'word', 'occ', 'offset', 't', 'distance', 'azimuth', 'elevation'];
 const isP2 = (p: any) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every((x: any) => Number.isFinite(x)), r2 = (x: number) => Math.round(x * 100) / 100, r3 = (p: number[]) => p.map(r2), rad = Math.PI / 180;
 
@@ -27,7 +34,7 @@ export function checkBuild(o: any): string {
     for (const k of ['height', 'depth', 'layer']) if (x[k] !== undefined && !(Number(x[k]) > 0)) return `${is}, ${at}: "${k}" is a number of metres above 0.`;
   }
   for (const [i, a] of (o.actions ?? []).entries()) {
-    const at = `action ${i + 1}`, e = odd(a, ACTION_FIELDS, at); if (e) return e; if (!known(a.who)) return `${is}, ${at}: who is "${a.who}"? ${who}`; if (!DOES.includes(a.do)) return `${is}, ${at}: "do" is one of ${DOES.join(', ')}.`;
+    const at = `action ${i + 1}`, e = odd(a, ACTION_FIELDS, at); if (e) return e; if (!known(a.who)) return `${is}, ${at}: who is "${a.who}"? ${who}`; if (GESTURES.includes(a.do)) { if (!PEOPLE.test(of(a.who).model)) return `${is}, ${at}: only a person can "${a.do}".`; } else if (!DOES.includes(a.do)) return `${is}, ${at}: "do" is one of ${DOES.join(', ')}; people also ${GESTURES.join(', ')}.`;
     if (a.word === undefined && a.t === undefined) return `${is}, ${at}: needs "word" (a spoken word) or "t" (seconds into the scene).`; const lump = LUMPS.includes(of(a.who).model);
     if (a.do === 'land' && (lump || (!known(a.on) && !isP2(a.on)))) return `${is}, ${at}: landing needs "on": the name of an object or [x, y]. ${who}`; if (a.do === 'move' && (lump || (!known(a.to) && !isP2(a.to)))) return `${is}, ${at}: moving needs "to": the name of an object or [x, y] in metres; islands stay where they are. ${who}`;
     if (['dissolve', 'cut'].includes(a.do) && !lump) return `${is}, ${at}: only an island or iceberg can ${a.do === 'cut' ? 'be cut open' : 'lose its cover'}.`; if (a.do === 'dissolve' && of(a.who).cover === 'forest') return `${is}, ${at}: a forest cannot dissolve. Take cover "grass" or "dirt".`;
@@ -42,7 +49,7 @@ export function checkBuild(o: any): string {
   return '';
 }
 
-interface Thing { name: string; what: string; cast?: number; size: P3; at: P2; z?: number; on?: string; heading: number; cover?: string; inside?: string; layer?: number; depth: number; flies: boolean; path: any[]; show: [number, number][]; flat: P3[]; dissolve?: [number, number]; scans: any[]; drills: any[] }
+interface Thing { name: string; what: string; cast?: number; size: P3; at: P2; z?: number; on?: string; heading: number; cover?: string; inside?: string; layer?: number; depth: number; flies: boolean; path: any[]; show: [number, number][]; flat: P3[]; dissolve?: [number, number]; scans: any[]; drills: any[]; plan?: [number, string, number][] }
 const FOV = 50, H2 = Math.tan((FOV / 2) * rad);
 
 /** order (with seconds instead of words) -> the plan for Blender and the camera keys */
@@ -52,8 +59,9 @@ export function planBuild(o: any, dur: number, sizeOf: (w: string) => number, as
   for (const x of o.objects) {
     const lump = LUMPS.includes(x.model), made = MADE.includes(x.model), n = Number(x.size ?? (lump || made ? 0 : sizeOf(x.model))), s: P3 = lump ? [...(x.size ?? [30, 60])] as P3 : made ? (Array.isArray(x.size) ? [...x.size] : x.size ? MADE_SIZE[x.model].map((q) => (q * n) / MADE_SIZE[x.model][x.model === 'house' ? 0 : 2]) : [...MADE_SIZE[x.model]]) as P3 : PEOPLE.test(x.model) ? [n * 0.5, n * 0.5, n] : [n * 0.8, n, n * 0.32];
     if (lump) s[2] = Number(x.height ?? s[2] ?? Math.max(1.5, Math.min(s[0], s[1]) * (x.model === 'iceberg' ? 0.32 : 0.075))); else if (x.height) s[2] = Number(x.height);
-    const flies = FLIES.test(x.model) && !lump, th: Thing = { name: x.name ?? x.model, what: lump || made ? x.model : 'model', size: s, at: [0, 0], heading: Number(x.heading ?? 0), depth: Number(x.depth ?? Math.max(8, Math.min(s[0], s[1]) * 0.85)), flies, path: [], show: [], flat: [], scans: [], drills: [] };
+    const flies = FLIES.test(x.model) && !lump, th: Thing = { name: x.name ?? x.model, what: lump || made ? x.model : 'model', size: s, at: [0, 0], heading: Number(x.heading ?? (PEOPLE.test(x.model) ? 180 : 0)), depth: Number(x.depth ?? Math.max(8, Math.min(s[0], s[1]) * 0.85)), flies, path: [], show: [], flat: [], scans: [], drills: [] };
     if (lump) { th.cover = x.cover ?? (x.model === 'iceberg' ? 'ice' : place === 'arctic' || place === 'snow' ? 'snow' : place === 'desert' ? 'sand' : 'grass'); th.inside = x.inside ?? (x.model === 'iceberg' || place === 'arctic' ? 'ice' : 'rock'); th.layer = Number(x.layer ?? Math.max(0.6, th.depth * 0.06)); }
+    if (th.what === 'model' && PEOPLE.test(x.model)) th.plan = [[0, 'idle', 0]];
     if (th.what === 'model') { th.cast = cast.length; cast.push({ word: x.model, lengthM: n, ...(PEOPLE.test(x.model) ? { tall: true } : {}) }); }
     if (x.at) { th.at = [x.at[0], x.at[1]]; if (x.at.length > 2) th.z = x.at[2]; } if (x.on) th.on = x.on; things.push(th);
   }
@@ -70,7 +78,8 @@ export function planBuild(o: any, dur: number, sizeOf: (w: string) => number, as
     const go = (kind: string, to: P3, toOn: string | undefined, t0: number, t1: number) => { th.path.push({ do: kind, t0: r2(t0), t1: r2(Math.max(t0 + 0.3, t1)), from: r3(from), to: r3(to), ...(fromOn ? { on: fromOn } : {}), ...(toOn ? { toOn } : {}) }); moves[a.who] = Math.max(t0 + 0.3, t1); };
     if (a.do === 'land') { const g = goal(a.on, th), d = Number(a.dur ?? 3), t1 = Math.max(a.t, free ? free + 0.8 : 0.6); go('land', [g.p[0], g.p[1], 0], g.on, free === undefined ? t1 - d : Math.max(free, t1 - d), t1); if (g.on) by(g.on).flat.push([g.p[0], g.p[1], Math.max(th.size[0], th.size[1]) * 0.42]); }
     if (a.do === 'takeoff') go('takeoff', a.to ? [...goal(a.to, th).p.slice(0, 2), Math.max(24, th.size[1] * 2)] as P3 : [from[0] + Math.max(50, th.size[1] * 4), from[1] + Math.max(30, th.size[1] * 2), Math.max(24, th.size[1] * 2.4)], undefined, Math.max(a.t, free ?? 0), Math.max(a.t, free ?? 0) + Number(a.dur ?? 3.2));
-    if (a.do === 'move') { const g = goal(a.to, th), t0 = Math.max(a.t, free ?? 0), up = th.flies ? Math.max(from[2], th.size[1] * 1.3) : g.p[2]; go('move', [g.p[0], g.p[1], th.flies ? g.p[2] || up : g.p[2]], th.flies ? undefined : g.on, t0, t0 + Number(a.dur ?? 2.4)); }
+    if (a.do === 'move') { const g = goal(a.to, th), t0 = Math.max(a.t, free ?? 0), up = th.flies ? Math.max(from[2], th.size[1] * 1.3) : g.p[2]; go('move', [g.p[0], g.p[1], th.flies ? g.p[2] || up : g.p[2]], th.flies ? undefined : g.on, t0, t0 + Number(a.dur ?? (th.plan ? Math.max(0.6, Math.hypot(g.p[0] - from[0], g.p[1] - from[1]) / (Math.hypot(g.p[0] - from[0], g.p[1] - from[1]) > 9 ? 3.9 : 1.4)) : 2.4))); if (th.plan) { const m = th.path.at(-1), v = Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1]) / (m.t1 - m.t0); if (v > 0.1) th.plan.push([m.t0, v > 2.2 ? 'run' : 'walk', r2(v)], [m.t1, 'idle', 0]); } }
+    if (GESTURES.includes(a.do)) th.plan?.push([r2(a.t), a.do, 0]);
     if (a.do === 'appear' || a.do === 'disappear') { if (a.do === 'appear' && !th.show.length) th.show.push([-1, 0]); th.show.push([r2(a.t), a.do === 'appear' ? 1 : 0]); }
     if (a.do === 'dissolve') th.dissolve = [r2(a.t), r2(a.t + Number(a.dur ?? 1.3))];
     if (a.do === 'scan') th.scans.push({ t0: r2(a.t), t1: r2(a.t + Number(a.dur ?? 2)), color: a.color ?? '#38e1ff' });

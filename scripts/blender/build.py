@@ -3,7 +3,7 @@ here it is built and moved. Metres, x = right, y = away from the camera, z = up,
 import math
 import bpy, numpy as np
 from mathutils import Vector
-import shots
+import poses, shots
 from cutaway import fbm, ridge, step
 
 COVER = {'dirt': ('#6a4f36', '#94784f', '#a89f92'), 'grass': ('#4c7f38', '#2f5e2c', '#8a8368'), 'forest': ('#3f7030', '#2a5428', '#6f6a52'), 'snow': ('#eef4f8', '#d3e2ec', '#ffffff'), 'sand': ('#e3c68f', '#c9a468', '#f0dcae'), 'rock': ('#6b6a6c', '#4c4b50', '#8d8b88'), 'ice': ('#dff0f8', '#8fcbe4', '#ffffff')}
@@ -90,7 +90,10 @@ class Build(shots.Shot):
     def thing(self, q):
         what = q['what']; name = q['name']; w, l, h = q['size']
         if what == 'model': root, new, _ = self.actor(name, self.cast[q['cast']], float(self.cast[q['cast']]['lengthM']))
-        else: root = bpy.data.objects.new(name, None); bpy.context.scene.collection.objects.link(root); [setattr(x, 'parent', root) for x in getattr(self, 'make_' + what)(q)]
+        if what == 'model' and q.get('plan'):      # a person walks with planted feet, and moves on the words
+            p = poses.Person(root, new); plan = sorted((tuple(x) for x in q['plan']), key=lambda x: x[0])
+            if p.ok: (p.play_rich if p.rich else p.play)(plan, self.fps, self.n, self.dur, seed=len(self.roots) * 1.0)
+        if what != 'model': root = bpy.data.objects.new(name, None); bpy.context.scene.collection.objects.link(root); [setattr(x, 'parent', root) for x in getattr(self, 'make_' + what)(q)]
         self.roots[name] = root; path = q['path']; ground = lambda n, x, y: self.surface(n, x, y); fly = q['flies']; turn0 = math.radians(q.get('heading') or 0)
         def ends(s, k): x, y, z = s[k]; return x, y, z + ground(s.get('on' if k == 'from' else 'toOn'), x, y)
         head = lambda s: math.atan2(-(s['to'][0] - s['from'][0]), s['to'][1] - s['from'][1]); start = (q['at'][0], q['at'][1], (q.get('z') or 0) + ground(q.get('on'), *q['at']))
@@ -103,7 +106,7 @@ class Build(shots.Shot):
                 if s['do'] == 'land': g = 1 - (1 - min(1, e / .84)) ** 2.3; v = float(step(.18, 1, e)); pitch = -.12 * (1 - step(.3, .6, e)) + .10 * step(.4, .66, e) * (1 - step(.8, 1, e)); pos = (a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * v)
                 elif s['do'] == 'takeoff': g = max(0, (e - .22) / .78) ** 1.9; v = float(step(0, .8, e)); pitch = -.16 * step(.2, .5, e); pos = (a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * v)
                 else:
-                    g = float(step(0, 1, e)); pitch = -.12 * math.sin(math.pi * g) if fly else 0; x, y = a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g; z = a[2] + (b[2] - a[2]) * g
+                    g = e if q.get('plan') else float(step(0, 1, e)); pitch = -.12 * math.sin(math.pi * g) if fly else 0; x, y = a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g; z = a[2] + (b[2] - a[2]) * g
                     if not fly and not self.wet and not s.get('on') and not s.get('toOn'): z = ground(None, x, y)
                     pos = (x, y, z)
                 pitch = float(pitch)

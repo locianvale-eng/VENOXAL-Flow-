@@ -91,6 +91,10 @@ test('the good man is read from the 3D library, and without that library the bui
   const man = path.join(dir, 'lib/assets/models/person-man.glb');
   for (const w of ['man', 'farmer', 'a walking person', 'worker']) expect(personFile(w, dirs)).toBe(man);
   for (const w of ['woman', 'old man', 'boy', 'soldier', 'camel', undefined]) expect(personFile(w, dirs)).toBe(null);
+  const all = { girl: 'girl', 'a little boy': 'boy', child: 'boy', 'old woman': 'oldwoman', grandfather: 'oldman', 'old man': 'oldman', woman: 'woman', worker: 'worker', scientist: 'scientist', pilot: 'pilot', 'scuba diver': 'diver', soldier: 'soldier', astronaut: 'astronaut', 'old farmer': 'man' };
+  for (const n of Object.values(all)) write(dir, `lib/assets/models/person-${n}.glb`, 'x');
+  for (const [w, n] of Object.entries(all)) expect(path.basename(personFile(w, dirs))).toBe(`person-${n}.glb`);
+  expect(personFile('camel', dirs)).toBe(null);
   expect(cast('farmer', dirs)).toMatchObject({ file: man, front: '+z', up: '+y' });
   for (const w of ['farmer', 'man', 'woman']) expect(cast(w, []).file).toBe('/app/public/assets/vehicles/walk.glb');
   fs.rmSync(dir, { recursive: true });

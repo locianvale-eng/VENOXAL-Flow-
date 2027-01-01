@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { validateJob } from '../validate.mjs';
 import { sharpZoom } from './imagery.mjs';
-import { Library, resolveJobAssets } from './library.mjs';
+import { Library, personFile, PERSON_POSE, resolveJobAssets } from './library.mjs';
 /** the element "photos" without pictures: say what really happened */
 export function noYears(years, why = yearTrouble) {
   const by = {}; for (const y of years) { const w = why(y); (by[w.kind] ??= { years: [], said: w.said }).years.push(y); }
@@ -196,7 +196,7 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
         }
         return { ...r2, src: serve(src) };
       });
-      if (a.spec.models?.length) spec2.models = a.spec.models.map((md) => { const { library, file, url, ...r2 } = md, pose = library && lib.get(library)?.pose; return { ...(pose ? { front: pose.front, up: pose.up } : {}), name: path.basename(String(library ?? file ?? url)), ...r2, url: serve(library ? libFile(library) : (file ?? url)) }; });
+      if (a.spec.models?.length) spec2.models = a.spec.models.map((md) => { const { library, model, url, ...r2 } = md, who = model && !md.file && !library ? personFile(model) : null, file = who ?? r2.file, pose = who ? PERSON_POSE : library && lib.get(library)?.pose; delete r2.file; if (model && !who && !library && !file && !url) throw new Error(`geo model: no person "${model}" (the 3D library is missing? npm run repos -- library)`); if (who) { r2.person = true; r2.sizeM ??= 1.75; } return { ...(pose ? { front: pose.front, up: pose.up } : {}), name: path.basename(String(library ?? file ?? url)), ...r2, url: serve(library ? libFile(library) : (file ?? url)) }; });
       rest.spec = spec2;
     }
     if (a.kind === 'procedural-3d' && a.spec?.objects?.some((o) => o.library || (o.url && !/^https?:|^data:|^\/__/.test(o.url)))) {   // GLB files -> served URLs
@@ -230,10 +230,12 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
         files.push(f); return [k, `/__files/${files.length - 1}${path.extname(f)}`];
       })) : x;
       rest.spec = walk(a.spec);
-      if (rest.spec?.routes) rest.spec.routes = rest.spec.routes.map((r) => { // 3D vehicles
+      const served = (r) => { // 3D vehicles
         const m = r.model; if (!m || typeof m !== 'object' || m.url) return r; const it = m.library ? lib.get(m.library) : null, f = it ? lib.filePath(it) : m.file; if (!f || !fs.existsSync(f)) throw new Error(`3D model missing: ${m.library ?? m.file}`);
         files.push(path.resolve(f)); return { ...r, model: { url: `/__files/${files.length - 1}${path.extname(f)}`, pose: m.pose ?? it?.pose, name: it?.title ?? path.basename(f), clip: m.clip } };
-      });
+      };
+      if (rest.spec?.routes) rest.spec.routes = rest.spec.routes.map(served);
+      if (rest.spec?.scene === 'map' && rest.spec.elements) rest.spec.elements = rest.spec.elements.map((e) => (e.type === 'object' ? served(e) : e));
     }
     assets[id] = { ...rest, id, name: a.name ?? id };
     if (src) {
