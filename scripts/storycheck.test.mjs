@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { storyProblems } from './lib/storycheck.mjs';
+import { storyCheckWarnings, storyProblems } from './lib/storycheck.mjs';
 const root = path.resolve(import.meta.dirname, '..');
 
 test('fix C2: "src" works like "file"; a wrong field names the scene and the right field', () => {
@@ -33,3 +33,47 @@ test('"until" takes a spoken word, a ready-made map takes "overlays", and "pins"
   const specs = []; JSON.stringify(JSON.parse(fs.readFileSync(`${f}.job.json`, 'utf8')), (k, v) => { if (v?.scene === 'map') specs.push(v); return v; }); const m = specs[0], pin = m.pins.find((p) => p.at === 'Muscat'), flag = m.highlights.find((h) => h.place === 'Denmark');
   expect(typeof m.routes[0].until).toBe('number'); expect(m.routes[0].until).toBeGreaterThan(4); expect(flag.until).toBeGreaterThan(flag.t); expect(flag.until).toBeLessThan(6); expect(pin.until).toBeGreaterThan(pin.t); expect(pin.until).toBeLessThan(m.routes[0].until);
 }, 30000);
+
+test('PART 1 storyCheckWarnings catches all 5 issues in one line per scene without modifying story text', () => {
+  const story = {
+    title: 'What if oceans drained?',
+    scenes: [
+      { use: 'map.country', place: 'India', duration: 3, opens: undefined, say: 'Here is a long opening sentence without any strange question early on.' },
+      { use: 'map.place', place: 'Delhi', duration: 6, closes: 'q1', say: 'The answer is simple and people in New Delhi built 400 roads in 1995.' },
+      { use: 'map.country', place: 'Japan', duration: 3, opens: undefined, say: 'Cars cross every ocean bridge today and trains run under the sea.' },
+      { use: 'map.country', place: 'Norway', duration: 3, say: 'Finally we see what it would take.' },
+    ],
+  };
+  story.scenes[0].opens = 'q1';
+  const before = JSON.stringify(story);
+  const w1 = storyCheckWarnings({ ...story, scenes: [{ ...story.scenes[0], opens: undefined }, ...story.scenes.slice(1)] });
+  expect(w1.some((x) => /^Scene 1: the first 2 seconds do not show the strange question$/.test(x))).toBe(true);
+  const wAll = storyCheckWarnings(story);
+  expect(wAll.some((x) => /^Scene 2: the answer comes before the last 20%/.test(x))).toBe(true);
+  expect(wAll.some((x) => /^Scene 2: more than 4 seconds/.test(x))).toBe(true);
+  expect(wAll.some((x) => /^Scene 2: number, date or name .* has no source/.test(x))).toBe(true);
+  expect(wAll.some((x) => /^Scene 3: a "what if" idea is told as if it were real$/.test(x))).toBe(true);
+  expect(JSON.stringify(story)).toBe(before);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vidchk-'));
+  fs.writeFileSync(path.join(dir, 'story.json'), JSON.stringify({ ...story, music: false, sfx: false, scenes: [{ ...story.scenes[0], opens: undefined }, ...story.scenes.slice(1)] }));
+  const cli = spawnSync('node', ['scripts/video.mjs', dir, '--plan', '--offline'], { cwd: root, encoding: 'utf8' });
+  expect(cli.status).toBe(0);
+  expect(cli.stdout).toContain('Scene 1: the first 2 seconds do not show the strange question');
+  expect(cli.stdout).toContain('Scene 2: number, date or name');
+});
+
+test('PART 1 storyCheckWarnings gives 0 warnings for a well-structured, sourced story', () => {
+  const clean = {
+    title: 'What if oceans drained?',
+    sources: ['GEBCO 2024, https://gebco.net'],
+    scenes: [
+      { use: 'map.country', place: 'India', duration: 3, opens: 'drain', say: 'What if Earth lost every ocean tomorrow?' },
+      { use: 'map.place', place: 'Mumbai', duration: 3.5, say: 'Massive ships would sit stranded on 4,000 meters of dry seabed.' },
+      { use: 'map.country', place: 'Japan', duration: 3.5, say: 'Trade routes could collapse while giant trenches would expose mountains.' },
+      { use: 'end.question', text: 'Drain Earth?', duration: 2.5, closes: 'drain', say: 'That is why Earth would turn frozen within decades.' },
+    ],
+  };
+  expect(storyCheckWarnings(clean)).toEqual([]);
+});
+

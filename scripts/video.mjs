@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planStory } from './lib/plan.mjs';
+import { storyCheckWarnings } from './lib/storycheck.mjs';
 import { formatStory } from './lib/storyfile.mjs';
 import { transcribeWords } from './lib/whisper.mjs';
 import crypto from 'node:crypto';
@@ -36,6 +37,11 @@ if (!fs.existsSync(file) || has('new')) {
 }
 const story = JSON.parse(fs.readFileSync(file, 'utf8')), kb = (fs.statSync(file).size / 1024).toFixed(1);
 console.log(`${file}: ${story.scenes?.length ?? 0} scenes, ${kb} KB   (${(story.scenes ?? []).map((s, i) => `${i + 1} ${s.use ?? s.visual?.type ?? '?'}`).join(', ')})`.slice(0, 700)); lines.forEach((l) => console.log(l));
+const storyWarnings = storyCheckWarnings(story);
+if (storyWarnings.length) {
+  console.log(`story check (${storyWarnings.length} warning${storyWarnings.length === 1 ? '' : 's'}):`);
+  for (const w of storyWarnings) console.log(`  ⚠ ${w}`);
+}
 { const r = node('packs.mjs', ['need', file, '--json']); let n = null; try { n = JSON.parse(r.stdout); } catch { /* story.mjs says what is wrong */ }
   // music that is missing comes straight from its source, so nobody has to fetch it
   if (n && !argv.includes('--offline')) { const g = node('packs.mjs', ['music', file]); if (g.status || !/there already/.test(g.stdout)) console.log((g.status ? g.stderr : g.stdout).trim().split('\n').at(-1)); }

@@ -42,3 +42,147 @@ export function storyProblems(story, { exists = fs.existsSync } = {}) {
   });
   return out;
 }
+
+const QUESTION_WORDS = /\b(what if|why|how|wait|nobody|never|impossible|vanished|disappeared|secret|strangest|mystery|hidden|real reason|could|imagine)\b/i;
+const ANSWER_WORDS = /\b(the answer is|here'?s why|that'?s why|that is why|the real reason|it turns out|because in reality|the secret was|the truth is)\b/i;
+const HYPOTHETICAL_RE = /\b(what if|imagine if|suppose|hypothetically|if we built|if humans|if humanity|what would happen|could we ever)\b/i;
+const CONDITIONAL_RE = /\b(would|could|might|may|if|imagine|suppose|hypothetically|never|impossible|wouldn't|couldn't|won't)\b/i;
+const REAL_ASSERT_RE = /\b(in fact|in reality|actually happened|really happened|officially built|proven true|historians agree)\b/i;
+const COMMON_CAPS = new Set('The A An And But Or So If Then Than That This These Those There Here It Its He She They We You I First Second Third Today Now Later Before After While When Where Why How What Who Out Inside Every Even Because Worse Still Also Only Many Most Some Any'.split(' '));
+const estDur = (s) => {
+  if (Number(s?.duration) > 0) return Number(s.duration);
+  if (Number(s?.dur) > 0) return Number(s.dur);
+  const t = String(s?.say ?? s?.narration ?? '').trim();
+  if (!t) return 3.0;
+  return Math.max(2.0, t.split(/\s+/).length / 2.6);
+};
+const cueFrac = (c, words) => {
+  if (typeof c === 'number' && Number.isFinite(c)) return c;
+  if (c && typeof c === 'object') {
+    if (typeof c.t === 'number') return c.t;
+    const w = c.t?.word ?? c.word ?? c.on?.t?.word;
+    if (w && words.length) {
+      const idx = words.findIndex((x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === String(w).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''));
+      if (idx >= 0) return { frac: idx / words.length };
+    }
+  }
+  return null;
+};
+
+/** Pre-render warnings only (never edits words): returns one-line warnings naming each Scene N. */
+export function storyCheckWarnings(story) {
+  const scenes = Array.isArray(story?.scenes) ? story.scenes : [];
+  if (!scenes.length) return [];
+  const out = [];
+  const durs = scenes.map(estDur);
+  const starts = [];
+  let acc = 0;
+  for (const d of durs) { starts.push(acc); acc += d; }
+  const total = Math.max(0.1, acc);
+
+  // 1. First 2 seconds do not show the strange question
+  const s0 = scenes[0] ?? {};
+  const earlyTextParts = [s0.title, s0.text];
+  const s0Spoken = String(s0.say ?? s0.narration ?? '').trim();
+  if (s0Spoken) {
+    const firstSlice = s0Spoken.split(/\s+/).slice(0, 8).join(' ');
+    earlyTextParts.push(firstSlice);
+  }
+  for (const ov of [...(s0.overlay ?? []), ...(s0.overlays ?? [])]) if (ov?.text) earlyTextParts.push(ov.text);
+  const earlyText = earlyTextParts.filter(Boolean).join(' ');
+  const hasOpeningHook = Boolean(story.opening || /^hook\./.test(s0.use ?? '') || s0.opens);
+  const hasEarlyQuestion = /\?/.test(earlyText) || QUESTION_WORDS.test(earlyText);
+  if (!hasOpeningHook && !hasEarlyQuestion) {
+    out.push('Scene 1: the first 2 seconds do not show the strange question');
+  }
+
+  // 2. The answer comes before the last 20% of the video
+  const cutoff = total * 0.8;
+  const openMap = new Map();
+  let mainOpen = null;
+  scenes.forEach((s, i) => {
+    const endT = starts[i] + durs[i];
+    const spoken = String(s?.say ?? s?.narration ?? '').trim();
+    const opens = Array.isArray(s?.opens) ? s.opens : s?.opens ? [s.opens] : [];
+    for (const q of opens) { if (!mainOpen) mainOpen = String(q); openMap.set(String(q), i + 1); }
+    const closes = Array.isArray(s?.closes) ? s.closes : s?.closes ? [s.closes] : [];
+    let warnedAns = false;
+    for (const q of closes) {
+      if (String(q) === mainOpen && endT < cutoff - 0.05) {
+        out.push(`Scene ${i + 1}: the answer comes before the last 20% of the video (${endT.toFixed(1)}s of ${total.toFixed(1)}s)`);
+        warnedAns = true;
+      }
+    }
+    if (!warnedAns && scenes.length >= 3 && i > 0 && i < scenes.length - 1 && endT < cutoff - 0.05 && ANSWER_WORDS.test(spoken)) {
+      out.push(`Scene ${i + 1}: the answer comes before the last 20% of the video (${endT.toFixed(1)}s of ${total.toFixed(1)}s)`);
+    }
+  });
+
+  // 3. More than 4 seconds without a new picture, fact or turn
+  scenes.forEach((s, i) => {
+    const dur = durs[i];
+    if (dur <= 4.0) return;
+    const spoken = String(s?.say ?? s?.narration ?? '').trim();
+    const words = spoken ? spoken.split(/\s+/) : [];
+    const beats = [0, dur];
+    const addBeat = (v) => {
+      const r = cueFrac(v, words);
+      if (typeof r === 'number' && r > 0 && r < dur) beats.push(r);
+      else if (r && typeof r === 'object') beats.push(r.frac * dur);
+    };
+    for (const arr of [s.overlay, s.overlays, s.elements, s.pins, s.routes, s.actions, s.styles, s.keys, s.camera, s.visual?.spec?.camera, s.visual?.spec?.objects]) {
+      if (Array.isArray(arr)) arr.forEach(addBeat);
+    }
+    // Sentence turns / facts inside narration also break up narration pace if multiple distinct sentences/turns exist
+    const sents = spoken ? spoken.split(/(?<=[.!?।])\s+/).filter(Boolean) : [];
+    if (sents.length > 1) {
+      let cWords = 0;
+      for (let k = 0; k < sents.length - 1; k++) {
+        cWords += sents[k].split(/\s+/).length;
+        if (words.length) beats.push((cWords / words.length) * dur);
+      }
+    }
+    beats.sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let k = 1; k < beats.length; k++) maxGap = Math.max(maxGap, beats[k] - beats[k - 1]);
+    if (maxGap > 4.05) {
+      out.push(`Scene ${i + 1}: more than 4 seconds (${maxGap.toFixed(1)}s) without a new picture, fact or turn`);
+    }
+  });
+
+  // 4. A number, date or name without a source in the story file
+  const globalSources = Array.isArray(story.sources) ? story.sources.filter((x) => typeof x === 'string' && x.trim()) : (typeof story.sources === 'string' && story.sources.trim() ? [story.sources.trim()] : []);
+  scenes.forEach((s, i) => {
+    const hasSceneSource = Boolean((typeof s.source === 'string' && s.source.trim()) || [...(s.overlay ?? []), ...(s.overlays ?? [])].some((o) => o?.type === 'source' && String(o.text ?? '').trim()));
+    if (hasSceneSource || globalSources.length > 0) return;
+    const txt = [s?.say, s?.narration, s?.text, ...(s?.overlay ?? []).map((o) => o?.text), ...(s?.overlays ?? []).map((o) => o?.text)].filter(Boolean).join(' ');
+    if (!txt.trim()) return;
+    const numHit = /(?:\$|€|£)?\b\d[\d,.]*(?:\s*(?:%|percent|million|billion|trillion|thousand|km|kilometres?|kilometers?|m|meters?|metres?|years?|days?))?\b/i.exec(txt)?.[0];
+    const dateHit = /\b(?:1[0-9]{3}|20[0-9]{2}|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.exec(txt)?.[0];
+    let nameHit = null;
+    for (const m of txt.matchAll(/(?<=[a-z,;:]\s+)([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})*)/g)) {
+      if (!COMMON_CAPS.has(m[1].split(' ')[0])) { nameHit = m[1]; break; }
+    }
+    const hit = dateHit || numHit || nameHit;
+    if (hit) {
+      out.push(`Scene ${i + 1}: number, date or name ("${hit}") has no source in the story file`);
+    }
+  });
+
+  // 5. A "what if" idea told as if it were real
+  const fullStoryText = [story.title, ...scenes.map((s) => s?.say ?? s?.narration ?? '')].filter(Boolean).join(' ');
+  const isWhatIfStory = HYPOTHETICAL_RE.test(fullStoryText);
+  if (isWhatIfStory) {
+    scenes.forEach((s, i) => {
+      const spoken = String(s?.say ?? s?.narration ?? '').trim();
+      if (!spoken) return;
+      if (REAL_ASSERT_RE.test(spoken)) {
+        out.push(`Scene ${i + 1}: a "what if" idea is told as if it were real`);
+      } else if (i > 0 && spoken.split(/\s+/).length >= 6 && !CONDITIONAL_RE.test(spoken) && !HYPOTHETICAL_RE.test(spoken)) {
+        out.push(`Scene ${i + 1}: a "what if" idea is told as if it were real`);
+      }
+    });
+  }
+
+  return out;
+}
