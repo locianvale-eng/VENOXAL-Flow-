@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { bringNamed } from './bring.mjs';
 import { FREE, byId, choose, findAll, gotId, licenceName } from './find.mjs';
 import { packGlb, place, readGlb, shrinkImages, triangles, unpackShapes, writeGlb } from './glb.mjs';
+import { keptItems, keptOne, restore } from './kept.mjs';
 import { licenseSlug, personWord } from './library.mjs';
 
 export const MAX_BYTES = 5e6, MAX_LOAD = 150e6;
@@ -48,13 +49,14 @@ const credit = (e) => e.attribution ?? `"${e.title}" by ${e.creator || 'unknown'
 export async function getOne(lib, e, { fix = {}, asked, f = fetch, say = () => {} } = {}) {
   if (!FREE.includes(e.license) || (e.license !== 'own' && !['cc0', 'pdm', 'by'].includes(licenseSlug(e.license)))) throw new Error(`the licence of "${e.title}" is "${e.license}": only CC0, public domain and CC BY are taken`);
   const note = (rec) => { const t = asked && `find:${asked}`; if (t && !(rec.tags ?? []).includes(t)) { const own = lib.get(rec.id); own.tags = [...(own.tags ?? []), t]; if (!own.starter) lib.save(); } return rec; };
+  if (e.kept) { const own = lib.get(e.key); return note(own && fs.existsSync(lib.filePath(own)) ? own : restore(lib, e.kept)); }
   if (e.source === 'our library') {   // is ours already: only the file has to come
     const own = lib.get(e.key); if (own) { if (!fs.existsSync(lib.filePath(own))) bringNamed([own.id], { libDir: lib.root, say }); if (!fs.existsSync(lib.filePath(own))) throw new Error(`${own.id} could not be copied from the 3D library`); return note(own); }
     const type = e.kind === 'model' ? 'model3d' : 'audio', rel = `media/${type}/${path.basename(e.local)}`, to = path.join(lib.root, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(e.local, to);
     return note(lib.add({ id: e.key, type, title: e.title, file: rel, license: e.license, source: 'Venoxal-3d-library', source_url: e.page, creator: e.creator, tags: e.tags, byName: true, ...(e.seconds ? { duration: e.seconds } : {}), ...(e.license === 'by' ? { attribution: credit(e) } : {}) }));
   }
   const id = gotId(e.key), had = lib.get(id); if (had && fs.existsSync(lib.filePath(had)) && !Object.values(fix).some((v) => v !== undefined)) return note(had);
-  const base = { id, title: e.title, license: e.license, source: e.source, source_url: e.page, creator: e.creator || 'unknown', attribution: credit(e), byName: true };
+  const base = { id, title: e.title, license: e.license, source: e.source, source_url: e.page, creator: e.creator || 'unknown', attribution: credit(e), look: e.look, byName: true };
   if (e.kind !== 'model') {
     const ext = (/\.(mp3|ogg|wav|m4a|flac|opus)$/i.exec(new URL(e.url).pathname)?.[0] ?? '.mp3').toLowerCase(), rel = `media/audio/${id}${ext}`, to = path.join(lib.root, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, await load(e.url, f));
     const sec = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', to], { encoding: 'utf8' }).stdout) || e.seconds; if (!sec) { fs.rmSync(to); throw new Error(`"${e.title}" is no sound that can be played`); }
@@ -81,15 +83,17 @@ function asked(story) {
   const out = [], visit = (x, key, kind, holder) => { for (const [i, v] of Object.entries(x)) { const k = Array.isArray(x) ? key : i, own = Array.isArray(x) ? holder : x; if (v && typeof v === 'object') visit(v, k, kind ?? (k === 'music' ? 'music' : /^(sfx|cues)$/.test(k) ? 'sound' : undefined), own); else if (typeof v === 'string' && /^(find:|got-)/.test(v)) { const is = kind ?? (MODEL.test(k) ? 'model' : k === 'music' ? 'music' : SOUND.test(k) ? 'sound' : null); if (is) out.push({ x, i, text: v, kind: is, holder: own, plain: is === 'music' && k === 'music' }); } } };
   visit(story); return out;
 }
+const names = (x, id) => (typeof x === 'string' ? x === id : !!x && typeof x === 'object' && Object.values(x).some((v) => names(v, id)));
 const SIZED = /^shot\.(helicopter|plane|ship|storm|train|trucks|submarine|caravan|scan)$/;
 /** things whose "size" means metres of the model: a shot with one model, an object of shot.build */
 const takesSize = (story, holder) => holder.size === undefined && typeof holder.model === 'string' && (story.scenes ?? []).some((s) => (s === holder ? SIZED.test(s.use ?? '') : s.use === 'shot.build' && (s.objects ?? []).includes(holder)));
 /** replaces every "find:..." of a story by a library id, and brings back imports that this computer does not have yet. Changes the story, returns one line for each */
 export async function fillFound(story, lib, o = {}) {
-  const said = [], bad = [];
+  const said = [], bad = [], here = new Set(lib.items.map((i) => i.id));
+  for (const k of keptItems()) if (!here.has(k.id) && !k.id.startsWith('got-') && names(story, k.id)) restore(lib, k);   // a kept thing with another name
   for (const { x, i, text, kind, holder, plain } of asked(story)) try {
     let it = text.startsWith('got-') ? lib.get(text) : await forWords(lib, text.slice(5), kind, o);
-    if (text.startsWith('got-') && !(it && fs.existsSync(lib.filePath(it)))) { const e = await byId(text); if (e) it = await getOne(lib, e, o); else if (it) throw new Error(`the file of "${text}" is not on this computer and its source is not known`); else continue; }
+    if (text.startsWith('got-') && !(it && fs.existsSync(lib.filePath(it)))) { const k = keptOne(text), e = k ? null : await byId(text); if (k) it = restore(lib, k); else if (e) it = await getOne(lib, e, o); else if (it) throw new Error(`the file of "${text}" is not on this computer and its source is not known`); else continue; }
     if (text.startsWith('find:')) said.push(`${text} = ${it.id}${it.title ? ` (${licenceName(licenseSlug(it.license))})` : ''}`);
     if (kind === 'model' && it.pose?.lengthM && takesSize(story, holder)) holder.size = it.pose.lengthM;   // its real size goes with it, unless the story gives one
     if (kind === 'model' && holder.use === 'map.route' && holder.vehicle === undefined && /^(helicopter|ship|submarine|car|truck|train)$/.test(it.pose?.kind)) holder.vehicle = it.pose.kind;   // a ship sails, it does not fly

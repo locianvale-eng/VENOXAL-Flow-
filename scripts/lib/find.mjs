@@ -2,6 +2,7 @@
 // The lists are read from the copies on this computer (npm run repos), so a search needs no network. Nothing is downloaded here.
 import fs from 'node:fs';
 import path from 'node:path';
+import { keptItems } from './kept.mjs';
 import { Library, licenseSlug, personWord, tagsOf } from './library.mjs';
 import { metres, realSize } from './realsize.mjs';
 import { repoDir } from './repos.mjs';
@@ -47,6 +48,8 @@ const LISTS = {
     return [...own.map(([i, f]) => [i, fs.existsSync(f) ? f : at.get(i.id)]), ...theirs.filter((i) => !had.has(i.id)).map((i) => [i, at.get(i.id)])].filter(([i, f]) => f && fs.existsSync(f) && !i.byName && ['model3d', 'audio'].includes(i.type) && !String(i.id).startsWith('sfx-synth-') && !/\/person-\w+\.glb$/.test(i.file)).map(([i, f]) => ({
       key: i.id, kind: i.type === 'model3d' ? 'model' : tagsOf(i).includes('music') ? 'music' : 'sound', title: String(i.title ?? i.id).replace(/\.(wav|mp3|ogg|m4a|flac)$/i, ''), tags: i.tags ?? [], text: '', look: i.type === 'audio' ? 0 : /amvlab|microsoft/i.test(i.creator ?? '') ? 0 : 2, license: licenseSlug(i.license), creator: i.creator, source: 'our library', page: i.source_url, local: f, bytes: fs.statSync(f).size, seconds: i.duration, metres: i.pose?.sure > 0.5 && i.pose.lengthM, here: true }));
   },
+  /** what was good in an earlier video (npm run keep): comes first among its equals */
+  async kept() { return keptItems().filter((i) => ['model3d', 'audio'].includes(i.type) && fs.existsSync(i.at)).map((i) => ({ key: i.id, kind: i.type === 'model3d' ? 'model' : tagsOf(i).includes('music') ? 'music' : 'sound', title: i.title ?? i.id, tags: i.tags ?? [], text: '', look: i.look ?? 0, license: licenseSlug(i.license), creator: i.creator, source: 'our library', page: i.source_url, picture: /^https:\/\/mint\.gg\/free-3d-models\/[\w-]+$/.test(i.source_url ?? '') ? `${i.source_url}.webp` : undefined, local: i.at, bytes: fs.statSync(i.at).size, seconds: i.duration, metres: i.pose?.lengthM, keepsSize: true, kept: i, here: true })); },
   async mint() {
     const dir = repoDir('models'), f = dir && path.join(dir, 'catalog.json'), list = f && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : await loadCatalog('catalogs/mintdotgg-3d.json');
     return list.filter((m) => m.glbUrl && !withdrawnModels.has(m.slug)).map((m) => mint(m, m.url));
@@ -77,9 +80,9 @@ const LISTS = {
     return JSON.parse(fs.readFileSync(path.join(dir, 'ideas.json'), 'utf8')).ideas.map((i) => ({ key: `story:${i.id}`, kind: 'story', title: i.title, tags: i.id.split('-'), text: [i.hook, ...(i.science ?? []), ...(i.assets_needed ?? [])].join(' '), look: 0, license: 'own', creator: 'Venoxal', source: 'Venoxal-story-vault', local: i.blueprint && path.join(dir, i.blueprint), hook: i.hook, here: true }));
   },
 };
-const FOR = { model: ['library', 'mint', 'polyhaven', 'nasa', 'khronos', 'kenney', 'quaternius', 'toxsam'], person: ['library', 'mint'], sound: ['library', 'freesfx', 'effects', 'uisfx'], music: ['library', 'music'], story: ['vault'] };
+const FOR = { model: ['kept', 'library', 'mint', 'polyhaven', 'nasa', 'khronos', 'kenney', 'quaternius', 'toxsam'], person: ['library', 'mint'], sound: ['kept', 'library', 'freesfx', 'effects', 'uisfx'], music: ['kept', 'library', 'music'], story: ['vault'] };
 const kept = new Map();
-async function entries(name, o) { if (name === 'library') return LISTS.library(o); if (!kept.has(name)) kept.set(name, LISTS[name]()); return kept.get(name); }
+async function entries(name, o) { if (name === 'library') return LISTS.library(o); if (name === 'kept') return LISTS.kept(); if (!kept.has(name)) kept.set(name, LISTS[name]()); return kept.get(name); }
 
 /** licences that stand in a file of their own (Khronos): every part must be free, else the model is not offered */
 export async function askLicence(e, f = fetch) {
@@ -96,10 +99,10 @@ export async function findAll(query, { kind, lib = new Library(path.resolve(impo
   const names = [...new Set(want ? FOR[want] : Object.values(FOR).flat())], missing = [], out = [];
   for (const n of names) {
     let list = []; try { list = await lists(n, { lib }); } catch (e) { missing.push(`${n}: ${e.message.split('\n')[0].slice(0, 120)}`); continue; }
-    for (const e of list) { if (want && e.kind !== want && !(want === 'person' && e.group === 'characters')) continue; if (e.license !== 'ask' && !FREE.includes(e.license)) continue; const f = fit(words, e); if (f) out.push({ ...e, ...f }); }
+    for (const e of list) { if (want && e.kind !== want && !(want === 'person' && e.group === 'characters')) continue; if (e.license !== 'ask' && !FREE.includes(e.license)) continue; const f = fit(words, e); if (f) out.push({ ...e, ...f, ...(e.kept ? { score: f.score + 1 } : {}) }); }
   }
   const person = !want || want === 'person' ? personWord(words.join(' ')) : null; if (person && words.every((w) => wordsIn(person.words).includes(w))) out.push({ key: `person:${person.name}`, kind: 'person', title: person.name, tags: [], text: '', look: 0, license: 'cc0', creator: 'Mint, Quaternius', source: 'our library', local: person.file, bytes: fs.statSync(person.file).size, metres: person.tall, metresSure: true, moves: true, here: true, tier: 4, score: 0 });
-  const seen = new Set(); return { found: out.sort((a, b) => b.tier - a.tier || a.look - b.look || b.score - a.score || a.key.localeCompare(b.key)).filter((e) => { const k = `${e.kind}|${e.title.toLowerCase()}|${e.source}`; if (seen.has(k)) return false; seen.add(k); return true; }).map(sized), missing };
+  const seen = new Set(), ours = new Set(out.filter((e) => e.kept).map((e) => e.key)); return { found: out.filter((e) => e.kept || (!ours.has(e.key) && !ours.has(gotId(e.key)))).sort((a, b) => b.tier - a.tier || a.look - b.look || b.score - a.score || a.key.localeCompare(b.key)).filter((e) => { const k = `${e.kind}|${e.title.toLowerCase()}|${e.source}`; if (seen.has(k)) return false; seen.add(k); return true; }).map(sized), missing };
 }
 /** at most `limit` of them for the sheet: pictures first, and when nothing else was asked for, room for the best sound, music or story */
 export async function choose(found, { limit = 6, f = fetch } = {}) {

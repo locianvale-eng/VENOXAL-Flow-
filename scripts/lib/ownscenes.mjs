@@ -4,10 +4,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keptScenes } from './kept.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const OWN_DIR = path.join(root, 'library/scenes'), CODE_DIR = path.join(root, 'scripts/film/own');
-export function ownScenes(dir = OWN_DIR) { const out = {}; let l = []; try { l = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return out; } for (const f of l) out[`my.${f.slice(0, -5)}`] = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return out; }
+/** those of this computer, and those that were kept in Venoxal-3d-library (npm run keep) */
+export function ownScenes(dir = OWN_DIR, kept = dir === OWN_DIR ? keptScenes() : {}) { const out = { ...kept }; let l = []; try { l = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return out; } for (const f of l) out[`my.${f.slice(0, -5)}`] = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return out; }
 const isFieldless = (k) => ['use', 'say', 'narration', 'cue', 'caption', 'duration', 'transition', 'sfx', 'overlays', 'overlay', 'fx', 'cam', 'avoid', 'credits', 'creditIds'].includes(k);
 /** "{field}" alone keeps numbers and lists as they are, inside a text it becomes text */
 export function fill(x, v) {
@@ -20,7 +22,7 @@ export function fillOwnScenes(story, all = ownScenes()) {
   (story.scenes ?? []).forEach((s, i) => {
     if (typeof s?.use !== 'string' || !s.use.startsWith('my.')) return; const o = all[s.use]; if (!o) { bad.push(`Scene ${i + 1}: there is no own scene "${s.use}". There are: ${Object.keys(all).join(', ') || 'none yet'}.`); return; }
     const fields = Object.keys(o.fields ?? {}), wrong = Object.keys(s).filter((k) => !isFieldless(k) && !fields.includes(k)); if (wrong.length) { bad.push(`Scene ${i + 1}: ${s.use} has no field "${wrong[0]}". It has: ${fields.join(', ') || 'none'}.`); return; }
-    const rest = Object.fromEntries(Object.entries(s).filter(([k]) => isFieldless(k) && k !== 'use')), sc = fill(o.scene, { ...o.fields, ...s }), code = sc.visual?.spec?.film === 'own' && path.join(CODE_DIR, `${sc.visual.spec.script}.py`);
+    const rest = Object.fromEntries(Object.entries(s).filter(([k]) => isFieldless(k) && k !== 'use')), sc = fill(o.scene, { ...o.fields, ...s }), code = sc.visual?.spec?.film === 'own' && (o.code ?? path.join(CODE_DIR, `${sc.visual.spec.script}.py`)); if (code && o.code) sc.visual.spec.file = o.code;
     if (code) { if (!fs.existsSync(code)) { bad.push(`Scene ${i + 1}: ${path.relative(root, code)} is missing.`); return; } sc.visual.spec.sha = crypto.createHash('sha1').update(fs.readFileSync(code)).digest('hex').slice(0, 8); }
     if (sc.visual && rest.say !== undefined) { rest.narration ??= rest.say; delete rest.say; } story.scenes[i] = { ...sc, ...rest };
   });

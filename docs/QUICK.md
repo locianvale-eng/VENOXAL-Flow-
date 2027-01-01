@@ -7,6 +7,7 @@ node scripts/patch.mjs <folder>/story.json "scene 4 slower" "scene 2 say \"New w
 npm run video -- <folder> --make       # out/video.mp4, upload text, thumbnail, credits
 npm run get -- "helicopter"            # FIRST for every model, person, sound, music, story: all repos at once, one sheet; never search the repos by hand
 npm run get -- "helicopter" --pick 2   # loads number 2: licence checked, turned, real size, under 5 MB, credit saved
+npm run keep -- <id | my.scene | story.json>   # saves it for all next videos; push only after the owner's yes
 npm run repos                          # fetch + test the nine connected repositories
 npm run model -- find "cargo ship"      # free 3D models; also: sdf boulder | cad ocean_bridge | help "water light"
 npm run director -- vault              # video ideas with ready stories

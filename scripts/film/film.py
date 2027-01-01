@@ -9,7 +9,7 @@ def make(o, W, H, dur, still=False):
     k = o['film']
     if k == 'own':   # scenes saved with scripts/save-scene.mjs
         import importlib.util
-        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'own', o['script'] + '.py'); q = importlib.util.spec_from_file_location('own_scene', f); m = importlib.util.module_from_spec(q); q.loader.exec_module(m); return m.Scene(o, W, H, dur)
+        f = o.get('file') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'own', o['script'] + '.py'); q = importlib.util.spec_from_file_location('own_scene', f); m = importlib.util.module_from_spec(q); q.loader.exec_module(m); return m.Scene(o, W, H, dur)
     if k in ('beach', 'dig'): from beach import Beach; return Beach(o, W, H, dur)
     if k == 'count': from beach import Count; return Count(o, W, H, dur)
     if k == 'building': from building import Building; return Building(o, W, H, dur)
