@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { awesomeEntries, blenderHelp, colourGlb, fetchRepo, fetchSteps, repoDir, skillList, TESTS, workspace } from './lib/repos.mjs';
 import { bringNamed } from './lib/bring.mjs';
+import { Library, personFile, resolveCast } from './lib/library.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'repos-'));
 const write = (dir, file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -81,4 +82,16 @@ test('a GLB without colour gets one, the shape stays the same', () => {
   expect(out.subarray(20 + size).toString()).toBe('BINARY..');
   expect(j.materials[0].pbrMetallicRoughness.baseColorFactor).toEqual([1, 1, 1, 1]);
   expect(j.meshes[0].primitives[0].material).toBe(0);
+});
+
+test('the good man is read from the 3D library, and without that library the built-in body stays', () => {
+  const dir = tmp(), dirs = [path.join(dir, 'lib')];
+  const cast = (word, d) => { const c = { word }; resolveCast({ objects: [{ kind: 'shot', cast: [c] }] }, new Library(path.join(dir, 'empty')), '/app', d); return c; };
+  write(dir, 'lib/assets/models/person-man.glb', 'x');
+  const man = path.join(dir, 'lib/assets/models/person-man.glb');
+  for (const w of ['man', 'farmer', 'a walking person', 'worker']) expect(personFile(w, dirs)).toBe(man);
+  for (const w of ['woman', 'old man', 'boy', 'soldier', 'camel', undefined]) expect(personFile(w, dirs)).toBe(null);
+  expect(cast('farmer', dirs)).toMatchObject({ file: man, front: '+z', up: '+y' });
+  for (const w of ['farmer', 'man', 'woman']) expect(cast(w, []).file).toBe('/app/public/assets/vehicles/walk.glb');
+  fs.rmSync(dir, { recursive: true });
 });

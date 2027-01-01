@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { checkSynthFile } from './sfx.mjs';
+import { catalogDirs } from './venoxalSources.mjs';
 
 export const TYPES = ['image', 'video', 'audio', 'model3d', 'map', 'hdri', 'texture'];
 const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.aac', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'], hdri: ['.hdr', '.exr'], texture: ['.jpg', '.png'] };
@@ -36,13 +37,20 @@ export function classifyLicense(text) {
 export const tagsOf = (i) => (i.tags ?? []).map((t) => String(t).toLowerCase());
 /** Blender's name for the axis a glTF model looks along (glTF +Z is Blender -Y) */
 /** words for the actors of a 3D shot -> model files: from the library when one fits and its front is known, else the built-in ones (public/assets/vehicles) */
-const BUILT_IN = [[/fighter|jet|hornet/, 'fighter'], [/helicopter/, 'helicopter'], [/submarine/, 'submarine'], [/boat|canoe/, 'boat'], [/ship|tanker|carrier/, 'ship'], [/train|locomotive/, 'train'], [/truck|bus|tank/, 'truck'], [/car|taxi|jeep/, 'car'], [/camel/, 'camel'], [/rocket/, 'rocket'], [/plane|airliner/, 'plane'], [/soldier/, 'soldier'], [/man|woman|person|walk|worker|leader|people/, 'walk']];
+const BUILT_IN = [[/fighter|jet|hornet/, 'fighter'], [/helicopter/, 'helicopter'], [/submarine/, 'submarine'], [/boat|canoe/, 'boat'], [/ship|tanker|carrier/, 'ship'], [/train|locomotive/, 'train'], [/truck|bus|tank/, 'truck'], [/car|taxi|jeep/, 'car'], [/camel/, 'camel'], [/rocket/, 'rocket'], [/plane|airliner/, 'plane'], [/soldier/, 'soldier'], [/man|woman|person|walk|worker|leader|people|farmer/, 'walk']];
 /** a plain "ship" is not a caravel and a plain "plane" not a fighter: these come only when the word asks for them */
 const SPECIAL = /fighter|hornet|miljet|\bjet\b|caravel|galleon|nautilus|trawler|viking|cart|track|zombie|skeleton|monster|toy/i, ALSO = { man: 'male', woman: 'female', men: 'male', women: 'female', person: 'male', leader: 'male' };
 const TINT = ['', '#1f6fb5', '#e0a21b', '#2f8f5b', '#7a4fa3'];
-export function resolveCast(spec, lib, root) {
+/** the good people of Venoxal-3d-library (assets/models/person-<name>.glb, one mesh with skeleton, fingers and a face). Read where they are, never copied into this repository */
+const PEOPLE = [[/^(?!.*(woman|women|girl|lady|boy|child|soldier|old)).*\b(man|men|person|walk|walker|worker|leader|people|farmer)\b/, 'man']];
+export function personFile(word, dirs = catalogDirs()) {
+  const name = PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1]; if (!name) return null;
+  return dirs.map((d) => path.join(d, 'assets/models', `person-${name}.glb`)).find((f) => fs.existsSync(f)) ?? null;
+}
+export function resolveCast(spec, lib, root, dirs = catalogDirs()) {
   for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {
-    if (c.file) continue; const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
+    if (c.file) continue; const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; continue; }
+    const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
     if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; continue; }
     if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
     c.file = path.join(root, 'public/assets/vehicles', `${stock}.glb`); c.front = '+z'; c.up = '+y'; if (stock === 'walk') { if (TINT[n % TINT.length]) c.tint = TINT[n % TINT.length]; if (/woman|women|girl|lady/i.test(c.word)) c.hair = true; }
