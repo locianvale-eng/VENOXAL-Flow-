@@ -5,7 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownRepos } from './repos.mjs';
 
-const flowRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// Two folders up, or this folder when the code runs inside the bundled server.js.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const flowRoot = [path.resolve(here, '../..'), here].find((d) => fs.existsSync(path.join(d, 'library/mint-withdrawn.json'))) ?? path.resolve(here, '../..');
 const VENOXAL_RAW_BASE = 'https://raw.githubusercontent.com/locianvale-eng/Venoxal-3d-library/main';
 
 // The free-3d-models fork is public, so this source works without the (private) library too.
