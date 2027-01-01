@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 import cutaway, poses
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build', 'plate')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
@@ -75,11 +75,11 @@ class Shot(cutaway.Cut):
             if fbm(x / 70, y / 70, 17, 3) < .02 or (ok and not ok(x, y)): continue
             self.R['put'](P[c % len(P)], 'tree', (x, y, float(self.z(x, y)) - .15), float(self.rnd.uniform(0, 6.28)), float(self.rnd.uniform(.75, 1.3)) * size); c += 1
 
-    def litter(self, near, far, y0, y1, n=700):
+    def litter(self, near, far, y0, y1, n=700, tufts=True):
         """small things beside the way: tufts of grass, stones, low bushes"""
         dry = self.kind in ('desert', 'snow'); m = self.fog(self.material('stone', rough=.95)); S = [self.ball('stone', m, q, .7) for q in range(3)]; c = self.col(GROUND[self.kind][2]) * .9
         for s in S: s.data.attributes['Col'].data.foreach_set('color', np.tile(np.append(c, 1).astype(np.float32), len(s.data.vertices)))
-        P = [] if dry else [self.R['tree'](f'g{q}', 'grass', 51 + q, None, False) for q in range(3)]
+        P = [] if dry or not tufts else [self.R['tree'](f'g{q}', 'grass', 51 + q, None, False) for q in range(3)]
         for p in P:
             for k in p.data.materials:
                 if k and not k.get('fogged'): self.fog(k); k['fogged'] = 1
@@ -525,6 +525,11 @@ class Shot(cutaway.Cut):
         speech = ([sp['step'], sp['a']] if sp else [st, [float(abs(math.sin(t * 8.5)) * (.55 + .45 * math.sin(t * 3.1))) for t in ts]]) if act == 'talk' or isinstance(act, list) and any(q[1] == 'talk' for q in act) else None; self.person('hero', self.c(0), 0, 0, 0, act, speech=speech)
         if act == 'sit': self.blocks('seat', [(0, -.08, 0, .55, .42, .43)], '#7a5a3c')
         self.trees(130, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'broad']), 12, 240, -240, 30); self.litter(.7, 14, -26, 3, 900)
+
+    def plate(self):
+        """empty ground that ready people walk on (scripts/dev/make-grounds.mjs): flat where they walk, nothing big near the camera"""
+        self.land(5000, 0, road=16, hills=.8); self.R['follow']['hero'] = {1: Vector((0, 0, 0))}
+        self.trees(170, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'broad']), 1, 260, 26, 300); self.litter(.2, 34, 13, 44, {'grass': 1100, 'steppe': 420}.get(self.kind, 260)); self.litter(.4, 12, 9.5, 14, 14, tufts=False)
 
     def ball(self, name, m, q=0, rough=.5):
         u = np.linspace(0, math.pi, 20); w = np.linspace(0, 2 * math.pi, 30); U, W = np.meshgrid(u, w); x, y, z = np.sin(U) * np.cos(W), np.sin(U) * np.sin(W), np.cos(U); r = 1 + rough * fbm(x * 2 + q * 7 + 20, y * 2 + z * 1.7 + 20, 3 + q, 4); ob = self.mesh(name, np.stack([x * r, y * r, z * r], -1), self.quads(*U.shape), np.ones((U.size, 3)), m); ob.location.z = -99999; return ob

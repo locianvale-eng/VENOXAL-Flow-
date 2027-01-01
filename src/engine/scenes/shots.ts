@@ -34,7 +34,7 @@ export const SHOTS: Record<string, Shot> = {
 export const SHOT_FIELDS = ['model', 'models', 'size', 'time', 'seed', 'res', 'samples', 'stand', 'labels'];
 import { zoomOfWidth } from './flightPath';
 import { resolvePlace } from './places';
-export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
+export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.') && use !== 'shot.cutout';   // shot.cutout is drawn from ready pictures, without Blender
 /** metres of a model by its word (people: how tall) */
 const SIZES: [RegExp, number][] = [[/fighter|jet|hornet/, 17], [/helicopter/, 14], [/submarine/, 110], [/caravel|galleon|viking/, 30], [/boat|canoe|trawler/, 14], [/ship|tanker|carrier/, 180], [/train|locomotive/, 75], [/truck|tank|bus/, 14], [/car|taxi|jeep/, 4.5], [/camel|horse|elephant/, 3.1], [/plane|airliner|globemaster/, 60]];
 /** the id of a library model, such as v3d-a320-nologo: its name need not say what it is, so the scene does */

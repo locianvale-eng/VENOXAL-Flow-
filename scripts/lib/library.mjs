@@ -46,8 +46,10 @@ const OLD = '\\b(old|elderly|aged)\\b.*', PEOPLE = [[/\bgirls?\b/, 'girl'], [/\b
   [/\b(astronaut|cosmonaut)s?\b/, 'astronaut'], [/\b(scientist|chemist|researcher)s?\b/, 'scientist'], [/\bpilots?\b/, 'pilot'], [/\b(scuba|divers?)\b/, 'diver'], [/\bsoldiers?\b/, 'soldier'], [/\b(workers?|builder|construction|engineer)\b/, 'worker'], [/\b(wom[ae]n|lady)\b/, 'woman'], [/\b(man|men|person|walk|walker|walking|leader|people|farmer)\b/, 'man']];
 /** how they stand in their files; the moves in them (scripts/dev/bake-moves.py): walk, run, march, idle, talk, wave, point, salute, shocked, sit, jump, look, scared, happy, fall */
 export const PERSON_POSE = { front: '+z', up: '+y', lengthM: 1.75, ground: 0, sure: 1, kind: 'person' };
+/** the person of the library that a word means, or undefined */
+export const personName = (word) => PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1];
 export function personFile(word, dirs = catalogDirs()) {
-  const name = PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1]; if (!name) return null;
+  const name = personName(word); if (!name) return null;
   for (const n of name === 'worker' ? [name, 'man'] : [name]) { const f = dirs.map((d) => path.join(d, 'assets/models', `person-${n}.glb`)).find((q) => fs.existsSync(q)); if (f) return f; }
   return null;
 }

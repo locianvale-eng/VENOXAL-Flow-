@@ -33,6 +33,7 @@ import { realmsAt } from './realms';
 import { Bloom, drawPattern, ENTER_DUR, fillAfterTrace, morphRing, PATTERNS, reached, ringPath, SWEEP, sweepBand, traceBorder, type Pattern } from './shapeFx';
 import { cardSpot, landingRing, type CardSpot } from './mapExtras';
 import { cardOf, cardTable, layCard, sheetRing } from './mapCard';
+import { needsWho } from './readyPeople';
 import { characters, groundElement, portraitOf, ON_GROUND, topElement, nameOf, standingText, wordLights, type ElementEnv, type MapElement, type PlannedSticker } from './mapElements';
 import { autoSize, saneSize, settle, STAY, type Moved, type PlaceItem } from './stickerPlace';
 import { lengthKm, lineOf, pointOn, softLine, type LineRef } from './mapLines';
@@ -88,12 +89,15 @@ const DIVE = [4.1, 4.9];
 /** near the poles the flat map is stretched (Mercator) and ends at 85 degrees: there the globe, seen from straight above, is kept until the picture is about 200 km high */
 const diveOf = (lat: number) => { if (Math.abs(lat) > POLE) return [90, 91]; const k = smooth((Math.abs(lat) - 66) / 10); return [lerp(DIVE[0], 6.6, k), lerp(DIVE[1], 7.2, k)]; };
 const ready = new WeakMap<MapSpec, Map<string, Ready>>();
+/** the picture's view at second t: a dive is a globe as long as the camera is far away */
+function viewIn(spec: MapSpec, r: Ready, W: number, H: number, t: number): MapView { const c = r.cam(t), far = spec.view === 'dive' && c.zoom < diveOf(c.lat)[0]; return mapView(far ? 'globe' : r.kind, far ? { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } : c, W, H, r.box); }
 
 const areaKey = (p: PlaceRef, want: 'area' | 'point') => `${want}:${typeof p === 'string' ? placeKey(p) : p.join()}`;
 
 export async function prepareMap(spec: MapSpec, W: number, H: number, duration = 8): Promise<void> {
   const look = lookOf(spec.look), style = MAP_STYLES[spec.style ?? look.map];
   if (!style) throw new Error(`Unknown map style "${spec.style}". Use one of: ${Object.keys(MAP_STYLES).join(', ')}.`);
+  for (const e of spec.elements ?? []) if (e.type === 'person') needsWho(e as { who?: unknown });
   const homes = homesOf(spec), els = spec.elements ?? [], { areas: areaNames, points: pointNames } = mapNames(spec);
   const need = new Set(homes);
   for (const n of areaNames) { const p = tryPlace(n, 'area', homes); if (p?.kind === 'state') need.add(stateOf(n, homes)?.a2 ?? p.a2!); }
@@ -462,7 +466,7 @@ function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Map
   const G = r.record ? undefined : spec.guided, star = starsAt(G, t), starBoxes: [Box, number][] = [], starred = (id: string, draw: () => void) => { const k = star.get(id), n = placed.length; draw(); if (k) for (const b of placed.slice(n)) starBoxes.push([b, k]); };
   const life = aliveMap(spec.alive), openSea = (p: LL) => groundAt(seaMask(true), GRID_W, GRID_H, p) === 'sea';
   const hung = H > W ? els.find((e) => e.type === 'banner' && e.side !== 'center') : undefined, bw = 345 * u * (hung?.size as number ?? 1);
-  const env: ElementEnv = { plan: r.plan, stand: (e) => r.stands.get(e) ?? { ...STAY, size: typeof e.size === 'number' ? e.size : 1, unit: 165 * u }, block: (e) => blockGround(e, earthOf(spec, r, W, H), ground as CanvasImageSource), shown: (e) => ({ box: shownBox(earthOf(spec, r, W, H), e) }), top: hung ? [r.box.x + (hung.side === 'right' ? 0 : bw) + (r.box.w - bw) / 2, r.box.w - bw] : undefined, band, sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e), spot: (e) => r.cards.get(e), bloom, glow: spec.glow, coast: outlines };
+  const env: ElementEnv = { viewAt: (x) => viewIn(spec, r, W, H, x), plan: r.plan, stand: (e) => r.stands.get(e) ?? { ...STAY, size: typeof e.size === 'number' ? e.size : 1, unit: 165 * u }, block: (e) => blockGround(e, earthOf(spec, r, W, H), ground as CanvasImageSource), shown: (e) => ({ box: shownBox(earthOf(spec, r, W, H), e) }), top: hung ? [r.box.x + (hung.side === 'right' ? 0 : bw) + (r.box.w - bw) / 2, r.box.w - bw] : undefined, band, sea: openSea, alive: spec.alive ? true : undefined, v, u, t, dur: r.end, look, st, box: r.box, placed, moving, lift: (p) => liftOf(spec, r, p, t, 26 * u), area: (n) => r.places.get(areaKey(n, 'area'))!, point: (n) => (Array.isArray(n) ? n : r.places.get(areaKey(n, 'point'))!.lonLat), line: (e) => r.lines.get(e)!, ground: ground as HTMLCanvasElement, way: (e, i) => r.ways.get(`${els.indexOf(e)}/${i}`) ?? FLAG_WAYS[0], shift: (e) => r.shifts.get(e) ?? [0, 0], object: (e) => r.objects.get(e), text: (e) => r.texts.get(e), spot: (e) => r.cards.get(e), bloom, glow: spec.glow, coast: outlines };
   // size "map": grows with the map; 1 = as big as usual once the camera has arrived
   const scaled = (x: { size?: unknown; t?: number }) => (x.size !== 'map' ? 1 : Math.max(0.12, Math.min(6, 2 ** ((pose?.flatZoom ?? v.cam.zoom) - r.cam(Math.min(r.end, Math.max((x.t ?? 0.4) + 1.3, Math.min(r.end, r.keys.at(-1)!.t)))).zoom)))), sized = (e: MapElement): [MapElement, ElementEnv] => (typeof e.size !== 'string' ? [e, env] : [plainSize(e), { ...env, text: () => env.text(e), line: () => env.line(e), way: (_, i) => env.way(e, i), shift: () => env.shift(e), spot: () => env.spot(e), object: () => env.object(e), u: u * scaled(e) }]);
   if (spec.ride) { const g = { type: 'line', t: spec.ride.t ?? 0.8, dur: (spec.ride.dur ?? Math.max(1.5, r.end - (spec.ride.t ?? 0.8) - 1.6)) * 1.02, color: spec.ride.color }; groundElement(ctx, g, { ...env, t: r.rideAt?.(t) ?? t, line: () => r.lines.get(spec.ride!)! }); }

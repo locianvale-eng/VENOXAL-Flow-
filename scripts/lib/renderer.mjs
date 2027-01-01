@@ -234,6 +234,8 @@ export async function openJob(jobIn, { scale = 1, fine = 1 } = {}) {
         const m = r.model; if (!m || typeof m !== 'object' || m.url) return r; const it = m.library ? lib.get(m.library) : null, f = it ? lib.filePath(it) : m.file; if (!f || !fs.existsSync(f)) throw new Error(`3D model missing: ${m.library ?? m.file}`);
         files.push(path.resolve(f)); return { ...r, model: { url: `/__files/${files.length - 1}${path.extname(f)}`, pose: m.pose ?? it?.pose, name: it?.title ?? path.basename(f), clip: m.clip } };
       };
+      const people = (x) => { if (x?.who?.files) x.who = { ...x.who, files: Object.fromEntries(Object.entries(x.who.files).map(([k, l]) => [k, l.map((f) => (files.push(f), `/__files/${files.length - 1}.avif`))])) }; };   // ready people: one small moving picture for each side
+      people(rest.spec); (rest.spec?.elements ?? []).forEach(people);
       if (rest.spec?.routes) rest.spec.routes = rest.spec.routes.map(served);
       if (rest.spec?.scene === 'map' && rest.spec.elements) rest.spec.elements = rest.spec.elements.map((e) => (e.type === 'object' ? served(e) : e));
     }

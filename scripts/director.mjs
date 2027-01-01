@@ -46,11 +46,11 @@ if (cmd === 'check') {
   }
 
   const uses = scenes.map((s) => s.use ?? s.visual?.type ?? 'map');
-  const has3d = uses.some((u) => /^(shot|cut|film)\.|blender/.test(u));
+  const has3d = uses.some((u) => /^(shot\.(?!cutout)|cut\.|film\.)|blender/.test(u));
   if (!has3d) {
     tips.push('All scenes are 2D/WebGL maps: upgrade key moments with `film.flight` (10x faster 3D satellite + DEM), `cut.volcano`, `shot.ship`, or `shot.city` (real 3D OSM buildings).');
   } else {
-    ok.push(`includes 3D/film scenes (${uses.filter((u) => /^(shot|cut|film)\.|blender/.test(u)).join(', ')})`);
+    ok.push(`includes 3D/film scenes (${uses.filter((u) => /^(shot\.(?!cutout)|cut\.|film\.)|blender/.test(u)).join(', ')})`);
   }
 
   scenes.forEach((s, i) => {

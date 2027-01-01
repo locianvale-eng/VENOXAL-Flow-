@@ -124,6 +124,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `shot.scan` | A laser sheet runs over a thing and turns it into a hologram net (model = any model word, or "iceberg" or "island"; sweeps = how often). Blender | `{"use":"shot.scan","model":"submarine"}` |
 | `shot.size` | Straight from above: how large a place really is, two rulers count up (area: [30, 60] metres). With to: { name, distance } the camera pulls back and shows the metres to a second place. Blender | `{"use":"shot.size","area":[30,60],"name":"The island","to":{"name":"Next island","distance":700}}` |
 | `shot.build` | One scene built from several things and actions, each on its spoken word. place: arctic, sea, grass, desert, snow, steppe. objects: island or iceberg (size, cover, inside, depth), drill, house, flag or any 3D model. actions: move, land, takeoff, appear, disappear, dissolve, cut, drill, scan. camera: low, side, top, orbit, follow, section, away. Blender | `{"use":"shot.build","place":"arctic","objects":[{"name":"island","model":"island","size":[30,60],"cover":"dirt"},{"name":"heli","model":"helicopter"}],"actions":[{"who":"heli","do":"land","on":"island","t":2.6}],"camera":[{"look":"heli","from":"low"},{"look":"island","from":"top","t":3.4}]}` |
+| `shot.cutout` | A real person out of ready pictures, hundreds of times quicker than shot.person: on a map or the globe (place, or from and to; view: "globe"), on ready ground (ground: grass, desert, snow, steppe; go: right, left, near, away), on a photo (image, horizon 0 to 1) or a background. Feet stay fixed to the ground. model = man; moves: walk, run, idle, talk, point, wave, shocked, fall; actions on words | `{"use":"shot.cutout","place":"Cairo","actions":[{"do":"wave","t":2}]}` |
 | `film.beach` | A real beach from above with parasols; its sand can go and come back | `{"use":"film.beach","actions":[{"do":"vanish","word":"stole"}]}` |
 | `film.dig` | Diggers and trucks take the sand of a beach away, at night with their lamps (time: "day") | `{"use":"film.dig","diggers":2}` |
 | `film.count` | A field full of trucks (or of your own cut-out picture), a number counts up while the camera goes back | `{"use":"film.count","value":500,"prefix":"Up to","unit":"truckloads"}` |
@@ -187,6 +188,7 @@ Every `map.*` scene takes `"elements": [...]`; `t` = seconds from the start of t
 | `drop` | something falls onto the map with a thud: text, image or a flag (country) | `{"type":"drop","at":"Tunguska","text":"BOOM"}` |
 | `countdown` | 3, 2, 1 in the middle of the picture | `{"type":"countdown","from":3}` |
 | `object` | a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second. model can be a person (farmer, woman, boy, old man, soldier, astronaut ...) with action: wave, talk, point, happy, scared, look, jump, sit, salute, walk, run; on words: acts: [{"do":"wave","word":"hello"}] | `{"type":"object","at":"Suez","vehicle":"ship","heading":20}` |
+| `person` | a real person out of ready pictures (no Blender, quick): stands at a place, or walks from -> to (via) with the feet fixed to the ground. model = man; action = walk, run, idle, talk, point, wave, shocked, fall; on words: acts: [{"do":"wave","word":"hello"}]; heading = where they look, compass degrees; size 1 = about a sixth of the picture's height | `{"type":"person","at":"Cairo","action":"wave"}` |
 | `drain` | the sea runs dry and shows the real sea floor (GEBCO heights): land bridges, trenches, shelves; to = metres the sea falls (120 = ice age; without it everything), dur = seconds, until = the water comes back. The heights are real, the draining is a simulation | `{"type":"drain","to":200,"dur":3}` |
 | `flood` | water on the real heights of a place, on tilted maps too: kind sea (default) rises by "rise" metres and stops at every ridge; river swells by "rise" in its valley (at = a point on it); dam breaks at "at" with "rise" metres of water behind it and runs down the valley for "hours" (default 3); tsunami spreads from "at" with its real speed, hours = 8. The word SIMULATION and the metres or hours always stand on the picture (label = other words). No dikes, tides or houses are in it | `{"type":"flood","kind":"sea","rise":70,"dur":4}` |
 | `flows` | wind or sea currents as glowing threads that really move that way: what = wind (average of a month over many years, month = 7) or currents (average of 2012); n = how many. Measured averages, not the weather of a day; the small line on the picture says so (label = other words, false = none). Flight and ship lanes are not there: no free data for monetised videos | `{"type":"flows","what":"wind","month":7}` |
@@ -284,6 +286,22 @@ lines and pavements, trees, lamps, parked cars, on the satellite ground. The cam
 free street with houses on both sides, found in the map data. `end: "air"` stays above, `place` may be `[lon, lat]`, `width` = metres across, `heading` = direction of the view,
 `stand` works too. Facades, trees and cars are invented, only shape, place and height are real: do not call it a photo. Credit line for OpenStreetMap is added by itself.
 About 7 s per rendered frame at 540x960 on 4 cores, every second frame is rendered. Google 3D tiles are not used: their terms allow only videos of up to 30 s that promote an own app.
+
+### Ready people, without Blender (`shot.cutout`)
+```json
+{ "use": "shot.cutout", "from": "Cairo", "to": "Baghdad", "say": "..." }
+{ "use": "shot.cutout", "place": "India", "view": "globe", "actions": [{ "do": "wave", "word": "hello" }], "say": "Hello from India." }
+{ "use": "shot.cutout", "ground": "desert", "go": "right", "action": "run", "say": "..." }
+```
+Every move was rendered once from 16 sides and two camera heights; the app only lays the right picture on the scene, so a frame takes no longer than
+a map frame. The step follows the way walked, so the feet stay where they stand, also while the camera moves. Ready so far: **man** with walk, run, idle,
+talk, point, wave, shocked, fall. Everything else (other people, sitting, swimming, close-ups, things in the hands) stays with `shot.person` and `shot.walk`.
+- On maps: `place`, or `from`, `via`, `to`; all map fields work too (`camera`, `routes`, `elements` ...). On any other map scene: `"elements": [{ "type": "person", "at": "Cairo" }]`.
+  A walk ends before the first action on a word; `walk` = its seconds.
+- On ground: `ground` grass, desert, snow or steppe; or `image` with `horizon` (0 = top, 1 = bottom of the picture) for an own photo taken at eye height; or a `background`.
+  `go` right, left, near or away; `distance` = metres from the camera.
+- The lips do not follow the voice: use `talk` from a distance, `shot.talk` close up.
+- The pictures come from Venoxal-3d-library (`npm run repos`), only the moves a story shows. New ones: `scripts/blender/cutouts.py`, then `scripts/dev/pack-cutouts.py`; grounds: `scripts/dev/make-grounds.mjs`.
 
 ### Build a 3D scene (`shot.build`)
 Several things, several actions, each on its spoken word, one Blender scene without a cut:

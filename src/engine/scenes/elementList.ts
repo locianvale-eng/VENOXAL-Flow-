@@ -7,6 +7,7 @@ import { sunProblem } from './sun';
 import { ACTS, characterProblem } from './character';
 import { splitYear } from './realms';
 import { DO, stickerProblem } from './stickers';
+import { READY_MOVES } from './readyPeople';
 import { repeatProblem } from './mapExtras';
 const yearOf = (y: unknown) => (typeof y === 'number' ? y : splitYear(`x ${y}`)?.year ?? NaN);
 const T = ['t', 'word', 'until', 'dur', 'color', 'size', 'alive', 'repeat'];
@@ -40,6 +41,7 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   drop: { what: 'something falls onto the map with a thud: text, image or a flag (country)', needs: ['at'], may: ['text', 'image', 'country'], example: { at: 'Tunguska', text: 'BOOM' } },
   countdown: { what: '3, 2, 1 in the middle of the picture', needs: [], may: ['from'], example: { from: 3 } },
   object: { what: 'a 3D object standing on the map: a built-in vehicle or a model of the library; heading in degrees, spin = degrees per second. model can be a person (farmer, woman, boy, old man, soldier, astronaut ...) with action: wave, talk, point, happy, scared, look, jump, sit, salute, walk, run; on words: acts: [{"do":"wave","word":"hello"}]', needs: ['at'], may: ['vehicle', 'model', 'heading', 'spin', 'label', 'action', 'acts'], example: { at: 'Suez', vehicle: 'ship', heading: 20 } },
+  person: { what: `a real person out of ready pictures (no Blender, quick): stands at a place, or walks from -> to (via) with the feet fixed to the ground. model = man; action = ${READY_MOVES.join(', ')}; on words: acts: [{"do":"wave","word":"hello"}]; heading = where they look, compass degrees; size 1 = about a sixth of the picture's height`, needs: [], may: ['at', 'from', 'to', 'via', 'model', 'action', 'acts', 'heading', 'label', 'shadow'], example: { at: 'Cairo', action: 'wave' } },
   drain: { what: 'the sea runs dry and shows the real sea floor (GEBCO heights): land bridges, trenches, shelves; to = metres the sea falls (120 = ice age; without it everything), dur = seconds, until = the water comes back. The heights are real, the draining is a simulation', needs: [], may: ['to'], example: { to: 200, dur: 3 } },
   flood: { what: `water on the real heights of a place, on tilted maps too: kind sea (default) rises by "rise" metres and stops at every ridge; river swells by "rise" in its valley (at = a point on it); dam breaks at "at" with "rise" metres of water behind it and runs down the valley for "hours" (default 3); tsunami spreads from "at" with its real speed, hours = 8. The word SIMULATION and the metres or hours always stand on the picture (label = other words). No dikes, tides or houses are in it`, needs: [], may: ['kind', 'rise', 'at', 'hours', 'label'], example: { kind: 'sea', rise: 70, dur: 4 } },
   flows: { what: 'wind or sea currents as glowing threads that really move that way: what = wind (average of a month over many years, month = 7) or currents (average of 2012); n = how many. Measured averages, not the weather of a day; the small line on the picture says so (label = other words, false = none). Flight and ship lanes are not there: no free data for monetised videos', needs: [], may: ['what', 'month', 'n', 'label'], example: { what: 'wind', month: 7 } },
@@ -50,6 +52,12 @@ export const ELEMENTS: Record<string, ElementEntry> = {
   character: { what: `a country as a soft body with eyes and thin arms: do = ${ACTS.join(', ')}; push and pull need "to" (the neighbour), look may have it; acts = several one after the other, each on a word: [{"do":"push","to":"France","word":"pushes"}]`, needs: ['place'], may: ['do', 'to', 'acts'], example: { place: 'Germany', do: 'push', to: 'France' } },
   tiny: { what: 'a place too small to see, enlarged in a glass', needs: ['place'], may: ['label', 'sub', 'flag'], example: { place: 'Monaco' } },
 };
+/** what is wrong with a ready person ('' = fine) */
+export function personProblem(e: any): string {
+  if (!e.at && !(e.from && e.to)) return 'needs "at" (stands there) or "from" and "to" (walks there)'; if (e.action !== undefined && !READY_MOVES.includes(e.action)) return `action is one of ${READY_MOVES.join(', ')} (others only in shot.person)`;
+  if (e.size !== undefined && !(typeof e.size === 'number' && e.size > 0)) return 'size is a number above 0, 1 = usual'; if (e.acts !== undefined && !Array.isArray(e.acts)) return 'acts is a list such as [{"do":"wave","word":"hello"}]';
+  for (const a of e.acts ?? []) { if (!READY_MOVES.includes(a?.do)) return `"do" is one of ${READY_MOVES.join(', ')}`; if (a.word === undefined && a.t === undefined) return `"${a.do}" needs "word" (a spoken word) or "t" (seconds into the scene)`; } return '';
+}
 /** what is wrong with the elements of an order ('' = fine) */
 export function checkElements(use: string, els: any): string {
   if (els === undefined) return ''; if (!Array.isArray(els)) return `${use}: "elements" is a list, such as [{"type":"flag","at":"India"}].`;
@@ -61,6 +69,7 @@ export function checkElements(use: string, els: any): string {
     { const r = repeatProblem(e.repeat); if (r) return `${use}: element "${e.type}": ${r}`; if (typeof e.size === 'string' && !['screen', 'map'].includes(e.size)) return `${use}: element "${e.type}": size is a number, "screen" (stays as big as it is) or "map" (grows with the map).`; }
     if (e.type === 'zone' && ((e.edge && !['rough', 'soft'].includes(e.edge)) || (e.on && !['land', 'all'].includes(e.on)))) return `${use}: element "zone": edge is rough or soft, on is land or all.`;
     if (e.type === 'character') { const p = characterProblem(e); if (p) return `${use}: element "character": ${p}.`; }
+    if (e.type === 'person') { const p = personProblem(e); if (p) return `${use}: element "person": ${p}. Example: ${ex}`; }
     if (e.type === 'block') for (const [k, a, b] of [['km', 1, 2500], ['high', 1, 20], ['turn', -180, 180]] as const) if (e[k] !== undefined && !(e[k] >= a && e[k] <= b)) return `${use}: element "block": ${k} is ${a} to ${b}.`;
     if (e.type === 'flows') { const p = flowsProblem(e); if (p) return `${use}: element "flows": ${p}.`; }
     if (e.type === 'flood') { const p = floodProblem(e); if (p) return `${use}: element "flood": ${p}.`; } if (e.type === 'sun') { const p = sunProblem(e as never); if (p) return `${use}: element "sun": ${p}.`; }

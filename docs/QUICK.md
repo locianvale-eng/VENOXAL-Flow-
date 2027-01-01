@@ -39,6 +39,7 @@ A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "shi
 **People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut. They need the 3D library (`npm run repos -- library`).
 `{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel.
 `shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
+**Quick people** (no Blender, hundreds of times faster; so far only `man`: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. Take it first when the person is not close up.
 On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
 
 ## The 10 rules

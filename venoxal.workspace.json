@@ -5,7 +5,7 @@
   "repos": {
     "flow": { "repo": "locianvale-eng/VENOXAL-Flow-", "localPath": "../VENOXAL-Flow-", "role": "The app: stories, maps, Blender scenes, checks, export" },
     "blender": { "repo": "locianvale-eng/blender", "localPath": "../blender", "branch": "feat/headless-low-token-setup", "only": ["/CLAUDE.md", "/.mcp.json", "/tools/claude/", "/build_files/linux/"], "needs": "tools/claude/blender_gen.py", "role": "Blender tools for Claude: model generator, scene check, picture check, MCP server" },
-    "library": { "repo": "locianvale-eng/Venoxal-3d-library", "localPath": "../Venoxal-3d-library", "needs": "assets/index.json", "private": true, "role": "3D models, sounds, music and HDRIs with their licences" },
+    "library": { "repo": "locianvale-eng/Venoxal-3d-library", "localPath": "../Venoxal-3d-library", "only": ["/*", "!/assets/people/*/*.avif"], "needs": "assets/index.json", "private": true, "role": "3D models, sounds, music and HDRIs with their licences" },
     "vault": { "repo": "locianvale-eng/Venoxal-story-vault", "private": true, "localPath": "../Venoxal-story-vault", "needs": "ideas.json", "role": "Video ideas and ready story blueprints (npm run director -- vault)" },
     "skills": { "repo": "locianvale-eng/blender-skills", "localPath": "../blender-skills", "needs": ".claude/skills/lighting/SKILL.md", "role": "Blender know-how for Claude (npm run model -- help <words>)" },
     "awesome": { "repo": "locianvale-eng/awesome-blender", "localPath": "../awesome-blender", "needs": "data/sections", "role": "List of Blender add-ons and free sources (npm run model -- help <words>)" },
