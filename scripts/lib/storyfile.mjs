@@ -1,5 +1,6 @@
 // Reads a story.json. File names in it may be written relative to the story file or to the current folder.
 import { jsonProblem } from './where.mjs';
+import { bringNamed } from './bring.mjs';
 import fs from 'node:fs'; import path from 'node:path';
 const FILE = /\.(m4a|mp3|wav|ogg|opus|aac|flac|png|jpe?g|webp|svg|mp4|mov|webm|glb|gltf|fbx|obj|blend|json|geojson|hdr|exr|ttf|otf|woff2?|srt)$/i;
 /** a file that is not where the story says: the same name (or the same name with another ending) near the story or in the library */
@@ -15,7 +16,7 @@ export function besideStory(x, dir) {
   if (Array.isArray(x)) return x.map((v) => besideStory(v, dir)); if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, besideStory(v, dir)]));
   if (typeof x !== 'string' || x.length > 300 || !FILE.test(x) || /^[a-z]+:\/\//i.test(x) || fs.existsSync(x)) return x; const f = path.join(dir, x); return !path.isAbsolute(x) && fs.existsSync(f) ? f : lost(x, dir) ?? x;
 }
-export const readStory = (file) => { if (!fs.existsSync(file)) { console.error(`${file} is not there.`); process.exit(1); } const text = fs.readFileSync(file, 'utf8'); let s; try { s = JSON.parse(text); } catch (e) { console.error(jsonProblem(text, e, path.basename(file))); process.exit(1); } return besideStory(s, path.dirname(path.resolve(file))); };
+export const readStory = (file) => { if (!fs.existsSync(file)) { console.error(`${file} is not there.`); process.exit(1); } const text = fs.readFileSync(file, 'utf8'); let s; try { s = JSON.parse(text); } catch (e) { console.error(jsonProblem(text, e, path.basename(file))); process.exit(1); } bringNamed(s); return besideStory(s, path.dirname(path.resolve(file))); };
 
 /** JSON on one line, with a space after commas and colons outside of texts */
 export function tidy(x) { if (Array.isArray(x)) return `[${x.map(tidy).join(', ')}]`; if (x && typeof x === 'object') { const l = Object.entries(x).filter(([, v]) => v !== undefined); return l.length ? `{ ${l.map(([k, v]) => `${JSON.stringify(k)}: ${tidy(v)}`).join(', ')} }` : '{}'; } return JSON.stringify(x) ?? 'null'; }

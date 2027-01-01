@@ -34,6 +34,8 @@ import { resolvePlace } from './places';
 export const isShot = (use: unknown): boolean => typeof use === 'string' && use.startsWith('shot.');
 /** metres of a model by its word (people: how tall) */
 const SIZES: [RegExp, number][] = [[/fighter|jet|hornet/, 17], [/helicopter/, 14], [/submarine/, 110], [/caravel|galleon|viking/, 30], [/boat|canoe|trawler/, 14], [/ship|tanker|carrier/, 180], [/train|locomotive/, 75], [/truck|tank|bus/, 14], [/car|taxi|jeep/, 4.5], [/camel|horse|elephant/, 3.1], [/plane|airliner|globemaster/, 60]];
+/** the id of a library model, such as v3d-a320-nologo: its name need not say what it is, so the scene does */
+const isId = (word: string): boolean => /^[a-z0-9]+-[a-z0-9-]+$/i.test(word) && !/man|woman|person|walk|worker|soldier|leader|male/i.test(word);
 export const sizeOf = (word: string, use = ''): number => SIZES.find(([r]) => r.test(word.toLowerCase()))?.[1] ?? { 'shot.plane': 60, 'shot.helicopter': 14, 'shot.ship': 180, 'shot.storm': 180, 'shot.train': 75, 'shot.trucks': 14, 'shot.submarine': 110, 'shot.caravan': 3.1 }[use] ?? 1.75;
 const TIMES: Record<string, any> = {
   day: { sun: { azimuth: 140, elevation: 40, energy: 3.2 }, haze: { color: '#bdd2e4', byPitch: false }, clouds: 0.45 },
@@ -78,7 +80,7 @@ export function expandShot(o: any, dur: number, /** width / height of the pictur
   const lumpy = use === 'shot.scan' && /^(iceberg|island)$/.test(words[0]) ? words[0] : null;
   return { type: 'blender', ...(res ? { res } : {}), ...(samples ? { samples } : {}), spec: {
     ...(use === 'shot.scan' ? { ...air, sun: { azimuth: 330, elevation: 40, energy: 2.2 }, sky: ['#03070d', '#0b1a28'] } : air), haze: false, view: 'Khronos PBR Neutral', ...(EVERY_FRAME.has(use) ? { interpolate: false } : {}),
-    objects: [{ kind: 'shot', name: 'hero', air: air.haze.color, ...rest, model: use.slice(5), ...(lumpy ? { what: lumpy, size: Number(size ?? 60) } : {}), cast: lumpy ? [] : words.map((word) => ({ word, lengthM: people || sizeOf(word) === 1.75 ? 1.75 : Number(size ?? sizeOf(word, use)) })) }],
+    objects: [{ kind: 'shot', name: 'hero', air: air.haze.color, ...rest, model: use.slice(5), ...(lumpy ? { what: lumpy, size: Number(size ?? 60) } : {}), cast: lumpy ? [] : words.map((word, i) => ({ word, lengthM: people || (sizeOf(word) === 1.75 && !(i === 0 && isId(word))) ? 1.75 : Number(size ?? sizeOf(word, use)) })) }],
     camera: s.camera.map(([at, radius, azimuth, elevation, up, back = 0]) => ({ t: r2(at * dur), ease: 'inOut', orbit: { target: { follow: 'hero', offset: [0, r2(-back * unit), r2(up * unit + (s.models.length && !people && use !== 'shot.caravan' ? unit * 0.05 : 0))] }, radius: r2(radius * unit), azimuth: azimuth * side, elevation }, fov: s.fov ?? 50 })) } };
 }
 

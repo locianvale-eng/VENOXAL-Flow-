@@ -34,6 +34,10 @@ test('the new shots take a place, an object to scan and real sizes', () => {
 test('D2: calm shots may use made-up frames, rotors, lasers and words may not', () => {
   assert.equal(expandShot({ use: 'shot.ship' }, 5).spec.interpolate, undefined); for (const use of ['shot.helicopter', 'shot.scan']) assert.equal(expandShot({ use }, 5).spec.interpolate, false, use);
 });
+test('a library id keeps the size of its kind, people beside it stay people', () => {
+  const size = (o: object) => expandShot(o as any, 4).spec.objects[0].cast.map((c: any) => c.lengthM);
+  assert.deepEqual(size({ use: 'shot.plane', model: 'v3d-a320-nologo' }), [60]); assert.deepEqual(size({ use: 'shot.caravan', model: 'sketchfab-abc' }), [3.1, 1.75]); assert.deepEqual(size({ use: 'shot.plane', model: 'fighter' }), [17]);
+});
 test('shot.city: comes down into a street, stays up with end: "air", windows are lit at night', () => {
   const at = (x: object) => expandShot({ use: 'shot.city', place: 'New York', ...x }, 6).spec, v = at({ time: 'night' }), up = at({ end: 'air' });
   assert.equal(checkOrder({ use: 'shot.city', place: 'New York', time: 'night' }), ''); assert.deepEqual(v.camera.map((k: any) => k.street).filter(Boolean), ['over', 'in']); assert.equal(v.camera.at(-1).t, 6);

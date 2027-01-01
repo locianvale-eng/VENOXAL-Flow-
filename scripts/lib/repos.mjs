@@ -10,6 +10,8 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const workspace = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'venoxal.workspace.json'), 'utf8')).repos;
 export const PYTHON = () => process.env.BLENDER_PYTHON || path.join(os.homedir(), '.venoxal/bpyenv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 
+/** Copies of the app's own, for a repository whose folder next to the app is on another branch: that folder is never touched. */
+export const ownRepos = (env = process.env) => { const home = env.HOME ?? env.USERPROFILE; return home ? path.join(home, '.venoxal/repos') : null; };
 /** Folder of a repository on this computer, or null. A git clone can be in lower case; a folder without its main file does not count. */
 export function repoDir(key, { root = ROOT, env = process.env, list = workspace() } = {}) {
   const r = list[key];
@@ -17,7 +19,7 @@ export function repoDir(key, { root = ROOT, env = process.env, list = workspace(
   if (key === 'flow') return root;
   const parent = env.VENOXAL_REPOS ? path.resolve(env.VENOXAL_REPOS) : path.dirname(path.resolve(root, r.localPath));
   const name = path.basename(r.localPath);
-  const dirs = [key === 'library' && env.VENOXAL_3D_LIBRARY, path.join(parent, name), path.join(parent, name.toLowerCase())].filter(Boolean);
+  const dirs = [key === 'library' && env.VENOXAL_3D_LIBRARY, path.join(parent, name), path.join(parent, name.toLowerCase()), !env.VENOXAL_REPOS && ownRepos(env) && path.join(ownRepos(env), name)].filter(Boolean);
   return dirs.find((d) => fs.existsSync(path.join(d, r.needs ?? '.'))) ?? null;
 }
 
@@ -44,8 +46,13 @@ export function fetchSteps(r, dir) {
 export async function fetchRepo(key, { root = ROOT, env = process.env } = {}) {
   const r = workspace()[key], have = repoDir(key, { root, env });
   if (have) return { dir: have, fetched: false };
-  const parent = env.VENOXAL_REPOS ? path.resolve(env.VENOXAL_REPOS) : path.dirname(path.resolve(root, r.localPath)), dir = path.join(parent, path.basename(r.localPath));
-  if (fs.existsSync(dir)) throw new Error(`${dir} is there, but without ${r.needs}${r.branch ? `: it is not on the branch ${r.branch}` : ''}`);
+  const name = path.basename(r.localPath), own = env.VENOXAL_REPOS ? null : ownRepos(env);
+  let parent = env.VENOXAL_REPOS ? path.resolve(env.VENOXAL_REPOS) : path.dirname(path.resolve(root, r.localPath)), dir = path.join(parent, name);
+  // the folder is there but on another branch (a cloud session clones main): it stays as it is, the app gets a copy of its own
+  if ([name, name.toLowerCase()].some((n) => fs.existsSync(path.join(parent, n)))) {
+    if (!own || fs.existsSync(path.join(own, name))) throw new Error(`${own && fs.existsSync(path.join(own, name)) ? path.join(own, name) : dir} is there, but without ${r.needs}${r.branch ? `: it is not on the branch ${r.branch}` : ''}`);
+    parent = own; dir = path.join(own, name);
+  }
   fs.mkdirSync(parent, { recursive: true });
   for (const step of fetchSteps(r, dir)) {
     const g = await run('git', step, { cwd: parent, timeout: 600000 });
