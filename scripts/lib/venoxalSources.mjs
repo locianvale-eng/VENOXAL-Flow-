@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ownRepos } from './repos.mjs';
 
 const flowRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const VENOXAL_RAW_BASE = 'https://raw.githubusercontent.com/locianvale-eng/Venoxal-3d-library/main';
@@ -13,10 +14,11 @@ const MINT_RAW = 'https://raw.githubusercontent.com/locianvale-eng/free-3d-model
 const withdrawn = new Set(JSON.parse(fs.readFileSync(path.join(flowRoot, 'library/mint-withdrawn.json'), 'utf8')).slugs);
 
 /** Folders that may hold a copy of the library, first the one that was named (git clones can be in lower case). */
-const catalogDirs = (env = process.env) => [
+export const catalogDirs = (env = process.env) => [
   env.VENOXAL_3D_LIBRARY && path.resolve(env.VENOXAL_3D_LIBRARY),
   path.resolve(flowRoot, '../Venoxal-3d-library'),
   path.resolve(flowRoot, '../venoxal-3d-library'),
+  ownRepos(env) && path.join(ownRepos(env), 'Venoxal-3d-library'),
 ].filter(Boolean);
 /** A file of the local copy, or null. */
 const localFile = (relPath, env) => catalogDirs(env).map((dir) => path.join(dir, relPath)).find((f) => fs.existsSync(f)) ?? null;

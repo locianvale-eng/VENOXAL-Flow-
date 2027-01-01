@@ -2,7 +2,8 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { awesomeEntries, blenderHelp, colourGlb, fetchSteps, repoDir, skillList, TESTS, workspace } from './lib/repos.mjs';
+import { awesomeEntries, blenderHelp, colourGlb, fetchRepo, fetchSteps, repoDir, skillList, TESTS, workspace } from './lib/repos.mjs';
+import { bringNamed } from './lib/bring.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'repos-'));
 const write = (dir, file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -22,6 +23,30 @@ test('a repository is found next to the app, also in lower case, and only with i
   expect(repoDir('vault', { root, env: {} })).toBe(path.join(dir, 'venoxal-story-vault'));
   expect(repoDir('vault', { root: '/nowhere/app', env: { VENOXAL_REPOS: dir } })).toBe(path.join(dir, 'venoxal-story-vault'));
   expect(() => repoDir('nothing')).toThrow(/no repository/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('a folder on another branch is left alone: the copy of the app itself counts', async () => {
+  const dir = tmp(), root = path.join(dir, 'work/VENOXAL-Flow-'), env = { HOME: path.join(dir, 'home') };
+  write(dir, 'work/blender/README.md', 'the branch main, without the tools');
+  expect(repoDir('blender', { root, env })).toBe(null);
+  write(dir, 'home/.venoxal/repos/blender/tools/claude/blender_gen.py', '');
+  expect(repoDir('blender', { root, env })).toBe(path.join(dir, 'home/.venoxal/repos/blender'));
+  expect((await fetchRepo('blender', { root, env })).fetched).toBe(false);
+  await expect(fetchRepo('blender', { root, env: { VENOXAL_REPOS: path.join(dir, 'work') } })).rejects.toThrow(/without tools\/claude/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('only the library files that a story names are copied', () => {
+  const dir = tmp(), libDir = path.join(dir, 'app/library'), env = { VENOXAL_3D_LIBRARY: path.join(dir, 'lib') }, item = (n, file) => ({ id: `v3d-${n}`, type: 'model3d', file }), said = [];
+  write(dir, 'app/library/index.json', JSON.stringify({ items: ['a', 'b', 'c'].map((n) => item(n, `media/model3d/${n}.glb`)) }));
+  write(dir, 'lib/assets/index.json', JSON.stringify({ items: ['a', 'b', 'c'].map((n) => item(n, `models/${n}.glb`)) }));
+  for (const n of ['a', 'b', 'c']) write(dir, `lib/assets/models/${n}.glb`, n);
+  const story = { scenes: [{ use: 'shot.plane', model: 'v3d-a' }, { visual: { spec: { objects: [{ file: 'library/media/model3d/b.glb' }] } } }] }, o = { libDir, env, say: (t) => said.push(t) };
+  expect(bringNamed(story, o)).toEqual(['v3d-a', 'v3d-b']);
+  expect(fs.readdirSync(path.join(libDir, 'media/model3d')).sort()).toEqual(['a.glb', 'b.glb']);
+  expect(bringNamed(story, o)).toEqual([]);
+  expect(bringNamed({ model: 'v3d-c' }, { ...o, env: { VENOXAL_3D_LIBRARY: path.join(dir, 'none'), HOME: dir } }).length).toBeLessThan(2);
   fs.rmSync(dir, { recursive: true });
 });
 

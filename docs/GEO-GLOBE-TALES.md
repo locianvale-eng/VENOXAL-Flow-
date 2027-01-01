@@ -34,7 +34,7 @@ Avoid generating 3D meshes in Python. Reuse verified `.glb` models synced from `
 
 Sync the full starter 3D/SFX/music pack or search 30,000+ additional keyless CC0 assets anytime:
 ```bash
-npm run library:sync                              # Sync 88 verified models/SFX/music/HDRIs
+# a story that names a library id (v3d-...) gets just that file; library:sync copies all 100 (44 MB), rarely needed
 node scripts/library.mjs fetch kenney "tanker ship" --limit 5
 node scripts/library.mjs fetch freesfx "map paper" --limit 5
 node scripts/library.mjs fetch cc0music "orchestral tension" --limit 5
