@@ -85,7 +85,7 @@ Spec keys on a `geo` visual (types in `src/engine/{geoRenderer,mapSprites,mapMod
 - `countries[]`: `alpha` (default 0.4), `glow`, `stroke`, `wipe` (left|right|up|down|none), `clipToLand` (fill clipped to the real coast via the tile land mask), `fadeZoom`. Labels sit at the pole of inaccessibility of the *visible* part and hide below ~12% visibility; `captionBand` (default `[0.6,0.74]` portrait) keeps pills out of the caption area.
 - `sprites[]` `{src|library, at|path:[{t,at}], t, size|sizeM, heading:true|deg, pop, label, bob}` upright billboards; `callouts[]` `{at,title,value,t,typeCps}` typed cards;
   `areas[]` `{polygon, style:hatch|split|cross|solid, colors, alpha, t, clipToLand, edge}`; `inserts[]` `{bbox:[w,s,e,n], src|urls("seq_%04d.png"), fadeZoom:[z0,z1], matchWater}` georeferenced close-ups above the tiles (no rectangle edge);
-  `models[]` `{file|url|library, at|path, t, sizeM, heading, heightM, animSpeed}` GLB with AnimationMixer set per frame + soft contact shadow; `sun:{azimuth,elevation}`;
+  `models[]` `{file|url|library, at|path, t, sizeM, heading, heightM, animSpeed}` GLB with AnimationMixer set per frame + soft contact shadow; people: `model:"farmer"` instead of a file (walks along `path`, stands before and after; standing: `clip:"wave"`); `sun:{azimuth,elevation}`;
   `atmosphere:{vignette,grain,sky:{top,strength},haze}` (distance haze is automatic when pitch>20).
 - Tiles: failed downloads retry 3x (1 s, 3 s); a still-missing tile is drawn from the nearest coarser ancestor (z-1..z-4). Sea is smoothed only over large water (lakes stay natural), per-tile gain harmonised, shore-distance sea colour.
 - Cache: `node scripts/tiles.mjs stats | prune [--max-mb N]` (LRU); renders auto-prune to `VENOXAL_TILE_CAP_MB` (default 2000).

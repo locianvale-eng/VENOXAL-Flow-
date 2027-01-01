@@ -42,10 +42,14 @@ const BUILT_IN = [[/fighter|jet|hornet/, 'fighter'], [/helicopter/, 'helicopter'
 const SPECIAL = /fighter|hornet|miljet|\bjet\b|caravel|galleon|nautilus|trawler|viking|cart|track|zombie|skeleton|monster|toy/i, ALSO = { man: 'male', woman: 'female', men: 'male', women: 'female', person: 'male', leader: 'male' };
 const TINT = ['', '#1f6fb5', '#e0a21b', '#2f8f5b', '#7a4fa3'];
 /** the good people of Venoxal-3d-library (assets/models/person-<name>.glb, one mesh with skeleton, fingers and a face). Read where they are, never copied into this repository */
-const PEOPLE = [[/^(?!.*(woman|women|girl|lady|boy|child|soldier|old)).*\b(man|men|person|walk|walker|worker|leader|people|farmer)\b/, 'man']];
+const OLD = '\\b(old|elderly|aged)\\b.*', PEOPLE = [[/\bgirls?\b/, 'girl'], [/\b(boys?|child|children|kids?)\b/, 'boy'], [new RegExp(`${OLD}(wom[ae]n|lady)|\\b(grandma|grandmother|granny)\\b`), 'oldwoman'], [new RegExp(`${OLD}m[ae]n\\b|\\b(grandpa|grandfather)\\b`), 'oldman'],
+  [/\b(astronaut|cosmonaut)s?\b/, 'astronaut'], [/\b(scientist|chemist|researcher)s?\b/, 'scientist'], [/\bpilots?\b/, 'pilot'], [/\b(scuba|divers?)\b/, 'diver'], [/\bsoldiers?\b/, 'soldier'], [/\b(workers?|builder|construction|engineer)\b/, 'worker'], [/\b(wom[ae]n|lady)\b/, 'woman'], [/\b(man|men|person|walk|walker|walking|leader|people|farmer)\b/, 'man']];
+/** how they stand in their files; the moves in them (scripts/dev/bake-moves.py): walk, run, march, idle, talk, wave, point, salute, shocked, sit, jump, look, scared, happy, fall */
+export const PERSON_POSE = { front: '+z', up: '+y', lengthM: 1.75, ground: 0, sure: 1, kind: 'person' };
 export function personFile(word, dirs = catalogDirs()) {
   const name = PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1]; if (!name) return null;
-  return dirs.map((d) => path.join(d, 'assets/models', `person-${name}.glb`)).find((f) => fs.existsSync(f)) ?? null;
+  for (const n of name === 'worker' ? [name, 'man'] : [name]) { const f = dirs.map((d) => path.join(d, 'assets/models', `person-${n}.glb`)).find((q) => fs.existsSync(q)); if (f) return f; }
+  return null;
 }
 export function resolveCast(spec, lib, root, dirs = catalogDirs()) {
   for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {

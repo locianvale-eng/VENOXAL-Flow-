@@ -1,12 +1,12 @@
 """Ready 3D shots ("kind": "shot"): a vehicle, animal or person in a landscape that is made here from numbers. Metres, z up, everybody travels
 towards +Y. The camera follows R['follow'][name] (render3d.py). Models come in through "cast": [{"file", "front", "up", "lengthM"}]."""
-import math
+import math, os
 import bpy, numpy as np
 from mathutils import Matrix, Vector
 import cutaway, poses
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
@@ -83,10 +83,20 @@ class Shot(cutaway.Cut):
         for p in P:
             for k in p.data.materials:
                 if k and not k.get('fogged'): self.fog(k); k['fogged'] = 1
+        T = []
         for i in range(n):
             x = (near + (far - near) * self.rnd.uniform(0, 1) ** 1.8) * self.rnd.choice([-1, 1]); y = self.rnd.uniform(y0, y1); z = float(self.z(x, y)); a = float(self.rnd.uniform(0, 6.28))
-            if P and i % 6: self.R['put'](P[i % 3], 'tuft', (x, y, z - .02), a, float(self.rnd.uniform(.7, 1.5)))
+            if P and i % 6: T.append((i % 3, x, y, z - .02, a, float(self.rnd.uniform(.7, 1.5))))
             else: self.R['put'](S[i % 3], 'pebble', (x, y, z), a, float(self.rnd.uniform(.04, .22) * (1.6 if i % 11 == 0 else 1)))
+        if T:      # all tufts are one mesh: as hundreds of objects that lie over each other they took most of the time of a picture
+            co, own, tone = [], np.random.default_rng(3).uniform(0, 1, len(T)), []
+            for k, p in enumerate(P):
+                v = np.empty(len(p.data.vertices) * 3); p.data.vertices.foreach_get('co', v); v = v.reshape(-1, 3); t = [(q[1:], w) for q, w in zip(T, own) if q[0] == k]; x, y, z, a, s = (np.array(q)[:, None] for q in zip(*(q for q, _ in t))); c, d = np.cos(a), np.sin(a)
+                co.append(np.stack([x + s * (c * v[:, 0] - d * v[:, 1]), y + s * (d * v[:, 0] + c * v[:, 1]), z + s * v[:, 2]], -1).reshape(-1, 3)); tone.append(np.repeat([w for _, w in t], len(v)))
+            co = np.concatenate(co).astype(np.float32); N = len(co); me = bpy.data.meshes.new('tufts'); me.vertices.add(N); me.vertices.foreach_set('co', co.ravel()); me.loops.add(N); me.loops.foreach_set('vertex_index', np.arange(N, dtype=np.int32)); me.polygons.add(N // 3); me.polygons.foreach_set('loop_start', np.arange(0, N, 3, dtype=np.int32)); me.update(calc_edges=True)
+            me.attributes.new('tuft', 'FLOAT', 'POINT').data.foreach_set('value', np.concatenate(tone).astype(np.float32)); q = P[0].data.materials[1].copy(); me.materials.append(q); g = next(e for e in q.node_tree.nodes if e.type == 'OBJECT_INFO'); at = q.node_tree.nodes.new('ShaderNodeAttribute'); at.attribute_name = 'tuft'      # every tuft keeps its own shade
+            for e in list(g.outputs['Random'].links): q.node_tree.links.new(at.outputs['Fac'], e.to_socket)
+            bpy.context.scene.collection.objects.link(bpy.data.objects.new('tufts', me))
 
     def strip(self, name, half, y0, y1, colour, z=.03, rough=.9, x=0.0):
         """a flat band along the way: road, track bed, path"""
@@ -214,10 +224,10 @@ class Shot(cutaway.Cut):
         linear(root)
 
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
-        root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new)
+        root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new); root['legs'] = p.thigh / .4
         if speech is not None: poses.mouth(p, speech, self.fps, self.n)
         if p.ok and p.rich: p.play_rich(action if isinstance(action, list) else [(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if hasattr(self, 'G') else None)
-        elif p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') else 3, seed=phase, speech=speech)
+        elif p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') or isinstance(action, list) else 3, seed=phase, speech=speech)
         else: self.R['log'](f'{c.get("file")}: no arms and legs found, stands still')
         if speed: self.move(root, lambda t: (x, y + speed * t, float(self.z(x, y + speed * t)), heading, 0, 0), name)
         else: self.R['follow'][name] = {1: Vector((x, y, 0))}
@@ -225,6 +235,7 @@ class Shot(cutaway.Cut):
 
     def size(self, usual, i=0): return float(self.c(i).get('lengthM') or usual)
     def c(self, i=0): return self.cast[i % len(self.cast)]
+    def pace(self): return math.sqrt(min(1, self.size(1.75) / 1.75)) if 'person-' in os.path.basename(self.c().get('file') or '') else 1      # children are slower
     def way(self, speed, extra=600): return speed * self.dur / 2, -extra, speed * self.dur + extra
 
     # ------------------------------------------------------------ the shots
@@ -233,12 +244,17 @@ class Shot(cutaway.Cut):
         if over == 'land': self.land(30000, mid, road=1, hills=1.5); bpy.data.objects['ground'].location.z = -2600; self.farther('ground', 14000)
         else: self.sea(30000, mid, wave=2, length=300, colours=('#0b3f66', '#2a7fa4', '#dcecf2')); bpy.data.objects['sea'].location.z = -2600; self.farther('sea', 14000)
         root, *_ = self.actor('hero', self.c(), self.size(60)); self.move(root, lambda t: (24 * math.sin(t * .55), v * t, 5 * math.sin(t * .8), -.13 * math.cos(t * .55), .035 * math.cos(t * .8), .19 * math.sin(t * .55 + .3)), 'hero')
-        m = self.material('cloud', rough=1, spec=0); b = m.node_tree.nodes['Principled BSDF']; b.inputs['Emission Color'].default_value = (.75, .85, 1, 1); b.inputs['Emission Strength'].default_value = .22; self.fog(m, 5200); self.soft(m, .1, .7); P = []
-        for q in range(4):
-            u = np.linspace(0, math.pi, 28); w = np.linspace(0, 2 * math.pi, 44); U, W = np.meshgrid(u, w); x, y, z = np.sin(U) * np.cos(W), np.sin(U) * np.sin(W), np.cos(U); r = 1 + .55 * fbm(x * 2.2 + q * 9 + 20, y * 2.2 + z * 1.9 + 20, 6 + q, 5) + .28 * np.abs(fbm(x * 5 + 30, y * 5 + z * 4 + 30, 9 + q, 4)); ob = self.mesh('puff', np.stack([x * r, y * r, np.maximum(z * r, -.32) * .62], -1), self.quads(*U.shape), np.ones((U.size, 3)) * .93, m); ob.location.z = -99999; P.append(ob)
+        P = self.puffs()
         for q in range(46 if over == 'clouds' else 20):
             side = self.rnd.choice([-1, 1]); X = side * (170 + 2600 * self.rnd.uniform(0, 1) ** 1.7); Y = self.rnd.uniform(-900, v * self.dur + 4600); Z = -260 - 260 * self.rnd.uniform(0, 1) - .05 * abs(X); s = 90 + 150 * self.rnd.uniform(0, 1)
             for j in range(5): self.R['put'](P[(q + j) % 4], 'cloud', (X + self.rnd.normal() * s * .95, Y + self.rnd.normal() * s * .95, Z + self.rnd.uniform(-.1, .16) * s), float(self.rnd.uniform(0, 6.28)), s * float(self.rnd.uniform(.5, 1.05)))
+
+    def puffs(self):
+        """four clouds to copy"""
+        m = self.material('cloud', rough=1, spec=0); b = m.node_tree.nodes['Principled BSDF']; b.inputs['Emission Color'].default_value = (.75, .85, 1, 1); b.inputs['Emission Strength'].default_value = .22; self.fog(m, 5200); self.soft(m, .1, .7); P = []
+        for q in range(4):
+            u = np.linspace(0, math.pi, 28); w = np.linspace(0, 2 * math.pi, 44); U, W = np.meshgrid(u, w); x, y, z = np.sin(U) * np.cos(W), np.sin(U) * np.sin(W), np.cos(U); r = 1 + .55 * fbm(x * 2.2 + q * 9 + 20, y * 2.2 + z * 1.9 + 20, 6 + q, 5) + .28 * np.abs(fbm(x * 5 + 30, y * 5 + z * 4 + 30, 9 + q, 4)); ob = self.mesh('puff', np.stack([x * r, y * r, np.maximum(z * r, -.32) * .62], -1), self.quads(*U.shape), np.ones((U.size, 3)) * .93, m); ob.location.z = -99999; P.append(ob)
+        return P
 
     def farther(self, name, dist):
         for s in bpy.data.objects[name].material_slots:
@@ -421,12 +437,63 @@ class Shot(cutaway.Cut):
         self.trees(150, ['conifer', 'broad'] if self.kind != 'desert' else ['bush'], 14, 300, -80, 260); self.litter(6.6, 30, -25, 40, 700)
 
     def walk(self):
-        run = self.o.get('action') == 'run'; v = 3.9 if run else 1.4; self.road(v); self.person('hero', self.c(), 0, 0, 0, 'run' if run else 'walk', speed=v)
+        if self.o.get('action') in ('swim', 'dive', 'climb'): return getattr(self, self.o['action'])()
+        run = self.o.get('action') == 'run'; v = (3.9 if run else 1.4) * self.pace(); self.road(v); self.person('hero', self.c(), 0, 0, 0, 'run' if run else 'walk', speed=v)
         self.trees(150, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'bush']), 9, 260, -60, 240); self.litter(6.6, 26, -12, 45, 700)
 
+    def swim(self):
+        """front crawl over the open water"""
+        v = 1.15; h = self.size(1.75); deep = .35 * h / 1.75; tip = math.radians(-76); mark = bpy.data.objects.new('wake', None); bpy.context.scene.collection.objects.link(mark); root = self.person('hero', self.c(), 0, 0, 0, 'swim', size=h)
+        self.move(root, lambda t: (0, v * t - h * .5, -deep + .02 * math.sin(t * 2.1), 0, tip, 0), 'hero'); self.move(mark, lambda t: (0, v * t + .1, 0, 0, 0, 0)); self.R['follow']['hero'] = {f: p + Vector((0, h * .5, deep)) for f, p in self.R['follow']['hero'].items()}
+        self.sea(1400, v * self.dur / 2, wave=.10, length=7, wake=mark, wakelen=h * .7, colours=('#0b4a68', '#2b8ea6', '#eaf5f7'), foam=.25)
+
+    def dive(self):
+        """swims under water, above sand and rocks, in rays of light"""
+        v = .9; h = self.size(1.75); self.air = tuple(self.col('#0f6a86')); self.kind = 'steppe'; mid = v * self.dur / 2; sand = self.col('#b9b48c')
+        self.land(260, mid, road=.1, hills=.0, rough=.004, extra=lambda X, Y, Z: -1.75 + .35 * fbm(X / 5, Y / 5, self.seed, 4) + 5 * np.maximum(0, ridge(X / 13, Y / 13, self.seed + 2, 5) - .5) * step(1.2, 9, np.abs(X)), colour=lambda X, Y, Z, C: sand * (.7 + .5 * (fbm(X / 1.3, Y / 1.3, 4) + .5))[..., None] * (1 - .55 * step(-1.1, .2, Z))[..., None]); self.farther('ground', 17)
+        root = self.person('hero', self.c(), 0, 0, 0, 'dive', size=h); self.move(root, lambda t: (0, v * t - h * .5, .07 * math.sin(t * 1.3), .05 * math.sin(t * .6), math.radians(-84) + .03 * math.sin(t * 1.3 + 1), .06 * math.sin(t * .9)), 'hero'); self.R['follow']['hero'] = {f: p + Vector((0, h * .5, 0)) for f, p in self.R['follow']['hero'].items()}
+        for x in root.children_recursive:
+            for s in x.material_slots if x.type == 'MESH' else ():
+                if s.material: self.refog(s.material, 26)
+        self.rays(mid, .075, 2.2, 26); b = self.material('bubble', rough=.1, emit=.5); B = self.ball('bubble', b, 0, .1)
+        for i in range(int(self.dur * 9)):      # breath, in puffs
+            o = bpy.data.objects.new('b', B.data); bpy.context.scene.collection.objects.link(o); t1 = math.floor(self.rnd.uniform(-1, self.dur) / 1.9) * 1.9 + self.rnd.uniform(0, .55); s = self.rnd.uniform(.006, .026); o.scale = (s,) * 3; x, z = self.rnd.normal() * .05, .1
+            for u in (0, 2.5): o.location = (x * (1 + u * 3), v * t1 + h * .46, z + u * 1.1); o.hide_render = u > 0; o.keyframe_insert('location', frame=1 + (t1 + u) * self.fps); o.keyframe_insert('hide_render', frame=1 + (t1 + u) * self.fps)
+            o.hide_render = True; o.keyframe_insert('hide_render', frame=(t1 - .05) * self.fps); linear(o)
+
+    def climb(self):
+        """up a long ladder on a wall of rock"""
+        h_, T, far = poses.CLIMB; h = self.size(1.75); self.land(4000, 0, road=7, hills=.9); root = self.person('hero', self.c(), 0, 0, 0, 'climb', size=h); k = float(root['legs']); v = 2 * h_ * k / T; z0 = 6.0; far *= k; top = z0 + v * self.dur + 26
+        x = np.linspace(-1, 1, 190); x = np.sign(x) * np.abs(x) ** 1.5 * 34; z = np.concatenate([np.linspace(-1, 30, 200), np.linspace(30.3, top, 60)]); X, Z = np.meshgrid(x, z); near = step(.25, 1.6, np.abs(X)); Y = far + .32 - near * 1.1 * (ridge(X / 5, Z / 7, self.seed, 5) - .25) - near * .5 * fbm(X / 1.3, Z / .9, 7, 4) + .10 * fbm(X * 1.5, Z * 1.5, 9, 3) - 9 * step(9, 30, np.abs(X)) * (ridge(X / 14, Z / 20, 4, 4) - .2); Y = np.where(np.abs(X) < .6, np.maximum(Y, far + .14), Y)
+        C = self.col('#8d7a64') * (.62 + .75 * (fbm(X / 3, Z / .7 + .3 * fbm(X / 4, Z / 4, 3), 5, 4) + .5))[..., None]; C = C * (1 - .35 * step(.1, .3, fbm(X / 2.2, Z / 5, 23, 4)))[..., None]; self.mesh('cliff', np.stack([X, Y, Z], -1), self.quads(*X.shape), np.clip(C, 0, 1), self.fog(self.grain(self.material('cliff', rough=.95, bump=.7, scale=3, spec=.1), ((1.2, .2), (7, .25), (30, .2)))))
+        wood = self.col('#a9743f'); first = z0 + .064 * k; self.tube([(-.25 * k, far, 0), (-.25 * k, far, top - 2)], .026, wood, sides=8); self.tube([(.25 * k, far, 0), (.25 * k, far, top - 2)], .026, wood, sides=8); [self.tube([(-.25 * k, far, first + i * h_ * k), (.25 * k, far, first + i * h_ * k)], .016, wood * 1.15, sides=8) for i in range(-int(z0 / h_ / k), int((top - 2 - z0) / h_ / k))]
+        self.move(root, lambda t: (0, 0, z0 + v * t, 0, 0, 0), 'hero'); self.trees(90, ['conifer', 'broad'] if self.kind != 'desert' else ['bush'], 14, 200, -200, -12)
+
+    def fall(self):
+        """into a hole, down from the sky, or through a long tunnel into the earth"""
+        where = self.o.get('place', 'hole'); h = self.size(1.75); c = h * .53
+        if where == 'hole': return self.hole()
+        v = {'sky': 38.0, 'tunnel': 11.0}[where]; tip = {'sky': -1.18, 'tunnel': 1.12}[where]; deep = v * self.dur + 90
+        if where == 'tunnel': self.air = tuple(self.col('#8a3312'))      # the glow far below
+        root = self.person('hero', self.c(), 0, 0, 0, 'fall', size=h)
+        def at(t): p = tip + .10 * math.sin(t * 1.9); a = .35 * math.sin(t * .8); y, z = c * math.sin(p), -c * math.cos(p); return (-y * math.sin(a), y * math.cos(a), -v * t + z, a, p, .10 * math.sin(t * 2.6))      # turns about the hips
+        self.move(root, at, 'hero'); self.R['follow']['hero'] = {f: Vector((0, 0, -v * (f - 1) / self.fps)) for f in range(1, self.n + 1)}
+        if where == 'sky':
+            self.land(30000, 0, road=1, hills=1.5); bpy.data.objects['ground'].location.z = -2600; self.farther('ground', 14000); P = self.puffs()
+            for q in range(70):      # he passes them on his way down
+                a = self.rnd.uniform(0, 6.28); r = 26 + 420 * self.rnd.uniform(0, 1) ** 1.6; z = self.rnd.uniform(-v * self.dur - 420, 60); s = (7 + 16 * self.rnd.uniform(0, 1)) * (1 + r / 130)
+                for j in range(4): self.R['put'](P[(q + j) % 4], 'cloud', (r * math.cos(a) + self.rnd.normal() * s * .9, r * math.sin(a) + self.rnd.normal() * s * .9, z + self.rnd.uniform(-.1, .2) * s), float(self.rnd.uniform(0, 6.28)), s * float(self.rnd.uniform(.5, 1.05)))
+            return
+        R = 2.9; n, m = 84, int(min(1500, (deep + 40) / .16)); a = np.linspace(0, 2 * math.pi, n); z = np.linspace(40, -deep, m); A, Z = np.meshgrid(a, z); ca, sa = np.cos(A), np.sin(A); rr = R * (1 + .07 * fbm(ca * 2 + 9, sa * 2 + Z * .5 + 9, self.seed + 4, 4) + .04 * fbm(ca * 6 + 3, sa * 6 + Z * 1.6, 8, 3)); u = np.clip(-Z / (v * self.dur + 12), 0, 1)[..., None]
+        seams = step(.62, .74, ridge(ca * 1.7 + 4, sa * 1.7 + Z * .33, 6, 4))[..., None]; soil, rock, hot = self.col('#7a5636'), self.col('#6b6763'), self.col('#5a2f22'); C = soil * (1 - step(.15, .4, u)) + rock * step(.15, .4, u); C = C * (1 - step(.55, .9, u)) + hot * step(.55, .9, u); C = C * (1 + .8 * fbm(ca * 5, sa * 5 + Z * 1.4, 12, 4)[..., None]); C = C * (1 - .5 * seams)
+        self.mesh('shaft', np.stack([rr * ca, rr * sa, Z], -1), self.quads(m, n), np.clip(C, 0, 1), self.fog(self.material('shaft', rough=.9, bump=.8, scale=2), 60)); ring = [(math.cos(q) * R * .965, math.sin(q) * R * .965) for q in np.linspace(0, 2 * math.pi, 49)[:-1]]
+        self.mesh('core', [(4 * math.cos(q), 4 * math.sin(q), -deep + 1) for q in np.linspace(0, 2 * math.pi, 25)[:-1]], [tuple(range(24))], np.tile(self.col('#ffb45a'), (24, 1)), self.material('core', emit=4.0), smooth=False)
+        for i in range(-3, int(deep / 7)): k = min(1, max(0, i * 7 / (v * self.dur))); col = self.col('#ffe2b0') * (1 - k) + self.col('#ff6a24') * k; self.tube([(x, y, -i * 7.0 - 2) for x, y in ring], .05, col, closed=True, emit=5.0, sides=6)      # rings of light
+        for q, (x, y, z_, e) in enumerate(((1.2, -1.2, 2.2, 260), (-1.0, 1.3, -2.6, 150))): L = bpy.data.lights.new('lamp', 'POINT'); L.energy = e; L.color = ((1, .93, .82), (1, .62, .35))[q]; L.shadow_soft_size = .5; o = bpy.data.objects.new('lamp', L); bpy.context.scene.collection.objects.link(o); self.move(o, lambda t, x=x, y=y, z_=z_: (x, y, z_ - v * t, 0, 0, 0))
+
     def hole(self):
-        """runs, leaps into a round hole in the ground and falls (not in the story language yet)"""
-        v = 3.9; go = self.dur * .36; R = 1.7; T = .52; y1 = v * go; cy = y1 + v * T + .55; self.kind = self.o.get('ground', 'grass'); self.land(4000, cy, road=9, hills=.9); g = bpy.data.objects['ground']; import bmesh
+        """runs, leaps into a round hole in the ground and falls"""
+        v = 3.9; go = float(self.o.get('at', self.dur * .36)); R = 1.7; T = .52; y1 = v * go; cy = y1 + v * T + .55; self.kind = self.o.get('ground', 'grass'); self.land(4000, cy, road=9, hills=.9); g = bpy.data.objects['ground']; import bmesh
         bm = bmesh.new(); bm.from_mesh(g.data)
         for _ in range(7): bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .16 and ((e.verts[0].co + e.verts[1].co) / 2 - Vector((0, cy, 0))).length < R * 1.3 + e.calc_length() * .8], cuts=1, use_grid_fill=True)
         bmesh.ops.delete(bm, geom=[q for q in bm.verts if math.hypot(q.co.x, q.co.y - cy) < R + .12], context='VERTS'); bm.to_mesh(g.data); bm.free()
@@ -446,7 +513,7 @@ class Shot(cutaway.Cut):
 
     def talk(self):
         """two people face to face; speech = {"a": levels, "b": levels} from the voice, else they take turns"""
-        self.land(5000, 0, road=5, hills=.8); two = len(self.cast) > 1; sp = self.o.get('speech') or {}; act = self.o.get('actions') or ['talk', 'talk']; turn = self.dur / 2
+        self.land(5000, 0, road=5, hills=.8); two = len(self.cast) > 1; sp = self.o.get('speech') or {}; act = self.o.get('plans') or self.o.get('actions') or ['talk', 'talk']; act = [[tuple(q) for q in a] if isinstance(a, list) else a for a in act]; turn = self.dur / 2
         def say(who):
             if sp: return [sp['step'], sp.get(who, [0, 0])]
             st = .08; ts = np.arange(0, self.dur + st, st); on = [(int(t // max(1.5, turn / 1.0)) % 2 == 0) == (who == 'a') for t in ts]; return [st, [float(o * abs(math.sin(t * 8.5)) * (.55 + .45 * math.sin(t * 3.1))) for t, o in zip(ts, on)]]
@@ -454,8 +521,8 @@ class Shot(cutaway.Cut):
         self.trees(130, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'broad']), 12, 240, -30, 240); self.litter(.4, 14, -3, 26, 900)
 
     def person_(self):
-        self.land(5000, 0, road=5, hills=.8); act = self.o.get('action', 'talk'); sp = self.o.get('speech'); st = .08; ts = np.arange(0, self.dur + st, st)
-        speech = ([sp['step'], sp['a']] if sp else [st, [float(abs(math.sin(t * 8.5)) * (.55 + .45 * math.sin(t * 3.1))) for t in ts]]) if act == 'talk' else None; self.person('hero', self.c(0), 0, 0, 0, act, speech=speech)
+        self.land(5000, 0, road=5, hills=.8); act = [tuple(q) for q in self.o['plan']] if self.o.get('plan') else self.o.get('action', 'talk'); sp = self.o.get('speech'); st = .08; ts = np.arange(0, self.dur + st, st)
+        speech = ([sp['step'], sp['a']] if sp else [st, [float(abs(math.sin(t * 8.5)) * (.55 + .45 * math.sin(t * 3.1))) for t in ts]]) if act == 'talk' or isinstance(act, list) and any(q[1] == 'talk' for q in act) else None; self.person('hero', self.c(0), 0, 0, 0, act, speech=speech)
         if act == 'sit': self.blocks('seat', [(0, -.08, 0, .55, .42, .43)], '#7a5a3c')
         self.trees(130, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'broad']), 12, 240, -240, 30); self.litter(.7, 14, -26, 3, 900)
 
@@ -498,10 +565,7 @@ class Shot(cutaway.Cut):
             if x.type == 'MESH':
                 for s in x.material_slots:
                     if s.material: self.refog(s.material, 420)
-        m = bpy.data.materials.new('ray'); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); o_ = t.nodes.new('ShaderNodeOutputMaterial'); e = t.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (.45, .9, 1, 1); g_ = t.nodes.new('ShaderNodeNewGeometry'); dt = t.nodes.new('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'; t.links.new(g_.outputs['Normal'], dt.inputs[0]); t.links.new(g_.outputs['Incoming'], dt.inputs[1]); pw = t.nodes.new('ShaderNodeMath'); pw.operation = 'MULTIPLY'; t.links.new(dt.outputs['Value'], pw.inputs[0]); t.links.new(dt.outputs['Value'], pw.inputs[1]); mm = t.nodes.new('ShaderNodeVectorMath'); mm.operation = 'SCALE'; tr = t.nodes.new('ShaderNodeBsdfTransparent'); ad = t.nodes.new('ShaderNodeAddShader'); at = t.nodes.new('ShaderNodeVertexColor'); at.layer_name = 'Col'; t.links.new(at.outputs[0], mm.inputs[0]); t.links.new(pw.outputs[0], mm.inputs['Scale']); t.links.new(mm.outputs[0], e.inputs[1]); t.links.new(e.outputs[0], ad.inputs[0]); t.links.new(tr.outputs[0], ad.inputs[1]); t.links.new(ad.outputs[0], o_.inputs[0])
-        bpy.context.scene.cycles.transparent_max_bounces = 12
-        for i in range(22):
-            x, y, w = self.rnd.uniform(-120, 120), self.rnd.uniform(-60, 260) + mid * .5, self.rnd.uniform(5, 13); u = np.linspace(-1, 1, 9); h = np.linspace(0, 1, 12); U, H = np.meshgrid(u, h); g = (1 - U ** 2) ** 2 * (H ** 1.6) * .085; ob = self.mesh('ray', np.stack([x + (U * w * (1.5 - .8 * H) if i % 2 else 0 * U) + (1 - H) * 26, y + (0 * U if i % 2 else U * w * (1.5 - .8 * H)), -50 + 130 * H], -1), self.quads(*U.shape), np.repeat(g[..., None], 3, -1), m); ob.visible_shadow = False; ob.visible_diffuse = False; ob.visible_glossy = False
+        self.rays(mid)
         for q, (px, py, pz) in enumerate(((90, 0, 60), (-90, 60, 50), (0, 160, -30))):   # soft light of the water on the hull
             L = bpy.data.lights.new('fill', 'POINT'); L.energy = 900000; L.color = (.45, .85, 1); L.shadow_soft_size = 30; lo = bpy.data.objects.new('fill', L); bpy.context.scene.collection.objects.link(lo); self.move(lo, lambda t, p=(px, py, pz): (p[0], p[1] + v * t, p[2], 0, 0, 0), every=6)
         b = self.material('bubble', rough=.1, emit=.3); B = self.ball('bubble', b, 0, .1)
@@ -509,6 +573,13 @@ class Shot(cutaway.Cut):
             o = bpy.data.objects.new('b', B.data); bpy.context.scene.collection.objects.link(o); t1 = self.rnd.uniform(-1.5, self.dur); s = self.rnd.uniform(.12, .5); o.scale = (s,) * 3; x, z = self.rnd.normal() * 2.4, self.rnd.normal() * 2
             for u in (0, 3): o.location = (x * (1 + u * .5), v * t1 - 56, z + u * 6); o.keyframe_insert('location', frame=1 + (t1 + u) * self.fps)
             linear(o)
+
+    def rays(self, mid, k=1.0, bright=1.0, count=22):
+        """light that falls through the water; k = size"""
+        m = bpy.data.materials.new('ray'); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); o_ = t.nodes.new('ShaderNodeOutputMaterial'); e = t.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (.45, .9, 1, 1); g_ = t.nodes.new('ShaderNodeNewGeometry'); dt = t.nodes.new('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'; t.links.new(g_.outputs['Normal'], dt.inputs[0]); t.links.new(g_.outputs['Incoming'], dt.inputs[1]); pw = t.nodes.new('ShaderNodeMath'); pw.operation = 'MULTIPLY'; t.links.new(dt.outputs['Value'], pw.inputs[0]); t.links.new(dt.outputs['Value'], pw.inputs[1]); mm = t.nodes.new('ShaderNodeVectorMath'); mm.operation = 'SCALE'; tr = t.nodes.new('ShaderNodeBsdfTransparent'); ad = t.nodes.new('ShaderNodeAddShader'); at = t.nodes.new('ShaderNodeVertexColor'); at.layer_name = 'Col'; t.links.new(at.outputs[0], mm.inputs[0]); t.links.new(pw.outputs[0], mm.inputs['Scale']); t.links.new(mm.outputs[0], e.inputs[1]); t.links.new(e.outputs[0], ad.inputs[0]); t.links.new(tr.outputs[0], ad.inputs[1]); t.links.new(ad.outputs[0], o_.inputs[0])
+        bpy.context.scene.cycles.transparent_max_bounces = 12
+        for i in range(count):
+            x, y, w = self.rnd.uniform(-120, 120), self.rnd.uniform(-60, 260) + mid / k * .5, self.rnd.uniform(5, 13); u = np.linspace(-1, 1, 9); h = np.linspace(0, 1, 12); U, H = np.meshgrid(u, h); g = (1 - U ** 2) ** 2 * (H ** 1.6) * .085 * bright; ob = self.mesh('ray', k * np.stack([x + (U * w * (1.5 - .8 * H) if i % 2 else 0 * U) + (1 - H) * 26, y + (0 * U if i % 2 else U * w * (1.5 - .8 * H)), -50 + 130 * H], -1), self.quads(*U.shape), np.repeat(g[..., None], 3, -1), m); ob.visible_shadow = False; ob.visible_diffuse = False; ob.visible_glossy = False
 
     def refog(self, m, dist):
         for n in m.node_tree.nodes:

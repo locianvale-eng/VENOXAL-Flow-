@@ -148,13 +148,26 @@ export function loadModel(ref: ModelRef): Promise<LoadedModel> {
 export const isModelLoaded = (ref: ModelRef) => cache.has(keyOf(ref));
 
 /** An own copy (rigged models too), with its own materials and animation player. */
-export function instantiateModel(model: LoadedModel): { object: THREE.Object3D; play: (o?: { clip?: string | number; speed?: number; loop?: boolean }) => ((t: number) => void) | null } {
+/** one clip, or several one after the other: [[second, clip], ...]; each goes over into the next in 0.2 seconds */
+export type Clips = string | number | [number, string][];
+export function clipPlayer(object: THREE.Object3D, animations: THREE.AnimationClip[], clips: [number, string][], speed = 1): ((t: number) => void) | null {
+  const mixer = new THREE.AnimationMixer(object), list = clips.flatMap(([at, name]) => { const c = animations.find((x) => x.name === name); return c ? [{ at, c, a: mixer.clipAction(c.clone()) }] : []; }).sort((p, q) => p.at - q.at);
+  if (!list.length) return null;
+  return (t) => {
+    const i = Math.max(0, list.filter((x) => x.at <= t).length - 1), k = i ? Math.min(1, Math.max(0, (t - list[i].at) / 0.2)) : 1, w = k * k * (3 - 2 * k), now = [[list[i], w], ...(w < 1 ? [[list[i - 1], 1 - w]] : [])] as [(typeof list)[0], number][];
+    mixer.stopAllAction();
+    for (const [x, weight] of now) { x.a.reset().play(); x.a.setEffectiveWeight(weight); x.a.time = Math.max(0, (t - x.at) * speed) % x.c.duration; }
+    mixer.update(0);
+  };
+}
+export function instantiateModel(model: LoadedModel): { object: THREE.Object3D; play: (o?: { clip?: Clips; speed?: number; loop?: boolean }) => ((t: number) => void) | null } {
   const object = cloneSkinned(model.object);
   object.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) m.material = Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material.clone(); });
   return {
     object,
     play: ({ clip, speed = 1, loop = true } = {}) => {
       if (clip === 'none') return null;
+      if (Array.isArray(clip)) return clipPlayer(object, model.animations, clip, speed);
       const a = typeof clip === 'string' ? model.animations.find((x) => x.name === clip) ?? model.animations[0] : model.animations[clip ?? 0];
       if (!a) return null;
       const mixer = new THREE.AnimationMixer(object), action = mixer.clipAction(a);
