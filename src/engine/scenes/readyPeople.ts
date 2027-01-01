@@ -60,7 +60,7 @@ export function walkedOn(s: GroundShot, dur: number, aspect: number): (from: num
 function paceOf(s: GroundShot, dur: number, aspect: number): { k: number; far: number; way: number } {
   const way = going(s.acts, dur).reduce((m, [a, b, v]) => m + (b - a) * v, 0), side = s.go !== 'near' && s.go !== 'away'; if (!way) return { k: 1, far: s.distance ?? 5, way: 0 };
   if (!side) return { k: 1, far: s.distance ?? (s.plate ? 3.4 : 5.2), way };
-  if (s.plate) return { k: 1, far: s.distance ?? Math.max(6, way / 2 / (s.plate.u - 0.12)), way };
+  if (s.plate) { const u = s.plate.u - 0.12, far = s.distance ?? Math.max(6, Math.min(11, way / 2 / u)), k = Math.min(1, (2 * far * u) / way); return { k, far, way: way * k }; }   // high grass begins at 13 m
   const far = s.distance ?? Math.max(5.5, Math.min(13, (way * 0.65 - 1) / (aspect / LENS))), all = (far * aspect) / LENS + 1, k = Math.max(0.55, Math.min(1, all / way)); return { k, far, way: way * k };
 }
 export function standAt(s: GroundShot, t: number, dur: number, aspect: number): Stand {
