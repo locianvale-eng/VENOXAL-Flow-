@@ -1817,7 +1817,7 @@
       "sha256": "8762c15ad052c23cfcb321850c2c15b88609128ba9e2c182559a1015a6e969fd",
       "added": "2026-12-31",
       "pose": {
-        "front": "-z",
+        "front": "+z",
         "up": "+y",
         "lengthM": 200,
         "ground": 0.12,

@@ -1,34 +1,16 @@
 {
   "name": "venoxal-unified-studio",
-  "version": "1.0.0",
-  "description": "Unified zero-API-key 3D + Video Production Hub linking all active Venoxal repositories without repo bloat.",
+  "version": "1.1.0",
+  "description": "The nine Venoxal repositories and what the app takes from each. `npm run repos` fetches what is missing and tests every one; `npm run repos -- --check` only tests.",
   "repos": {
-    "flow": {
-      "repo": "locianvale-eng/VENOXAL-Flow-",
-      "localPath": "../VENOXAL-Flow-",
-      "role": "Director CLI, React Studio UI, EOX Satellite Film, OSM 3D Cities, QA & Export"
-    },
-    "blender": {
-      "repo": "locianvale-eng/blender",
-      "localPath": "../blender",
-      "role": "Headless Blender 5.4 + OIDN 2.5.1, 95 specialist skills, SDF/CAD generator, MCP server"
-    },
-    "library": {
-      "repo": "locianvale-eng/Venoxal-3d-library",
-      "localPath": "../Venoxal-3d-library",
-      "role": "17,155+ CC0/PD 3D model catalogs, 7,906 SFX, 13,151 music tracks, HDRIs"
-    },
-    "vault": {
-      "repo": "locianvale-eng/Venoxal-story-vault",
-      "localPath": "../Venoxal-story-vault",
-      "role": "High-retention What-If Geo/Science hooks, retention blueprints, minimal-token story presets"
-    }
-  },
-  "toolForks": [
-    "locianvale-eng/blender-skills",
-    "locianvale-eng/awesome-blender",
-    "locianvale-eng/free-3d-models",
-    "locianvale-eng/sdf",
-    "locianvale-eng/build123d"
-  ]
+    "flow": { "repo": "locianvale-eng/VENOXAL-Flow-", "localPath": "../VENOXAL-Flow-", "role": "The app: stories, maps, Blender scenes, checks, export" },
+    "blender": { "repo": "locianvale-eng/blender", "localPath": "../blender", "branch": "feat/headless-low-token-setup", "only": ["/CLAUDE.md", "/.mcp.json", "/tools/claude/", "/build_files/linux/"], "needs": "tools/claude/blender_gen.py", "role": "Blender tools for Claude: model generator, scene check, picture check, MCP server" },
+    "library": { "repo": "locianvale-eng/Venoxal-3d-library", "localPath": "../Venoxal-3d-library", "branch": "feat/initial-3d-sfx-music-library", "needs": "assets/index.json", "private": true, "role": "3D models, sounds, music and HDRIs with their licences" },
+    "vault": { "repo": "locianvale-eng/Venoxal-story-vault", "localPath": "../Venoxal-story-vault", "needs": "ideas.json", "role": "Video ideas and ready story blueprints (npm run director -- vault)" },
+    "skills": { "repo": "locianvale-eng/blender-skills", "localPath": "../blender-skills", "needs": ".claude/skills/lighting/SKILL.md", "role": "Blender know-how for Claude (npm run model -- help <words>)" },
+    "awesome": { "repo": "locianvale-eng/awesome-blender", "localPath": "../awesome-blender", "needs": "data/sections", "role": "List of Blender add-ons and free sources (npm run model -- help <words>)" },
+    "models": { "repo": "locianvale-eng/free-3d-models", "localPath": "../free-3d-models", "needs": "catalog.json", "role": "8,500 free CC0 models (npm run model -- find <words>)" },
+    "sdf": { "repo": "locianvale-eng/sdf", "localPath": "../sdf", "needs": "sdf/__init__.py", "python": "sdf", "role": "Round and organic shapes: rocks, piers, rings (npm run model -- sdf <shape>)" },
+    "build123d": { "repo": "locianvale-eng/build123d", "localPath": "../build123d", "needs": "pyproject.toml", "python": "build123d", "role": "Exact parts: bridges, columns (npm run model -- cad <shape>)" }
+  }
 }
