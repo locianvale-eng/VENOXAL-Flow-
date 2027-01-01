@@ -1,0 +1,15 @@
+{
+  "title": "How trade routes shaped South Asia",
+  "look": "ggt",
+  "aspect": "9:16",
+  "natural": true,
+  "robotCheck": true,
+  "music": "mystery",
+  "transition": "ink",
+  "scenes": [
+    { "use": "map.country", "place": "India", "say": "Look at a map of South Asia and one geographic advantage stands out immediately." },
+    { "use": "map.route", "from": "Mumbai", "to": "Singapore", "vehicle": "ship", "say": "Deep-water ports connect overland corridors straight into the Indian Ocean shipping lanes." },
+    { "use": "map.route", "from": "New Delhi", "to": "Dubai", "vehicle": "plane", "say": "Meanwhile high-speed air corridors link major capitals in under four hours." },
+    { "use": "text.outro", "look": "ggt", "text": "Follow for *more*", "say": "Follow for the next map breakdown." }
+  ]
+}

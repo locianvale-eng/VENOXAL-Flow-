@@ -12,7 +12,7 @@ Usage: python render3d.py spec.json outdir --fps 30 --seconds 6 --res 540x960 [-
        [--alpha] [--frames a-b] [--resume] [--threads N] [--tiles library/tiles] [--cache library/media/blender/place]
 Writes outdir/f0001.png ... and prints one timing line per frame. Deterministic (fixed seeds). Needs `pip install bpy`.
 """
-import sys, json, math, os, argparse, time, hashlib
+import sys, json, math, os, argparse, time, hashlib, shutil, subprocess, tempfile
 import bpy, mathutils
 import mathutils.noise
 from mathutils import Vector, Matrix
@@ -76,6 +76,36 @@ VIEW = spec.get('view', 'Khronos PBR Neutral' if any(o.get('kind') == 'place' fo
 try: sc.view_settings.view_transform = VIEW; sc.view_settings.look = spec.get('look', 'None') if VIEW == 'AgX' else 'None'
 except Exception: pass
 sc.view_settings.exposure = spec.get('exposure', 0.0)
+# (compositor setup moved below world creation so Mist/Defocus/Glare share one VenoxalComp tree)
+
+OIDN_BIN = shutil.which('oidnDenoise') or os.path.expanduser('~/.local/bin/oidnDenoise')
+USE_OIDN = bool(OIDN_BIN and os.path.exists(OIDN_BIN) and spec.get('denoise', True) is not False and not a.alpha and sc.render.engine == 'CYCLES')
+def oidn_denoise_png(fn):
+    if not USE_OIDN: return
+    im = None
+    try:
+        im = bpy.data.images.load(fn, check_existing=False)
+        w_, h_ = im.size
+        px = np.array(im.pixels[:], dtype=np.float32).reshape(h_, w_, 4)[:, :, :3]
+        with tempfile.TemporaryDirectory(prefix='oidn_') as td:
+            pin, pout = os.path.join(td, 'in.pfm'), os.path.join(td, 'out.pfm')
+            with open(pin, 'wb') as f_:
+                f_.write(f'PF\n{w_} {h_}\n-1.0\n'.encode())
+                f_.write(np.ascontiguousarray(px, dtype='<f4').tobytes())
+            cmd = [OIDN_BIN, '--ldr', pin, '--srgb', '-q', 'balanced', '-o', pout]
+            if a.threads: cmd += ['--threads', str(a.threads)]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            with open(pout, 'rb') as f_:
+                f_.readline(); dims = f_.readline().decode().split(); f_.readline()
+                den = np.clip(np.frombuffer(f_.read(), dtype='<f4').reshape(int(dims[1]), int(dims[0]), 3), 0.0, 1.0)
+        rgba = np.ones((h_, w_, 4), dtype=np.float32); rgba[:, :, :3] = den
+        im.pixels.foreach_set(rgba.ravel()); im.save()
+    except Exception as e:
+        log('oidn skip:', e)
+    finally:
+        if im is not None:
+            try: bpy.data.images.remove(im)
+            except Exception: pass
 
 # ------------------------------------------------------------------ helpers
 def hex2rgba(h, al=1.0):
@@ -228,7 +258,7 @@ def lib_file(item_id):
             if it['id'] == item_id: return os.path.join(os.path.dirname(idx), it['file'])
     except Exception: pass
     return None
-PLACE_SKY = any(o.get('kind') in ('place', 'shot') for o in spec.get('objects', [])) and spec.get('sky') is None and spec.get('skyModel') is None and not hdri
+PLACE_SKY = any(o.get('kind') in ('place', 'shot', 'terrain') for o in spec.get('objects', [])) and spec.get('sky') is None and spec.get('skyModel') is None and not hdri
 SKY_EXR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/hdri/sky.exr')
 hdri_file = (hdri if isinstance(hdri, str) and os.path.exists(hdri) else lib_file(hdri) if isinstance(hdri, str) else (hdri or {}).get('file')) if hdri else None
 if hdri_file and os.path.exists(hdri_file):
@@ -289,6 +319,65 @@ lo = bpy.data.objects.new('sun', ld); sc.collection.objects.link(lo)
 # azimuth: compass degrees the sun shines FROM (0 = north, 90 = east)
 sdir = Vector((math.sin(SUN_AZ) * math.cos(SUN_EL), math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL)))
 lo.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
+
+_has_glow_routes = any(o.get('kind') in ('route3d', 'border3d') and float(o.get('glow', 2.0)) > 0 for o in spec.get('objects', []))
+_mist_cfg = spec.get('mist')
+_defocus_cfg = spec.get('defocus')
+_bloom_on = bool(spec.get('bloom') or _has_glow_routes)
+if (_bloom_on or _mist_cfg or _defocus_cfg) and not a.alpha:
+    try:
+        nt_c = bpy.data.node_groups.new('VenoxalComp', 'CompositorNodeTree')
+        sc.compositing_node_group = nt_c
+        nt_c.interface.new_socket(name='Image', in_out='OUTPUT', socket_type='NodeSocketColor')
+        rl_c = nt_c.nodes.new('CompositorNodeRLayers'); out_c = nt_c.nodes.new('NodeGroupOutput')
+        cur_c = rl_c.outputs['Image']
+        if _mist_cfg:
+            mc_ = _mist_cfg if isinstance(_mist_cfg, dict) else {}
+            sc.view_layers[0].use_pass_mist = True
+            ms_ = sc.world.mist_settings
+            ms_.use_mist = True
+            ms_.start = float(mc_.get('start', 150.0))
+            ms_.depth = float(mc_.get('depth', 2400.0))
+            ms_.falloff = str(mc_.get('falloff', 'QUADRATIC')).upper()
+            str_ = max(0.0, min(1.0, float(mc_.get('strength', 0.32))))
+            if str_ != 1.0:
+                mf_ = nt_c.nodes.new('ShaderNodeMath'); mf_.operation = 'MULTIPLY'
+                mf_.inputs[1].default_value = str_
+                nt_c.links.new(rl_c.outputs['Mist'], mf_.inputs[0])
+                mist_fac = mf_.outputs[0]
+            else:
+                mist_fac = rl_c.outputs['Mist']
+            mx_c = nt_c.nodes.new('ShaderNodeMix'); mx_c.data_type = 'RGBA'
+            mx_c.inputs[7].default_value = lin(mc_.get('color', '#c6dced'))
+            nt_c.links.new(mist_fac, mx_c.inputs[0])
+            nt_c.links.new(cur_c, mx_c.inputs[6])
+            cur_c = mx_c.outputs[2]
+        if _defocus_cfg:
+            dc_ = _defocus_cfg if isinstance(_defocus_cfg, dict) else {}
+            sc.view_layers[0].use_pass_z = True
+            df_c = nt_c.nodes.new('CompositorNodeDefocus')
+            df_c.use_zbuffer = True; df_c.scene = sc
+            try: df_c.f_stop = float(dc_.get('fstop', 2.8))
+            except Exception: pass
+            try: df_c.blur_max = float(dc_.get('maxBlur', 10.0))
+            except Exception: pass
+            try: df_c.z_scale = float(dc_.get('zscale', 1.0))
+            except Exception: pass
+            nt_c.links.new(cur_c, df_c.inputs['Image'])
+            nt_c.links.new(rl_c.outputs['Depth'], df_c.inputs['Z'])
+            cur_c = df_c.outputs['Image']
+        if _bloom_on:
+            gl_c = nt_c.nodes.new('CompositorNodeGlare')
+            try: gl_c.inputs['Type'].default_value = 'Fog Glow'
+            except Exception: pass
+            for k_, v_ in (('Threshold', float(spec.get('bloomThreshold', 1.05))), ('Strength', float(spec.get('bloomStrength', 0.22))), ('Size', 0.65)):
+                try: gl_c.inputs[k_].default_value = v_
+                except Exception: pass
+            nt_c.links.new(cur_c, gl_c.inputs['Image'])
+            cur_c = gl_c.outputs['Image']
+        nt_c.links.new(cur_c, out_c.inputs['Image'])
+    except Exception as e:
+        log('compositor skip:', e)
 
 # distance haze for the big surfaces (terrain + water): mix toward the haze colour by camera distance
 # Like the 2D map: haze starts just past the look point and grows toward the horizon; it is OFF below 15 deg pitch and full at 45+.
@@ -484,28 +573,88 @@ def build_place(o, name='place', lower=0.0, segs=None):
     log(f'place {name}: {nx}x{ny} grid, drape {Dw}x{Dh} ({src} z{zs}), dem z{zd}, heights {Z.min():.0f}..{Z.max():.0f} m')
     return ob
 
+OCEAN_HEIGHT_AT = None
 def build_water(o):
-    """B3 water: deep/shallow tint from the real depth, foam near shore, animated waves, reflections; transparent over the
-    satellite drape where the picture already shows the sea (keeps the map look)"""
+    """B3 water: deep/shallow tint from the real depth, foam near shore, 3D ocean swells + crest whitecaps, reflections;
+    transparent over the satellite drape where the picture already shows the sea (keeps the map look)"""
+    global OCEAN_HEIGHT_AT
     size = o.get('size', 60000)
-    bpy.ops.mesh.primitive_plane_add(size=size); ob = bpy.context.active_object; ob.name = 'water'
+    wave_amt = float(o.get('waves', 0.35 if not place_info else 0.25))
+    storm = bool(o.get('storm'))
+    wave_h = float(o.get('waveHeight', 1.8 if storm else (0.95 if (not place_info and wave_amt >= 0.45) else float(o.get('swell', 0.0)))))
+    if wave_h > 0.01:
+        # Graded grid: 160x160 quads across inner +-1200m with seamless long rim_fade so no wave edge is visible
+        n_g = 160
+        inner = min(size * 0.42, 1200.0)
+        half = size * 0.5
+        u = np.linspace(-1.0, 1.0, n_g + 1)
+        tail = np.maximum(0.0, (np.abs(u) - 0.84) / 0.16)
+        coords = np.where(np.abs(u) <= 0.84, (u / 0.84) * inner, np.sign(u) * (inner + (tail ** 2.4) * (half - inner)))
+        X, Y = np.meshgrid(coords, coords)
+        sw = float(o.get('swellWidth', 78.0 if storm else 92.0))
+        sp_w = float(o.get('swellSpeed', 1.0 if storm else 0.7))
+        rim_fade = np.clip(1.0 - np.maximum(0.0, (np.hypot(X, Y) - inner * 0.52) / max(1.0, inner * 0.48)), 0.0, 1.0)
+        k1, k2, k3, k4 = 2.0 * math.pi / sw, 2.0 * math.pi / (sw * 0.63), 2.0 * math.pi / (sw * 0.37), 2.0 * math.pi / (sw * 0.22)
+        def _wave_z(px, py, t_sec, fade):
+            p1 = (px * 0.91 + py * 0.41) * k1 - t_sec * 1.9 * sp_w
+            p2 = (px * -0.52 + py * 0.85) * k2 - t_sec * 2.4 * sp_w
+            p3 = (px * 0.24 - py * 0.97) * k3 - t_sec * 3.1 * sp_w
+            p4 = (px * -0.83 - py * 0.56) * k4 - t_sec * 3.8 * sp_w
+            return (((0.5 + 0.5 * np.sin(p1)) ** 1.38 - 0.44) * wave_h * 1.05
+                    + ((0.5 + 0.5 * np.sin(p2)) ** 1.32 - 0.44) * wave_h * 0.52
+                    + ((0.5 + 0.5 * np.sin(p3)) ** 1.25 - 0.44) * wave_h * 0.28
+                    + ((0.5 + 0.5 * np.sin(p4)) ** 1.20 - 0.44) * wave_h * 0.14) * fade
+        def _eval_ocean(t_sec):
+            z = _wave_z(X, Y, t_sec, rim_fade)
+            return np.stack([X.ravel(), Y.ravel(), z.ravel()], 1).astype(np.float32)
+        def _height_scalar(px, py, t_sec):
+            rf = max(0.0, min(1.0, 1.0 - max(0.0, (math.hypot(px, py) - inner * 0.52) / max(1.0, inner * 0.48))))
+            p1 = (px * 0.91 + py * 0.41) * k1 - t_sec * 1.9 * sp_w
+            p2 = (px * -0.52 + py * 0.85) * k2 - t_sec * 2.4 * sp_w
+            p3 = (px * 0.24 - py * 0.97) * k3 - t_sec * 3.1 * sp_w
+            p4 = (px * -0.83 - py * 0.56) * k4 - t_sec * 3.8 * sp_w
+            return (((0.5 + 0.5 * math.sin(p1)) ** 1.38 - 0.44) * wave_h * 1.05
+                    + ((0.5 + 0.5 * math.sin(p2)) ** 1.32 - 0.44) * wave_h * 0.52
+                    + ((0.5 + 0.5 * math.sin(p3)) ** 1.25 - 0.44) * wave_h * 0.28
+                    + ((0.5 + 0.5 * math.sin(p4)) ** 1.20 - 0.44) * wave_h * 0.14) * rf
+        OCEAN_HEIGHT_AT = _height_scalar
+        verts = _eval_ocean(0.0)
+        idx = np.arange((n_g + 1) * (n_g + 1)).reshape(n_g + 1, n_g + 1)
+        q = np.stack([idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, 1:].ravel(), idx[1:, :-1].ravel()], 1)
+        me = bpy.data.meshes.new('water')
+        me.vertices.add(len(verts)); me.vertices.foreach_set('co', verts.ravel())
+        me.loops.add(len(q) * 4); me.polygons.add(len(q))
+        me.loops.foreach_set('vertex_index', q.astype(np.int32).ravel())
+        me.polygons.foreach_set('loop_start', (np.arange(len(q)) * 4).astype(np.int32))
+        me.polygons.foreach_set('loop_total', np.full(len(q), 4, np.int32))
+        me.update(calc_edges=True); me.validate()
+        me.polygons.foreach_set('use_smooth', np.ones(len(q), bool))
+        ob = bpy.data.objects.new('water', me); sc.collection.objects.link(ob)
+        def _ocean_frame(scene, depsgraph=None):
+            t_s = (scene.frame_current - 1) / max(1, scene.render.fps)
+            ob.data.vertices.foreach_set('co', _eval_ocean(t_s).ravel())
+            ob.data.update()
+        bpy.app.handlers.frame_change_pre.append(_ocean_frame)
+    else:
+        bpy.ops.mesh.primitive_plane_add(size=size); ob = bpy.context.active_object; ob.name = 'water'
     ob.location = (0, 0, WATER_LEVEL)
     m = bpy.data.materials.new('water'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = o.get('roughness', 0.08); b.inputs['IOR'].default_value = 1.333
-    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.2)   # less mirror-white at grazing angles
+    try: b.inputs['Specular IOR Level'].default_value = o.get('specular', 0.42 if storm else 0.25)
     except Exception: pass
     # same three sea colours as the 2D tile map (tileRenderer.ts), so the top-down hand-off frame matches
     deep, mid, shallow = lin(o.get('deep', '#081f38')), lin(o.get('mid', '#0f364f')), lin(o.get('shallow', '#1f4f59'))
     ramp = t.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color = shallow; ramp.color_ramp.elements[1].color = deep
     ramp.color_ramp.elements[0].position = 0.0; ramp.color_ramp.elements[1].position = 0.8
     e_ = ramp.color_ramp.elements.new(0.35); e_.color = mid
-    noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.02)
-    noise.inputs['Detail'].default_value = 3; noise.name = 'waves'
+    noise = t.nodes.new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = o.get('waveScale', 0.08 if storm else (0.045 if not place_info else 0.02))
+    noise.inputs['Detail'].default_value = 7; noise.inputs['Roughness'].default_value = 0.62; noise.name = 'waves'
     tc = t.nodes.new('ShaderNodeTexCoord'); t.links.new(tc.outputs['Object'], noise.inputs['Vector'])
-    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = o.get('waves', 0.25); bump.inputs['Distance'].default_value = 0.4
+    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = wave_amt; bump.inputs['Distance'].default_value = 0.55 if storm else 0.45
     t.links.new(noise.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
     alpha_sock = None; col_sock = ramp.outputs[0]
-    if place_info:
+    w_src = place_info or TERRAIN_WMAP
+    if w_src:
         def wsample(pi):
             """water map of one place -> (water, depth, foam, inside) sockets; outside the place = open deep water"""
             mp = t.nodes.new('ShaderNodeMapping'); mp.vector_type = 'POINT'
@@ -518,8 +667,8 @@ def build_water(o):
             def plus_out(sock):
                 m_ = t.nodes.new('ShaderNodeMath'); m_.operation = 'ADD'; m_.use_clamp = True; t.links.new(sock, m_.inputs[0]); t.links.new(iv.outputs[0], m_.inputs[1]); return m_.outputs[0]
             return plus_out(sp.outputs['Red']), plus_out(sp.outputs['Green']), sp.outputs['Blue'], wt.outputs['Alpha']
-        chain = [i_ for i_ in (place_info, surround_info, horizon_info) if i_]
-        cR, cG, cB, ain = wsample(place_info)
+        chain = [i_ for i_ in (place_info, surround_info, horizon_info) if i_] if place_info else [TERRAIN_WMAP]
+        cR, cG, cB, ain = wsample(chain[0])
         def lerp(k_, a_out, b_in):
             m_ = t.nodes.new('ShaderNodeMix'); m_.data_type = 'FLOAT'; t.links.new(k_, m_.inputs['Factor']); t.links.new(a_out, m_.inputs['A']); t.links.new(b_in, m_.inputs['B']); return m_.outputs['Result']
         if len(chain) > 1:   # outside the inner place: the water map of the next ring (same sea grade), out to the horizon
@@ -528,17 +677,38 @@ def build_water(o):
                 r2, g2, b2, k2 = wsample(i_); R_, G_, B_ = lerp(k2, R_, r2), lerp(k2, G_, g2), lerp(k2, B_, b2)
             cR, cG, cB = lerp(ain, R_, cR), lerp(ain, G_, cG), lerp(ain, B_, cB)
         t.links.new(cG, ramp.inputs[0])
-        # foam: near shore, broken up by noise
-        fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = 0.35; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
+        # foam: near shore, broken up by high-detail animated noise
+        fn = t.nodes.new('ShaderNodeTexNoise'); fn.inputs['Scale'].default_value = o.get('foamScale', 0.14 if not place_info else 0.35); fn.inputs['Detail'].default_value = 6; t.links.new(tc.outputs['Object'], fn.inputs['Vector'])
         fm = t.nodes.new('ShaderNodeMath'); fm.operation = 'MULTIPLY'; t.links.new(cB, fm.inputs[0]); t.links.new(fn.outputs['Fac'], fm.inputs[1])
-        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; fp.inputs[1].default_value = o.get('foam', 0.5); PITCH_ONLY.append((fp.inputs[1], 0.0, o.get('foam', 0.5)));   # no foam rim in the top-down hand-off frame
+        fp = t.nodes.new('ShaderNodeMath'); fp.operation = 'MULTIPLY'; foam_amt = o.get('foam', 0.9 if not place_info else 0.5); fp.inputs[1].default_value = foam_amt
+        if place_info: PITCH_ONLY.append((fp.inputs[1], 0.0, foam_amt))   # no foam rim in the top-down hand-off frame
         t.links.new(fm.outputs[0], fp.inputs[0]); fp.use_clamp = True
-        cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.85, 0.9, 0.9, 1)
+        cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(fp.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = (0.88, 0.93, 0.95, 1)
         col_sock = cm.outputs['Result']
-        # opacity: water mask (inside) or 1 (outside), times the global opacity
-        am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(cR, am.inputs[0]); am.inputs[1].default_value = 0.0; am.use_clamp = True
-        op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.88); t.links.new(am.outputs[0], op.inputs[0])
-        alpha_sock = op.outputs[0]
+        if place_info:
+            # opacity: water mask (inside) or 1 (outside), times the global opacity
+            am = t.nodes.new('ShaderNodeMath'); am.operation = 'ADD'; t.links.new(cR, am.inputs[0]); am.inputs[1].default_value = 0.0; am.use_clamp = True
+            op = t.nodes.new('ShaderNodeMath'); op.operation = 'MULTIPLY'; op.inputs[1].default_value = o.get('opacity', 0.88); t.links.new(am.outputs[0], op.inputs[0])
+            alpha_sock = op.outputs[0]
+    crest_foam = float(o.get('crestFoam', 0.72 if storm else (0.28 if wave_h > 0.01 else 0.0)))
+    if wave_h > 0.01 and crest_foam > 0.0:
+        # Crisp lacy seafoam on highest wave crests + emerald translucency boost
+        geom = t.nodes.new('ShaderNodeNewGeometry')
+        sepg = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geom.outputs['Position'], sepg.inputs[0])
+        wr = t.nodes.new('ShaderNodeMapRange')
+        wr.inputs[1].default_value = WATER_LEVEL + wave_h * 0.42
+        wr.inputs[2].default_value = WATER_LEVEL + wave_h * 1.05
+        wr.inputs[3].default_value = 0.0; wr.inputs[4].default_value = crest_foam
+        t.links.new(sepg.outputs['Z'], wr.inputs[0])
+        cn = t.nodes.new('ShaderNodeTexNoise'); cn.inputs['Scale'].default_value = 0.48; cn.inputs['Detail'].default_value = 9; cn.inputs['Roughness'].default_value = 0.72
+        t.links.new(tc.outputs['Object'], cn.inputs['Vector'])
+        c_ramp = t.nodes.new('ShaderNodeMapRange'); c_ramp.inputs[1].default_value = 0.50; c_ramp.inputs[2].default_value = 0.68; c_ramp.inputs[3].default_value = 0.0; c_ramp.inputs[4].default_value = 1.0
+        t.links.new(cn.outputs['Fac'], c_ramp.inputs[0])
+        c_mul = t.nodes.new('ShaderNodeMath'); c_mul.operation = 'MULTIPLY'; c_mul.use_clamp = True
+        t.links.new(wr.outputs[0], c_mul.inputs[0]); t.links.new(c_ramp.outputs[0], c_mul.inputs[1])
+        cm_crest = t.nodes.new('ShaderNodeMix'); cm_crest.data_type = 'RGBA'
+        t.links.new(c_mul.outputs[0], cm_crest.inputs['Factor']); t.links.new(col_sock, cm_crest.inputs['A']); cm_crest.inputs['B'].default_value = (0.94, 0.98, 1.0, 1)
+        col_sock = cm_crest.outputs['Result']
     t.links.new(col_sock, b.inputs['Base Color'])
     wem = t.nodes.new('ShaderNodeEmission'); t.links.new(col_sock, wem.inputs[0])
     wmx = t.nodes.new('ShaderNodeMixShader'); t.links.new(b.outputs[0], wmx.inputs[1]); t.links.new(wem.outputs[0], wmx.inputs[2])
@@ -553,41 +723,319 @@ def build_water(o):
     ob.data.materials.append(m)
     return ob, noise
 
-# ------------------------------------------------------------------ procedural terrain (old "terrain" kind)
+# ------------------------------------------------------------------ procedural terrain & realistic volcanic/rocky islands
+TERRAIN_WMAP = None
 def noise2(x, y, seed): return mathutils.noise.noise(Vector((x, y, seed * 1.37)))
+def ridge2(x, y, seed): return 1.0 - abs(noise2(x, y, seed))
 def terrain_h(o, x, z):
-    amp, size, seed = o.get('amp', 300), o.get('size', 3000), o.get('seed', 1); s = 1.0 / (size * 0.35)
-    h = 0.62 * noise2(x * s, z * s, seed) + 0.28 * noise2(x * s * 2.3, z * s * 2.3, seed + 5) + 0.10 * noise2(x * s * 5.1, z * s * 5.1, seed + 9)
-    r = math.hypot(x, z) / (size * 0.5); fall = max(0.0, 1.0 - r ** 2.2)
+    amp, size, seed = o.get('amp', 300), o.get('size', 3000), o.get('seed', 1)
+    volc = bool(o.get('volcano') or o.get('style') == 'volcano')
+    s = 1.0 / (size * (0.28 if volc else 0.35))
+    if volc:
+        # asymmetrical craggy coastline + ridged radial volcanic slopes + central crater bowl
+        ang = math.atan2(z, x)
+        coast_warp = 1.0 + 0.18 * noise2(math.cos(ang) * 1.6, math.sin(ang) * 1.6, seed + 3) + 0.09 * noise2(x * s * 1.4, z * s * 1.4, seed + 11)
+        r = math.hypot(x, z) / (size * 0.42 * coast_warp)
+        cr = float(o.get('craterRadius', 0.22))
+        cone = max(0.0, 1.0 - r ** 1.45)
+        r_gullies = (0.55 * ridge2(x * s * 1.8, z * s * 1.8, seed) + 0.30 * ridge2(x * s * 4.2, z * s * 4.2, seed + 7) + 0.15 * ridge2(x * s * 9.5, z * s * 9.5, seed + 17)) ** 1.35
+        h_body = cone * (0.52 + 0.55 * r_gullies)
+        # jagged crater rim peak at r ~= cr, sunken bowl for r < cr
+        rim_bump = 0.22 * math.exp(-((r - cr) / max(0.05, cr * 0.45)) ** 2) * (0.7 + 0.4 * ridge2(math.cos(ang) * 2.5, math.sin(ang) * 2.5, seed + 23))
+        bowl = float(o.get('craterDepth', 0.42)) * max(0.0, 1.0 - (r / max(0.05, cr)) ** 2) if r < cr else 0.0
+        # offshore basalt sea stacks
+        stacks = 0.14 * max(0.0, noise2(x * s * 3.1, z * s * 3.1, seed + 31) - 0.58) / 0.42 * max(0.0, 1.0 - abs(r - 1.08) * 3.5)
+        return (h_body + rim_bump - bowl + stacks) * amp - amp * 0.12
+    h = 0.56 * noise2(x * s, z * s, seed) + 0.27 * noise2(x * s * 2.3, z * s * 2.3, seed + 5) + 0.12 * ridge2(x * s * 5.2, z * s * 5.2, seed + 9) + 0.05 * ridge2(x * s * 11.0, z * s * 11.0, seed + 15)
+    r = math.hypot(x, z) / (size * 0.5); fall = max(0.0, 1.0 - r ** 2.0)
     return (h * 0.5 + 0.5) * amp * fall - amp * 0.08
+
+def _build_smoke_plumes(o, crater_z, size, amp):
+    # Real Cycles single-scattering Principled Volume plume inside a wide straight cylinder domain (zero wall clipping)
+    rise = max(amp * 1.45, size * 0.36)
+    rad_base = max(18.0, float(o.get('craterRadius', 0.22)) * size * 0.22)
+    dom_r = rad_base * 3.8
+    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=dom_r, depth=rise, location=(0, 0, crater_z + rise * 0.42))
+    ob = bpy.context.active_object; ob.name = 'volcano_smoke_vol'
+    for p in ob.data.polygons: p.use_smooth = True
+    # Add volumetric noise shader on Material Output Volume socket
+    m = bpy.data.materials.new('volcano_smoke_vol'); m.use_nodes = True
+    t = m.node_tree; N = t.nodes; L = t.links
+    N.clear()
+    out = N.new('ShaderNodeOutputMaterial')
+    pv = N.new('ShaderNodeVolumePrincipled')
+    pv.inputs['Color'].default_value = lin(o.get('smokeColor', '#7b7470'))
+    pv.inputs['Anisotropy'].default_value = 0.35
+    # warm ember scattering near crater bottom
+    pv.inputs['Emission Color'].default_value = lin('#ff5214')
+    tc = N.new('ShaderNodeTexCoord')
+    sep = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['Generated'], sep.inputs[0])
+    # radial fade from center (Generated x,y in 0..1 -> dist from 0.5)
+    dx = N.new('ShaderNodeMath'); dx.operation = 'SUBTRACT'; L.new(sep.outputs['X'], dx.inputs[0]); dx.inputs[1].default_value = 0.5
+    dy = N.new('ShaderNodeMath'); dy.operation = 'SUBTRACT'; L.new(sep.outputs['Y'], dy.inputs[0]); dy.inputs[1].default_value = 0.5
+    rx = N.new('ShaderNodeMath'); rx.operation = 'MULTIPLY'; L.new(dx.outputs[0], rx.inputs[0]); L.new(dx.outputs[0], rx.inputs[1])
+    ry = N.new('ShaderNodeMath'); ry.operation = 'MULTIPLY'; L.new(dy.outputs[0], ry.inputs[0]); L.new(dy.outputs[0], ry.inputs[1])
+    r2 = N.new('ShaderNodeMath'); r2.operation = 'ADD'; L.new(rx.outputs[0], r2.inputs[0]); L.new(ry.outputs[0], r2.inputs[1])
+    rf = N.new('ShaderNodeMapRange'); rf.inputs[1].default_value = 0.002; rf.inputs[2].default_value = 0.07; rf.inputs[3].default_value = 1.0; rf.inputs[4].default_value = 0.0
+    L.new(r2.outputs[0], rf.inputs[0])
+    # top & bottom fade (Generated Z in 0..1)
+    zf = N.new('ShaderNodeMapRange'); zf.inputs[1].default_value = 0.25; zf.inputs[2].default_value = 0.96; zf.inputs[3].default_value = 1.0; zf.inputs[4].default_value = 0.0
+    L.new(sep.outputs['Z'], zf.inputs[0])
+    zb = N.new('ShaderNodeMapRange'); zb.inputs[1].default_value = 0.0; zb.inputs[2].default_value = 0.14; zb.inputs[3].default_value = 0.0; zb.inputs[4].default_value = 1.0
+    L.new(sep.outputs['Z'], zb.inputs[0])
+    # animated 3D billowy noise rising upward
+    mp_v = N.new('ShaderNodeMapping'); L.new(tc.outputs['Object'], mp_v.inputs[0])
+    mp_v.inputs['Location'].default_value = (0.0, 0.0, 0.0)
+    mp_v.inputs['Location'].keyframe_insert('default_value', frame=1)
+    mp_v.inputs['Location'].default_value = (-size * 0.06, 0.0, -rise * 0.28)
+    mp_v.inputs['Location'].keyframe_insert('default_value', frame=nframes)
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 16.0 / size; nz.inputs['Detail'].default_value = 7; nz.inputs['Roughness'].default_value = 0.68
+    L.new(mp_v.outputs[0], nz.inputs['Vector'])
+    nm = N.new('ShaderNodeMapRange'); nm.inputs[1].default_value = 0.45; nm.inputs[2].default_value = 0.74; nm.inputs[3].default_value = 0.0; nm.inputs[4].default_value = 1.0
+    L.new(nz.outputs['Fac'], nm.inputs[0])
+    d1 = N.new('ShaderNodeMath'); d1.operation = 'MULTIPLY'; L.new(rf.outputs[0], d1.inputs[0]); L.new(zf.outputs[0], d1.inputs[1])
+    d1b = N.new('ShaderNodeMath'); d1b.operation = 'MULTIPLY'; L.new(d1.outputs[0], d1b.inputs[0]); L.new(zb.outputs[0], d1b.inputs[1])
+    d_mask = N.new('ShaderNodeMath'); d_mask.operation = 'MULTIPLY'; L.new(d1b.outputs[0], d_mask.inputs[0]); L.new(nm.outputs[0], d_mask.inputs[1])
+    d2 = N.new('ShaderNodeMath'); d2.operation = 'MULTIPLY'; L.new(d_mask.outputs[0], d2.inputs[0]); d2.inputs[1].default_value = float(o.get('smokeDensity', 0.065))
+    L.new(d2.outputs[0], pv.inputs['Density'])
+    # subtle warm ember scattering strictly inside dense crater-mouth smoke
+    em_z = N.new('ShaderNodeMapRange'); em_z.inputs[1].default_value = 0.04; em_z.inputs[2].default_value = 0.16; em_z.inputs[3].default_value = 0.14; em_z.inputs[4].default_value = 0.0
+    L.new(sep.outputs['Z'], em_z.inputs[0])
+    em_m = N.new('ShaderNodeMath'); em_m.operation = 'MULTIPLY'; L.new(em_z.outputs[0], em_m.inputs[0]); L.new(d_mask.outputs[0], em_m.inputs[1])
+    L.new(em_m.outputs[0], pv.inputs['Emission Strength'])
+    L.new(pv.outputs['Volume'], out.inputs['Volume'])
+    ob.data.materials.append(m)
+
 def build_terrain(o):
-    n = int(o.get('segments', 128)); size = o.get('size', 3000); verts, faces = [], []
+    global TERRAIN_WMAP
+    volc = bool(o.get('volcano') or o.get('style') == 'volcano')
+    n = int(o.get('segments', 220 if volc else 160)); size = o.get('size', 3000); amp = o.get('amp', 300)
+    verts, faces = [], []; Zg = np.zeros((n + 1, n + 1), np.float32)
     for i in range(n + 1):
         for j in range(n + 1):
-            x = (i / n - 0.5) * size; z = (j / n - 0.5) * size; verts.append((x, -z, terrain_h(o, x, z)))
+            x = (i / n - 0.5) * size; z = (j / n - 0.5) * size
+            h_ = terrain_h(o, x, z); Zg[j, i] = h_; verts.append((x, -z, h_))
     for i in range(n):
         for j in range(n): v = i * (n + 1) + j; faces.append((v, v + 1, v + n + 2, v + n + 1))
     me = bpy.data.meshes.new('terrain'); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new('terrain', me); sc.collection.objects.link(ob)
     for p in me.polygons: p.use_smooth = True
-    # B3: rock / grass / sand blend by height + slope, noise-broken, with bump
-    m = bpy.data.materials.new('terrain'); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = 0.95
-    geo = t.nodes.new('ShaderNodeNewGeometry'); sep = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Position'], sep.inputs[0])
-    nz = t.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.02; nz.inputs['Detail'].default_value = 8; t.links.new(geo.outputs['Position'], nz.inputs['Vector'])
-    hm = t.nodes.new('ShaderNodeMath'); hm.operation = 'MULTIPLY_ADD'; t.links.new(nz.outputs['Fac'], hm.inputs[0]); hm.inputs[1].default_value = o.get('amp', 300) * 0.15; t.links.new(sep.outputs['Z'], hm.inputs[2])
-    mp = t.nodes.new('ShaderNodeMapRange'); mp.inputs[1].default_value = 0; mp.inputs[2].default_value = o.get('amp', 300) * 0.9; t.links.new(hm.outputs[0], mp.inputs[0])
-    ramp = t.nodes.new('ShaderNodeValToRGB'); el_ = ramp.color_ramp.elements
-    el_[0].position = 0.0; el_[0].color = lin('#cdbb86'); el_[1].position = 0.9; el_[1].color = lin('#8d877c')
-    e2 = el_.new(0.08); e2.color = lin('#5f8a3e'); e3 = el_.new(0.45); e3.color = lin('#3d6630'); e4 = el_.new(0.7); e4.color = lin('#6f6a5e')
-    t.links.new(mp.outputs[0], ramp.inputs[0])
-    # steep slopes -> rock
-    slope = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(geo.outputs['Normal'], slope.inputs[0])
-    sr = t.nodes.new('ShaderNodeMapRange'); sr.inputs[1].default_value = 0.92; sr.inputs[2].default_value = 0.75; t.links.new(slope.outputs['Z'], sr.inputs[0])
-    cm = t.nodes.new('ShaderNodeMix'); cm.data_type = 'RGBA'; t.links.new(sr.outputs[0], cm.inputs['Factor']); t.links.new(ramp.outputs[0], cm.inputs['A']); cm.inputs['B'].default_value = lin('#77716a')
-    t.links.new(cm.outputs['Result'], b.inputs['Base Color'])
-    bn = t.nodes.new('ShaderNodeTexNoise'); bn.inputs['Scale'].default_value = 0.4; bn.inputs['Detail'].default_value = 10; t.links.new(geo.outputs['Position'], bn.inputs['Vector'])
-    bump = t.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.35; t.links.new(bn.outputs['Fac'], bump.inputs['Height']); t.links.new(bump.outputs['Normal'], b.inputs['Normal'])
-    t.links.new(add_haze(m, b.outputs[0]), t.nodes['Material Output'].inputs[0])
-    ob.data.materials.append(m); GROUND.append(ob); return ob
+    if place_info is None:
+        wmask = (Zg < WATER_LEVEL).astype(np.float32)
+        if wmask.min() < 0.5 < wmask.max():
+            land = 1.0 - wmask
+            near_b = box_blur(land, max(2, n // 35))
+            far_b = box_blur(land, max(4, n // 10))
+            depth_t = np.clip(1.0 - (0.65 * near_b + 0.35 * far_b) * 1.45, 0.0, 1.0)
+            foam_band = box_blur(land, max(2, n // 42))
+            foam_t = np.clip((foam_band - 0.03) / 0.36, 0.0, 1.0) * wmask
+            wrgba = np.stack([wmask, depth_t, foam_t, np.ones_like(wmask)], -1).astype(np.float32)
+            TERRAIN_WMAP = {'x0': -size * 0.5, 'x1': size * 0.5, 'y0': -size * 0.5, 'y1': size * 0.5, 'wmap': np_image('terrain_wmap', wrgba[::-1], 'Non-Color')}
+    # Photorealistic geological PBR shader: wet basalt shore, stratified volcanic rock/ash cliffs, macro crags + fine grit
+    m = bpy.data.materials.new('terrain'); m.use_nodes = True; t = m.node_tree; N = t.nodes; L = t.links
+    b = N['Principled BSDF']; b.inputs['Roughness'].default_value = 0.90
+    geo = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Position'], sep.inputs[0])
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 24.0 / size; nz.inputs['Detail'].default_value = 10; nz.inputs['Roughness'].default_value = 0.65; L.new(geo.outputs['Position'], nz.inputs['Vector'])
+    hm = N.new('ShaderNodeMath'); hm.operation = 'MULTIPLY_ADD'; L.new(nz.outputs['Fac'], hm.inputs[0]); hm.inputs[1].default_value = amp * 0.14; L.new(sep.outputs['Z'], hm.inputs[2])
+    mp = N.new('ShaderNodeMapRange'); mp.inputs[1].default_value = -amp * 0.04; mp.inputs[2].default_value = amp * 0.85; L.new(hm.outputs[0], mp.inputs[0])
+    ramp = N.new('ShaderNodeValToRGB'); el_ = ramp.color_ramp.elements
+    if volc:
+        el_[0].position = 0.0; el_[0].color = lin('#151518')   # wet black basalt shore
+        el_[1].position = 0.95; el_[1].color = lin('#473f3a')  # dark ash summit
+        e2 = el_.new(0.08); e2.color = lin('#38302b')          # dark volcanic sand / tuff
+        e3 = el_.new(0.32); e3.color = lin('#4f433b')          # weathered scoria slope
+        e4 = el_.new(0.65); e4.color = lin('#2e2826')          # upper dark basalt cone
+        if float(o.get('lush', 0.18)) > 0.05:
+            e3.color = lin('#455132')                           # subtle sheltered olive scrub
+    else:
+        el_[0].position = 0.0; el_[0].color = lin('#c7b585')
+        el_[1].position = 0.92; el_[1].color = lin('#7a756c')
+        e2 = el_.new(0.07); e2.color = lin('#5a753b'); e3 = el_.new(0.45); e3.color = lin('#39562a'); e4 = el_.new(0.72); e4.color = lin('#5e5a51')
+    L.new(mp.outputs[0], ramp.inputs[0])
+    slope = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Normal'], slope.inputs[0])
+    sr = N.new('ShaderNodeMapRange'); sr.inputs[1].default_value = 0.92; sr.inputs[2].default_value = 0.65; L.new(slope.outputs['Z'], sr.inputs[0])
+    sm_mp = N.new('ShaderNodeMapping'); sm_mp.inputs['Scale'].default_value = (1.0, 1.0, 3.6); L.new(geo.outputs['Position'], sm_mp.inputs[0])
+    st_nz = N.new('ShaderNodeTexNoise'); st_nz.inputs['Scale'].default_value = 48.0 / size; st_nz.inputs['Detail'].default_value = 12; st_nz.inputs['Roughness'].default_value = 0.74; L.new(sm_mp.outputs[0], st_nz.inputs['Vector'])
+    st_r = N.new('ShaderNodeMapRange'); st_r.inputs[1].default_value = 0.28; st_r.inputs[2].default_value = 0.70; st_r.inputs[3].default_value = 0.35; st_r.inputs[4].default_value = 1.25; L.new(st_nz.outputs['Fac'], st_r.inputs[0])
+    cliff_c = N.new('ShaderNodeMix'); cliff_c.data_type = 'RGBA'; cliff_c.blend_type = 'MULTIPLY'; cliff_c.inputs['Factor'].default_value = 1.0; cliff_c.inputs[6].default_value = lin('#443c38' if volc else '#6b655e'); L.new(st_r.outputs[0], cliff_c.inputs[7])
+    cm = N.new('ShaderNodeMix'); cm.data_type = 'RGBA'; L.new(sr.outputs[0], cm.inputs['Factor']); L.new(ramp.outputs[0], cm.inputs['A']); L.new(cliff_c.outputs[2], cm.inputs[7])
+    wet_m = N.new('ShaderNodeMapRange'); wet_m.inputs[1].default_value = 0.0; wet_m.inputs[2].default_value = max(2.2, amp * 0.05); wet_m.inputs[3].default_value = 0.20; wet_m.inputs[4].default_value = 0.92; L.new(sep.outputs['Z'], wet_m.inputs[0])
+    L.new(wet_m.outputs[0], b.inputs['Roughness'])
+    L.new(cm.outputs[2], b.inputs['Base Color'])
+    # strong medium-scale crags (survive OIDN!) + fine grit micro-bump
+    bn = N.new('ShaderNodeTexNoise'); bn.inputs['Scale'].default_value = 120.0 / size; bn.inputs['Detail'].default_value = 14; bn.inputs['Roughness'].default_value = 0.78; L.new(geo.outputs['Position'], bn.inputs['Vector'])
+    bmix = N.new('ShaderNodeMath'); bmix.operation = 'MULTIPLY_ADD'; bmix.inputs[1].default_value = 0.55; L.new(bn.outputs['Fac'], bmix.inputs[0]); L.new(st_nz.outputs['Fac'], bmix.inputs[2])
+    bump = N.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = float(o.get('bump', 1.0 if volc else 0.65)); bump.inputs['Distance'].default_value = max(2.5, size / 180.0)
+    L.new(bmix.outputs[0], bump.inputs['Height']); L.new(bump.outputs['Normal'], b.inputs['Normal'])
+    # volcanic caldera magma glow + crater lighting + animated smoke
+    if volc:
+        lava_e = float(o.get('lava', 2.4))
+        if lava_e > 0:
+            cr = float(o.get('craterRadius', 0.22)) * size * 0.42
+            xy_l = N.new('ShaderNodeVectorMath'); xy_l.operation = 'LENGTH'; cb_xy = N.new('ShaderNodeCombineXYZ'); L.new(sep.outputs['X'], cb_xy.inputs[0]); L.new(sep.outputs['Y'], cb_xy.inputs[1]); L.new(cb_xy.outputs[0], xy_l.inputs[0])
+            c_mask = N.new('ShaderNodeMapRange'); c_mask.inputs[1].default_value = cr * 0.35; c_mask.inputs[2].default_value = cr * 0.92; c_mask.inputs[3].default_value = 1.0; c_mask.inputs[4].default_value = 0.0; L.new(xy_l.outputs['Value'], c_mask.inputs[0])
+            ln = N.new('ShaderNodeTexNoise'); ln.inputs['Scale'].default_value = 75.0 / size; ln.inputs['Detail'].default_value = 6; L.new(geo.outputs['Position'], ln.inputs['Vector'])
+            lm = N.new('ShaderNodeMapRange'); lm.inputs[1].default_value = 0.42; lm.inputs[2].default_value = 0.68; lm.inputs[3].default_value = 0.0; lm.inputs[4].default_value = lava_e; L.new(ln.outputs['Fac'], lm.inputs[0])
+            em_s = N.new('ShaderNodeMath'); em_s.operation = 'MULTIPLY'; L.new(c_mask.outputs[0], em_s.inputs[0]); L.new(lm.outputs[0], em_s.inputs[1])
+            b.inputs['Emission Color'].default_value = lin('#ff4508'); L.new(em_s.outputs[0], b.inputs['Emission Strength'])
+            lp_d = bpy.data.lights.new('crater_glow', 'POINT'); lp_d.energy = max(5000.0, size * amp * 0.45); lp_d.color = srgb2lin(hex2rgba('#ff5a14'))[:3]; lp_d.shadow_soft_size = cr * 0.4
+            lp_o = bpy.data.objects.new('crater_glow', lp_d); lp_o.location = (0, 0, float(Zg.max()) * 0.75); sc.collection.objects.link(lp_o)
+        if o.get('smoke', True):
+            _build_smoke_plumes(o, float(Zg.max()) * 0.85, size, amp)
+    L.new(add_haze(m, b.outputs[0]), N['Material Output'].inputs[0])
+    ob.data.materials.append(m); GROUND.append(ob)
+    if o.get('cutaway') or o.get('kind') == 'terrain_cutaway':
+        _build_terrain_cutaway_slab(o, n, size, Zg, amp)
+    return ob
+
+def _build_terrain_cutaway_slab(o, n, size, Zg, amp):
+    """Extrude terrain perimeter down to floor_z into a matte geological cross-section slab."""
+    floor_z = float(o.get('floor', -max(40.0, amp * 0.45)))
+    rows = int(o.get('strataSteps', 12))
+    half = size * 0.5
+    top_ring = []
+    # Trace outer perimeter counter-clockwise: south edge (left->right), east edge, north edge, west edge
+    for i in range(n): top_ring.append(((i / n - 0.5) * size, -half, float(Zg[n, i])))
+    for j in range(n, 0, -1): top_ring.append((half, -(j / n - 0.5) * size, float(Zg[j, n])))
+    for i in range(n, 0, -1): top_ring.append(((i / n - 0.5) * size, half, float(Zg[0, i])))
+    for j in range(n): top_ring.append((-half, -(j / n - 0.5) * size, float(Zg[j, 0])))
+    m_pts = len(top_ring)
+    verts, faces = [], []
+    for r in range(rows + 1):
+        u = (r / rows) ** 1.15
+        for x, y, zt in top_ring:
+            verts.append((x, y, zt + (floor_z - zt) * u))
+    for r in range(rows):
+        b0, b1 = r * m_pts, (r + 1) * m_pts
+        for k in range(m_pts):
+            k2 = (k + 1) % m_pts
+            faces.append((b0 + k, b0 + k2, b1 + k2, b1 + k))
+    # Bottom cap
+    bot_off = rows * m_pts
+    faces.append(tuple(bot_off + k for k in range(m_pts - 1, -1, -1)))
+    me_s = bpy.data.meshes.new('terrain_slab'); me_s.from_pydata(verts, [], faces); me_s.update()
+    ob_s = bpy.data.objects.new('terrain_slab', me_s); sc.collection.objects.link(ob_s)
+    ms = bpy.data.materials.new('terrain_slab_mat'); ms.use_nodes = True; t = ms.node_tree; N = t.nodes; L = t.links
+    bs = N['Principled BSDF']; bs.inputs['Roughness'].default_value = 0.92
+    try: bs.inputs['Specular IOR Level'].default_value = 0.12
+    except Exception: pass
+    geo = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Position'], sep.inputs[0])
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 18.0 / size; nz.inputs['Detail'].default_value = 8; L.new(geo.outputs['Position'], nz.inputs['Vector'])
+    zw = N.new('ShaderNodeMath'); zw.operation = 'MULTIPLY_ADD'; zw.inputs[1].default_value = max(6.0, amp * 0.14); L.new(nz.outputs['Fac'], zw.inputs[0]); L.new(sep.outputs['Z'], zw.inputs[2])
+    mr = N.new('ShaderNodeMapRange'); mr.inputs[1].default_value = floor_z; mr.inputs[2].default_value = max(10.0, float(Zg.max()) * 0.75); L.new(zw.outputs[0], mr.inputs[0])
+    rmp = N.new('ShaderNodeValToRGB'); els = rmp.color_ramp.elements
+    els[0].position = 0.0; els[0].color = lin('#121014')
+    els[1].position = 0.96; els[1].color = lin('#5a4636')
+    for pos_, hex_ in ((0.22, '#221c1e'), (0.45, '#3b2d26'), (0.68, '#4e3c31'), (0.84, '#6d5743')):
+        e_ = els.new(pos_); e_.color = lin(hex_)
+    L.new(mr.outputs[0], rmp.inputs[0])
+    L.new(rmp.outputs[0], bs.inputs['Base Color'])
+    bp_n = N.new('ShaderNodeTexNoise'); bp_n.inputs['Scale'].default_value = 60.0 / size; bp_n.inputs['Detail'].default_value = 10; L.new(geo.outputs['Position'], bp_n.inputs['Vector'])
+    bp = N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.45; bp.inputs['Distance'].default_value = max(1.0, size / 350.0)
+    L.new(bp_n.outputs[0], bp.inputs['Height']); L.new(bp.outputs['Normal'], bs.inputs['Normal'])
+    L.new(add_haze(ms, bs.outputs[0]), N['Material Output'].inputs[0])
+    ob_s.data.materials.append(ms)
+    return ob_s
+
+def _sample_polyline_3d(pts_xy, segs, arc_h, snap, lift, legacy_tr):
+    if len(pts_xy) < 2: return []
+    acc = [0.0]
+    for i in range(1, len(pts_xy)): acc.append(acc[-1] + math.hypot(pts_xy[i][0] - pts_xy[i - 1][0], pts_xy[i][1] - pts_xy[i - 1][1]))
+    tot = max(1e-6, acc[-1])
+    out = []
+    for k in range(max(2, segs) + 1):
+        u = k / max(2, segs); d = u * tot
+        idx = max(1, next((i for i in range(1, len(acc)) if acc[i] >= d), len(acc) - 1))
+        lu = (d - acc[idx - 1]) / max(1e-6, acc[idx] - acc[idx - 1])
+        x = pts_xy[idx - 1][0] + (pts_xy[idx][0] - pts_xy[idx - 1][0]) * lu
+        y = pts_xy[idx - 1][1] + (pts_xy[idx][1] - pts_xy[idx - 1][1]) * lu
+        z0 = (terrain_h(legacy_tr, x, -y) if (legacy_tr and not places) else ground_z(x, y)) if snap else 0.0
+        out.append((x, y, z0 + lift + arc_h * 4.0 * u * (1.0 - u)))
+    return out
+
+def build_route3d(o, legacy_tr=None):
+    """Animated 3D glowing route arc or ground-hugging border via Geometry Nodes Trim Curve."""
+    is_border = o.get('kind') == 'border3d'
+    col_hex = o.get('color', '#ff5733' if not is_border else '#ffd60a')
+    glow = float(o.get('glow', 4.5))
+    width = float(o.get('width', 2.4 if is_border else 3.2))
+    lift = float(o.get('lift', 3.0 if is_border else 2.5))
+    snap = o.get('snap', True)
+    dashed = bool(o.get('dashed', not is_border))
+    dash_count = float(o.get('dashes', 22.0))
+    t0 = float(o.get('t', 0.0))
+    dur = float(o.get('dur', 0.0))
+
+    raw_paths = []
+    if o.get('file'):
+        fp = o['file'] if os.path.exists(o['file']) else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../library/osm', f"{o['file']}.geojson")
+        if os.path.exists(fp):
+            gj = json.load(open(fp))
+            want = o.get('layer', 'border')
+            for ft in gj.get('features', []):
+                pr = ft.get('properties', {}) or {}; g = ft.get('geometry') or {}
+                if want and pr.get('kind') not in (want, want.rstrip('s')): continue
+                if g.get('type') == 'LineString': raw_paths.append([ll2xy(*p[:2]) for p in g['coordinates']])
+                elif g.get('type') == 'MultiLineString':
+                    for ln in g['coordinates']: raw_paths.append([ll2xy(*p[:2]) for p in ln])
+                elif g.get('type') == 'Polygon': raw_paths.append([ll2xy(*p[:2]) for p in g['coordinates'][0]])
+            raw_paths = raw_paths[:int(o.get('limit', 12))]
+    elif o.get('from') and o.get('to'):
+        raw_paths = [[to_xy(o['from']), to_xy(o['to'])]]
+    elif o.get('points'):
+        raw_paths = [[to_xy(p) for p in o['points']]]
+    if not raw_paths: return None
+
+    mat_r = bpy.data.materials.new('route3d_mat'); mat_r.use_nodes = True; mt = mat_r.node_tree; N = mt.nodes; L = mt.links
+    N.clear(); mout = N.new('ShaderNodeOutputMaterial')
+    em = N.new('ShaderNodeEmission'); em.inputs['Color'].default_value = lin(col_hex); em.inputs['Strength'].default_value = max(0.2, glow)
+    if dashed:
+        att = N.new('ShaderNodeAttribute'); att.attribute_name = 'route_u'
+        mul = N.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = dash_count; L.new(att.outputs['Fac'], mul.inputs[0])
+        frc = N.new('ShaderNodeMath'); frc.operation = 'FRACT'; L.new(mul.outputs[0], frc.inputs[0])
+        lt = N.new('ShaderNodeMath'); lt.operation = 'LESS_THAN'; lt.inputs[1].default_value = float(o.get('duty', 0.58)); L.new(frc.outputs[0], lt.inputs[0])
+        tr = N.new('ShaderNodeBsdfTransparent')
+        mx = N.new('ShaderNodeMixShader'); L.new(lt.outputs[0], mx.inputs[0]); L.new(tr.outputs[0], mx.inputs[1]); L.new(em.outputs[0], mx.inputs[2])
+        L.new(mx.outputs[0], mout.inputs[0])
+        try: mat_r.surface_render_method = 'DITHERED'
+        except Exception: pass
+    else:
+        L.new(em.outputs[0], mout.inputs[0])
+
+    roots = []
+    for idx_r, pts_xy in enumerate(raw_paths):
+        span = math.hypot(pts_xy[-1][0] - pts_xy[0][0], pts_xy[-1][1] - pts_xy[0][1]) if len(pts_xy) >= 2 else 100.0
+        arc_h = 0.0 if is_border else float(o.get('arcHeight', span * 0.18))
+        pts3 = _sample_polyline_3d(pts_xy, int(o.get('segments', 56 if not is_border else max(len(pts_xy), 32))), arc_h, snap, lift, legacy_tr)
+        if len(pts3) < 2: continue
+        cd = bpy.data.curves.new(f'route3d_{idx_r}', 'CURVE'); cd.dimensions = '3D'
+        sp = cd.splines.new('POLY'); sp.points.add(len(pts3) - 1)
+        for i, p3 in enumerate(pts3): sp.points[i].co = (p3[0], p3[1], p3[2], 1.0)
+        ob_r = bpy.data.objects.new(o.get('name', f'route3d_{idx_r}'), cd); sc.collection.objects.link(ob_r)
+        md = ob_r.modifiers.new('VenoxalTrimRoute', 'NODES')
+        gt = bpy.data.node_groups.new(f'TrimRouteGN_{idx_r}', 'GeometryNodeTree')
+        gt.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+        gt.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        md.node_group = gt
+        gi = gt.nodes.new('NodeGroupInput'); go = gt.nodes.new('NodeGroupOutput')
+        spp = gt.nodes.new('GeometryNodeSplineParameter')
+        sna = gt.nodes.new('GeometryNodeStoreNamedAttribute'); sna.domain = 'POINT'; sna.data_type = 'FLOAT'; sna.inputs[2].default_value = 'route_u'
+        trm = gt.nodes.new('GeometryNodeTrimCurve')
+        cir = gt.nodes.new('GeometryNodeCurvePrimitiveCircle'); cir.inputs['Resolution'].default_value = 8; cir.inputs['Radius'].default_value = width
+        c2m = gt.nodes.new('GeometryNodeCurveToMesh'); c2m.inputs['Fill Caps'].default_value = True
+        sma = gt.nodes.new('GeometryNodeSetMaterial'); sma.inputs['Material'].default_value = mat_r
+        gt.links.new(gi.outputs[0], sna.inputs[0]); gt.links.new(spp.outputs['Factor'], sna.inputs[3])
+        gt.links.new(sna.outputs[0], trm.inputs[0])
+        gt.links.new(trm.outputs[0], c2m.inputs[0]); gt.links.new(cir.outputs['Curve'], c2m.inputs[1])
+        gt.links.new(c2m.outputs[0], sma.inputs[0]); gt.links.new(sma.outputs[0], go.inputs[0])
+        if dur > 0:
+            f0 = max(1, int(round(t0 * a.fps)) + 1); f1 = max(f0 + 1, int(round((t0 + dur) * a.fps)) + 1)
+            trm.inputs[3].default_value = 0.0; trm.inputs[3].keyframe_insert('default_value', frame=f0)
+            trm.inputs[3].default_value = 1.0; trm.inputs[3].keyframe_insert('default_value', frame=f1)
+        else:
+            trm.inputs[3].default_value = float(o.get('end', 1.0))
+        roots.append(ob_r)
+    return roots[0] if roots else None
+
 
 # ------------------------------------------------------------------ OSM buildings (optional, library/osm/<file>.geojson)
 def _facade_material(base_hex):
@@ -1353,15 +1801,41 @@ for o in objs:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
             city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
         else: build_osm(o, o)
-    elif o.get('kind') == 'terrain': build_terrain(o)
+    elif o.get('kind') in ('terrain', 'terrain_cutaway'): build_terrain(o)
 water_noise = None
 wobj = [o for o in objs if o.get('kind') == 'water'] or ([{'kind': 'water'}] if places and spec.get('water', True) is not False else [])
 for o in wobj: _, water_noise = build_water(o)
-legacy_terrain = next((o for o in objs if o.get('kind') == 'terrain'), None)
+legacy_terrain = next((o for o in objs if o.get('kind') in ('terrain', 'terrain_cutaway')), None)
 built = []
 for o in objs:
     k = o.get('kind')
-    if k in ('place', 'terrain', 'water', 'cut', 'shot'): continue
+    if k in ('place', 'terrain', 'terrain_cutaway', 'water', 'cut', 'shot'): continue
+    if k in ('route3d', 'border3d'):
+        ob = build_route3d(o, legacy_terrain)
+        if ob is not None: built.append((o, ob))
+        continue
+    if k == 'osm_city':
+        fp_ = _osm_file({'osm': o.get('osm') or o.get('file')})
+        if fp_:
+            gj_ = json.load(open(fp_))
+            if not GEO_FRAME:
+                xs_, ys_ = [], []
+                for ft_ in gj_.get('features', []):
+                    g_ = ft_.get('geometry') or {}
+                    cs_ = g_.get('coordinates') or []
+                    if g_.get('type') == 'Polygon' and cs_: pts_ = cs_[0]
+                    elif g_.get('type') == 'LineString': pts_ = cs_
+                    else: pts_ = []
+                    for q_ in pts_[:4]:
+                        if isinstance(q_, (list, tuple)) and len(q_) >= 2: xs_.append(q_[0]); ys_.append(q_[1])
+                if xs_:
+                    ORIGIN = (sum(xs_) / len(xs_), sum(ys_) / len(ys_))
+                    MX0, MY0 = merc(*ORIGIN); K0 = math.cos(math.radians(ORIGIN[1]))
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
+            co_ = dict(o, city=o.get('city', True), center=o.get('center', list(ORIGIN)))
+            city.build(co_, gj_, {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
+        else: log('osm_city file missing:', o.get('osm') or o.get('file'))
+        continue
     ob = build_glb(o) if k == 'glb' else add_simple(o)
     if ob is None: continue
     built.append((o, ob))
@@ -1481,16 +1955,22 @@ for mv in MOVERS:
             if math.hypot(x2 - x, y2 - y) > 1e-3:
                 want = math.atan2(y2 - y, x2 - x); head = want if head is None else head + max(-0.05, min(0.05, (want - head + math.pi) % (2 * math.pi) - math.pi))
         yaw = (head - math.pi / 2 if head is not None else -math.radians(o.get('heading', 0))) + fwd_offset(o)
-        z = (WATER_LEVEL - o.get('draftM', mv['len'] * 0.04)) if o.get('onWater') else ground_z(x, y)
+        wh = OCEAN_HEIGHT_AT(x, y, t) if (o.get('onWater') and OCEAN_HEIGHT_AT is not None) else 0.0
+        z = (WATER_LEVEL + wh - o.get('draftM', mv['len'] * 0.04)) if o.get('onWater') else ground_z(x, y)
         if o.get('onWater') and f % 30 == 1 and ground_z(x, y, WATER_LEVEL) > WATER_LEVEL + 0.5: log(f'WARN boat on land at f{f} ({x:.0f},{y:.0f}): ground {ground_z(x, y):.1f} m')
         z += bob * math.sin(2 * math.pi * t / per) - mv['zmin']
-        FOLLOW.setdefault(o.get('name', 'prop'), {})[f] = Vector((x, y, WATER_LEVEL if o.get('onWater') else ground_z(x, y)))
-        root.location = (x, y, z); root.rotation_euler = (roll * math.sin(2 * math.pi * t / (per * 1.3)), 0.5 * roll * math.sin(2 * math.pi * t / per + 1), yaw)
+        wpitch, wroll = 0.0, 0.0
+        if o.get('onWater') and OCEAN_HEIGHT_AT is not None:
+            d_s = max(6.0, mv['len'] * 0.35)
+            wpitch = math.atan2(OCEAN_HEIGHT_AT(x, y + d_s, t) - OCEAN_HEIGHT_AT(x, y - d_s, t), 2.0 * d_s) * 0.75
+            wroll = math.atan2(OCEAN_HEIGHT_AT(x - d_s, y, t) - OCEAN_HEIGHT_AT(x + d_s, y, t), 2.0 * d_s) * 0.75
+        FOLLOW.setdefault(o.get('name', 'prop'), {})[f] = Vector((x, y, WATER_LEVEL + wh if o.get('onWater') else ground_z(x, y)))
+        root.location = (x, y, z); root.rotation_euler = (wpitch + roll * math.sin(2 * math.pi * t / (per * 1.3)), wroll + 0.5 * roll * math.sin(2 * math.pi * t / per + 1), yaw)
         root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
         if wake is not None:
             wake.hide_render = not moving; wake.keyframe_insert('hide_render', frame=f)
             back = Vector((0, -mv['len'] * 1.9, 0)); back.rotate(mathutils.Euler((0, 0, head - math.pi / 2 if head is not None else 0)))
-            wake.location = (x + back.x, y + back.y, WATER_LEVEL + 0.05); wake.rotation_euler = (0, 0, (head - math.pi / 2) if head is not None else 0)
+            wake.location = (x + back.x, y + back.y, WATER_LEVEL + wh + 0.05); wake.rotation_euler = (0, 0, (head - math.pi / 2) if head is not None else 0)
             wake.keyframe_insert('location', frame=f); wake.keyframe_insert('rotation_euler', frame=f)
 
 # ------------------------------------------------------------------ camera: map hand-off (B2), orbit, pos+look
@@ -1578,6 +2058,11 @@ for f in range(1, nframes + 1):
     cam.matrix_world = Matrix((xr, yu, zc)).transposed().to_4x4() @ Matrix.Identity(4)
     cam.location = pos
     cam_d.angle = math.radians(f0 + (f1 - f0) * u)
+    if _defocus_cfg:
+        cam_d.dof.use_dof = True
+        dc_ = _defocus_cfg if isinstance(_defocus_cfg, dict) else {}
+        cam_d.dof.focus_distance = float(dc_.get('focusDistance')) if dc_.get('focusDistance') not in (None, 'auto') else max(1.0, (look - pos).length)
+        cam_d.dof.keyframe_insert('focus_distance', frame=f)
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam_d.keyframe_insert('lens', frame=f)
     m_ = Matrix((xr, yu, zc)).transposed().to_4x4(); m_.translation = pos; CAM_M[f] = (m_, cam_d.angle, look.copy())   # matrix_world itself is only brought up to date with the next picture
     CAM_STATE[f] = (dist, math.degrees(math.acos(max(-1.0, min(1.0, zc.z)))), pos.x, pos.y, pos.z)
@@ -1653,6 +2138,7 @@ for f in (FLIST or range(fa, fb + 1)):
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
             st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
     sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
+    oidn_denoise_png(fn)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
 if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')

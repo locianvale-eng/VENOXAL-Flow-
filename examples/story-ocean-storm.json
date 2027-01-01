@@ -1,0 +1,85 @@
+{
+  "title": "Storm Over the Open Sea",
+  "look": "ggt",
+  "aspect": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "brand": "venoxal-geo",
+  "intro": false,
+  "endcard": false,
+  "natural": true,
+  "robotCheck": true,
+  "loop": 0.4,
+  "music": [
+    { "mood": "tense" }
+  ],
+  "sources": [
+    "Satellite: Sentinel-2 cloudless by EOX (CC BY 4.0); Elevation: Terrarium / GEBCO"
+  ],
+  "upload": {
+    "title": "Why Ships Fear This Stretch of Ocean #shorts"
+  },
+  "scenes": [
+    {
+      "use": "film.flight",
+      "keys": [
+        { "at": "Italy", "km": 1600, "pitch": 16 },
+        { "at": [12.72, 37.17], "km": 120, "pitch": 46, "word": "Mediterranean" }
+      ],
+      "pins": [
+        { "at": [12.72, 37.17], "word": "waves", "label": "Strait of Sicily" }
+      ],
+      "say": "Out in the central Mediterranean, sudden storms turn calm waves into towering walls of water."
+    },
+    {
+      "narration": "Swells rise three metres high with foaming crests while ships fight the cross-currents below.",
+      "transition": "dissolve",
+      "visual": {
+        "type": "blender",
+        "res": "540x960",
+        "samples": 8,
+        "spec": {
+          "sun": { "azimuth": 205, "elevation": 14, "energy": 4.6, "color": "#ffd9ad", "glint": 0.75 },
+          "clouds": 0.65,
+          "bloom": true,
+          "haze": { "color": "#7f9fb8", "start": 700, "end": 8500, "strength": 0.72 },
+          "camera": [
+            { "t": 0, "pos": [0, 22, 165], "look": [0, 7, 0], "fov": 44 },
+            { "t": 4.5, "ease": "inOut", "pos": [38, 18, 130], "look": [0, 6, 0], "fov": 42 }
+          ],
+          "objects": [
+            {
+              "kind": "water",
+              "storm": true,
+              "waves": 0.75,
+              "waveHeight": 2.6,
+              "swellWidth": 68,
+              "crestFoam": 0.85,
+              "deep": "#021121",
+              "mid": "#093048",
+              "shallow": "#156e78",
+              "roughness": 0.055,
+              "emission": 0.05
+            },
+            {
+              "kind": "glb",
+              "file": "library/media/model3d/ship-large.glb",
+              "pos": [0, 0, 0],
+              "onWater": true,
+              "size": 95,
+              "heading": -35
+            }
+          ]
+        }
+      }
+    },
+    {
+      "use": "film.flight",
+      "keys": [
+        { "at": [12.72, 37.17], "km": 90, "pitch": 44 },
+        { "at": "Sicily", "km": 750, "pitch": 20, "word": "harbour" }
+      ],
+      "say": "Every captain watches the horizon closely before crossing back toward safe harbour."
+    }
+  ]
+}

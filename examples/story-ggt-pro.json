@@ -1,0 +1,68 @@
+{
+  "title": "Why This Island Vanished",
+  "look": "ggt",
+  "aspect": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "brand": "venoxal-geo",
+  "natural": true,
+  "robotCheck": true,
+  "loop": 0.4,
+  "music": [
+    { "mood": "mystery" },
+    { "mood": "tense", "at": 3 }
+  ],
+  "sources": [
+    "Satellite: Sentinel-2 cloudless by EOX (CC BY 4.0); Elevation: Terrarium / GEBCO",
+    "Historical records: Geological Society / Natural Earth"
+  ],
+  "upload": {
+    "title": "Why This Island Disappeared Forever #shorts"
+  },
+  "scenes": [
+    {
+      "use": "film.flight",
+      "keys": [
+        { "at": "Italy", "km": 1800, "pitch": 10 },
+        { "at": [12.72, 37.17], "km": 120, "pitch": 46, "word": "Mediterranean" }
+      ],
+      "pins": [
+        { "at": [12.72, 37.17], "word": "island", "label": "Ferdinandea" }
+      ],
+      "flag": "Italy",
+      "say": "Deep in the central Mediterranean, a brand-new island suddenly burst out of the ocean."
+    },
+    {
+      "use": "cut.volcano",
+      "parts": { "magma": "Magma chamber", "vent": "Volcanic vent", "crater": "Ash cone", "lava": "Molten rock" },
+      "res": "720x1280",
+      "samples": 10,
+      "say": "Underneath the sea floor, magma pushed upward until a smoking crater broke above the waves."
+    },
+    {
+      "use": "map",
+      "style": "satellite",
+      "alive": true,
+      "camera": [
+        { "t": 0, "fit": ["Italy", "United Kingdom", "France"], "closer": -0.2 },
+        { "t": 2.4, "at": [12.72, 37.17], "zoom": 6.8, "pitch": 34, "ease": "kick", "dur": 1.8 }
+      ],
+      "highlights": [
+        { "name": "Italy", "fill": "lines", "enter": "trace2", "glow": 0.6, "color": "#ffcc00", "t": 0.3 },
+        { "name": "United Kingdom", "enter": "pop", "color": "#e74c3c", "t": 1.2 },
+        { "name": "France", "enter": "wipe", "color": "#3fb6ff", "t": 1.9 }
+      ],
+      "elements": [
+        { "type": "card", "at": [12.72, 37.17], "text": "4 rival claims", "t": 2.6 },
+        { "type": "sticker", "name": "wave", "at": [12.72, 37.17], "t": 3.8 }
+      ],
+      "say": "Four nations raced to claim it, before storm waves washed the volcanic ash back beneath the sea."
+    },
+    {
+      "use": "end.pullback",
+      "place": "Sicily",
+      "zoom": 5,
+      "say": "And today, the disputed volcano lies silent just beneath the waves."
+    }
+  ]
+}

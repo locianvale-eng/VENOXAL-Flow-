@@ -1,0 +1,144 @@
+{
+  "title": "Bridge From USA to India?",
+  "look": "ggt",
+  "aspect": "9:16",
+  "resolution": "1080p",
+  "fps": 30,
+  "brand": "venoxal-geo",
+  "intro": false,
+  "endcard": false,
+  "natural": true,
+  "robotCheck": true,
+  "loop": 0.4,
+  "sfx": true,
+  "captions": { "maxWords": 3 },
+  "music": [
+    { "mood": "mystery" },
+    { "mood": "tense", "at": 18 }
+  ],
+  "sources": [
+    "Satellite: Sentinel-2 cloudless by EOX (CC BY 4.0); Bathymetry/Elevation: GEBCO / Terrarium",
+    "Tectonic & AMOC dynamics: USGS / NOAA Ocean Exploration"
+  ],
+  "upload": {
+    "title": "What If We Built a Bridge From USA to India? #shorts"
+  },
+  "scenes": [
+    {
+      "use": "film.flight",
+      "say": "What happens if we actually built a bridge across the ocean from America straight to India?",
+      "keys": [
+        { "at": [-74.0, 40.7], "km": 2400, "pitch": 18 },
+        { "at": [-35.0, 26.0], "km": 4800, "pitch": 14, "word": "across" },
+        { "at": [72.8, 19.0], "km": 2200, "pitch": 20, "word": "India" }
+      ],
+      "pins": [
+        { "at": [-74.0, 40.7], "word": "America", "label": "USA" },
+        { "at": [72.8, 19.0], "word": "India", "label": "India" }
+      ],
+      "overlays": [
+        { "type": "stamp", "text": "13,000+ KM", "color": "#FFD60A", "t": { "word": "bridge" }, "dur": 2.4 }
+      ]
+    },
+    {
+      "narration": "First, the scale is insane. Even a 13,000 kilometre span would tower above roaring four-metre ocean swells while ships fight massive currents below.",
+      "transition": "dissolve",
+      "overlay": [
+        { "type": "stamp", "text": "4 KM DEEP SEA", "at": [50, 22], "color": "#00FFFF", "t": { "word": "tower" }, "dur": 2.6 }
+      ],
+      "visual": {
+        "type": "blender",
+        "res": "540x960",
+        "samples": 8,
+        "spec": {
+          "sun": { "azimuth": 205, "elevation": 16, "energy": 4.6, "color": "#ffdfb8", "glint": 0.75 },
+          "clouds": 0.65,
+          "bloom": true,
+          "haze": { "color": "#82a3be", "start": 700, "end": 8500, "strength": 0.70 },
+          "camera": [
+            { "t": 0, "pos": [45, 42, 235], "look": [0, 20, 0], "fov": 44 },
+            { "t": 5.5, "ease": "inOut", "pos": [95, 34, 195], "look": [0, 18, 0], "fov": 42 }
+          ],
+          "objects": [
+            {
+              "kind": "water",
+              "storm": true,
+              "waves": 0.78,
+              "waveHeight": 2.8,
+              "swellWidth": 68,
+              "crestFoam": 0.85,
+              "deep": "#021121",
+              "mid": "#093048",
+              "shallow": "#156e78",
+              "roughness": 0.055,
+              "emission": 0.05
+            },
+            {
+              "kind": "glb",
+              "name": "mega_bridge",
+              "file": "library/media/model3d/ocean-bridge.glb",
+              "pos": [0, -10, 0],
+              "sizeM": 165,
+              "heading": 15
+            },
+            {
+              "kind": "glb",
+              "name": "cargo_ship",
+              "file": "library/media/model3d/ship-large.glb",
+              "onWater": true,
+              "sizeM": 38,
+              "t": 0.2,
+              "speed": 18,
+              "path": [[-50, -48], [55, -42]]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "narration": "Out in the Atlantic, the Mid-Atlantic Ridge pulls continents apart every year, snapping bridge piers before concrete even dries.",
+      "transition": "whip",
+      "use": "map",
+      "style": "dark",
+      "alive": true,
+      "camera": [
+        { "t": 0, "at": [-32, 28], "zoom": 3.4, "pitch": 25 },
+        { "t": 3.2, "at": [-30, 32], "zoom": 4.2, "pitch": 36, "ease": "kick", "dur": 2.0 }
+      ],
+      "routes": [
+        { "points": [[-74.0, 40.7], [-32.0, 26.0], [10.0, 36.0], [72.8, 19.0]], "vehicle": "ship", "t": { "word": "Atlantic" }, "dur": 4.5 }
+      ],
+      "elements": [
+        { "type": "ring", "at": [-32, 28], "t": { "word": "Ridge" }, "color": "#ff4d33" },
+        { "type": "card", "at": [-32, 28], "text": "+2.5 cm/year tectonic split", "t": { "word": "apart" } }
+      ]
+    },
+    {
+      "narration": "Worse, thousands of concrete pillars would disrupt deep Atlantic ocean currents, twisting hurricanes and starving Europe of warmth.",
+      "transition": "dissolve",
+      "use": "map",
+      "style": "satellite",
+      "alive": true,
+      "camera": [
+        { "t": 0, "at": [-45, 34], "zoom": 3.8, "pitch": 28 },
+        { "t": 3.0, "at": [-10, 48], "zoom": 4.4, "pitch": 35, "ease": "inOut", "dur": 2.2 }
+      ],
+      "elements": [
+        { "type": "sticker", "name": "wave", "at": [-45, 32], "t": { "word": "currents" } },
+        { "type": "card", "at": [-10, 48], "text": "AMOC climate shift", "t": { "word": "warmth" } }
+      ]
+    },
+    {
+      "use": "film.flight",
+      "say": "Even if humanity spent ten trillion dollars, the ocean itself would tear the bridge apart.",
+      "transition": "dissolve",
+      "keys": [
+        { "at": [72.8, 19.0], "km": 1800, "pitch": 32 },
+        { "at": [-74.0, 40.7], "km": 2400, "pitch": 18, "word": "ocean" }
+      ],
+      "overlays": [
+        { "type": "stamp", "text": "$10+ TRILLION", "color": "#FF4D33", "x": 45, "y": 48, "fontSize": 50, "t": { "word": "trillion" }, "dur": 2.2 }
+      ]
+    }
+  ]
+}

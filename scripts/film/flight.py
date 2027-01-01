@@ -164,12 +164,28 @@ class Flight:
     def close(s):
         if s.p: s.p.stdin.close(); s.p.wait()
 
+_ENG_LOCK = None
 def engine():
+    global _ENG_LOCK
+    import threading
+    if _ENG_LOCK is None: _ENG_LOCK = threading.Lock()
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flight.c'); f = os.path.expanduser('~/.venoxal/bin/flight-' + hashlib.sha1(open(src, 'rb').read()).hexdigest()[:10])
     if not os.path.exists(f):
-        cc = shutil.which('gcc') or shutil.which('clang') or shutil.which('cc')
-        if not cc: fail('film.flight needs a C compiler (gcc or clang). Install one, or use map.flight for this scene')
-        os.makedirs(os.path.dirname(f), exist_ok=True); r = subprocess.run([cc, '-O3', '-march=native', '-ffast-math', '-o', f + '.tmp', src, '-lm', '-lpthread'], capture_output=True, text=True)
-        if r.returncode: fail('the flight program could not be built: ' + r.stderr.strip()[-300:])
-        os.replace(f + '.tmp', f)
+        with _ENG_LOCK:
+            if not os.path.exists(f):
+                cc = shutil.which('gcc') or shutil.which('clang') or shutil.which('cc')
+                if not cc: fail('film.flight needs a C compiler (gcc or clang). Install one, or use map.flight for this scene')
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                tmp = f'{f}.tmp.{os.getpid()}.{threading.get_ident()}'
+                r = subprocess.run([cc, '-O3', '-march=native', '-ffast-math', '-o', tmp, src, '-lm', '-lpthread'], capture_output=True, text=True)
+                if r.returncode:
+                    try: os.remove(tmp)
+                    except OSError: pass
+                    fail('the flight program could not be built: ' + r.stderr.strip()[-300:])
+                try:
+                    os.replace(tmp, f)
+                except OSError:
+                    try: os.remove(tmp)
+                    except OSError: pass
+                    if not os.path.exists(f): raise
     return f

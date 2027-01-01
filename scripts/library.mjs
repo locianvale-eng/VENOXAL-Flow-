@@ -3,7 +3,7 @@
 //   list [--type T]                         show everything
 //   search <words> [--type T] [--all]       search (hides share-alike unless --all)
 //   fetch <source> <query> [--type T] [--limit N] [--pick 1,3]   find free assets; --pick downloads + records licence
-//        sources: pixabay | pexels | openverse | polyhaven (--type model3d|hdri|texture) | freesound | sketchfab (free 3D models, key "sketchfab")
+//        sources: pixabay | pexels | openverse | polyhaven (--type model3d|hdri|texture) | freesound | sketchfab | kenney | quaternius | nasa3d | toxsam | mint3d | freesfx | uisfx | cc0music | venoxal3d
 //   add <file> --type T --title "..." --license cc0 --source "where from" [--creator X] [--tags a,b] [--url U]   add your own file
 //   import-zip <zip | folder> [--licenses licenses.json] [--prefix p]   unpack GLB/OGG/Opus/WebP/... and record each file's licence + credit (folder names -> tags)
 //        licenses.json: {"file.glb": {"name","author","license","url","credit"}}; files without an entry or with NC/ND licences are skipped
@@ -85,7 +85,9 @@ else if (cmd === 'credits') {
 } else if (cmd === 'fetch') {
   const [src, ...q] = pos; const query = q.join(' ');
   if (!sources[src] || !query) die(`usage: fetch <${Object.keys(sources).join('|')}> <query> [--type image|video|audio] [--limit 5] [--pick 1,2]`);
-  const type = flags.type || (src === 'polyhaven' || src === 'sketchfab' ? 'model3d' : src === 'freesound' ? 'audio' : 'image');
+  const modelSrcs = ['polyhaven', 'sketchfab', 'kenney', 'quaternius', 'nasa3d', 'toxsam', 'mint3d', 'venoxal3d'];
+  const audioSrcs = ['freesound', 'freesfx', 'uisfx', 'cc0music'];
+  const type = flags.type || (modelSrcs.includes(src) ? 'model3d' : audioSrcs.includes(src) ? 'audio' : 'image');
   const cands = await sources[src]({ query, type, limit: Number(flags.limit || 5) });
   if (!cands.length) die('no results');
   cands.forEach((c, n) => console.log(`${n + 1}. ${c.id}  [${c.license}] ${c.title}  — ${c.creator}  ${c.width ? c.width + 'x' + c.height : ''} ${c.duration ? c.duration + 's' : ''}\n   ${c.source_url}`));
@@ -102,9 +104,9 @@ else if (cmd === 'credits') {
         file = `${dir}/${c.download_files[0].path}`;
       } else {
         file = `media/${c.type}/${c.id}${extFor(c.type, c.download_url)}`;
-        const p = path.join(lib.root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, await download(c.download_url));
+        const p = path.join(lib.root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c.local_file ? fs.readFileSync(c.local_file) : await download(c.download_url));
       }
-      const { download_url, download_files, resolve_download, ...meta } = c;
+      const { download_url, download_files, resolve_download, local_file, ...meta } = c;
       const rec = lib.add({ ...meta, file, attribution: c.attribution || `"${c.title}" by ${c.creator} (${c.license}) ${c.source_url}` });
       console.log('saved', row(rec)); await poses([rec]);
     }

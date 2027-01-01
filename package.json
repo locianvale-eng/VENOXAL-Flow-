@@ -28,8 +28,13 @@
     "preview:job": "node scripts/preview.mjs",
     "setup:jobs": "npm install && vite build && node scripts/setup-whisper.mjs && node scripts/setup-vision.mjs && node scripts/doctor.mjs",
     "library": "node scripts/library.mjs",
+    "library:sync": "node scripts/lib/venoxalSources.mjs --sync",
     "doctor": "node scripts/doctor.mjs",
+    "qa:3d": "node scripts/blender-qa.mjs",
     "gen": "node scripts/gen.mjs",
+    "director": "node scripts/director.mjs",
+    "repos": "node scripts/repos.mjs",
+    "model": "node scripts/model.mjs",
     "inspect": "node scripts/inspect.mjs"
   },
   "dependencies": {
