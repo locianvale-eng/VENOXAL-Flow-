@@ -82,7 +82,7 @@ export const HARSH = /-(scrap(e|es|ed|er|ing)|piezo|scissors?|knife|knives|erase
 export const POPPY = /-(pops?|popping|plops?|corks?|bottles?|pill|beer|bubblepop)-/;
 /** REAL recordings (the person's sound packs, Freesound ...) for a list of tags, best tag first; synth sounds are left out. harsh: false = without the HARSH ones */
 export function poolSfx(lib, tags, enough = 3, { harsh = true } = {}) {
-  const items = lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('sfx') && !['share-alike', 'blocked'].includes(i.risk) && !String(i.id).startsWith('sfx-synth-') && (harsh || !HARSH.test(wordsOf(i)))), out = [];
+  const asked = [].concat(tags), items = lib.items.filter((i) => i.type === 'audio' && (!i.byName || asked.includes(i.id)) && (i.tags ?? []).includes('sfx') && !['share-alike', 'blocked'].includes(i.risk) && !String(i.id).startsWith('sfx-synth-') && (harsh || !HARSH.test(wordsOf(i)))), out = [];
   for (const tag of [].concat(tags).map(norm)) { for (const i of items) if (!out.includes(i) && i.tags.some((t) => norm(t) === tag) && fs.existsSync(lib.filePath(i))) out.push(i); if (out.length >= enough) break; }   // that many to choose from are enough
   return out;
 }

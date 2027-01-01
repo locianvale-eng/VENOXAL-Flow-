@@ -37,6 +37,7 @@ import { splitPhrases } from './lib/captions.mjs';
 import { filmCredits, readyFilm } from './lib/film.mjs';
 import { fillOwnScenes } from './lib/ownscenes.mjs';
 import { fillClips } from './lib/stock.mjs';
+import { fillFound } from './lib/getone.mjs';
 import { withLines } from './lib/where.mjs';
 import { guideJob, unwarped } from './lib/guide.mjs';
 import { spawnSync } from 'node:child_process';
@@ -56,6 +57,7 @@ const [inFile, outFile] = ARGV.filter((a, i) => !a.startsWith('--') && ARGV[i - 
 if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
 const story = readStory(inFile);
 { const text = fs.readFileSync(inFile, 'utf8'), said = console.error; console.error = (m, ...r) => said(typeof m === 'string' ? withLines(m, text, path.basename(inFile)) : m, ...r); }   // every message about a scene names the line to change
+try { for (const l of await fillFound(story, new Library(path.join(root, 'library')))) console.log(`found: ${l}`); } catch (e) { console.error(e.message); process.exit(1); }   // "model": "find:civilian helicopter"
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md

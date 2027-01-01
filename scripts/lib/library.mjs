@@ -51,9 +51,15 @@ export function personFile(word, dirs = catalogDirs()) {
   for (const n of name === 'worker' ? [name, 'man'] : [name]) { const f = dirs.map((d) => path.join(d, 'assets/models', `person-${n}.glb`)).find((q) => fs.existsSync(q)); if (f) return f; }
   return null;
 }
+/** the ready person for these words, for the search: { name (the word for "model"), file, tall, words (all words that mean this person) } */
+export function personWord(text, dirs = catalogDirs()) {
+  const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = n.replace(/^old/, 'old '), tall = { woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
+  return { name, file, tall, words: `${name} ${text.split(/\s+/).filter((w) => personFile(w, dirs) === file).join(' ')}` };
+}
 export function resolveCast(spec, lib, root, dirs = catalogDirs()) {
   for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {
-    if (c.file) continue; const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; continue; }
+    if (c.file) continue; if (!c.library && c.word && lib.get(c.word)?.type === 'model3d') c.library = c.word;   // named by its id: this one and no other
+    const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; continue; }
     const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
     if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; continue; }
     if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
@@ -109,7 +115,7 @@ export class Library {
   /** auto = nobody named this model, only the kind of vehicle: then no caravel or biplane in a story about today */
   model(word, { auto = false } = {}) {
     const own = this.get(word); if (own?.type === 'model3d') return own;
-    const w = String(word).toLowerCase().trim(), ok = this.items.filter((i) => i.type === 'model3d' && i.risk !== 'blocked' && i.risk !== 'share-alike' && !(auto && OLD_TIMES.test(`${i.id} ${i.title ?? ''} ${(i.tags ?? []).join(' ')}`)) && fs.existsSync(this.filePath(i))), kind = { walk: 'person', walker: 'person', soldier: 'soldier' }[w] ?? w;
+    const w = String(word).toLowerCase().trim(), ok = this.items.filter((i) => i.type === 'model3d' && !i.byName && i.risk !== 'blocked' && i.risk !== 'share-alike' && !(auto && OLD_TIMES.test(`${i.id} ${i.title ?? ''} ${(i.tags ?? []).join(' ')}`)) && fs.existsSync(this.filePath(i))), kind = { walk: 'person', walker: 'person', soldier: 'soldier' }[w] ?? w;
     const score = (i) => { const tags = (i.tags ?? []).map((t) => String(t).toLowerCase()), title = String(i.title ?? i.id).toLowerCase(); return (tags.includes(w) || tags.includes(kind) ? 4 : 0) + (i.pose?.kind === kind ? 3 : 0) + (new RegExp(`\\b${w.replace(/[^\w ]/g, '')}\\b`).test(title.replace(/[-_]/g, ' ')) ? 2 : 0); };
     const best = ok.map((i) => [score(i) + (score(i) && i.pose?.sure > 0.5 ? 0.5 : 0) + (score(i) && tagsOf(i).includes('default') ? 9 : 0), i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || String(a[1].id).localeCompare(b[1].id)); return best[0]?.[1];
   }

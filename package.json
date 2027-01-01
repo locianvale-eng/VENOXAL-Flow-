@@ -35,6 +35,7 @@
     "director": "node scripts/director.mjs",
     "repos": "node scripts/repos.mjs",
     "model": "node scripts/model.mjs",
+    "get": "node scripts/get.mjs",
     "inspect": "node scripts/inspect.mjs"
   },
   "dependencies": {
