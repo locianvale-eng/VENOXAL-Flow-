@@ -138,7 +138,7 @@ export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end
     const tooSoon = !e.own && (e.t - lastPop < POP_GAP || asked.some((t) => Math.abs(t - e.t) < POP_GAP)); let [name, k] = kindOf(lib, e);
     if (tooSoon && POP_KIND.test(name)) [name, k] = ['soft', KIND.soft];
     if (!k || e.t >= end - 0.05 || (!e.own && e.t - (last[name] ?? -99) < k.gap)) return;
-    const calm = (list) => (tooSoon ? list.filter((i) => !POPPY.test(wordsOf(i))) : list), real = calm(pools[`${name}${e.own ? '!' : ''}`] ??= ((c) => (c.length ? c : poolSfx(lib, k.tags, k.enough ?? enough, { harsh: !!e.own })))(chosenSfx(lib, name))), free = (list) => list.filter((i) => e.t - (at[i.id] ?? -99) >= SAME_FILE_S);
+    const calm = (list) => (tooSoon ? list.filter((i) => !POPPY.test(wordsOf(i))) : list), real = calm(pools[`${name}${e.own ? '!' : ''}`] ??= ((c) => (k.asked && poolSfx(lib, k.tags, enough).some((i) => !i.starter) ? poolSfx(lib, k.tags, enough).filter((i) => !i.starter) : c.length ? c : poolSfx(lib, k.tags, k.enough ?? enough, { harsh: !!e.own })))(chosenSfx(lib, name))), short = (i) => k.asked && soundMarks(lib, i).dur < 1, free = (list) => list.filter((i) => short(i) || e.t - (at[i.id] ?? -99) >= SAME_FILE_S);
     // the one that was not heard for the longest time; the seed and the moment choose among those never heard
     const pick = (list) => { const f = free(list); if (!f.length) return null; const old = Math.min(...f.map((i) => at[i.id] ?? -99)), c = f.filter((i) => (at[i.id] ?? -99) === old); return c[(seed + no) % c.length]; };
     const item = k.bed ? pick(real) ?? real[0] ?? synthOf(k)[0] : pick(real) ?? (real.some((i) => i.starter) ? null : pick(synthOf(k))) ?? (k.synth && (k.max ?? 3) <= 1.2 ? pick(spare()) : null) ?? (e.own ? real[0] ?? synthOf(k)[0] : null);
@@ -147,6 +147,7 @@ export function sfxEntries(lib, events, { volume = 1, lead = 0.04, seed = 0, end
     const pop = !k.bed && (POP_KIND.test(name) || POPPY.test(wordsOf(item))); if (pop) lastPop = e.t;
     const m = soundMarks(lib, item), start = Math.max(0, e.t - (k.bed ? 0 : lead)), entry = { file: lib.filePath(item), role: 'sfx', start: +start.toFixed(3), volume: 1, id: item.id, kind: name, ...(pop ? { pop: true } : {}), ...(e.pan !== undefined ? { pan: e.pan, far: e.far } : {}), ...(e.curve ? { curve: e.curve } : {}) };
     if (k.bed) { const d = Math.min(e.dur ?? 4, end - start); if (d < 0.6) return; Object.assign(entry, { duration: +d.toFixed(3), fadeIn: 0.4, fadeOut: 0.6, bed: true, ...(m.dur < d + 0.1 ? { loop: true } : {}) }); }
+    else if (short(item) && e.dur > m.dur) { const d = Math.min(e.dur, end - start); Object.assign(entry, { duration: +d.toFixed(3), loop: true, fadeOut: +Math.min(0.3, d * 0.2).toFixed(3) }); }
     else { const d = Math.min(e.dur ?? k.max ?? 3, m.dur - m.on); if (m.on > 0.03) entry.offset = m.on; if (d < m.dur - m.on - 0.05) Object.assign(entry, { duration: +d.toFixed(3), fadeOut: +(name === 'riser' ? 0.08 : Math.min(0.5, d * 0.4)).toFixed(3) }); }
     // level: the loudest 0.2 s of the recording against the voice. The kind and the gain move it inside the allowed range.
     const len = entry.duration ?? m.dur, talk = speech.some((s) => s.start < start + Math.min(len, 1) && s.end > start), shade = 20 * Math.log10(Math.max(0.05, (k.vol / 0.5) * (e.gain ?? 1)));
