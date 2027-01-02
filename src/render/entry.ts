@@ -7,7 +7,7 @@
  */
 import { prepareFx } from '../engine/fxRenderer';
 import { clipSourceTime, camMotionPx } from '../engine/clipFx';
-import { ClipFrames, frameMiddle, readFrameTimes, type FrameTimes } from '../engine/frameTimes';
+import { ClipFrames, frameMiddle, loopsOver, readFrameTimes, type FrameTimes } from '../engine/frameTimes';
 import '@fontsource/noto-sans/400.css';
 import '@fontsource/noto-sans/700.css';
 import '@fontsource/noto-sans/800.css';
@@ -205,9 +205,9 @@ async function drawRaw(t: number, texts?: CanvasRenderingContext2D | null) {
       const speed = evaluateSpeedMultiplier(clip.speed, clip.speedCurve, clip.duration > 0 ? rel / clip.duration : 0);
       const src = clipSourceTime(clip, rel, () => clip.mediaOffset + rel * speed), vd = v.duration || clip.sourceDuration;
       const reader = readers.get(clip.id);
-      if (reader) { const image = await reader.get(src, !clip.remap?.length); if (image) { clipPictures.set(clip.id, { image, width: image.width, height: image.height }); continue; } }
+      if (reader) { const image = await reader.get(src, loopsOver(reader.times, clip)); if (image) { clipPictures.set(clip.id, { image, width: image.width, height: image.height }); continue; } }
       const ft = frameTimes.get(asset.objectUrl ?? '');
-      const target = ft ? frameMiddle(ft, src, !clip.remap?.length) : clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
+      const target = ft ? frameMiddle(ft, src, loopsOver(ft, clip)) : clip.remap?.length ? Math.max(0, Math.min(src, vd - 0.001)) : src % Math.max(0.1, vd);
       if (Math.abs(v.currentTime - target) > 0.001) {
         v.currentTime = target;
         await once(v, 'seeked');

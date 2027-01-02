@@ -16,7 +16,7 @@ def spill(px, n=3):
         w = np.zeros(a.shape, np.float32); s = np.zeros_like(c)
         for d, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1)): w += np.roll(a, d, ax); s += np.roll(c * a[..., None], d, ax)
         new = ~a & (w > 0); c[new] = s[new] / w[new][:, None]; a = a | new
-    out = px.copy(); out[..., :3] = c; e = np.pad(px[..., 3].astype(np.float32), 1); e = (e[:-2] + 2 * e[1:-1] + e[2:]) / 4; e = (e[:, :-2] + 2 * e[:, 1:-1] + e[:, 2:]) / 4; out[..., 3] = e + .5; return out      # 6 rays a pixel leave a rough outline
+    out = px.copy(); out[..., :3] = c; e = np.pad(px[..., 3].astype(np.float32), 1); e = (e[:-2] + 2 * e[1:-1] + e[2:]) / 4; e = (e[:, :-2] + 2 * e[:, 1:-1] + e[:, 2:]) / 4; out[..., 3] = e + .5; return out      # a few rays a pixel leave a rough outline
 
 
 def pack(src, out, crf, speed):

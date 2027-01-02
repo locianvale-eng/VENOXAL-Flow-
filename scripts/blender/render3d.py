@@ -1781,7 +1781,7 @@ for o in objs:   # C5: sliced-open models
 for o in objs:   # C4: ready shots
     if o.get('kind') != 'shot': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shots
-    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'holds': HOLDS, 'turns': TURNS, 'tips': TIPS, 'font': words_font() if o.get('model') == 'size' else None})
+    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'holds': HOLDS, 'turns': TURNS, 'tips': TIPS, 'font': words_font() if o.get('model') in ('size', 'earth') else None})
 for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()

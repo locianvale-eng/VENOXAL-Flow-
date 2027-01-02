@@ -33,3 +33,12 @@ test('"until" takes a spoken word, a ready-made map takes "overlays", and "pins"
   const specs = []; JSON.stringify(JSON.parse(fs.readFileSync(`${f}.job.json`, 'utf8')), (k, v) => { if (v?.scene === 'map') specs.push(v); return v; }); const m = specs[0], pin = m.pins.find((p) => p.at === 'Muscat'), flag = m.highlights.find((h) => h.place === 'Denmark');
   expect(typeof m.routes[0].until).toBe('number'); expect(m.routes[0].until).toBeGreaterThan(4); expect(flag.until).toBeGreaterThan(flag.t); expect(flag.until).toBeLessThan(6); expect(pin.until).toBeGreaterThan(pin.t); expect(pin.until).toBeLessThan(m.routes[0].until);
 }, 30000);
+test('stickers and place names over a 3D shot: what is wrong with them is said before anything is rendered', () => {
+  const f = path.join(os.tmpdir(), `over3d-${process.pid}.json`), run = (overlay) => { fs.writeFileSync(f, JSON.stringify({ music: false, scenes: [{ use: 'shot.earth', say: 'Right through the Earth.', overlay, run: [20, 5] }] })); return spawnSync('node', ['scripts/story.mjs', f, `${f}.job.json`], { cwd: root, encoding: 'utf8' }).stderr; };
+  const said = run([{ type: 'location', text: 'Delhi' }]); expect(said).toMatch(/first and the last minute/); expect(said).not.toMatch(/takes no overlay/);
+}, 30000);
+test('"overlays" on a word that is also spoken in an earlier scene stay in their own scene', () => {
+  const f = path.join(os.tmpdir(), `own-${process.pid}.json`); fs.writeFileSync(f, JSON.stringify({ music: false, scenes: [{ use: 'background', say: 'One minute later you are fast.' }, { use: 'background', say: 'Five. Three. One.', overlays: [{ type: 'text', text: '1 km/s', t: { word: 'One' } }] }] }));
+  const r = spawnSync('node', ['scripts/story.mjs', f, `${f}.job.json`], { cwd: root, encoding: 'utf8' }); expect(r.status).toBe(0);
+  let at; JSON.parse(fs.readFileSync(`${f}.job.json`, 'utf8'), (k, v) => { if (v?.textStyle?.content === '1 km/s') at = v.startTime; return v; }); expect(at).toBeGreaterThan(2);
+}, 30000);

@@ -1,5 +1,5 @@
 """Ready people: every move of a person from 16 sides and two camera heights, see-through, with a soft shadow on the ground.
-  python3 scripts/blender/cutouts.py person.glb outdir [--moves walk,run] [--cams 10,50] [--samples 6] [--frames 0,5]
+  python3 scripts/blender/cutouts.py person.glb outdir [--moves walk,run] [--cams 10,50] [--samples 4] [--frames 0,5]
 One picture holds all 16 sides beside each other (copies of one body under a flat camera look exactly like 16 single pictures, and take a third of the
 time). The shadow is worked out from the body, not rendered: a shadow catcher took nine tenths of the time and left noise that does not pack well.
 Writes outdir/<move>-<camera>/f0000.png, s0000.npy (shadows, a quarter of the size) and plan.json; scripts/dev/pack-cutouts.py puts them together.
@@ -56,7 +56,7 @@ def plan(move, rate):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('glb'); ap.add_argument('out'); ap.add_argument('--moves', default=','.join(MOVES)); ap.add_argument('--cams', default='10,50'); ap.add_argument('--samples', type=int, default=6); ap.add_argument('--frames', default=''); ap.add_argument('--threads', type=int, default=0); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('glb'); ap.add_argument('out'); ap.add_argument('--moves', default=','.join(MOVES)); ap.add_argument('--cams', default='10,50'); ap.add_argument('--samples', type=int, default=4); ap.add_argument('--frames', default=''); ap.add_argument('--threads', type=int, default=0); a = ap.parse_args()
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.fps = FPS; bpy.ops.import_scene.gltf(filepath=a.glb); objs = list(bpy.data.objects); arm = next(o for o in objs if o.type == 'ARMATURE')
     root = bpy.data.objects.new('root', None); turn = bpy.data.objects.new('turn', None); [sc.collection.objects.link(o) for o in (root, turn)]; turn.parent = root; turn.rotation_euler = (0, 0, math.pi)
     for o in objs:
@@ -75,7 +75,7 @@ def main():
     for i in range(SIDES): e = bpy.data.objects.new(f'side{i}', None); e.instance_type = 'COLLECTION'; e.instance_collection = body_c; e.rotation_euler = (0, 0, math.pi + i * 2 * math.pi / SIDES); sc.collection.objects.link(e); copies.append(e)
     l = bpy.data.lights.new('sun', 'SUN'); l.energy = 3.2; l.angle = math.radians(9); l.color = (1, .96, .9); o = bpy.data.objects.new('sun', l); o.rotation_euler = sun().to_track_quat('Z', 'Y').to_euler(); sc.collection.objects.link(o)
     w = bpy.data.worlds.new('sky'); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (.72, .82, 1, 1); bg.inputs[1].default_value = .95
-    r = sc.render; r.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = a.samples; cy.use_adaptive_sampling = False; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.denoising_quality = 'BALANCED'; cy.denoising_prefilter = 'FAST'; cy.max_bounces = 2; cy.diffuse_bounces = 1; cy.glossy_bounces = 1; cy.transparent_max_bounces = 4; cy.caustics_reflective = cy.caustics_refractive = False; cy.seed = 7
+    r = sc.render; r.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = a.samples; cy.use_adaptive_sampling = False; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.denoising_quality = 'FAST'; cy.denoising_prefilter = 'FAST'; cy.max_bounces = 2; cy.diffuse_bounces = 1; cy.glossy_bounces = 1; cy.transparent_max_bounces = 4; cy.caustics_reflective = cy.caustics_refractive = False; cy.seed = 7
     if a.threads: r.threads_mode = 'FIXED'; r.threads = a.threads
     r.use_persistent_data = True; r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.image_settings.compression = 15; sc.view_settings.view_transform = 'Khronos PBR Neutral'
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.clip_end = 400; only = [int(x) for x in a.frames.split(',')] if a.frames else None; shade = None
