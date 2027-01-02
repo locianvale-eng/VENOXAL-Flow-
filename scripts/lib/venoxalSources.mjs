@@ -13,7 +13,7 @@ const VENOXAL_RAW_BASE = 'https://raw.githubusercontent.com/locianvale-eng/Venox
 // The free-3d-models fork is public, so this source works without the (private) library too.
 const MINT_RAW = 'https://raw.githubusercontent.com/locianvale-eng/free-3d-models/main/catalog.json';
 // Models that Mint took back after the snapshot was made: never offered.
-const withdrawn = new Set(JSON.parse(fs.readFileSync(path.join(flowRoot, 'library/mint-withdrawn.json'), 'utf8')).slugs);
+export const withdrawnModels = new Set(JSON.parse(fs.readFileSync(path.join(flowRoot, 'library/mint-withdrawn.json'), 'utf8')).slugs);
 
 /** Folders that may hold a copy of the library, first the one that was named (git clones can be in lower case). */
 export const catalogDirs = (env = process.env) => [
@@ -31,7 +31,8 @@ async function getUrl(url, { f, asText }) {
   return asText ? res.text() : res.json();
 }
 
-async function loadCatalog(relPath, { f = fetch, env = process.env, asText = false } = {}) {
+/** One file of the 3D library (a catalogue), from the copy on this computer, else from GitHub. */
+export async function loadCatalog(relPath, { f = fetch, env = process.env, asText = false } = {}) {
   // Always honour injected mock fetch in tests; only read local disk when using global fetch.
   const local = f === fetch ? localFile(relPath, env) : null;
   if (local) {
@@ -51,6 +52,13 @@ const matchWords = (words, ...fields) => {
   return words.every((w) => hay.includes(w));
 };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Most of these tracks are CC BY: their author must be named. Only CC0 and public domain need nothing. */
+export function musicLicence(t) {
+  const name = String(t.licence || t.license || ''), by = /^CC[- ]BY[- ](\d\.\d)$/i.exec(name);
+  if (by) return { license: 'by', license_url: `https://creativecommons.org/licenses/by/${by[1]}/`, attribution: `"${t.title}" by ${t.artist || 'unknown'} (CC BY ${by[1]}) ${t.url}` };
+  return { license: /^(cc0|pdm?\b|public)/i.test(name) ? 'cc0' : name || 'unknown' };
+}
 
 export const venoxalSources = {
   /** 4,812+ CC0 low-poly GLBs across 49 Kenney kits (vehicles, ships, trains, city, space, nature). */
@@ -99,7 +107,7 @@ export const venoxalSources = {
     const { f = fetch, env = process.env } = opts;
     const list = f === fetch && !localFile('catalogs/mintdotgg-3d.json', env) ? await getUrl(MINT_RAW, { f }) : await loadCatalog('catalogs/mintdotgg-3d.json', opts);
     return list
-      .filter((m) => m.glbUrl && !withdrawn.has(m.slug) && matchWords(words, m.name, m.category, m.description))
+      .filter((m) => m.glbUrl && !withdrawnModels.has(m.slug) && matchWords(words, m.name, m.category, m.description))
       .slice(0, limit)
       .map((m) => ({
         source: 'mint3d',
@@ -165,7 +173,7 @@ export const venoxalSources = {
     return out;
   },
 
-  /** 13,108+ CC0 / Public Domain instrumental tracks (AudioScape + Duru BGM). */
+  /** 13,108 CC BY, CC0 and public domain instrumental tracks (AudioScape + Duru BGM). */
   async cc0music({ query, limit = 10 } = {}, opts = {}) {
     const words = wordsOf(query);
     const data = await loadCatalog('catalogs/audioscape-music.json', opts);
@@ -178,10 +186,10 @@ export const venoxalSources = {
         type: 'audio',
         id: `cc0music-${slug(t.id ?? t.title)}`,
         title: t.title,
-        creator: t.artist || 'AudioScape CC0',
+        creator: t.artist || 'AudioScape',
         source_url: t.url,
         download_url: t.url,
-        license: (t.licence || t.license || 'cc0').toLowerCase() === 'pdm' ? 'cc0' : 'cc0',
+        ...musicLicence(t),
         duration: Number(t.duration) || undefined,
         tags: ['music', ...(t.moods ?? []).map(slug), ...(t.instruments ?? []).map(slug)],
       }));

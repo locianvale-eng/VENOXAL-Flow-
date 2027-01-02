@@ -67,6 +67,14 @@ export const KIND = {
   horse: { tags: ['horse-gallop', 'gallop'], synth: null, vol: 0.45, gap: 2, max: 5 },
   steps: { tags: ['footsteps', 'footsteps-gravel', 'footsteps-sand', 'snowstep'], synth: null, vol: 0.4, gap: 1, max: 4 },
   march: { tags: ['march', 'marching-soldiers'], synth: 'thud', vol: 0.45, gap: 2, max: 6 },
+  // only where a story asks for them, "dur" up to the length of the recording; `asked`: the person's own sound packs come first, and a recording under 1 s may be repeated
+  heartbeat: { tags: ['heartbeat'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  siren: { tags: ['siren'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  scream: { tags: ['scream'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  laugh: { tags: ['laugh'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  skid: { tags: ['skid'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  brake: { tags: ['brake'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
+  breathing: { tags: ['breathing'], synth: null, vol: 0.5, gap: 0.05, max: 6, asked: true },
   // backgrounds
   'bed:sea': { tags: ['waves', 'ocean-waves', 'wave-crash', 'windsea'], synth: 'bed_sea', vol: 0.28, gap: 0, bed: true },
   'bed:rain': { tags: ['rain', 'heavy-rain', 'storm', 'thunderstorm'], synth: 'bed_sea', vol: 0.3, gap: 0, bed: true },

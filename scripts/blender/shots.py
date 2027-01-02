@@ -14,7 +14,7 @@ V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z'
 class Shot(cutaway.Cut):
     def __init__(self, o, R):
         super().__init__(o, R); [R.setdefault(k, {}) for k in ('holds', 'turns', 'tips')]; self.fps, self.n = R['fps'], R['frames']; self.dur = self.n / self.fps; self.rnd = np.random.default_rng(self.seed + 5); self.far = o.get('fog', 1.0)
-        self.kind = o.get('ground', 'grass'); self.air = tuple(self.col(o.get('air', '#b9cde0'))); self.cast = o.get('cast') or []
+        self.kind = o.get('ground', 'grass'); self.air = tuple(self.col(o.get('air', '#b9cde0'))); self.cast = o.get('cast') or []; self.wheels = {}
 
     # ------------------------------------------------------------ air
     def fog(self, m, dist=2600.0, most=.93, start=0.0):
@@ -179,7 +179,7 @@ class Shot(cutaway.Cut):
         if c.get('hair') and head:
             hm = self.material('hair', rough=.7); h = self.ball('hair', hm, 0, .08); h.data.attributes['Col'].data.foreach_set('color', np.tile(np.append(self.col('#4a2a17'), 1).astype(np.float32), len(h.data.vertices))); lo2, hi2 = self.R['bbox']([x for x in head.children_recursive if x.type == 'MESH'] or [head]); w = hi2 - lo2
             h.matrix_world = Matrix.LocRotScale(Vector(((lo2.x + hi2.x) / 2, (lo2.y + hi2.y) / 2, lo2.z + w.z * .34)) - (root.matrix_world.to_3x3() @ Vector((0, 1, 0))) * w.z * .3, None, Vector((w.z * .4, w.z * .3, w.z * .62))); bpy.context.view_layer.update(); mw = h.matrix_world.copy(); h.parent = head; h.matrix_world = mw
-        root['height'] = d.z * k; root['k'] = k; root['box'] = [d.x * k, d.y * k, d.z * k]; self.loop(new, acts, phase, rate); root.rotation_mode = 'XYZ'; return root, new, acts
+        root['height'] = d.z * k; root['k'] = k; root['box'] = [d.x * k, d.y * k, d.z * k]; self.loop(root, new, acts, phase, rate); root.rotation_mode = 'XYZ'; return root, new, acts
 
     def skin(self, new, i):
         """some packs come with coal-grey faces and hands (the skin colour was lost in the file): give them a real one"""
@@ -203,11 +203,13 @@ class Shot(cutaway.Cut):
             if min(c) >= 10 and n < total * .14: px[np.all(q == np.array(c), -1), :3] = (.06, .035, .025)
         img.pixels = px.ravel().tolist(); img.update()
 
-    def loop(self, objs, acts, phase, rate):
+    def loop(self, root, objs, acts, phase, rate):
         """the file's own movement of loose parts (rotors, wheels, legs) again and again"""
         for x in objs:
             ad = x.animation_data
             if not ad or not ad.action or x.type == 'ARMATURE': continue
+            if x.name.startswith('wheel ') and 'radius' in x:      # cut out by npm run get: rolls as far as the car drives, stands when it stands
+                ad.action = None; x.rotation_mode = 'QUATERNION'; self.wheels.setdefault(root.name, []).append(x); continue
             act, slot = ad.action, getattr(ad, 'action_slot', None); ad.action = None; tr = ad.nla_tracks.new(); st = tr.strips.new(act.name, 1, act)
             if slot is not None:
                 try: st.action_slot = slot
@@ -218,10 +220,14 @@ class Shot(cutaway.Cut):
         """at(t) -> (x, y, z, heading, pitch, roll) in metres and radians"""
         keep = self.R['follow'].setdefault(name, {}) if name else None; turns = self.R['turns'].setdefault(name, {}) if name else None
         if name and root.get('box'): w, l, tall = root['box']; self.R['holds'][name] = {'center': (0, 0, tall / 2), 'top': (0, 0, tall), 'left': (-w / 2, 0, tall * .4), 'right': (w / 2, 0, tall * .4), 'front': (0, l / 2, tall * .4), 'back': (0, -l / 2, tall * .4), 'bottom': (0, 0, 0)}      # words can hold on to these
+        wheels, far, last = self.wheels.get(root.name, []), 0.0, None
         for f in range(1, self.n + 1, every):
             x, y, z, h, p, r = at((f - 1) / self.fps); root.location = (x, y, z); root.rotation_euler = (p, r, h); root.keyframe_insert('location', frame=f); root.keyframe_insert('rotation_euler', frame=f)
             if keep is not None: keep[f] = Vector((x, y, z)); turns[f] = h
-        linear(root)
+            if wheels:
+                far += (last[1] - y) * -math.cos(h) + (last[0] - x) * math.sin(h) if last else 0; last = (x, y)
+                for w in wheels: a = far / (w['radius'] * root['k']) / 2; w.rotation_quaternion = (math.cos(a), math.sin(a), 0, 0); w.keyframe_insert('rotation_quaternion', frame=f)
+        linear(root); [linear(w) for w in wheels]
 
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
         root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new); root['legs'] = p.thigh / .4
