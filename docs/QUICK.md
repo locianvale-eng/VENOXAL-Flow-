@@ -5,7 +5,7 @@ npm run ready [-- folder]              # new chat: installs all, names the files
 npm run video -- <folder>              # voice + script.txt -> story.json + one sheet picture
 node scripts/patch.mjs <folder>/story.json "scene 4 slower" "scene 2 say \"New words.\""
 npm run video -- <folder> --make       # out/video.mp4, upload text, thumbnail, credits
-npm run get -- "helicopter"            # FIRST for every model, person, sound, music, story: all repos at once, one sheet; never search the repos by hand
+npm run get -- "helicopter"            # FIRST for every model, person, city, sound, music, story: all repos at once, one sheet, at most 8 lines (licence, size, "can move" or "statue", BPM, credit); never search the repos by hand
 npm run get -- "helicopter" --pick 2   # loads number 2: licence checked, turned, real size, under 5 MB, credit saved
 npm run keep -- <id | my.scene | story.json>   # saves it for all next videos; push only after the owner's yes
 npm run repos                          # fetch + test the nine connected repositories

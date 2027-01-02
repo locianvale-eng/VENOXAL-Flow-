@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { bringNamed } from './bring.mjs';
-import { FREE, byId, choose, findAll, gotId, licenceName } from './find.mjs';
+import { FREE, byId, choose, credit, findAll, gotId, licenceName } from './find.mjs';
 import { packGlb, place, readGlb, shrinkImages, triangles, unpackShapes, writeGlb } from './glb.mjs';
 import { keptItems, keptOne, restore } from './kept.mjs';
 import { licenseSlug, personWord } from './library.mjs';
@@ -45,7 +45,6 @@ async function direction(e, glb, fix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pose-')), file = path.join(dir, 'a.glb'); fs.writeFileSync(file, writeGlb(structuredClone(glb)));
   try { const { checkModels } = await import('./modelcheck.mjs'), [r] = await checkModels({}, [{ file, name: e.title }]); if (r.error) throw new Error(r.error); return r.pose; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const credit = (e) => e.attribution ?? `"${e.title}" by ${e.creator || 'unknown'} (${e.licenceText && e.license === 'by' ? e.licenceText.replace(/^CC-BY-/, 'CC BY ') : licenceName(e.license)}) ${e.page ?? ''}`.trim();
 /** -> the library item. fix: { lengthM, front, up } by hand, whole: true leaves rotors and wheels as they are. asked: the words of a story, so that it finds the same thing again */
 export async function getOne(lib, e, { fix = {}, asked, f = fetch, say = () => {} } = {}) {
   if (!FREE.includes(e.license) || (e.license !== 'own' && !['cc0', 'pdm', 'by'].includes(licenseSlug(e.license)))) throw new Error(`the licence of "${e.title}" is "${e.license}": only CC0, public domain and CC BY are taken`);
