@@ -56,13 +56,24 @@ export function personWord(text, dirs = catalogDirs()) {
   const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = n.replace(/^old/, 'old '), tall = { woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
   return { name, file, tall, words: `${name} ${text.split(/\s+/).filter((w) => personFile(w, dirs) === file).join(' ')}` };
 }
+/** the realistic truck, helicopter, plane and car of new stories ("vehicles": "real", written by `npm run video`): assets/models/real-<kind>.glb of Venoxal-3d-library, read where they are. Stories without that line keep the plain built-in ones.
+ *  exact: only for the bare word ("truck"), so that "fire truck" can still find its own model first */
+const REAL = [[/^(semi |cargo |delivery )?(truck|lorry|lorries)s?$/, /truck|lorry/, 'truck', 13], [/^helicopters?$/, /helicopter/, 'helicopter', 13], [/^(passenger )?(air)?planes?$|^airliners?$/, /plane|airliner/, 'plane', 40], [/^cars?$/, /\bcars?\b|sedan/, 'car', 4.5]];
+let toldReal = false;
+export function realVehicle(word, { exact = false, dirs = catalogDirs(), say = console.log } = {}) {
+  const w = String(word ?? '').toLowerCase().replace(/[_-]/g, ' ').trim(), r = /fighter|hornet|\bjet\b/.test(w) ? null : REAL.find(([a, b]) => (exact ? a : b).test(w)); if (!r) return null;
+  const file = dirs.map((d) => path.join(d, 'assets/models', `real-${r[2]}.glb`)).find((f) => fs.existsSync(f)); if (file) return { file, pose: { front: '+z', up: '+y', lengthM: r[3], ground: 0, sure: 1, kind: r[2] } };
+  if (!toldReal) { toldReal = true; say('the realistic vehicles are in Venoxal-3d-library, which is not here or older: the plain built-in ones are used (npm run repos -- library)'); } return null;
+}
 export function resolveCast(spec, lib, root, dirs = catalogDirs()) {
   for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {
     if (c.file) continue; if (!c.library && c.word && lib.get(c.word)?.type === 'model3d') c.library = c.word;   // named by its id: this one and no other
     const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; continue; }
+    const take = (r) => { if (r) { c.file = r.file; c.front = r.pose.front; c.up = r.pose.up; } return !!r; }; if (c.real && !c.library && take(realVehicle(c.word, { exact: true, dirs }))) continue;
     const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
     if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; continue; }
     if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
+    if (c.real && !c.library && take(realVehicle(c.word, { dirs }))) continue;
     c.file = path.join(root, 'public/assets/vehicles', `${stock}.glb`); c.front = '+z'; c.up = '+y'; if (stock === 'walk') { if (TINT[n % TINT.length]) c.tint = TINT[n % TINT.length]; if (/woman|women|girl|lady/i.test(c.word)) c.hair = true; }
   }
   return spec;
