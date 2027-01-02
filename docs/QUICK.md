@@ -9,8 +9,8 @@ npm run get -- "helicopter"            # FIRST for every model, person, sound, m
 npm run get -- "helicopter" --pick 2   # loads number 2: licence checked, turned, real size, under 5 MB, credit saved
 npm run keep -- <id | my.scene | story.json>   # saves it for all next videos; push only after the owner's yes
 npm run repos                          # fetch + test the nine connected repositories
-npm run model -- find "cargo ship"      # free 3D models; also: sdf boulder | cad ocean_bridge | help "water light"
-npm run director -- vault              # video ideas with ready stories
+npm run model -- "cargo ship"           # only 3D models: library, free-3d-models, all catalogs at once; also: sdf boulder | cad ocean_bridge | help "water light"
+npm run director -- "bridge alaska"    # a new idea? the story vault first: ready story, or hook and facts
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
