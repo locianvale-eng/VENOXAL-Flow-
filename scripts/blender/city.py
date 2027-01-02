@@ -7,6 +7,7 @@ from mathutils.geometry import tessellate_polygon
 
 ROAD_W = {'motorway': 15, 'trunk': 13, 'primary': 12, 'secondary': 10, 'tertiary': 9, 'residential': 7, 'unclassified': 7, 'living_street': 5.5, 'service': 4, 'pedestrian': 7}
 WALLS = ['#b9a88f', '#a9978a', '#c9bfae', '#8d7b6c', '#9c9a95', '#d3cab9', '#7f5f4e', '#a5744f', '#b8b4ac', '#6f7479']
+INDIA = ['#e3cfa4', '#d9a05f', '#e0b7a8', '#a9c4c9', '#b9cfae', '#c9744f', '#efe4cb', '#b5583f', '#d8c06a', '#cdbfb0']      # lime wash and paint: cream, ochre, pink, pale blue and green, brick
 ROOFS = ['#5c5a57', '#6d6963', '#4a4b4e', '#7b746a', '#84807a', '#57504a']
 
 def _h(*a):
@@ -39,7 +40,7 @@ def fill(env, m, shader, col):
     else: L.new(col, e.inputs[0])
     L.new(shader, a.inputs[0]); L.new(e.outputs[0], a.inputs[1]); return a.outputs[0]
 
-def facade(env, lit):
+def facade(env, lit, india=False):
     """walls: uv in metres (along the wall, up from the ground); colour attribute "b": wall colour, alpha = number of the building 0 to 1; attribute "s": 1 = glass tower, -1 = nobody at home"""
     lin = env['lin']; m = bpy.data.materials.new('city wall'); t, N, L, new, mth, mix = _nodes(m); b = N['Principled BSDF']
     uv = new('ShaderNodeUVMap', uv_map='m'); sp = new('ShaderNodeSeparateXYZ'); L.new(uv.outputs[0], sp.inputs[0]); u, v = sp.outputs[0], sp.outputs[1]
@@ -60,6 +61,11 @@ def facade(env, lit):
     dirt = mth('ADD', 0.8, mth('MULTIPLY', ns.outputs['Fac'], 0.4)); band = mth('MULTIPLY', mth('LESS_THAN', fv, 0.07), 0.22); hv = new('ShaderNodeHueSaturation'); L.new(ca.outputs['Color'], hv.inputs['Color']); L.new(mth('SUBTRACT', dirt, band), hv.inputs['Value'])
     pane = mix(sc.outputs[1], lin('#141c23'), lin('#3a4a57')); col = mix(w, hv.outputs[0], pane); L.new(col, b.inputs['Base Color'])
     L.new(mth('SUBTRACT', 0.88, mth('MULTIPLY', w, 0.72)), b.inputs['Roughness'])
+    if india:   # a painted board over every shop, rain marks under the windows
+        sg = new('ShaderNodeTexWhiteNoise', noise_dimensions='2D'); sv = new('ShaderNodeCombineXYZ'); L.new(mth('FLOOR', mth('DIVIDE', u, 4.6)), sv.inputs[0]); L.new(mth('MULTIPLY', idn, 977.0), sv.inputs[1]); L.new(sv.outputs[0], sg.inputs['Vector'])
+        hue = new('ShaderNodeCombineColor', mode='HSV'); L.new(sg.outputs['Value'], hue.inputs[0]); hue.inputs[1].default_value = 0.72; hue.inputs[2].default_value = 0.55
+        board = mth('MULTIPLY', mth('MULTIPLY', mth('GREATER_THAN', v, 3.35), mth('LESS_THAN', v, 4.35)), ins(sfu, 0.05)); letters = mth('MULTIPLY', mth('MULTIPLY', mth('GREATER_THAN', v, 3.62), mth('LESS_THAN', v, 4.08)), mth('MULTIPLY', ins(sfu, 0.2), mth('GREATER_THAN', mth('FRACT', mth('MULTIPLY', u, 2.3)), 0.35)))
+        col = mix(mth('MULTIPLY', board, mth('SUBTRACT', 1.0, mr.outputs[0])), col, mix(letters, hue.outputs[0], lin('#f4ecd6'))); L.new(col, b.inputs['Base Color'])
     # light in the windows: some of them, shops more often; warm, now and then cold
     on = mth('MULTIPLY', mth('LESS_THAN', r1, mth('ADD', 0.12 + lit * 0.2, mth('MULTIPLY', shop, lit * 0.45))), mth('GREATER_THAN', ga.outputs['Fac'], -0.5)); glow = mix(mth('GREATER_THAN', sc.outputs[2], 0.8), lin('#ffb45e'), lin('#dfe9ff'))
     near = mth('MULTIPLY', mth('MULTIPLY', w0, on), mth('SUBTRACT', 1.0, mr.outputs[0])); far = mth('MULTIPLY', mth('MULTIPLY', mr.outputs[0], 0.1 * lit), mth('GREATER_THAN', ga.outputs['Fac'], -0.5))
@@ -92,24 +98,27 @@ def _clean(ring, ll):
     return out
 def _area(p): return sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p))) / 2
 
-def houses(env, feats, lit, far):
-    lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; count = tall = 0
+def houses(env, feats, lit, far, india=False, marks=()):
+    lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; tanks = []; count = tall = 0
     def face(ids, uvs, c, g, mi): F.append(ids); UV.extend(uvs); COL.extend([c] * len(ids)); G.extend([g] * len(ids)); MI.append(mi)
     for n, ft in enumerate(feats):
         pr = ft['properties']; rings = [_clean(r, ll) for r in ft['geometry']['coordinates']]; rings = [r for r in rings if len(r) >= 3]
         if not rings: continue
         A = _area(rings[0]); cx, cy = (sum(p[i] for p in rings[0]) / len(rings[0]) for i in (0, 1)); d = math.hypot(cx - env['c'][0], cy - env['c'][1])
         if d > far or abs(A) < 8: continue
+        if any(math.hypot(cx - m[0], cy - m[1]) < m[2] or any(math.hypot(x - m[0], y - m[1]) < m[2] * 0.8 for x, y in rings[0]) for m in marks): continue   # a landmark stands here
         rings = [r if (_area(r) > 0) == (i == 0) else r[::-1] for i, r in enumerate(rings)]; A = abs(A); hgt = max(2.5, float(pr.get('height') or 9)); low = float(pr.get('minHeight') or 0)
         zs = [gz(*p) for p in (rings[0] if d < 700 else rings[0][:1])]; base = min(zs); top = base + hgt + (max(zs) - base) * 0.5; r = _h(cx, cy); r2 = _h(cy, cx, 3); count += 1; tall += hgt > 60
-        g = 1.0 if hgt > 70 or (hgt > 35 and r2 > 0.45) else 0.0; wc = lin(pr['color']) if str(pr.get('color', '')).startswith('#') and len(pr['color']) == 7 else lin('#39444d' if g and r < .5 else '#59666e' if g else WALLS[int(r * len(WALLS))]); gm = sum(wc[:3]) / 3; c = (*[gm + (v - gm) * 0.55 for v in wc[:3]], r)   # colours in the map data are often shouted
+        g = 1.0 if hgt > 70 or (hgt > 35 and r2 > 0.45) else 0.0; wc = lin(pr['color']) if str(pr.get('color', '')).startswith('#') and len(pr['color']) == 7 else lin('#39444d' if g and r < .5 else '#59666e' if g else (INDIA if india else WALLS)[int(r * len(INDIA if india else WALLS))]); gm = sum(wc[:3]) / 3; c = (*[gm + (v - gm) * (0.8 if india else 0.55) for v in wc[:3]], r)   # colours in the map data are often shouted
         if _h(cy, cx, 9) < max(0.12, (d / far - 0.6) * 2.4): g = -1.0   # at the edge of the model fewer and fewer lights: no hard rim
         rc = (*lin(ROOFS[int(r2 * len(ROOFS))])[:3], r); z0 = base + low if low else base - 2
+        rampart = any(math.hypot(cx - m[0], cy - m[1]) < m[2] + 90 for m in marks) or bool(marks) and sum(math.dist(rings[0][i], rings[0][i - 1]) for i in range(len(rings[0]))) ** 2 > 140 * A and min(math.hypot(cx - m[0], cy - m[1]) for m in marks) < 900
+        if rampart: c = rc = (*lin('#a5553f' if r < .6 else '#b98a68')[:3], r); g = -1.0      # what stands right beside a landmark belongs to it, and a strip some metres thin and hundreds long is the wall of the fort: stone, no windows
         for ring in rings:
             u = 0.0; k = len(V); m = len(ring); V.extend((x, y, z0) for x, y in ring); V.extend((x, y, top) for x, y in ring)
             for i in range(m):
-                j = (i + 1) % m; w = math.dist(ring[i], ring[j]); face((k + i, k + j, k + m + j, k + m + i), ((u, z0 - base), (u + w, z0 - base), (u + w, top - base), (u, top - base)), c, g, 0); u += w
-        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16
+                j = (i + 1) % m; w = math.dist(ring[i], ring[j]); face((k + i, k + j, k + m + j, k + m + i), ((0, 4.5),) * 4, c, g, 0) if rampart else face((k + i, k + j, k + m + j, k + m + i), ((u, z0 - base), (u + w, z0 - base), (u + w, top - base), (u, top - base)), c, g, 0); u += w
+        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16 and not india
         if small:   # a hipped roof
             q = rings[0]; e = [math.dist(q[i], q[(i + 1) % 4]) for i in range(4)]; q = q if e[0] >= e[1] else q[1:] + q[:1]; sh = min(e[0], e[1]); up = sh * 0.32
             a_, b_ = [((q[i][0] + q[j][0]) / 2, (q[i][1] + q[j][1]) / 2) for i, j in ((3, 0), (1, 2))]; L_ = max(0.1, math.dist(a_, b_)); f_ = min(0.45, sh * 0.5 / L_); a2, b2 = [(p[0] + (o_[0] - p[0]) * f_, p[1] + (o_[1] - p[1]) * f_) for p, o_ in ((a_, b_), (b_, a_))]
@@ -119,13 +128,19 @@ def houses(env, feats, lit, far):
             V.extend((x, y, top - (0.7 if A > 200 else 0)) for x, y in flat)
             for tri in tessellate_polygon([[Vector((x, y, 0)) for x, y in ring] for ring in rings]):
                 p = [flat[i] for i in tri]; tri = tri if _area(p) > 0 else tri[::-1]; face(tuple(k + i for i in tri), [(0, 0)] * 3, rc, 0.0, 1)
-            if A > 260 and d < 1200:   # lift houses and air conditioning
+            if A > 260 and d < 1200 and not rampart:   # lift houses and air conditioning
                 for i in range(min(5, 1 + int(A / 500))):
                     a, t = _h(n, i, 1), _h(n, i, 2); p = rings[0][int(a * len(rings[0]))]; s = 2 + 3.5 * _h(n, i, 3); x, y = cx + (p[0] - cx) * 0.55 * t, cy + (p[1] - cy) * 0.55 * t; boxes.append((x, y, top - 0.7, s, s * (0.6 + 0.6 * a), 1.4 + 2.6 * _h(n, i, 4) * (1 if A > 600 else 0.5)))
+            if india and d < 900 and not rampart:   # water tanks on the flat roofs, a stair house
+                for i in range(1 + int(r * 2.9)):
+                    p = rings[0][int(_h(n, i, 7) * len(rings[0]))]; f_ = 0.35 + 0.4 * _h(n, i, 8); tanks.append((cx + (p[0] - cx) * f_, cy + (p[1] - cy) * f_, top - (0.7 if A > 200 else 0), 0.75 + 0.35 * _h(n, i, 9), _h(n, i, 10) > 0.4))
+    for x, y, z, R_, black in tanks:
+        k = len(V); q = [(math.cos(a * math.pi / 4), math.sin(a * math.pi / 4)) for a in range(8)]; V.extend((x + a * R_, y + b * R_, z + h) for h in (0.5, 2.3) for a, b in q); V.append((x, y, z + 2.65)); tc_ = (0.02, 0.02, 0.022, 0.5) if black else (0.55, 0.56, 0.55, 0.5)
+        for i in range(8): j = (i + 1) % 8; face((k + i, k + j, k + 8 + j, k + 8 + i), [(0, 0)] * 4, tc_, 0.0, 1); face((k + 8 + i, k + 8 + j, k + 16), [(0, 0)] * 3, tc_, 0.0, 1)
     for x, y, z, sx, sy, h in boxes:
         k = len(V); V.extend((x + dx * sx / 2, y + dy * sy / 2, z + dz * h) for dz in (0, 1) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)))
         for ids in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)): face(tuple(k + i for i in ids), [(0, 0)] * 4, (0.22, 0.22, 0.22, 0.5), 0.0, 1)
-    ob = mesh('buildings', V, F, [facade(env, lit), plain(env, 'city roof', '#666666', 0.92, 'b', noise=0.5)], MI); me = ob.data
+    ob = mesh('buildings', V, F, [facade(env, lit, india), plain(env, 'city roof', '#666666', 0.92, 'b', noise=0.5)], MI); me = ob.data
     me.uv_layers.new(name='m').data.foreach_set('uv', np.array(UV, np.float32).ravel()); me.color_attributes.new('b', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', np.array(COL, np.float32).ravel()); me.attributes.new('s', 'FLOAT', 'CORNER').data.foreach_set('value', np.array(G, np.float32))
     return count, tall
 
@@ -140,10 +155,29 @@ def ribbon(pts, w, gz, lift, step=9.0, off=0.0):
         z = gz(*q) + lift; V.extend(((q[0] + nx * (off + s * w / 2), q[1] + ny * (off + s * w / 2), max(z, gz(q[0] + nx * (off + s * w / 2), q[1] + ny * (off + s * w / 2)) + lift)) for s in (1, -1)))
     return V, [(2 * i + 1, 2 * i + 3, 2 * i + 2, 2 * i) for i in range(len(p) - 1)], p
 
+def landmarks(env, items):
+    """real models at their true place, size and direction -> (x, y, half width) of each"""
+    out = []
+    for l in items:
+        x, y = env['ll2xy'](*l['at']); ob, size = env['model'](l['model'])
+        if ob is None: raise SystemExit(f"shot.city: the model of the landmark {l.get('name') or l['model']} is not in the library")
+        k = float(l['high']) / float(size[2]); half = max(float(size[0]), float(size[1])) * k / 2; z = min(env['ground'](x + a * half * .7, y + b * half * .7) for a in (-1, 0, 1) for b in (-1, 0, 1))
+        dress(env, ob); env['put'](ob, 'landmark', (x, y, z), math.radians(180 - float(l.get('face', 180))), k); out.append((x, y, half)); env['log'](f"city: {l.get('name') or l['model']} {float(size[0]) * k:.0f} x {float(size[1]) * k:.0f} m, {float(l['high']):.0f} m high")
+    return out
+
+def dress(env, ob):
+    """a model gets the same light from the street and the same haze as the houses"""
+    for m in {s.material for s in ob.material_slots if s.material}:
+        if not m.use_nodes: continue
+        N, L = m.node_tree.nodes, m.node_tree.links; end = next((n for n in N if n.type == 'OUTPUT_MATERIAL'), None); b = next((n for n in N if n.type == 'BSDF_PRINCIPLED'), None)
+        if not end or not b or not end.inputs[0].links: continue
+        src = b.inputs['Base Color']; L.new(env['haze'](m, fill(env, m, end.inputs[0].links[0].from_socket, src.links[0].from_socket if src.links else tuple(src.default_value))), end.inputs[0])
+
 def build(o, gj, env):
     bpy.context.scene.cycles.transparent_max_bounces = 48   # along a street many pools of light lie behind each other
     t0 = time.time(); c = o['city'] if isinstance(o['city'], dict) else {}; lit = float(c.get('lit', 0.0)); env['fill'] = float(c.get('fill', 0.3)); far = float(c.get('sizeM', 3000)) / 2; ll, gz, lin = env['ll2xy'], env['ground'], env['lin']; rnd = np.random.default_rng(int(c.get('seed', 7))); cx, cy = env['c'] = ll(*o['center'])
-    fs = gj.get('features', []); kind = lambda f: (f.get('properties') or {}).get('kind'); n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far)
+    fs = gj.get('features', []); kind = lambda f: (f.get('properties') or {}).get('kind'); india = (c.get('street') or {}).get('look') == 'india'; marks = landmarks(env, c.get('landmarks') or [])
+    n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far, india, marks)
     env['log'](f'city: {n} buildings, {tall} higher than 60 m ({time.time() - t0:.1f}s)')
     # where houses stand (2 m grid): no tree or car inside a house
     R = min(far, 700.0); G = 2.0; N = int(2 * R / G); full = np.zeros((N, N), bool); X, Y = np.meshgrid((np.arange(N) + 0.5) * G - R + cx, (np.arange(N) + 0.5) * G - R + cy)
@@ -152,6 +186,7 @@ def build(o, gj, env):
         if i1 > i0 and j1 > j0: s = (slice(j0, j1), slice(i0, i1)); mark[s] = np.where(env['inside'](X[s], Y[s], ring), val, mark[s])
     for f in fs:
         if kind(f) == 'building' and f['geometry']['type'] == 'Polygon': stamp(_clean(f['geometry']['coordinates'][0], ll) or [(0, 0)], full)
+    for x, y, h in marks: full |= (X - x) ** 2 + (Y - y) ** 2 < (h * 1.05) ** 2
     green = np.zeros((N, N), bool); street = np.zeros((N, N), bool); wet = np.zeros((N, N), bool)
     for f in fs:
         if f['geometry']['type'] == 'Polygon' and kind(f) in ('park', 'water') and len(f['geometry']['coordinates'][0]) > 3:
@@ -209,6 +244,7 @@ def build(o, gj, env):
                         q = spot(w / 2 - 1.1)
                         if free(q) and _h(q[0], q[1], 5) > 0.45: cars.append((*q, math.atan2(uy, ux)))
     protos = env['trees']()
+    if india: protos = [p for p in protos if not any(w in p.name for w in ('pine', 'spruce', 'fir', 'cypress', 'conifer'))] or protos
     for i, (x, y, s) in enumerate(sites): env['put'](protos[i % len(protos)], 'tree', (x, y, gz(x, y)), float(rnd.uniform(0, 6.28)), s)
     box, cyl, proto = env['box'], env['cyl'], env['proto']; warm = '#ffd9a0'
     lamp = proto('p_clamp', lambda: (cyl(0.07, 6.4, 3.2, '#2b2e33', 0.4, 0.8), box(1.2, 0.12, 0.1, 0.55, 0, 6.35, '#2b2e33', 0.4), box(0.5, 0.2, 0.07, 1.0, 0, 6.27, '#fff0d0', 0.2)))
@@ -224,7 +260,12 @@ def build(o, gj, env):
     cps = []
     for i, col in enumerate(('#c9ccd0', '#23262b', '#7d1f1f', '#2b4467', '#8a8d90', '#e8e6e0')):
         cps.append(proto(f'p_car{i}', lambda: (profile(env, [(-2.15, 0.35), (2.15, 0.35), (2.2, 0.72), (1.95, 0.86), (1.05, 0.95), (-1.7, 0.98), (-2.12, 0.9), (-2.2, 0.6)], 1.8, 1.74, col), profile(env, [(1.05, 0.94), (0.35, 1.4), (-1.1, 1.42), (-1.75, 0.96)], 1.66, 1.3, '#11161a'), profile(env, [(0.38, 1.39), (0.25, 1.46), (-1.0, 1.48), (-1.15, 1.41)], 1.34, 1.24, col), box(0.05, 1.4, 0.12, 2.17, 0, 0.7, '#f4f1e4', 0.2), box(0.05, 1.5, 0.12, -2.18, 0, 0.78, '#a01818', 0.3), *[cyl2(cyl, x, y) for x in (-1.35, 1.35) for y in (-0.86, 0.86)])))
-    for i, (x, y, r) in enumerate(cars): env['put'](cps[int(_h(x, y) * len(cps))], 'car', (x, y, gz(x, y) + 0.3), r + (math.pi if i % 2 else 0))
+    auto, size = env['model'](c['street']['model']) if india else (None, None)
+    if india and not auto: raise SystemExit(f"shot.city: the model {c['street']['model']} is not in the library. Load it: npm run get -- \"auto rickshaw\"")
+    if auto: dress(env, auto); wide = 2.65 / float(max(size[0], size[1]))      # an auto-rickshaw is 2.6 m long; every second car is one
+    for i, (x, y, r) in enumerate(cars):
+        if auto and _h(y, x, 3) < 0.55: env['put'](auto, 'car', (x, y, gz(x, y) + 0.3), r + math.pi / 2 + (math.pi if i % 2 else 0), wide)
+        else: env['put'](cps[int(_h(x, y) * len(cps))], 'car', (x, y, gz(x, y) + 0.3), r + (math.pi if i % 2 else 0))
     env['log'](f'city: {len(lines)} streets, {len(sites)} trees, {len(lamps)} lamps, {len(cars)} cars ({time.time() - t0:.1f}s)')
 
 def profile(env, prof, w0, w1, col):

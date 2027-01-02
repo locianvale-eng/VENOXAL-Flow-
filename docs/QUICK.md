@@ -31,7 +31,7 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `{"sound": "find
 | map.border | flight along a border | a, b |
 | map.flight | one long camera flight | keys |
 | shot.ground | real ground in 3D | place |
-| shot.city | real buildings in 3D | place, time |
+| shot.city | real buildings in 3D | place, time, landmarks `["Red Fort"]` (Qutub Minar, Jama Masjid, Humayun's Tomb), street `"india"` (auto-rickshaws) |
 | shot.wall | person in front of a real mountain | place, side, action |
 | shot.build | own 3D scene from parts | place, objects |
 | cut.mountain | mountain cut open | |
@@ -41,11 +41,11 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `{"sound": "find
 | end.question | question at the end | text |
 | clip | free film or photo | find, photo, pick |
 
-**People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut, young man, young woman, young indian man, young indian woman, businessman, tourist, police officer, fisherman. They need the 3D library (`npm run repos -- library`).
+**People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut, young man, young woman, young indian man, young indian woman, businessman, tourist, police officer, fisherman. They need the 3D library (`npm run repos -- library`). An own file: `"model": "videos/x/ravi.glb"`; with a skeleton it moves like them, a statue only stands (`shot.person`).
 `{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb; `"road": false` = open ground, `"trail": "#ffc814"` = glowing line behind the person, `"ground": "ice"`); `shot.fall` place hole, sky, tunnel; out again: up, daylight, edge.
 `shot.earth`: the globe cut open, a straight tunnel between two places, real speed and depth: `"closed": true` (globe opens), `"run": [0, 20]` (minutes of the fall).
 `shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
-**Quick people** (no Blender, 30 to 40 times faster; `model`: man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. Take it first when the person is not close up.
+**Quick people** (no Blender, 30 to 40 times faster; `model`: man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. `"first": true` = the person is there from the very first picture. Nobody's pictures ready yet: a line says who is shown instead. Take it first when the person is not close up.
 Constant compass direction: `{"use":"map.bearing","from":"Delhi","bearing":60}` (spiral into the pole on the globe; `"view":"flat"` = straight line).
 On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
 

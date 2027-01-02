@@ -33,7 +33,8 @@ const lib = new Library(path.join(root, 'library'));
 // what this video uses must be clean (error); the rest of the library is only mentioned
 const used = new Set(usedLibraryIds(job, lib)), others = [];
 for (const p of creditProblems(job, lib)) bad(`licence: ${p}`);
-for (const p of lib.verify()) if (used.has(p.split(': ')[0])) bad(`library: ${p}`); else others.push(p);
+const waiting = []; for (const p of lib.verify(waiting)) if (used.has(p.split(': ')[0])) bad(`library: ${p}`); else others.push(p);
+for (const id of waiting) if (used.has(id)) bad(`library: ${id}: file not loaded yet (run the story again: npm run video)`);
 if (others.length) warn(`library: ${others.length} item(s) this video does not use have a problem, e.g. ${others[0]} (node scripts/library.mjs verify)`);
 for (const a of job.audio ?? []) if (!fs.existsSync(a.file)) bad(`audio file missing: ${a.file}`);
 for (const [id, a] of Object.entries(job.assets ?? {})) if (a.src && !/^https?:/.test(a.src) && !fs.existsSync(a.src)) bad(`asset ${id}: file missing ${a.src}`);

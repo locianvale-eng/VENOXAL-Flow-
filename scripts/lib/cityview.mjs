@@ -28,3 +28,10 @@ export function streetKeys(spec, gj, center, log = () => {}) {
 }
 /** too few houses for a city shot? */
 export const cityProblem = (gj) => { const n = gj.features.filter((x) => x.properties.kind === 'building').length; return n < 20 ? `shot.city: OpenStreetMap has only ${n} buildings here. Take a place in the middle of a town, or use shot.ground.` : ''; };
+/** fewer houses than a city has (the map data has gaps there): one line that says so and names the fullest spot near by. New York has over 1000 houses in a square kilometre, the centre of Delhi 230 */
+export function cityHint(gj, center, sizeM) {
+  const kx = 111320 * Math.cos((center[1] * Math.PI) / 180), ky = 110574, at = gj.features.filter((f) => f.properties.kind === 'building' && f.geometry.type === 'Polygon').map((f) => [(f.geometry.coordinates[0][0][0] - center[0]) * kx, (f.geometry.coordinates[0][0][1] - center[1]) * ky]), near = at.filter(([x, y]) => Math.hypot(x, y) < 450).length, km2 = Math.PI * 0.45 ** 2;
+  if (near / km2 >= 400) return ''; let best = [0]; const reach = sizeM / 2 - 300;
+  for (let x = -reach; x <= reach; x += 150) for (let y = -reach; y <= reach; y += 150) { const n = at.filter((p) => Math.hypot(p[0] - x, p[1] - y) < 450).length; if (n > best[0]) best = [n, x, y]; }
+  return `shot.city: few houses, the map data has only ${near} of them within 450 m of this place. ${best[0] > near * 1.6 ? `Fuller is "place": [${(center[0] + best[1] / kx).toFixed(4)}, ${(center[1] + best[2] / ky).toFixed(4)}] (${best[0]} houses). ` : ''}A real building in it helps too: "landmarks".`;
+}

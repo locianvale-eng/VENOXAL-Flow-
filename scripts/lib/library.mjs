@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { checkSynthFile } from './sfx.mjs';
 import { catalogDirs } from './venoxalSources.mjs';
+import { bodyOf, isModelFile, modelFile } from './body.mjs';
+import { bringable, bringNamed } from './bring.mjs';
 
 export const TYPES = ['image', 'video', 'audio', 'model3d', 'map', 'hdri', 'texture'];
 const EXT = { image: ['.png', '.jpg', '.jpeg', '.webp'], video: ['.mp4', '.webm', '.mov'], audio: ['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.aac', '.flac'], model3d: ['.glb', '.gltf'], map: ['.json', '.geojson', '.png', '.svg'], hdri: ['.hdr', '.exr'], texture: ['.jpg', '.png'] };
@@ -48,8 +50,10 @@ const OLD = '\\b(old|elderly|aged)\\b.*', PEOPLE = [[new RegExp(`${MALE}.*\\b(po
   [/\b(astronaut|cosmonaut)s?\b/, 'astronaut'], [/\b(scientist|chemist|researcher)s?\b/, 'scientist'], [/\bpilots?\b/, 'pilot'], [/\b(scuba|divers?)\b/, 'diver'], [/\bsoldiers?\b/, 'soldier'], [/\b(workers?|builder|construction|engineer)\b/, 'worker'], [/\bindian (wom[ae]n|lady)\b/, 'youngindianwoman'], [/\byoung (wom[ae]n|lady)\b/, 'youngwoman'], [/\bindian (m[ae]n|guy)\b/, 'youngindianman'], [/\byoung (m[ae]n|guy)\b/, 'youngman'], [/\b(wom[ae]n|lady)\b/, 'woman'], [/\b(man|men|person|walk|walker|walking|leader|people|farmer)\b/, 'man']];
 /** how they stand in their files; the moves in them (scripts/dev/bake-moves.py): walk, run, march, idle, talk, wave, point, salute, shocked, sit, jump, look, scared, happy, fall */
 export const PERSON_POSE = { front: '+z', up: '+y', lengthM: 1.75, ground: 0, sure: 1, kind: 'person' };
-/** the person of the library that a word means, or undefined */
-export const personName = (word) => PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1];
+/** the person of the library that a word means, or undefined (the path of a file is no word) */
+export const personName = (word) => (isModelFile(word) ? undefined : PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1]);
+/** "youngindianman" -> "young indian man": the word a story takes */
+export const personLabel = (name) => name.replace(/^(old|young)(indian)?/, (_, a, b) => `${a} ${b ? `${b} ` : ''}`).replace(/^police$/, 'police officer');
 /** who comes instead while the library on this computer is older */
 export const INSTEAD = { worker: 'man', youngman: 'man', youngindianman: 'man', youngwoman: 'woman', youngindianwoman: 'woman' };
 export function personFile(word, dirs = catalogDirs()) {
@@ -59,7 +63,7 @@ export function personFile(word, dirs = catalogDirs()) {
 }
 /** the ready person for these words, for the search: { name (the word for "model"), file, tall, words (all words that mean this person) } */
 export function personWord(text, dirs = catalogDirs()) {
-  const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = n.replace(/^(old|young)(indian)?/, (_, a, b) => `${a} ${b ? `${b} ` : ''}`).replace(/^police$/, 'police officer'), tall = { youngindianman: 1.76, youngindianwoman: 1.64, youngman: 1.78, youngwoman: 1.68, businessman: 1.8, tourist: 1.8, fisherman: 1.78, woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
+  const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = personLabel(n), tall = { youngindianman: 1.76, youngindianwoman: 1.64, youngman: 1.78, youngwoman: 1.68, businessman: 1.8, tourist: 1.8, fisherman: 1.78, woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
   return { name, file, tall, words: `${name} ${n === 'tourist' ? 'with backpack ' : ''}${text.split(/\s+/).filter((w) => personFile(w, dirs) === file).join(' ')}` };
 }
 /** the realistic truck, helicopter, plane and car of new stories ("vehicles": "real", written by `npm run video`): assets/models/real-<kind>.glb of Venoxal-3d-library, read where they are. Stories without that line keep the plain built-in ones.
@@ -71,19 +75,27 @@ export function realVehicle(word, { exact = false, dirs = catalogDirs(), say = c
   const file = dirs.map((d) => path.join(d, 'assets/models', `real-${r[2]}.glb`)).find((f) => fs.existsSync(f)); if (file) return { file, pose: { front: '+z', up: '+y', lengthM: r[3], ground: 0, sure: 1, kind: r[2] } };
   if (!toldReal) { toldReal = true; say('the realistic vehicles are in Venoxal-3d-library, which is not here or older: the plain built-in ones are used (npm run repos -- library)'); } return null;
 }
-export function resolveCast(spec, lib, root, dirs = catalogDirs()) {
-  for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) {
-    if (c.file) continue; if (!c.library && c.word && lib.get(c.word)?.type === 'model3d') c.library = c.word;   // named by its id: this one and no other
-    const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; continue; }
-    const take = (r) => { if (r) { c.file = r.file; c.front = r.pose.front; c.up = r.pose.up; } return !!r; }; if (c.real && !c.library && take(realVehicle(c.word, { exact: true, dirs }))) continue;
-    const own = c.library && lib.get(c.library), it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1];
-    if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; continue; }
-    if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
-    if (c.real && !c.library && take(realVehicle(c.word, { dirs }))) continue;
-    c.file = path.join(root, 'public/assets/vehicles', `${stock}.glb`); c.front = '+z'; c.up = '+y'; if (stock === 'walk') { if (TINT[n % TINT.length]) c.tint = TINT[n % TINT.length]; if (/woman|women|girl|lady/i.test(c.word)) c.hair = true; }
-  }
+/** scenes in which a person goes or falls: a statue would slide through them */
+const MOVES = new Set(['walk', 'fall', 'soldiers']), told = new Set();
+const noStatue = (o, c, called) => { if (MOVES.has(o.model) && fs.existsSync(c.file ?? '') && bodyOf(c.file).statue) throw new Error(`shot.${o.model}: "${called}": this model is a statue and cannot move. The nearest person who can: "model": "${personLabel(personName(called.replace(/[_-]/g, ' ').replace(/\.\w+$/, '')) ?? (/wom[ae]n|female|lady|girl|queen/i.test(called) ? 'woman' : 'man'))}".`); };
+export function resolveCast(spec, lib, root, dirs = catalogDirs(), say = console.log) {
+  for (const o of spec?.objects ?? []) for (const [n, c] of (o.kind === 'shot' ? o.cast ?? [] : []).entries()) { castOne(o, c, n, lib, root, dirs, say); noStatue(o, c, isModelFile(c.word) ? path.basename(c.word) : String((c.library && lib.get(c.library)?.title) ?? c.word)); }
   return spec;
 }
+function castOne(o, c, n, lib, root, dirs, say) {
+  if (c.file) return; if (!c.library && isModelFile(c.word)) { c.file = modelFile(c.word, root); c.front ??= '+z'; c.up ??= '+y'; return; }      // an own file: this one, before any word is looked at
+  if (!c.library && c.word && lib.get(c.word)?.type === 'model3d') c.library = c.word;   // named by its id: this one and no other
+  const person = c.library ? null : personFile(c.word, dirs); if (person) { c.file = person; c.front = '+z'; c.up = '+y'; const want = personName(c.word), got = /person-(\w+)\.glb$/.exec(person)[1]; if (got !== want && !told.has(want)) { told.add(want); say(`"${c.word}": ${personLabel(want)} is not in the 3D library on this computer, "${personLabel(got)}" is shown instead (newest library: npm run repos -- library)`); } return; }
+  const take = (r) => { if (r) { c.file = r.file; c.front = r.pose.front; c.up = r.pose.up; } return !!r; }; if (c.real && !c.library && take(realVehicle(c.word, { exact: true, dirs }))) return;
+  const own = c.library && lib.get(c.library), stock = BUILT_IN.find(([r]) => r.test(String(c.word ?? '').toLowerCase()))?.[1]; let it = own ?? (c.word && !c.library ? pickModel(lib, c.word) : null); if (!it && !stock && c.word && !c.library) it = loadModel(lib, c.word, say);
+  if (own && !fs.existsSync(lib.filePath(own)) && lib.root) bringNamed([own.id], { libDir: lib.root, say });
+  if (it?.pose?.front && (own || !stock || it.pose.sure > 0.5)) { c.library = it.id; c.file = path.resolve(lib.filePath(it)); c.front = it.pose.front; c.up = it.pose.up ?? '+y'; return; }
+  if (!stock) throw new Error(`No 3D model "${c.library ?? c.word}" in the library. Built in: ${BUILT_IN.map(([, n]) => n).join(', ')}.`);
+  if (c.real && !c.library && take(realVehicle(c.word, { dirs }))) return;
+  c.file = path.join(root, 'public/assets/vehicles', `${stock}.glb`); c.front = '+z'; c.up = '+y'; if (stock === 'walk') { if (TINT[n % TINT.length]) c.tint = TINT[n % TINT.length]; if (/woman|women|girl|lady/i.test(c.word)) c.hair = true; }
+}
+/** a model that is on the list but not on this computer yet: its file comes from the 3D library next door. Only asked when nothing else fits, so that a story gets the same model as before */
+export function loadModel(lib, word, say) { const all = Object.assign(Object.create(Library.prototype), { items: lib.items.filter((i) => i.type === 'model3d' && !i.byName), filePath: () => '/' }), it = pickModel(all, word); return it && lib.root && (bringNamed([it.id], { libDir: lib.root, say }), fs.existsSync(lib.filePath(it))) ? it : null; }
 /** the library model for a word (also for a plain list of { items }) */
 export function pickModel(lib, word) {
   const fit = (w) => { const base = lib.model ? lib : Object.assign(Object.create(Library.prototype), { items: lib.items, get: () => null, filePath: () => '/' }), all = SPECIAL.test(w) ? base : Object.assign(Object.create(base), { items: lib.items.filter((i) => !SPECIAL.test(`${i.title ?? ''} ${i.id}`.replace(/[_-]/g, ' ')) || tagsOf(i).includes('default')) }); return all.model(w); };
@@ -146,15 +158,15 @@ export class Library {
     });
   }
 
-  /** Returns a list of problems (empty = library is clean). */
-  verify() {
-    const bad = [];
+  /** Returns a list of problems (empty = library is clean). `waiting` collects the files that only have not been loaded yet: they come by themselves when a story names them */
+  verify(waiting = [], dirs = catalogDirs()) {
+    const bad = [], source = bringable(dirs);
     for (const i of this.items) {
       const full = this.filePath(i);
       if (!i.license) bad.push(`${i.id}: no licence recorded`);
       if (classifyLicense(i.license).risk === 'blocked') bad.push(`${i.id}: licence "${i.license}" not safe for commercial use`);
       if (i.attribution_required && !i.attribution) bad.push(`${i.id}: attribution required but missing`);
-      if (!fs.existsSync(full)) { bad.push(`${i.id}: file missing (${i.file})`); continue; }
+      if (!fs.existsSync(full)) { if (source(i)) waiting.push(i.id); else bad.push(`${i.id}: file missing (${i.file})`); continue; }
       if (i.check === 'synth' || String(i.id).startsWith('sfx-synth-')) {   // self-made synth: format + duration, not bytes
         const why = checkSynthFile(full, i.duration); if (why) bad.push(`${i.id}: ${why} (run: node scripts/sfx.mjs make --force)`);
         continue;

@@ -1,6 +1,6 @@
 // Real-place terrain for Blender scenes (kind "place"): resolves the bbox, picks DEM + drape zooms and downloads the tiles
 // (AWS Terrarium elevation + the same satellite tiles as the 2D map), so render3d.py can build the mesh offline.
-import { cityProblem, streetKeys } from './cityview.mjs';
+import { cityHint, cityProblem, streetKeys } from './cityview.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchOSM } from './osm.mjs';
@@ -43,6 +43,12 @@ export function mapKeyFootprint(m, W = 1080, H = 1920, margin = 0.25) {
 const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
 const osmDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../library/osm');
+const osmFile = (box) => path.join(osmDir, `auto-${box.map((v) => v.toFixed(4)).join('_')}.geojson`);
+/** a city with few houses in the map data: the line that says so ('' = fine, or the data is not here yet) */
+export function fewHouses(spec) {
+  for (const o of spec.objects ?? []) if (o.kind === 'place' && o.city && !o.city.landmarks && o.osm?.sizeM) { const f = osmFile(placeBBox({ center: o.center, sizeM: o.osm.sizeM })); if (fs.existsSync(f)) return cityHint(JSON.parse(fs.readFileSync(f, 'utf8')), o.center, o.osm.sizeM); }
+  return '';
+}
 /** Mutates a spec: every {kind:"place"} gets bbox, demZoom, drapeZoom, drapeSource and a `surroundSpec` (bbox + zooms) that covers
  *  3x the place AND every map camera key's view (so the hand-off frame has no edge); all tiles are fetched into library/tiles.
  *  opts: {W, H} = render size. */
@@ -68,7 +74,7 @@ export function preparePlaces(spec, log = console.log, opts = {}) {
     }
     o.drapeSource = src;
     if (o.osm === true || o.osm?.auto) {   // buildings and roads of this box, fetched once
-      const box = o.osm.sizeM ? placeBBox({ center: o.center, sizeM: o.osm.sizeM }) : o.bbox, f = path.join(osmDir, `auto-${box.map((v) => v.toFixed(4)).join('_')}.geojson`);
+      const box = o.osm.sizeM ? placeBBox({ center: o.center, sizeM: o.osm.sizeM }) : o.bbox, f = osmFile(box);
       if (!fs.existsSync(f)) { log('place: reading buildings and roads...'); try { const gj = (opts.fetchOSM ?? fetchOSM)(box, ['buildings', 'roads', 'water', 'parks'], { log }); fs.mkdirSync(osmDir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(gj)); } catch (e) { log(`place: WARNING no buildings. ${e.message}`); } }
       o.osm = fs.existsSync(f) ? f : undefined;
       if (o.city) {
