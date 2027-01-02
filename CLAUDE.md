@@ -4,6 +4,7 @@
 One scene in detail: `node scripts/scenes.mjs <name>`. A rare subject: search [docs/guide.md](docs/guide.md), do not read it whole.
 
 Videos are made from ready-made parts, in English unless asked otherwise. New chat: `npm run ready`.
+The main repository for making videos is `blender` (folder ../blender): the same `npm run` commands work there and call this app.
 
 ## Only for work on the app itself
 - Tests: `npx tsc --noEmit`, `npm test`, `npm run test:jobs`, `npm run smoke`. App: `npm run dev`. MCP tools of the editor: [docs/claude-mcp.md](docs/claude-mcp.md).
