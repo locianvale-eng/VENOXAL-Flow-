@@ -41,7 +41,8 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:
 | clip | free film or photo | find, photo, pick |
 
 **People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut. They need the 3D library (`npm run repos -- library`).
-`{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel.
+`{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel; out again: up, daylight, edge.
+`shot.earth`: the globe cut open, a straight tunnel between two places, real speed and depth: `"closed": true` (globe opens), `"run": [0, 20]` (minutes of the fall).
 `shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
 On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
 

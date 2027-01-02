@@ -3,10 +3,10 @@ towards +Y. The camera follows R['follow'][name] (render3d.py). Models come in t
 import math, os
 import bpy, numpy as np
 from mathutils import Matrix, Vector
-import cutaway, poses
+import cutaway, poses, tunnel
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build')
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build', 'earth')
 GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
@@ -476,9 +476,11 @@ class Shot(cutaway.Cut):
         self.move(root, lambda t: (0, 0, z0 + v * t, 0, 0, 0), 'hero'); self.trees(90, ['conifer', 'broad'] if self.kind != 'desert' else ['bush'], 14, 200, -200, -12)
 
     def fall(self):
-        """into a hole, down from the sky, or through a long tunnel into the earth"""
+        """into a hole, down from the sky, or through a long tunnel into the earth; up = on its way out again, daylight = near the mouth, edge = the hand comes to the rim"""
         where = self.o.get('place', 'hole'); h = self.size(1.75); c = h * .53
         if where == 'hole': return self.hole()
+        if where == 'edge': return tunnel.edge(self)
+        if where in ('up', 'daylight'): return tunnel.rise(self, where == 'daylight')
         v = {'sky': 38.0, 'tunnel': 11.0}[where]; tip = {'sky': -1.18, 'tunnel': 1.12}[where]; deep = v * self.dur + 90
         if where == 'tunnel': self.air = tuple(self.col('#8a3312'))      # the glow far below
         root = self.person('hero', self.c(), 0, 0, 0, 'fall', size=h)
@@ -496,6 +498,10 @@ class Shot(cutaway.Cut):
         self.mesh('core', [(4 * math.cos(q), 4 * math.sin(q), -deep + 1) for q in np.linspace(0, 2 * math.pi, 25)[:-1]], [tuple(range(24))], np.tile(self.col('#ffb45a'), (24, 1)), self.material('core', emit=4.0), smooth=False)
         for i in range(-3, int(deep / 7)): k = min(1, max(0, i * 7 / (v * self.dur))); col = self.col('#ffe2b0') * (1 - k) + self.col('#ff6a24') * k; self.tube([(x, y, -i * 7.0 - 2) for x, y in ring], .05, col, closed=True, emit=5.0, sides=6)      # rings of light
         for q, (x, y, z_, e) in enumerate(((1.2, -1.2, 2.2, 260), (-1.0, 1.3, -2.6, 150))): L = bpy.data.lights.new('lamp', 'POINT'); L.energy = e; L.color = ((1, .93, .82), (1, .62, .35))[q]; L.shadow_soft_size = .5; o = bpy.data.objects.new('lamp', L); bpy.context.scene.collection.objects.link(o); self.move(o, lambda t, x=x, y=y, z_=z_: (x, y, z_ - v * t, 0, 0, 0))
+
+    def earth(self):
+        """the cut Earth with a straight tunnel between two cities (tunnel.py)"""
+        self.ball_ = super().ball; self.linear = linear; tunnel.earth(self)
 
     def hole(self):
         """runs, leaps into a round hole in the ground and falls"""

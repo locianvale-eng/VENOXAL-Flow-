@@ -25,6 +25,8 @@ export function pickFrame(f: FrameTimes, src: number, loop: boolean): number {
   if (s - f.ts[lo] > TURN * (next - f.ts[lo])) lo = lo + 1 < n ? lo + 1 : loop ? 0 : lo;
   return lo;
 }
+/** a clip made as long as its scene is up to a frame short of it (1.84 s = 55.2 frames): it holds its last frame there, it does not flash its first one before the cut */
+export const loopsOver = (f: FrameTimes, clip: { mediaOffset?: number; duration: number; speed?: number; remap?: unknown[] }): boolean => !clip.remap?.length && (clip.mediaOffset ?? 0) + clip.duration * (clip.speed ?? 1) > f.end + 0.04;
 /** time to ask a decoder for (first frame = 0): the middle of the frame that belongs to `src` */
 export function frameMiddle(f: FrameTimes, src: number, loop: boolean): number {
   const i = pickFrame(f, src, loop); return (f.ts[i] + (i + 1 < f.ts.length ? f.ts[i + 1] : f.end)) / 2;

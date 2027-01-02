@@ -1,5 +1,5 @@
 import { clipSourceTime } from './clipFx';
-import { frameMiddle, trackFrameTimes, type FrameTimes } from './frameTimes';
+import { frameMiddle, loopsOver, trackFrameTimes, type FrameTimes } from './frameTimes';
 import { ensureProjectFonts } from './fontLoader';
 import { addPower, applyDucking, duckingPlan, envelopeFor } from './ducking';
 import { prepareProjectScenes } from './scenes/sceneClips';
@@ -194,7 +194,7 @@ async function openVideoFrameSources(
     }
 
     // Source timestamps this clip needs, in output-frame order (matches the compositor's looping).
-    const loopDuration = Math.max(0.1, opened.duration || clip.sourceDuration), frames = opened.frames, loops = !clip.remap?.length;
+    const loopDuration = Math.max(0.1, opened.duration || clip.sourceDuration), frames = opened.frames, loops = !!frames && loopsOver(frames, clip);
     const times: number[] = [];
     for (let i = 0; i < plan.totalFrames; i++) {
       const t = frameTime(i, plan.fps);

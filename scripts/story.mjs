@@ -70,7 +70,9 @@ try {
   { const e = openingProblem(story); if (e) throw new Error(e); if (story.opening && story.scenes?.length) { const { opens } = story.scenes[0]; story.scenes[0] = { ...openingScene(story.opening, story), ...(opens ? { opens } : {}) }; } }
   { const bad = fillOwnScenes(story); if (bad.length) throw new Error(bad.join('\n')); }
   { const bad = await fillClips(story, new Library(path.join(root, 'library')), { tall: aspect !== '16:9' }); if (bad.length) throw new Error(bad.join('\n')); }
-  checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => s));   // overlays (year, typed, count, text) lie over every kind of scene, see below
+  const over3d = (s) => /^(shot|cut)\./.test(s.use ?? '') && Array.isArray(s.overlay);   // stickers, place names, stamps over a 3D scene: a layer of their own (see ovClip)
+  checkScenes((story.scenes ?? []).filter((s) => s.use).map(({ overlays, ...s }) => { if (!over3d(s)) return s; const { overlay, ...r } = s; return r; }));   // overlays (year, typed, count, text) lie over every kind of scene, see below
+  for (const [i, s] of (story.scenes ?? []).entries()) if (over3d(s)) try { checkScenes([{ use: 'background', overlay: structuredClone(s.overlay) }]); } catch (e) { throw new Error(`Scene ${i + 1}: ${e.message.replace(/^Scene 1: /, '')}`); }
   if (story.theme) {   // one complete style: look, cuts, pace, captions, music (themes.ts)
     const own = { look: asked.look, transition: asked.transition }, bad = checkTheme(story.theme, story.recipe ? story.scenes.map((s) => ({ ...s, transition: undefined })) : story.scenes ?? [], own); if (bad) throw new Error(bad);
     const t = THEMES[story.theme]; story.look = t.look; story.transition = asked.transition ?? t.transition;
@@ -82,7 +84,7 @@ try {
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
-for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, opens, closes, ...order } = s; s.visual = { type: 'scene', order }; }
+for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, opens, closes, ...order } = s; if (/^(shot|cut)\./.test(s.use)) delete order.overlay; s.visual = { type: 'scene', order }; }
 { const e = replayProblem(story); if (e) { console.error(e); process.exit(1); } }
 { const e = badMotif(story.motif) || ['soundPlace', 'air'].map((k) => (story[k] !== undefined && typeof story[k] !== 'boolean' ? `${k} is true or false.` : '')).find(Boolean) || (story.hush !== undefined && typeof story.hush !== 'boolean' && !(story.hush && (story.hush.word || Number.isFinite(story.hush.t))) ? 'hush is true or {"word": "gone"} (the word the silence comes before).' : ''); if (e) { console.error(e); process.exit(1); } }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
@@ -426,7 +428,7 @@ if (cap) {
 //   {type:"year",text:"1917",t:{word:"1917"},dur:2.5,y:18}  {type:"typed",text:"Halifax, 1917",...}  {type:"count",text:"2,000 died",from:0}
 const overlayEvents = [];
 scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
-  const abs = o.t && typeof o.t === 'object' ? cueTime(o.t) : starts[i] + (o.t ?? 0.3);
+  const abs = o.t && typeof o.t === 'object' ? cueTime(o.t, starts[i]) : starts[i] + (o.t ?? 0.3);
   const dur = Math.max(0.3, Math.min(o.dur ?? Math.max(1.5, Math.min(4, ends[i] - abs)), total - abs));
   const kind = o.type ?? 'text';
   const common = { content: o.text, fontFamily: 'Montserrat', fontSize: o.fontSize ?? (aspect === '9:16' ? 64 : 56), color: o.color ?? '#FFFFFF', x: o.x ?? 50, y: o.y ?? (kind === 'year' ? 16 : 30), textAlign: 'center', strokeColor: '#000', strokeWidth: 2 };
