@@ -11,7 +11,7 @@
 //   incompetech --mood cinematic|adventure|mystery|epic [--count 5] [--list]   orchestral pieces for a mood (--list = only show them)
 //   repair-licenses [--dry] [--lists folder|file.json]   sounds that an old import gave a wrong author: music by its title (incompetech.com), Freesound
 //        effects by the number in their name (licence lists in --lists, else freesound.org with your key). Not found = "unknown", refused by qa and pack
-//   verify                                  fail if any item has missing/blocked licence, missing or changed file
+//   verify [--list]                         fail if any item has missing/blocked licence, a lost or changed file; files that are only not loaded yet are counted apart (--list names them)
 //   credits <job.json>                      attribution lines needed for a job
 import './lib/brief.mjs';
 import 'dotenv/config';
@@ -42,7 +42,10 @@ async function poses(recs) {
 }
 if (cmd === 'list') lib.items.filter((i) => !flags.type || i.type === flags.type).forEach((i) => console.log(row(i)));
 else if (cmd === 'search') { const r = lib.search(pos.join(' '), { type: flags.type, safe: !flags.all }); r.forEach((i) => console.log(row(i))); if (!r.length) console.log('no matches'); }
-else if (cmd === 'verify') { const bad = lib.verify(); if (bad.length) die('PROBLEMS:\n- ' + bad.join('\n- ')); console.log(`OK (${lib.items.length} items)`); }
+else if (cmd === 'verify') {
+  const waiting = [], bad = lib.verify(waiting); if (waiting.length) console.log(`not loaded yet: ${waiting.length} files (fine: each one comes by itself when a story names it)${flags.list ? `\n- ${waiting.join('\n- ')}` : ''}`);
+  if (bad.length) die(`really broken: ${bad.length}\n- ${bad.join('\n- ')}`); console.log(`really broken: 0. OK (${lib.items.length} items, ${lib.items.length - waiting.length} on this computer)`);
+}
 else if (cmd === 'credits') {
   const job = JSON.parse(fs.readFileSync(pos[0], 'utf8'));
   const { jobCredits } = await import('./lib/credits.mjs');

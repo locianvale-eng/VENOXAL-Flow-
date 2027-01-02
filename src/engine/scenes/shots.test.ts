@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { expandCutout } from './cutoutOrder';
 import { checkOrder, expandScene, expandShot, SCENES } from './presets';
 import { SHOTS, sizeOf } from './shots';
 
@@ -58,4 +59,11 @@ test('the fall through the Earth is real', () => {
 test('out of the hole again: marks in metres and the hand, each on its word', () => {
   const actions = [{ m: 10, t: 0.2 }, { do: 'reach', t: 2 }, { m: 0, t: 3 }], v = expandShot({ use: 'shot.fall', place: 'edge', actions }, 4); assert.deepEqual(v.spec.objects[0].plan, [[0.2, 10], [2, 'reach'], [3, 0]]); assert.equal(v.spec.objects[0].actions, undefined);
   for (const place of ['up', 'daylight', 'edge']) assert.equal(checkOrder({ use: 'shot.fall', place }), ''); assert.match(checkOrder({ use: 'shot.fall', place: 'sky', actions }), /"edge"/); assert.match(checkOrder({ use: 'shot.fall', place: 'edge', actions: [{ do: 'wave', t: 1 }] }), /metres|"m": 10/);
+});
+test('shot.city with landmarks: the camera ends in front of the first one; without them nothing is different', () => {
+  const at = (x: object) => expandShot({ use: 'shot.city', ...x }, 6).spec, v = at({ place: 'Delhi', landmarks: ['Red Fort'], street: 'india' }), old = at({ place: 'Delhi' }); assert.equal(checkOrder({ use: 'shot.city', place: 'Qutub Minar' }), ''); assert.match(checkOrder({ use: 'shot.city', place: 'Delhi', landmarks: ['Red Fort', 'Qutub Minar'] }), /km from Red Fort/);
+  assert.deepEqual(v.objects[0].center, [77.238, 28.6557]); assert.equal(v.camera.at(-1).orbit.azimuth, -464); assert.ok(v.camera.every((k: any) => !k.street)); assert.equal(v.objects[0].city.landmarks[0].high, 33); assert.ok(!('landmarks' in old.objects[0].city) && !('street' in old.objects[0].city)); assert.deepEqual(old.objects[0].center, [77.23, 28.67]);
+});
+test('shot.cutout: "first": true has the person there from the very first picture', () => {
+  const who = (x: object) => expandCutout({ place: 'India', ...x }, 4).map.elements.find((e: any) => e.type === 'person'); assert.equal(who({ first: true }).t, 0); assert.equal(who({ first: true }).first, true); assert.equal(who({}).t, 0.35); assert.ok(!('first' in who({})));
 });

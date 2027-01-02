@@ -77,6 +77,7 @@ const marked = (txt, mark) => txt.split('\n').filter((l) => l.trim().startsWith(
 if (story.music !== false && !argv.includes('--offline')) { const m = await step('music', 'packs.mjs', ['music', path.resolve(storyFile)], { show: (t) => /^music: (.*)/m.exec(t)?.[1] }); if (m.code) problems.push(m.txt.trim().split('\n').at(-1)); }
 const st0 = await step('story', 'story.mjs', [path.resolve(storyFile), out.job, '--draft'], { fatal: true, show: (t) => /wrote [^:]+: (.*)/.exec(t)?.[1] });
 st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) => { say(`   ${l}`); if (l.startsWith('✖')) notes.push(l.slice(2)); });
+st0.txt.split('\n').filter((l) => /is shown instead|shot\.city: few houses/.test(l.trim())).forEach((l) => notes.push(l.trim()));
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');

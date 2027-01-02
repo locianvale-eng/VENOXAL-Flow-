@@ -13,7 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { renderBlender } from './blender.mjs';
+import { blenderPython, renderBlender } from './blender.mjs';
+import { bodyOf, isModelFile, modelFile } from './lib/body.mjs';
+import { fewHouses } from './lib/place.mjs';
 import { makeDraft, startBackground, runningPid, stopUnneeded } from './lib/blenderjobs.mjs';
 import { Library, personFile, PERSON_POSE, realVehicle, resolveCast } from './lib/library.mjs';
 import { loudness } from './lib/audio.mjs';
@@ -57,6 +59,7 @@ const [inFile, outFile] = ARGV.filter((a, i) => !a.startsWith('--') && ARGV[i - 
 if (!inFile || !outFile) { console.error('usage: story.mjs story.json out.job.json [--draft]'); process.exit(2); }
 const story = readStory(inFile);
 { const text = fs.readFileSync(inFile, 'utf8'), said = console.error; console.error = (m, ...r) => said(typeof m === 'string' ? withLines(m, text, path.basename(inFile)) : m, ...r); }   // every message about a scene names the line to change
+{ const { cityOrder } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/landmarks.ts', import.meta.url); story.scenes = (story.scenes ?? []).map((s) => cityOrder(s)); }   // landmarks by name become models at their place
 try { for (const l of await fillFound(story, new Library(path.join(root, 'library')))) console.log(`found: ${l}`); } catch (e) { console.error(e.message); process.exit(1); }   // "model": "find:civilian helicopter"
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
@@ -284,7 +287,13 @@ scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) re
 for (const s of scenes) for (const e of s.visual?.spec?.scene === 'map' ? s.visual.spec.elements ?? [] : []) if (e.type === 'cutout' && !e.frames) try { const k = cutOut(path.resolve(e.image), { what: e.what }); e.frames = k.files.map((image) => ({ image })); e.fps = k.fps; delete e.image; } catch (x) { console.error(`CUTOUT: ${x.message}`); process.exit(1); }
 // vehicles: a model from the library when there is one that fits, else the built-in one
 const lib3d = new Library(path.join(root, 'library'));
-scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? [...(s.visual.spec.routes ?? []), ...(s.visual.spec.elements ?? []).filter((e) => e.type === 'object')] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; const who = r.model && !fs.existsSync(r.model) && !lib3d.get(r.model) ? personFile(r.model) : null; if (who) { r.model = { file: who, pose: PERSON_POSE, clip: r.action ?? (r.type === 'object' ? 'idle' : 'walk') }; r.vehicle = 'walk'; delete r.action; continue; } const plain = story.theme !== 'knowledgia' && story.look !== 'vintage', word = r.model ?? r.vehicle ?? 'plane', real = REAL && (r.model || plain) && !(r.model && (fs.existsSync(r.model) || lib3d.get(r.model))) ? realVehicle(word, { exact: true }) : null; if (real) { r.model = real; continue; }
+/** an own model file on a map. With arms and legs it walks like our people: moves that are not in the file are written into a copy (library/media/moves) */
+function ownOnMap(r) {
+  const file = modelFile(r.model, root), body = bodyOf(file); if (!body.person) return { file }; const clip = r.action ?? (r.type === 'object' ? 'idle' : 'walk'); let own = file;
+  if (!body.clips.includes(clip)) { own = path.join(root, 'library/media/moves', `${createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0, 14)}.glb`); if (!fs.existsSync(own)) { fs.mkdirSync(path.dirname(own), { recursive: true }); let why = ''; try { const b = spawnSync(blenderPython(), [path.join(root, 'scripts/dev/bake-moves.py'), file, own], { encoding: 'utf8' }); why = b.status ? b.stderr.trim().split('\n').at(-1) : ''; } catch (e) { why = e.message; } if (why || !fs.existsSync(own)) { console.log(`${path.basename(file)}: its moves could not be made for the map, it stands still there (${why.slice(0, 160)})`); return { file, pose: PERSON_POSE }; } } }
+  r.vehicle = 'walk'; delete r.action; return { file: own, pose: PERSON_POSE, clip };
+}
+scenes.forEach((s) => { for (const r of s.visual?.spec?.scene === 'map' ? [...(s.visual.spec.routes ?? []), ...(s.visual.spec.elements ?? []).filter((e) => e.type === 'object')] : []) { if (r.vehicle === 'none' || r.vehicle === 'dot' || r.model === false) { delete r.model; continue; } if (r.model && typeof r.model === 'object') continue; if (isModelFile(r.model)) { r.model = ownOnMap(r); continue; } const who = r.model && !fs.existsSync(r.model) && !lib3d.get(r.model) ? personFile(r.model) : null; if (who) { r.model = { file: who, pose: PERSON_POSE, clip: r.action ?? (r.type === 'object' ? 'idle' : 'walk') }; r.vehicle = 'walk'; delete r.action; continue; } const plain = story.theme !== 'knowledgia' && story.look !== 'vintage', word = r.model ?? r.vehicle ?? 'plane', real = REAL && (r.model || plain) && !(r.model && (fs.existsSync(r.model) || lib3d.get(r.model))) ? realVehicle(word, { exact: true }) : null; if (real) { r.model = real; continue; }
   const file = r.model && fs.existsSync(r.model) && r.model, it = file ? null : lib3d.model(r.model ?? r.vehicle ?? 'plane', { auto: !r.model && plain }); if (r.model && !file && !it) throw new Error(`No 3D model "${r.model}" in the library. Models: ${lib3d.items.filter((i) => i.type === 'model3d').map((i) => i.id).slice(0, 20).join(', ') || 'none yet'}. Without "model" the built-in ${r.vehicle ?? 'plane'} is used.`); if (file) r.model = { file: path.resolve(file) }; else if (it) r.model = { library: it.id }; } });
 // a flight goes into a 3D scene or cut-away and out again as one move: no cut to be seen
 scenes.forEach((s, i) => {
@@ -329,6 +338,7 @@ scenes.forEach((s, i) => {
     }
     if (v.labels?.length) { for (const k of v.labels) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } resolveCues(v.labels, starts[i]); s.pins ??= { list: v.labels, ends: [] }; }
     if (s.pins && !fs.existsSync(bo.trackFile)) { console.log(`blender: scene ${i + 1}: where the things are, for the labels...`); renderBlender(sf, mp4, { ...bo, trackOnly: true, framesDir: `${mp4}.trackonly`, quiet: true }); } if (s.pins) s.pins.file = bo.trackFile;
+    const few = v.spec.engine === 'film' ? '' : fewHouses(v.spec); if (few) console.log(`scene ${i + 1}: ${few}`);
     const blender = { final: mp4, spec: sf, opts: bo };
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
