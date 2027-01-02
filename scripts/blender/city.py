@@ -236,7 +236,7 @@ def build(o, gj, env):
         taken.add(k); sites.append((x, y, rnd.uniform(0.8, 1.35)))
         if len(sites) >= int(c.get('trees', 900)): break
     if c.get('full') and env.get('photo'):   # further out: trees wherever the satellite picture is green and nothing else stands
-        S = 11.0; Q = min(far, 2600.0); M_ = int(2 * Q / S); busy = np.zeros((M_, M_), bool); ix = lambda v, o_: np.clip(((np.asarray(v) - o_ + Q) / S).astype(int), 0, M_ - 1)
+        S = 11.0; Q = min(far, 3400.0); M_ = int(2 * Q / S); busy = np.zeros((M_, M_), bool); ix = lambda v, o_: np.clip(((np.asarray(v) - o_ + Q) / S).astype(int), 0, M_ - 1)
         for vs in [lay['road'][0]] + [[ll(*q[:2]) for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon' for q in f['geometry']['coordinates'][0]]]:
             if vs: a_ = np.array([v[:2] for v in vs], float); busy[ix(a_[:, 1], cy), ix(a_[:, 0], cx)] = True
         gx, gy = np.meshgrid((np.arange(M_) + .5) * S - Q + cx, (np.arange(M_) + .5) * S - Q + cy)
@@ -246,7 +246,9 @@ def build(o, gj, env):
                 if len(r_) > 2: busy |= env['inside'](gx, gy, r_)
         lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); woods = []; bush = []
         for q in order:
-            x, y = gx[jj[q], ii[q]], gy[jj[q], ii[q]]; pr_, pg, pb = env['photo'](lo0 + (x - cx) / ex * 0.001, la0 + (y - cy) / ey * 0.001)
+            x, y = gx[jj[q], ii[q]], gy[jj[q], ii[q]]
+            if rnd.random() < (max(abs(x - cx), abs(y - cy)) - Q + 1100) / 1100: continue   # the wood gets thin, it has no straight edge
+            pr_, pg, pb = env['photo'](lo0 + (x - cx) / ex * 0.001, la0 + (y - cy) / ey * 0.001)
             if pg > pr_ * 1.12 and pg > pb * 1.25 and pg < 0.16: woods.append((x + rnd.uniform(-4, 4), y + rnd.uniform(-4, 4), rnd.uniform(3.6, 6.4), pr_, pg, pb))
             elif rnd.random() < 0.5: bush.append((x + rnd.uniform(-5, 5), y + rnd.uniform(-5, 5), rnd.uniform(1.6, 3.8), pr_ * 0.5, pg * 0.58, pb * 0.45))   # bare hills: bushes, so that a slope close by is not a soft picture
             if len(woods) >= 24000: break
