@@ -17,10 +17,10 @@ export function need(dir, files, run = git) {
 }
 /** the folder of a ready person: { dir, name, sheet } */
 export function readyPerson(word, dirs = catalogDirs()) {
-  const asked = personName(word), at = (n) => dirs.find((d) => fs.existsSync(path.join(d, 'assets/people', n, 'people.json'))), name = asked && !at(asked) && /^young/.test(asked) && at(INSTEAD[asked]) ? INSTEAD[asked] : asked, dir = name && at(name);      // a young man without ready pictures: the man, as before
+  const asked = personName(String(word ?? '').replace(/^old(?=(wo)?man$)/i, 'old ')), at = (n) => dirs.find((d) => fs.existsSync(path.join(d, 'assets/people', n, 'people.json'))), name = asked && !at(asked) && /^young/.test(asked) && at(INSTEAD[asked]) ? INSTEAD[asked] : asked, dir = name && at(name);      // a young man without ready pictures: the man, as before
   if (dir) return { dir, name, sheet: JSON.parse(fs.readFileSync(path.join(dir, 'assets/people', name, 'people.json'), 'utf8')) };
   const all = [...new Set(dirs.flatMap((d) => { const p = path.join(d, 'assets/people'); return fs.existsSync(p) ? fs.readdirSync(p).filter((n) => fs.existsSync(path.join(p, n, 'people.json'))) : []; }))];
-  throw new Error(all.length ? `there are no ready pictures of "${word}" yet, only of: ${all.join(', ')}. In Blender every person works: shot.person, shot.walk.` : 'ready people are in Venoxal-3d-library: run "npm run repos" (or set VENOXAL_3D_LIBRARY).');
+  throw new Error(all.length ? `there are no ready pictures of "${word}" yet, only of: ${all.sort().map((n) => n.replace(/^old/, 'old ')).join(', ')}. In Blender every person works: shot.person, shot.walk.` : 'ready people are in Venoxal-3d-library: run "npm run repos" (or set VENOXAL_3D_LIBRARY).');
 }
 /** the moves one person shows: what is asked for, and what comes by itself before, between and after */
 export function movesOf(x) {

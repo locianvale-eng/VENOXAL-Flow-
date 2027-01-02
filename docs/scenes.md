@@ -297,8 +297,8 @@ About 7 s per rendered frame at 540x960 on 4 cores, every second frame is render
 { "use": "shot.cutout", "ground": "desert", "go": "right", "action": "run", "say": "..." }
 ```
 Every move was rendered once from 16 sides and two camera heights; the app only lays the right picture on the scene, so a frame takes no longer than
-a map frame (60 s at 1080x1920 with a person in every scene: 4.6 minutes on 2 cores, in Blender 2.5 to 3.3 hours at 576x1024). The step follows the way walked, so the feet stay where they stand, also while the camera moves. Ready so far: **man** with walk, run, idle,
-talk, point, wave, shocked, fall. Everything else (other people, sitting, swimming, close-ups, things in the hands) stays with `shot.person` and `shot.walk`.
+a map frame (60 s at 1080x1920 with a person in every scene: 4.6 minutes on 2 cores, in Blender 2.5 to 3.3 hours at 576x1024). The step follows the way walked, so the feet stay where they stand, also while the camera moves. Ready is who lies in the library under
+`assets/people` (man, woman, boy, girl, old man; the others follow, and a name that is missing is answered with the list), each with walk, run, idle, talk, point, wave, shocked, fall. Everything else (sitting, swimming, close-ups, things in the hands) stays with `shot.person` and `shot.walk`.
 - On maps: `place`, or `from`, `via`, `to`; all map fields work too (`camera`, `routes`, `elements` ...). On any other map scene: `"elements": [{ "type": "person", "at": "Cairo" }]`.
   A walk ends before the first action on a word; `walk` = its seconds.
 - On ground: `ground` grass, desert, snow, steppe or ice; or `image` with `horizon` (0 = top, 1 = bottom of the picture) for an own photo taken at eye height; or a `background`.

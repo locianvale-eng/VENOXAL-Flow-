@@ -16,3 +16,6 @@ test('a small copy of the library fetches pictures when they are needed', () => 
   expect(need(dir, [f], git)).toBe(1); expect(asked[1]).toBe('sparse-checkout add /assets/people/man/talk-10-*.avif'); expect(need(dir, [f], git)).toBe(0); expect(() => need(dir, ['x.avif'], () => ({ stdout: '', status: 0 }))).toThrow(/missing/);
   expect(fetchSteps(workspace().library, '/x').map((s) => s.join(' ')).join('\n')).toMatch(/filter=blob:none[\s\S]*!\/assets\/people/);
 });
+test('"oldman" and "old man" are the same person, and the list names people with the words that work', () => {
+  const dir = lib(), man = path.join(dir, 'assets/people/man'), old = path.join(dir, 'assets/people/oldman'); fs.cpSync(man, old, { recursive: true }); expect(['oldman', 'old man', 'grandpa'].map((w) => readyPerson(w, [dir]).name)).toEqual(['oldman', 'oldman', 'oldman']); expect(() => readyPerson('oldwoman', [dir])).toThrow(/only of: man, old man\./);
+});
