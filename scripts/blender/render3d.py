@@ -480,25 +480,29 @@ def build_place(o, name='place', lower=0.0, segs=None):
     water = water * sea_mask(water, o.get('sea', {}).get('edgeMinFrac', 0.003), o.get('sea', {}).get('bigFrac', 0.03))
     water = box_blur(water.astype(np.float32), 1)
     # rivers and lakes at their own height: dark, not green, and really flat in the heights
-    inland = np.zeros(water.shape, np.float32)
+    inland = np.zeros(water.shape, np.float32); mouth = None
     if src not in ('dem', 'base'):
         r2 = max(2, int(round(45 / (CIRC / (256 * 2 ** zs) * math.cos(math.radians((bbox[1] + bbox[3]) / 2)))))); h_ = hd.astype(np.float64); h_ -= h_.mean(); sd = np.sqrt(np.maximum(0, box_blur(h_ * h_, r2) - box_blur(h_, r2) ** 2)); lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
         raw = ((lum < 0.24) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.03) & (sd < 1.2) & (water < 0.3)).astype(np.float32)
         core = box_blur(raw, max(2, r2)) > 0.72; raw = ((lum < 0.26) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.035) & (sd < 6) & (water < 0.3)).astype(np.float32); inland = box_blur(np.minimum(raw, (box_blur(core.astype(np.float32), max(2, r2 * 2)) > 0.02)).astype(np.float32), 1)
         for f_ in _osm_water(o, bbox): inland = np.maximum(inland, f_((jj + cx0 + 0.5 + stx * 256) / (256 * 2 ** zs), (ii + cy0 + 0.5 + sty * 256) / (256 * 2 ** zs)))
+        if isinstance(o.get('city'), dict) and o['city'].get('full') and water.max() > 0.5 and inland.max() > 0.5:   # a river that runs into the sea beside the town is one water with it: no straight line across its mouth
+            tone_r = np.median(rgb[inland > 0.5], 0); like = ((np.abs(rgb - tone_r).max(-1) < 0.07) & (sd < 1.5) & (hd < 6)).astype(np.float32); inland = np.maximum(inland, (box_blur(like, 3) > 0.7) * like)   # the map data ends before the picture does
+            one = np.maximum(water, (inland > 0.5) * (hd < 6)).astype(np.float32); sea_ = one * sea_mask(one, 0.003, 0.03) * (inland > 0.5); soft_ = box_blur(sea_.astype(np.float32), 1)
+            if (water > 0.8).any(): rgb = rgb * (1 - soft_[..., None]) + np.median(rgb[water > 0.8], 0) * soft_[..., None]; mouth = soft_; inland = inland * (1 - soft_); drape_f = os.path.join(cdir, 'drape-sea.png'); wmap_f = os.path.join(cdir, 'water-sea3.png')   # only the colour: the heights stay, and with them the bridges
         if inland.max() > 0.5: log(f'{name}: rivers and lakes on {(inland > .5).mean() * 100:.1f}% of the picture')
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
     # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
     # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
     sz = 2.0 ** (zs - o.get('seaZoom', 14))
     sst = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
-    wf_near = box_blur(water, max(1, int(o.get('seaBand', 24) * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
+    wet_ = water if mouth is None else np.maximum(water, mouth); wf_near = box_blur(wet_, max(1, int(o.get('seaBand', 24) * sz / 2))); wf_far = box_blur(wet_, max(2, int(2 ** 7.5 * sz / 2)))
     shore = np.clip((1 - sst(0, 1, wf_near)) * 2 - 0.15, 0, 1)
     depth = 0.8 - 0.45 * sst(0, 0.35, shore) - 0.35 * sst(0.4, 1, shore)
     depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
     depth = np.clip(depth, 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
-    land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
+    land_blur = box_blur(1 - wet_, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
     if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
     drape_im = bpy.data.images.load(drape_f); wmap_im = bpy.data.images.load(wmap_f); wmap_im.colorspace_settings.name = 'Non-Color'
