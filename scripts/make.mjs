@@ -19,6 +19,7 @@ import { readStory } from './lib/storyfile.mjs';
 import { thumbPlan } from './lib/pack.mjs';
 import { toLook } from './lib/brief.mjs';
 import { logLine } from './lib/videolog.mjs';
+import { expected } from './lib/pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '..');
 const argv = process.argv.slice(2), VAL = new Set(['--thumb-at', '--thumb-title']);
@@ -53,6 +54,7 @@ function step(name, script, args, { fatal = false, show } = {}) {
     const fd = fs.createWriteStream(log), c = spawn(process.execPath, [path.join(here, script), ...args], { cwd: root }); children.add(c); note({ step: name, percent: null, stepStart: t0, detail: undefined });
     let txt = '', line = '', shown = t0, noted = 0, loud = 0;
     const on = (b) => { const t = b.toString(); fd.write(t); txt += t; if (verbose && !asJson) { process.stdout.write(t); return; }
+      if (!asJson) for (const m of t.matchAll(/STUCK: .*/g)) console.log(`   ${name}: ${m[0]}`);
       line = (line + t).slice(-400); const pc = [...line.matchAll(/(\d+(?:\.\d+)?)\s?%/g)].at(-1)?.[1]; if (pc && Date.now() - noted > 3000) { noted = Date.now(); note({ percent: +pc, detail: t.trim().split('\n').at(-1).slice(0, 160) }); }
       if (pc && !asJson && Date.now() - shown > 60000 && loud < 4) { loud++; shown = Date.now(); console.log(`   ${name}: ${pc}%  (${((Date.now() - t0) / 1000).toFixed(0)} s)`); } };
     c.stdout.on('data', on); c.stderr.on('data', on);
@@ -78,6 +80,8 @@ st0.txt.split('\n').filter((l) => /^([✖·] )?guide[:,]/.test(l)).forEach((l) =
 const job = JSON.parse(fs.readFileSync(out.job, 'utf8'));
 const dur = job.project?.duration ?? 0;
 const soundOnly = argv.includes('--audio-only');
+// said before anything long begins
+const time = expected(job); if (!soundOnly && !asJson && !argv.includes('--sheet-only')) console.log([time.text, time.quicker].filter(Boolean).join('\n'));
 // scenes that will look mechanical are named now, when changing them costs nothing
 if (!soundOnly && story.robotCheck !== false) { let rb = await step('robot check', 'robot.mjs', [out.job], { show: (t) => /^robot check: (.*)/m.exec(t)?.[1] }); 
   // too fast, too stiff, all at once: natural camera for exactly these scenes, then the check runs again
@@ -90,7 +94,7 @@ if (!soundOnly && story.holdCheck !== false) { const h = await step('hold check'
 if (!soundOnly) await step('preview sheet', 'preview.mjs', [out.job, out.sheet, '--grid', '16', '--cols', '4', '--scale', '0.4', '--small', out.small], { fatal: true });
 if (!soundOnly && story.viewer === true) { const v = await step('test viewer', 'viewer.mjs', [out.job], { show: (t) => /^viewer: (.*)/m.exec(t)?.[1] }); say(v.txt.trim().split('\n').slice(1).join('\n')); marked(v.txt, '✖').forEach((l) => notes.push(`viewer: ${l}`)); }
 if (argv.includes('--sheet-only')) { toLook();
-  console.log(asJson ? JSON.stringify({ ok: true, look: out.small, sheet: out.sheet, job: out.job, fixed: [...new Set(fixed)], notes }) : [`READY: ${(job.scenes ?? []).length} scenes, ${dur.toFixed(1)} s. Look at one picture: ${out.small}`, ...[...new Set(fixed)].slice(0, 5).map((x) => `  fixed by itself: ${x}`), ...notes.slice(0, 4).map((x) => `  ✗ ${x}`), `Change: node scripts/patch.mjs ${storyFile} "scene 3 slower"     Video: node scripts/make.mjs ${storyFile} ${outDir}`].join('\n')); process.exit(0); }
+  console.log(asJson ? JSON.stringify({ ok: true, look: out.small, sheet: out.sheet, job: out.job, fixed: [...new Set(fixed)], notes }) : [`READY: ${(job.scenes ?? []).length} scenes, ${dur.toFixed(1)} s. Look at one picture: ${out.small}`, ...[...new Set(fixed)].slice(0, 5).map((x) => `  fixed by itself: ${x}`), ...notes.slice(0, 4).map((x) => `  ✗ ${x}`), `the full video: ${time.text}`, ...(time.quicker ? [time.quicker] : []), `Change: node scripts/patch.mjs ${storyFile} "scene 3 slower"     Video: node scripts/make.mjs ${storyFile} ${outDir}`].join('\n')); process.exit(0); }
 if (story.soundCheck !== false && (job.audio ?? []).some((a) => a.role === 'voice')) { const sd = await step('sound', 'fixsound.mjs', [out.job, '--work', LOGS], { show: (t) => /^sound: (.*)/m.exec(t)?.[1] }); sd.txt.split('\n').filter((l) => /^  round/.test(l)).forEach((l) => { say(`  ${l}`); fixed.push(`sound, ${l.trim()}`); }); }
 // captions that lie on something are moved now: finding it after the render would mean rendering again
 const NOTES = path.join(LOGS, 'lookfix.json');

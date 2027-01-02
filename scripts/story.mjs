@@ -92,7 +92,8 @@ if (story.natural !== undefined && typeof story.natural !== 'boolean') { console
 if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
 const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, year: story.year, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
-const seedOf = (i) => (story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
+// fine stories: the seed follows the words of a scene, not its number, so that a new scene in front of it does not draw it again
+const seedOf = (i) => (story.quality === 'fine' ? [...`${story.seed ?? ''}${scenes[i]?.narration ?? ''}${scenes[i]?.use ?? scenes[i]?.visual?.order?.use ?? ''}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) : story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
 { const k = ARGV.indexOf('--natural'); if (k >= 0) for (const n of String(ARGV[k + 1]).split(',')) if (scenes[n - 1]?.visual?.order) scenes[n - 1].visual.order.natural = true; }   // make.mjs: the robot check found these too fast or too stiff
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
@@ -240,6 +241,8 @@ function standIn(v, order) {
 const REAL = story.vehicles === 'real'; if (![undefined, 'real', 'plain'].includes(story.vehicles)) { console.error(`"vehicles" is "real" or "plain", got ${JSON.stringify(story.vehicles)}.`); process.exit(1); }
 // "trees": "flat" = trees far from the camera are flat pictures of themselves (scripts/blender/flattrees.py); new stories have it, old ones keep their pixels
 if (![undefined, 'flat', '3d'].includes(story.trees)) { console.error(`"trees" is "flat" or "3d", got ${JSON.stringify(story.trees)}.`); process.exit(1); }
+// "quality": "fine" = Blender scenes at 576x1024 with 8 samples, scaled up to 1080x1920 and sharpened; new stories have it, old ones stay at 540x960 with 3
+const FINE = story.quality === 'fine'; if (![undefined, 'fine', 'plain'].includes(story.quality)) { console.error(`"quality" is "fine" or "plain", got ${JSON.stringify(story.quality)}.`); process.exit(1); }
 // 3D shots: the models come from the library when one fits; two people who talk get their lips from the voice (sentence by sentence, in turns)
 function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
@@ -314,15 +317,15 @@ scenes.forEach((s, i) => {
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
   if (v.type === 'blender') {
     if (story.trees === 'flat') v.spec.trees ??= 'flat';
-    const h = createHash('sha1').update(JSON.stringify(['v3', v.spec, v.res, v.samples, dur, story.fps ?? 30])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
-    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? '540x960' : '960x540'), samples: v.samples ?? 3, trackFile: sf.replace(/\.json$/, '.track.json') };
+    const h = createHash('sha1').update(JSON.stringify(['v3', v.spec, v.res, v.samples, dur, story.fps ?? 30, ...(FINE ? ['fine'] : [])])).digest('hex').slice(0, 12), mp4 = path.join(root, 'library/media/blender', `${h}.mp4`);
+    const sf = path.join(root, 'library/media/blender', `${h}.json`), bo = { seconds: dur, fps: story.fps ?? 30, res: v.res ?? (aspect === '9:16' ? (FINE ? '576x1024' : '540x960') : FINE ? '1024x576' : '960x540'), samples: v.samples ?? (FINE ? 8 : 3), ...(FINE && !v.res && v.spec.engine !== 'film' ? { up: aspect === '9:16' ? '1080x1920' : '1920x1080' } : {}), trackFile: sf.replace(/\.json$/, '.track.json') };
     fs.mkdirSync(path.dirname(sf), { recursive: true }); fs.writeFileSync(sf, JSON.stringify(v.spec));
     let file = mp4;
     if (!fs.existsSync(mp4)) {
       if (DRAFT) {   // C1: 3 key frames now, full render in the background; render.mjs swaps the real one in
         console.log(`blender: scene ${i + 1} (${dur}s) draft...`); const keys = s.pins || v.spec.objects?.[0]?.build ? Math.max(4, Math.min(20, Math.round(dur * 1.3))) : 3; file = makeDraft(sf, mp4.replace(/\.mp4$/, keys === 3 ? '.draft.mp4' : `.draft${keys}.mp4`), { ...bo, keys }); startBackground(sf, mp4, bo);
       } else if (runningPid(mp4)) console.log(`blender: scene ${i + 1} is rendering in the background; render.mjs will wait for it`);
-      else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, bo); }
+      else { console.log(`blender: rendering scene ${i + 1} (${dur}s)...`); renderBlender(sf, mp4, { ...bo, resume: true }); }
     }
     if (v.labels?.length) { for (const k of v.labels) if (k?.word) { k.t = { word: k.word, occ: k.occ, offset: k.offset }; delete k.word; delete k.occ; delete k.offset; } resolveCues(v.labels, starts[i]); s.pins ??= { list: v.labels, ends: [] }; }
     if (s.pins && !fs.existsSync(bo.trackFile)) { console.log(`blender: scene ${i + 1}: where the things are, for the labels...`); renderBlender(sf, mp4, { ...bo, trackOnly: true, framesDir: `${mp4}.trackonly`, quiet: true }); } if (s.pins) s.pins.file = bo.trackFile;

@@ -56,9 +56,9 @@ if (cmd === 'check') {
   scenes.forEach((s, i) => {
     const idx = i + 1;
     if (s.visual?.type === 'blender') {
-      const res = s.visual.res ?? st.resolution ?? '540x960';
+      const res = s.visual.res ?? st.resolution ?? (st.quality === 'fine' ? '576x1024' : '540x960');
       if (String(res).startsWith('540')) {
-        tips.push(`Scene ${idx}: Blender res is ${res}; raise to "720x1280" (with OIDN denoiser, samples 8-10) for sharp 1080p YouTube output.`);
+        tips.push(`Scene ${idx}: Blender res is ${res}; write "quality": "fine" into the story (576x1024, 8 samples, scaled up sharp to 1080x1920).`);
       }
       for (const o of s.visual.spec?.objects ?? []) {
         if (o.kind === 'terrain' && (!o.segments || o.segments < 180)) {
@@ -146,7 +146,7 @@ if (cmd === 'scaffold') {
       if (s.use === 'end.pullback') s.place = place;
     }
   }
-  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', trees: 'flat', ...rest }); }   // a new story gets the realistic vehicles
+  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', trees: 'flat', quality: 'fine', ...rest }); }   // a new story gets the realistic vehicles
   const json = JSON.stringify(tpl, null, 2) + '\n';
   if (out) {
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });

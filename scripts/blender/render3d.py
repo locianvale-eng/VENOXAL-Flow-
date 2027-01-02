@@ -2141,8 +2141,8 @@ for f in (FLIST or range(fa, fb + 1)):
         for mr, amt in HAZE_NODES:
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
             st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
-    sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
-    oidn_denoise_png(fn)
+    sc.render.filepath = fn[:-4] + '.part.png'; bpy.ops.render.render(write_still=True)   # a picture has its name only when it is finished: a stopped render goes on without half pictures
+    oidn_denoise_png(sc.render.filepath); os.replace(sc.render.filepath, fn)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
 if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')

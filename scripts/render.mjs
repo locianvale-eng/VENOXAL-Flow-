@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { diskFree, LIMIT, why } from './lib/stall.mjs';
 import { emptyEnds, openJob, steadyRange } from './lib/renderer.mjs';
 import { collectAudio } from './lib/audio.mjs';
 import { startMixdown } from './lib/mixdown.mjs';
@@ -32,7 +33,7 @@ for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, () => process.exi
 const started = Date.now(), secs = (ms) => { const s = Math.round(ms / 1000); return s < 90 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`; };
 
 const JOB = JSON.parse(fs.readFileSync(jobFile, 'utf8')), scale = opt('scale') ?? (has('draft') ? 0.5 : 1);
-{ const { resolveBlenderAssets } = await import('./lib/blenderjobs.mjs'); if (await resolveBlenderAssets(JOB)) console.log('blender: using the full renders (drafts replaced)'); }
+{ const { resolveBlenderAssets } = await import('./lib/blenderjobs.mjs'), { expected } = await import('./lib/pace.mjs'), t = expected(JOB); if (t.scenes.length) console.log([t.text, t.quicker].filter(Boolean).join('\n')); if (await resolveBlenderAssets(JOB)) console.log('blender: using the full renders (drafts replaced)'); }
 // which pictures a finished video holds: written into the file, so that --audio-only never puts new sound under old pictures unseen
 const pictureTag = () => `venoxal-picture ${segmentHash(JOB, 0, JOB.project.duration, { anyBuild: true })}`, seconds = (f) => Number(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout);
 const loopOf = (p, full) => { const lp = p.loop ?? has('loop'); return lp ? Math.min(typeof lp === 'number' ? lp : lp === true ? 0.4 : (lp.xfade ?? 0.4), full / 4) : 0; };
@@ -84,19 +85,19 @@ async function renderPart(w, p) {
   const tmp = p.file + '.tmp.mp4', before = drawn;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${info.width}x${info.height}`, '-framerate', String(fps), '-i', '-', ...VIDEO(false), tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
   let dead = false; const done = new Promise((res) => ff.on('close', (c) => { dead = true; res(c); })); ff.stdin.on('error', () => { dead = true; });
-  let last = [];
+  let last = [], stuck = null, moved = Date.now(); const calm = LIMIT() * 1000, stall = new Promise((_, no) => { stuck = setInterval(() => { if (Date.now() - moved > calm) no(new Error(`no new picture for ${Math.round(calm / 60000)} min: ${why({ disk: diskFree(dir) }).replace(/^it computes, but.*/, 'the browser does not answer')}`)); }, Math.min(5000, calm / 4)); }); stall.catch(() => {});
   const write = (chunk) => new Promise((res, rej) => (dead ? rej(new Error('ffmpeg stopped')) : ff.stdin.write(chunk, (e) => (e ? rej(e) : res()))));
   try {
-    const o = await w.range(p.from, p.to, { fps, blur, loop: L, fullDuration: fullDur, ...(layers ? { layer: 'picture' } : {}) }, async (chunks) => {
+    const o = await Promise.race([stall, w.range(p.from, p.to, { fps, blur, loop: L, fullDuration: fullDur, ...(layers ? { layer: 'picture' } : {}) }, async (chunks) => {
       if (chunks.length) last = chunks;
       for (const c of last) await write(c);
-      drawn++;
+      drawn++; moved = Date.now();
       if (Date.now() - lastSaid > 10000) { lastSaid = Date.now(); const left = ((Date.now() - drawStart) / drawn) * (toDraw - drawn); console.log(`${Math.round((drawn / toDraw) * 100)}% (${drawn}/${toDraw} frames), about ${secs(left)} left`); }
-    });
+    })]);
     ff.stdin.end();
     if ((await done) !== 0) throw new Error('ffmpeg could not write the part');
     fs.renameSync(tmp, p.file); blurred += o.blurred; repeated += o.repeated;
-  } catch (e) { drawn = before; ff.kill('SIGKILL'); await done; fs.rmSync(tmp, { force: true }); throw e; }
+  } catch (e) { drawn = before; ff.kill('SIGKILL'); await done; fs.rmSync(tmp, { force: true }); throw e; } finally { clearInterval(stuck); }
 }
 
 // each browser takes the next part; a part that fails gets one more try in a new browser

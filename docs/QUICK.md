@@ -14,7 +14,7 @@ npm run director -- vault              # video ideas with ready stories
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
-Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car) and `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves, a forest renders up to 18% faster); old files without them keep their look.
+Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920); old files without them keep their look.
 
 ## The 20 most used scenes
 | use | shows | fields |
@@ -51,9 +51,9 @@ On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements
 1. No own render code. If it cannot be avoided: `save-scene.mjs` afterwards, so it is there next time.
 2. Read only this page. Details: `scenes.mjs <name>`; rare subjects: search docs/guide.md.
 3. Look at two pictures only: `sheet-small.jpg` before the render, `risky.jpg` after it.
-4. Change with `patch.mjs`, not by writing the file again. Only changed scenes are drawn again.
+4. Change with `patch.mjs`, not by writing the file again. Only changed scenes are drawn again. The sheet and `--make` say the expected time first; over 90 min they name what is quicker.
 5. Things happen on spoken words: `"word": "gone"`, `"offset": -0.3`. No seconds.
-6. An error names the scene and the line. Change that line, run the same command again.
+6. An error names the scene and the line. Change that line, run the same command again. "STUCK" says why a render stood still; it goes on by itself from the finished pictures.
 7. Numbers, dates and names come from a checked source.
 8. Videos in English, 9:16, first 2 seconds show the point.
 9. No key in chat or git. No paid services. No NC or ND licences. No commit without the owner's yes.
