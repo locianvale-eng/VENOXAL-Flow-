@@ -140,8 +140,8 @@ export function flightLegs(keys: CamKey[]): { size: (n: number) => { size: numbe
   return { size: (n) => { const l = legs.get(n)!; return { size: l.sum[N], zoom: l.sum[N] }; }, at: (n, u) => { const l = legs.get(n)!, want = u * l.sum[N]; let i = 1; while (i < N && l.sum[i] < want) i++; const k = c01((want - l.sum[i - 1]) / (l.sum[i] - l.sum[i - 1])); return l.t0 + ((l.t1 - l.t0) * (i - 1 + k)) / N; } };
 }
 /** where the camera of a flight stops, seen from the middle of the screen: the first camera of the 3D scene that follows. Null when the map stays a globe */
-export function flightEnd(spec: { camera?: any[]; captions?: boolean; title?: string; subtitle?: string }, W: number, H: number): { center: LL; zoom: number; pitch: number; bearing: number } | null {
-  const k = spec.camera?.at(-1), at = k && (Array.isArray(k.at) ? k.at : typeof k.at === 'string' ? resolvePlace(k.at, 'point').lonLat : null); if (!at || !(k.zoom > 8) || Math.abs(at[1]) > POLE) return null;
+export function flightEnd(spec: { move?: unknown; camera?: any[]; captions?: boolean; title?: string; subtitle?: string }, W: number, H: number): { center: LL; zoom: number; pitch: number; bearing: number } | null {
+  if (spec.move) return null; const k = spec.camera?.at(-1), at = k && (Array.isArray(k.at) ? k.at : typeof k.at === 'string' ? resolvePlace(k.at, 'point').lonLat : null); if (!at || !(k.zoom > 8) || Math.abs(at[1]) > POLE) return null;
   const fr = frameOf(W, H, spec.captions !== false), top = spec.title ? fr.u * (spec.subtitle ? 190 : 140) : 0, c = recentre({ cam: { lon: at[0], lat: at[1], zoom: k.zoom, pitch: k.pitch ?? 0, bearing: k.bearing ?? 0 }, kind: 'flat', ox: fr.box.x + fr.box.w / 2, oy: fr.box.y + top + (fr.box.h - top) / 2 }, W, H, W / 2, H / 2);
   return { center: [c.lon, c.lat], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing };
 }

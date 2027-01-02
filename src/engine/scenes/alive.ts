@@ -8,7 +8,7 @@ type C = CanvasRenderingContext2D;
 export interface AliveMap { /** 0 to 1 */ clouds?: number; waves?: number; snow?: number; /** direction the wind blows to, degrees (90 = east) */ wind?: number; seed?: number }
 export interface AliveThing { /** 1 = natural */ sway?: number; /** dust or splash when it arrives and leaves */ dust?: boolean; smoke?: boolean; seed?: number }
 const MAP_KEYS = ['clouds', 'waves', 'snow', 'wind', 'seed'], THING_KEYS = ['sway', 'dust', 'smoke', 'seed'], D = Math.PI / 180;
-const c01 = (x: number) => Math.max(0, Math.min(1, x)), smooth = (x: number) => { const t = c01(x); return t * t * (3 - 2 * t); };
+export const c01 = (x: number) => Math.max(0, Math.min(1, x)), smooth = (x: number) => { const t = c01(x); return t * t * (3 - 2 * t); };
 /** 0 to 1 from up to three numbers, always the same */
 export const rnd = (a: number, b = 0, c = 0) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2147483647 ^ 0x5bd1e995)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 export const seedOfText = (s: string) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return h & 0xffff; };
@@ -40,6 +40,8 @@ function soft(kind: 'cloud' | 'shade' | 'puff', i: number, color = '#ffffff'): H
   for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const d = dens(px, py), o = (py * w + px) * 4; let l = 1; if (kind === 'cloud' && d > 0) l = 0.97 + 0.5 * (d - dens(Math.max(0, px - 7), Math.max(0, py - 7))) + 0.06 * (1 - py / h) * 2 - 0.1 * d * (py / h); const g = kind === 'shade' ? [6, 12, 24] : kind === 'puff' ? rgb : [255 * l, 255 * l, 255 * Math.min(1, l * 1.01 + 0.01)]; for (let j = 0; j < 3; j++) im.data[o + j] = Math.max(0, Math.min(255, g[j])); im.data[o + 3] = 255 * (kind === 'cloud' ? d * 0.94 : d); }
   x.putImageData(im, 0, 0); made.set(key, c); return c;
 }
+/** one of the soft clouds, lit from the upper left */
+export const softCloud = (i: number) => soft('cloud', i);
 const hex = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : /^#[0-9a-f]{3}$/i.test(c) ? '#' + [...c.slice(1)].map((x) => x + x).join('') : '#e6e6e6');
 
 // ---------------------------------------------------------------- dust, splash, smoke, rings, snow (on the picture)

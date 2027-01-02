@@ -16,15 +16,17 @@ export interface MapView {
   path(ctx: CanvasRenderingContext2D | null): GeoPath; /** pixels per degree in the middle of the picture */ ppd: number;
 }
 const D = Math.PI / 180, MAXLAT = 85.05;
+/** the lean of the camera as turn and size of the finished picture: a little bigger, so that no corner stays empty */
+export const leanOf = (cam: Cam, W: number, H: number) => { const a = -(cam.bank ?? 0) * D; if (Math.abs(a) < 1e-4) return null; const k = Math.cos(a) + (Math.max(H, W) / Math.min(W, H)) * Math.abs(Math.sin(a)) * 1.12; return { a, k, c: k * Math.cos(a), s: k * Math.sin(a) }; };
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + Math.max(-MAXLAT, Math.min(MAXLAT, lat)) * D / 2));
 
 export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: Box, /** px a place stands above the flat ground (tilted flat maps) */ lift?: (lon: number, lat: number) => number): MapView {
   const z = zoomForRes(cam.zoom, W, H), R = worldSize(z) / (2 * Math.PI), f = 1.5 * H;
-  const pitch = kind === 'flat' ? Math.max(0, Math.min(MAX_PITCH, cam.pitch)) * D : 0, b = kind === 'flat' ? cam.bearing * D : 0;
+  const pitch = kind === 'flat' ? Math.max(0, Math.min(MAX_PITCH, cam.pitch)) * D : 0, b = kind === 'flat' ? cam.bearing * D : kind === 'globe' ? (cam.roll ?? 0) * D : 0;
   const ox = focus ? focus.x + focus.w / 2 : W / 2, oy = focus ? focus.y + focus.h / 2 : H / 2;
   const v = { kind, cam, W, H, ox, oy, R, f, sinP: Math.sin(pitch), cosP: Math.cos(pitch), tanP: Math.tan(pitch), sinB: Math.sin(b), cosB: Math.cos(b) };
   if (kind === 'globe') {
-    const pr = geoOrthographic().rotate([-cam.lon, -cam.lat]).scale(R).translate([ox, oy]).clipAngle(90).precision(0.4);
+    const pr = geoOrthographic().rotate([-cam.lon, -cam.lat]).scale(R).translate([ox, oy]).clipAngle(90).precision(0.4); if (b) pr.angle(cam.roll!);
     const [sl, cl] = [Math.sin(cam.lat * D), Math.cos(cam.lat * D)];
     return { ...v, ppd: R * D, path: (c) => geoPath(pr, c), at: (p) => { const l = (p[0] - cam.lon) * D, a = p[1] * D; return sl * Math.sin(a) + cl * Math.cos(a) * Math.cos(l) < 0.02 ? null : (pr(p) as [number, number]); } };
   }
@@ -34,9 +36,9 @@ export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: 
     return { ...v, ppd: R * D * 0.9, path: (c) => geoPath(pr, c), at: (p) => pr(p) as [number, number] };
   }
   // flat: Mercator around the camera (so the date line is never in view), then the perspective of a tilted camera
-  const m0 = mercY(cam.lat), persp = (dx: number, dy: number): [number, number] => {
+  const lean = leanOf(cam, W, H), m0 = mercY(cam.lat), persp = (dx: number, dy: number): [number, number] => {
     const h = lift ? lift(cam.lon + dx / R / D, (2 * Math.atan(Math.exp(m0 - dy / R)) - Math.PI / 2) / D) : 0, u = dx * v.cosB + dy * v.sinB, w = -dx * v.sinB + dy * v.cosB, depth = Math.max(0.05 * f, f - w * v.sinP - h * v.cosP);
-    return [ox + (f * u) / depth, oy + (f * (w * v.cosP - h * v.sinP)) / depth];
+    const X = (f * u) / depth, Y = (f * (w * v.cosP - h * v.sinP)) / depth; return lean ? [ox + X * lean.c - Y * lean.s, oy + X * lean.s + Y * lean.c] : [ox + X, oy + Y];
   };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const sx of [0, W]) for (const sy of [0, H]) { const [dx, dy] = unproject(v, sx, sy); x0 = Math.min(x0, dx); x1 = Math.max(x1, dx); y0 = Math.min(y0, dy); y1 = Math.max(y1, dy); }
@@ -53,7 +55,8 @@ function unproject(v: Pick<MapView, 'ox' | 'oy' | 'f' | 'tanP' | 'cosP' | 'sinB'
 }
 /** the place under a screen point */
 export function groundAt(v: MapView, sx: number, sy: number): LL {
-  if (v.kind !== 'flat') { const lat = Math.max(-85, Math.min(85, v.cam.lat - (sy - v.oy) / v.R / D)); return [v.cam.lon + (sx - v.ox) / v.R / D / Math.max(0.2, Math.cos(lat * D)), lat]; }
+  if (v.kind !== 'flat') { if (v.sinB) { const x = sx - v.ox, y = sy - v.oy; sx = v.ox + x * v.cosB - y * v.sinB; sy = v.oy + x * v.sinB + y * v.cosB; } const lat = Math.max(-85, Math.min(85, v.cam.lat - (sy - v.oy) / v.R / D)); return [v.cam.lon + (sx - v.ox) / v.R / D / Math.max(0.2, Math.cos(lat * D)), lat]; }
+  const l = leanOf(v.cam, v.W, v.H); if (l) { const x = (sx - v.ox) / l.k ** 2, y = (sy - v.oy) / l.k ** 2; sx = v.ox + x * l.c + y * l.s; sy = v.oy + y * l.c - x * l.s; }
   const [dx, dy] = unproject(v, sx, sy); return [v.cam.lon + dx / v.R / D, (2 * Math.atan(Math.exp(mercY(v.cam.lat) - dy / v.R)) - Math.PI / 2) / D];
 }
 /** lon/lat box seen by the camera (rough, a little too big): which mountain pictures are needed */

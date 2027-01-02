@@ -77,7 +77,8 @@ def by_stac(sq, years, cloud=15, n_=40):
                          'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
         return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
     # where two orbits meet, one of them sees only a corner of the square: ask for the full pictures by name, or the clearest 40 can all miss the same side
-    full = ask({'s2:nodata_pixel_percentage': {'lt': 5}}, n_); ids = {i['id'] for i in full}
+    # no full picture at all: then the ones of the other orbit, which show a smaller part, have to fill the side the clearest ones miss
+    full = ask({'s2:nodata_pixel_percentage': {'lt': 5}}, n_) or ask({'s2:nodata_pixel_percentage': {'gt': 40}}, n_); ids = {i['id'] for i in full}
     return full + [i for i in ask({}, n_) if i['id'] not in ids]
 
 
@@ -181,6 +182,7 @@ def scenes(root, sq, lat):
     # half-empty pictures of one orbit all miss the same side: two full ones always belong to the six
     lead = found[:1] + [i for i in found[1:] if i['empty'] < 5][:2]
     os.makedirs(os.path.dirname(f), exist_ok=True); best = [{**i, 'v': 4} for i in (lead + [i for i in found if i not in lead])[:6]]
+    if best and min(i['empty'] for i in best) >= 5: rest = sorted((i for i in found if i['empty'] > 40), key=lambda i: i['empty'] + 4 * i['cloud'])[:3]; ids = {i['id'] for i in rest}; best = [i for i in best if i['id'] not in ids][:6 - len(rest)] + [{**i, 'v': 4} for i in rest]
     ground = None
     if found or _stac:
         try:
@@ -194,6 +196,9 @@ def scenes(root, sq, lat):
                 try: more = by_stac(sq, years, 75, 100); ids = {i['id'] for i in found}; found += [i for i in more if i['id'] not in ids]
                 except Exception: pass
             best = [{**i, 'v': 4, 'coast': 1} for i in clearest(found, ground, off)] or best
+    elif ground is not None and best and best[0]['cloud'] > 4:   # rain forest: no clear picture at all, so every cloud is taken from the next one, as on a coast
+        try: best = [{**i, 'v': 4, 'coast': 1} for i in clearest(found, ground, off)] or best
+        except Exception as e: print('clouds:', sq, str(e)[:120], file=sys.stderr)
     part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
     with open(part, 'w') as o: json.dump(best, o, indent=1)
     os.replace(part, f)   # also 'nothing here', so it is not asked again

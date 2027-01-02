@@ -6,7 +6,7 @@
 import { curveAt, isCurve, type CurveRef } from './curves';
 
 export type LonLat = [number, number];
-export interface Cam { lon: number; lat: number; zoom: number; pitch: number; bearing: number }
+export interface Cam { lon: number; lat: number; zoom: number; pitch: number; bearing: number; /** the same turn for a globe (living camera): older scenes keep north up there */ roll?: number; /** degrees the camera leans into a bend (moves.ts): the finished ground is turned by it */ bank?: number }
 export interface CamKey {
   t: number;                       // arrival time (seconds)
   center: LonLat; zoom?: number; pitch?: number; bearing?: number;
@@ -75,18 +75,19 @@ export function scaleRange(v: View): [number, number] {
   return [Math.min(a, b), Math.max(a, b)];
 }
 /** layers (zoom levels) needed for this view, coarse -> fine. */
-export function layersFor(v: View, minZ: number, maxZ: number): number[] {
+export function layersFor(v: View, minZ: number, maxZ: number, most = 5): number[] {
   const [smin, smax] = scaleRange(v), Zc = v.cam.zoom;
   const top = Math.ceil(Zc + Math.log2(smax)), bottom = Math.floor(Zc + Math.log2(smin)) - 1;
   const out: number[] = [];
   for (let z = Math.max(minZ, bottom); z <= Math.min(maxZ, top); z++) out.push(z);
   if (!out.length) out.push(clamp(Math.round(Zc), minZ, maxZ));
-  while (out.length > 5) out.shift();
+  while (out.length > most) out.shift();
   return out;
 }
 export interface TileKey { z: number; x: number; y: number; /** column before wrapping round the world: < 0 or >= 2^z beyond the date line */ wx?: number }
 /** tiles of level z covering the screen. */
-export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
+export function tilesFor(v: View, z: number, cap = 260, rows = false): TileKey[] {
+  if (rows && !v.bend) return tilesByRow(v, z);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const n = 10, k = Math.pow(2, z - v.cam.zoom);
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
@@ -99,6 +100,23 @@ export function tilesFor(v: View, z: number, cap = 260): TileKey[] {
   if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > cap) return [];
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) out.push({ z, x: ((tx % N) + N) % N, y: ty, wx: tx });
   return out;
+}
+/**
+ * The tiles of one level that are really seen. A strongly tilted picture reaches from the feet of the camera to the horizon: one box
+ * round all of it would hold thousands of tiles. Every row of the picture needs only the levels near its own scale; the two coarser ones
+ * are kept for tiles that could not be loaded, and nothing is drawn further away than ROW_FAR camera distances.
+ */
+export const ROW_FAR = 14;
+function tilesByRow(v: View, z: number): TileKey[] {
+  const k = Math.pow(2, z - v.cam.zoom), N = Math.pow(2, z), seen = new Map<string, TileKey>(), dy = v.H / Math.ceil(v.H / 10), dx = v.W / Math.ceil(v.W / 30), oy = v.H / 2 + (v.off?.[1] ?? 0);
+  for (let y = 0; y <= v.H + 0.5; y += dy) {
+    const near = 1 + ((y - oy) / v.f) * v.tanP; if (near < 1 / ROW_FAR) continue; const own = v.cam.zoom + Math.log2(near); if (z > own + 1.05 || z < own - 2.05) continue;
+    for (let x = 0; x <= v.W + 0.5; x += dx) {
+      const p = unprojectScreen(v, x, y); if (!p) continue; const tx = Math.floor((p[0] * k) / TILE), ty = Math.floor((p[1] * k) / TILE); if (ty < 0 || ty >= N) continue;
+      const id = `${tx}/${ty}`; if (!seen.has(id)) seen.set(id, { z, x: ((tx % N) + N) % N, y: ty, wx: tx });
+    }
+  }
+  return [...seen.values()];
 }
 
 // ---- kick-and-settle ease: speed ~ u^1.15 (1-u)^2.1, integrated & normalised (peak ~35% in, long settle) ----

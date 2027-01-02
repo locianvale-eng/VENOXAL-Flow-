@@ -7,7 +7,8 @@ import { drawBackground, type BackgroundInput } from './backgrounds';
 import { drawChart, flagCode, type ChartSpec } from './charts';
 import { drawExplainer, type ExplainerSpec } from './explainers';
 import { frameOf, loadImage, lookOf } from './kit';
-import { mapTileKeys, prepareMap, renderMap, type MapSpec } from './mapScene';
+import { loadHeightTiles } from '../mapTerrain';
+import { mapHeightKeys, mapTileKeys, prepareMap, renderMap, type MapSpec } from './mapScene';
 import { preloadTiles } from '../tileRenderer';
 import { drawOverlays, type OverlaySpec } from './overlays';
 import { loadSticker, setOf } from './stickers';
@@ -34,8 +35,8 @@ export async function prepareScene(spec: SceneSpec, W: number, H: number, durati
 }
 /** the sharp satellite pictures of a close-up map, in the editor (needs prepareScene first). Without them the scene shows the ready-made map: it works, but soft */
 export async function sharpenScene(spec: SceneSpec, W: number, H: number, duration = 8): Promise<void> {
-  const keys = spec.scene === 'map' ? mapTileKeys(spec, W, H, duration) : []; if (!keys.length) return;
-  await fetch('/__tiles/need', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys }) }).catch(() => null); await preloadTiles(keys);
+  const keys = spec.scene === 'map' ? mapTileKeys(spec, W, H, duration) : [], high = spec.scene === 'map' ? mapHeightKeys(spec, W, H, duration) : []; if (!keys.length && !high.length) return;
+  await fetch('/__tiles/need', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [...keys, ...high] }) }).catch(() => null); await preloadTiles(keys); await loadHeightTiles(high);
 }
 /** the paused editor preview draws again once a scene has its data */
 const redraw = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('venoxal:scene-ready')); };

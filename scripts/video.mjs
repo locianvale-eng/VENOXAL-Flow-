@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { planStory } from './lib/plan.mjs';
+import { namedMoves, planStory } from './lib/plan.mjs';
 import { formatStory } from './lib/storyfile.mjs';
 import { transcribeWords } from './lib/whisper.mjs';
 import crypto from 'node:crypto';
@@ -32,7 +32,8 @@ if (!fs.existsSync(file) || has('new')) {
   }
   const P = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/places.ts', import.meta.url), { hasFilm } = await import('./lib/film.mjs'); let story;
   try { story = planStory(script, { find: (n) => P.resolvePlace(n), title: val('title'), aspect: has('wide') ? '16:9' : '9:16', voice: voice ?? 'gemini', films: hasFilm() }); } catch (e) { die(e.message); }
-  { const { title, ...rest } = story; story = { title, vehicles: 'real', trees: 'flat', quality: 'fine', earth: 'fine', ...rest }; }   // new stories get the realistic truck, helicopter, plane and car, and light forests
+  if (!story.theme) namedMoves(story.scenes);
+  { const { title, ...rest } = story; story = { title, vehicles: 'real', trees: 'flat', quality: 'fine', earth: 'fine', living: true, ...rest }; }   // new stories get the realistic truck, helicopter, plane and car, and light forests
   if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.before`); fs.writeFileSync(file, formatStory(story));
 }
 const story = JSON.parse(fs.readFileSync(file, 'utf8')), kb = (fs.statSync(file).size / 1024).toFixed(1);
