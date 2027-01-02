@@ -14,7 +14,7 @@ npm run director -- vault              # video ideas with ready stories
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
-Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car; old files without it keep their look).
+Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car) and `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves, a forest renders up to 18% faster); old files without them keep their look.
 
 ## The 20 most used scenes
 | use | shows | fields |
@@ -44,7 +44,7 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:
 `{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel; out again: up, daylight, edge.
 `shot.earth`: the globe cut open, a straight tunnel between two places, real speed and depth: `"closed": true` (globe opens), `"run": [0, 20]` (minutes of the fall).
 `shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
-**Quick people** (no Blender, 30 to 40 times faster; so far only `man`: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. Take it first when the person is not close up.
+**Quick people** (no Blender, 30 to 40 times faster; `model`: man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. Take it first when the person is not close up.
 On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
 
 ## The 10 rules

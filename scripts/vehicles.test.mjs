@@ -17,6 +17,6 @@ test('without the 3D library the built-in ones are used, and that is said once',
 });
 test('npm run video and the scaffold write the mark into new stories only', () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'new-')); fs.writeFileSync(path.join(at, 'script.txt'), 'A plane flies from India to Dubai. It takes three hours.\n');
-  const run = () => spawnSync('node', ['scripts/video.mjs', at, '--plan', '--offline'], { encoding: 'utf8', cwd: path.resolve(import.meta.dirname, '..') }); run(); const file = path.join(at, 'story.json'), s = JSON.parse(fs.readFileSync(file, 'utf8')); expect(s.vehicles).toBe('real');
-  delete s.vehicles; fs.writeFileSync(file, JSON.stringify(s)); run(); expect(JSON.parse(fs.readFileSync(file, 'utf8')).vehicles).toBe(undefined);
+  const run = () => spawnSync('node', ['scripts/video.mjs', at, '--plan', '--offline'], { encoding: 'utf8', cwd: path.resolve(import.meta.dirname, '..') }); run(); const file = path.join(at, 'story.json'), s = JSON.parse(fs.readFileSync(file, 'utf8')); expect([s.vehicles, s.trees]).toEqual(['real', 'flat']);
+  delete s.vehicles; delete s.trees; fs.writeFileSync(file, JSON.stringify(s)); run(); const old = JSON.parse(fs.readFileSync(file, 'utf8')); expect([old.vehicles, old.trees]).toEqual([undefined, undefined]);
 }, 60000);

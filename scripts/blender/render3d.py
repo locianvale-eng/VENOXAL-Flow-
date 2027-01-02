@@ -2090,6 +2090,10 @@ def write_track():
 write_track()
 if a.track_only: print('BLENDER_DONE 0'); sys.exit(0)
 
+if spec.get('trees') == 'flat' and sc.render.engine == 'CYCLES':   # light forests: far trees as flat pictures of themselves
+    import flattrees
+    t_ = time.time(); n_ = flattrees.flatten(sc, {o_.data.name: o_ for k_, o_ in _VEG.items() if isinstance(o_, bpy.types.Object) and k_[0] != 'grass'}, [CAM_M[f][:2] for f in sorted(CAM_M)], (PITCH_ONLY, PITCH_MIX, HAZE_NODES), log=log); log(f'{n_} far trees are flat pictures ({time.time() - t_:.1f}s)')
+
 # ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes
 fa, fb = 1, nframes
