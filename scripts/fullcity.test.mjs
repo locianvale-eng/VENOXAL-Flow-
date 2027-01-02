@@ -60,3 +60,7 @@ test('the houses reach under the camera that looks from the side, the town itsel
   expect(a.city.point).toEqual(b.center); expect(a.center[1]).toBeLessThan(b.center[1]); expect(a.center[1]).toBeGreaterThan(28.65); expect(a.sat).toBe(1); expect(b.city.point).toBeUndefined();
   expect(expandShot({ use: 'shot.city', place: 'Delhi' }, 5).spec.objects[0].sat).toBeUndefined();   // old stories keep their colours
 });
+test('the way down into a city has no turns and no blur of its own, also in a story with a living camera', () => {
+  const down = splitCities([{ use: 'map.city', place: 'Delhi', duration: 6.5 }]).find((s) => s.use === 'map.flight');
+  expect(down.natural).toBe(false); expect(down.cameraRhythm).toBe('off');
+});
