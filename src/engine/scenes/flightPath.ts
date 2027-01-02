@@ -113,7 +113,9 @@ export function curve(x: number[], y: number[], /** speed at the last point, whe
 }
 /** goes on from the camera `first` of the scene before; from far away it rises on the way to the first point */
 export function joinFlight(first: CamKey, keys: CamKey[]): CamKey[] {
-  if ((keys.at(-1) as { flow?: number } | undefined)?.flow && keys.length === 2) return [first, keys[1]];   // map.city: straight down from where the camera is
+  if ((keys.at(-1) as { flow?: number } | undefined)?.flow && keys.length === 2) {   // map.city: straight down from where the camera is; out of another city it begins anew far above its own place
+    if ((first.zoom ?? 3) <= (keys[1].zoom ?? 3) - 4) return [first, keys[1]]; if (kmBetween(first.center as LL, keys[1].center as LL) > 30) return keys;
+  }
   const l = afterFlight(keys, first), a = l[0], b = l[1]; if (!b || b.through || b.center !== keys[0].center) return l; const km = kmBetween(a.center as LL, b.center as LL), w = Math.max(widthAt(a.zoom ?? 3, a.center[1]), widthAt(b.zoom ?? 3, b.center[1])); if (km * 1500 <= w * 2) return l;
   const x = nearLon(b.center[0], a.center[0]), [x0, y0] = lonLatToWorld(a.center[0], a.center[1], 0), [x1, y1] = lonLatToWorld(x, b.center[1], 0), c = worldToLonLat((x0 + x1) / 2, (y0 + y1) / 2, 0) as LL; return [a, { t: b.t / 2, through: true, center: c, zoom: zoomOfWidth(Math.min(km * 1500, 1.6e7), c[1]), pitch: 0, bearing: b.bearing }, ...l.slice(1)];
 }

@@ -214,6 +214,14 @@ def build(o, gj, env):
                     e = min(l, s + 3); A, B = (a[0] + ux * s, a[1] + uy * s), (a[0] + ux * e, a[1] + uy * e); z0, z1 = [v[2] * (1 - q / max(l, 1e-6)) for v, q in ((( 0, 0, gz(*A)), 0), ((0, 0, gz(*B)), 0))]
                     put('line', [(A[0] - uy * 0.09, A[1] + ux * 0.09, z0 + 0.36), (B[0] - uy * 0.09, B[1] + ux * 0.09, z1 + 0.36), (B[0] + uy * 0.09, B[1] - ux * 0.09, z1 + 0.36), (A[0] + uy * 0.09, A[1] - ux * 0.09, z0 + 0.36)], [(3, 2, 1, 0)]); s += 9
                 acc += l
+    if c.get('full'):   # railways: gravel, two rails; side by side they make a station yard
+        bed, rails = ([], []), ([], [])
+        for f in fs:
+            if kind(f) != 'rail' or f['geometry']['type'] != 'LineString': continue
+            pts = [p for p in _clean(f['geometry']['coordinates'] + [], ll) if math.hypot(p[0] - cx, p[1] - cy) < far]
+            if len(pts) < 2: continue
+            for (V, F, _p), (vs, fs_) in [(ribbon(pts, 4.6, gz, 0.16), bed)] + [(ribbon(pts, 0.22, gz, 0.34, off=s * 0.78), rails) for s in (1, -1)]: b = len(vs); vs.extend(V); fs_.extend(tuple(b + i for i in q) for q in F)
+        if bed[1]: mesh('city gravel', *bed, [plain(env, 'gravel', '#77695c', 0.95, noise=0.5, scale=0.8)]); mesh('city rails', *rails, [plain(env, 'rails', '#3b3633', 0.45)])
     mats = {'walk': plain(env, 'pavement', '#8b8780', 0.9, noise=0.35, scale=1.2), 'road': plain(env, 'asphalt', '#3a3c3f', 0.82, noise=0.4, scale=0.6), 'line': plain(env, 'road line', '#d8d8d2', 0.7)}
     for k, m in mats.items():
         if lay[k][1]: mesh(f'city {k}', lay[k][0], lay[k][1], [m])

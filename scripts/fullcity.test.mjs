@@ -5,7 +5,7 @@ import { openPMTiles, tileId } from './lib/pmtiles.mjs';
 import { cityMiddle } from './lib/cityview.mjs';
 import { splitCities } from '../src/engine/scenes/cityZoom.ts';
 import { checkOrder } from '../src/engine/scenes/presets.ts';
-import { flightAt } from '../src/engine/scenes/flightPath.ts';
+import { flightAt, joinFlight } from '../src/engine/scenes/flightPath.ts';
 
 const C = [10, 50], kx = 111320 * Math.cos((50 * Math.PI) / 180), ky = 110574, ll = ([x, y]) => [C[0] + x / kx, C[1] + y / ky], M = 700, BOX = [...ll([-M, -M]), ...ll([M, M])];
 const poly = (kind, x, y, w, h, more = {}) => ({ type: 'Feature', properties: { kind, height: 9, ...more }, geometry: { type: 'Polygon', coordinates: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(ll)] } });
@@ -50,4 +50,8 @@ test('the flight hands over to the 3D city while it still moves, and lands softl
   const on = [key(0, 5), key(3.5, 14.6, { flow: 2.3 })], stop = [key(0, 5), key(3.5, 14.6)];
   expect(flightAt(on, 3.5).zoom).toBeCloseTo(14.6, 3); expect(Math.abs(speed(on, 3.5) - 2.3)).toBeLessThan(0.15); expect(Math.abs(speed(on, 3.8) - 2.3)).toBeLessThan(0.05); expect(speed(stop, 3.5)).toBeLessThan(0.15); expect(speed(stop, 3.8)).toBe(0);
   for (let t = 0.1; t < 3.5; t += 0.1) expect(speed(on, t)).toBeLessThan(4.3);
+});
+test('from a far map the flight goes on from the camera there, from above another city it begins anew', () => {
+  const keys = [{ t: 0, zoom: 5.5, center: [-74, 40.7] }, { t: 3.5, zoom: 14.6, center: [-74, 40.7], flow: 2.3 }], far = { t: 0, zoom: 4, center: [20, 30] };
+  expect(joinFlight(far, keys)).toEqual([far, keys[1]]); expect(joinFlight({ t: 0, zoom: 15, center: [77.2, 28.6] }, keys)).toEqual(keys); expect(joinFlight({ t: 0, zoom: 15, center: [-73.9, 40.7] }, keys)[0].zoom).toBe(15);
 });

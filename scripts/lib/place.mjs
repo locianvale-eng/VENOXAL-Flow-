@@ -92,8 +92,9 @@ export function preparePlaces(spec, log = console.log, opts = {}) {
           else { gj = JSON.parse(fs.readFileSync(all, 'utf8')); o.osm = all; }
         }
         const bad = cityProblem(gj); if (bad) throw new Error(bad);
-        const mid = o.city.full && !o.city.landmarks ? cityMiddle(gj, o.center) : o.center;
-        if (mid !== o.center) { log(`city: the camera goes to the fullest part, ${Math.round(Math.hypot((mid[0] - o.center[0]) * 111320 * Math.cos((mid[1] * Math.PI) / 180), (mid[1] - o.center[1]) * 110574))} m from the point of the map`); for (const k of Array.isArray(spec.camera) ? spec.camera : []) if (k.orbit?.target?.at && String(k.orbit.target.at) === String(o.center)) k.orbit.target.at = mid; o.city.middle = mid; }
+        const point = o.city.point ?? o.center, mid = o.city.full && !o.city.landmarks ? cityMiddle(gj, point) : point;   // `point` = the town, when the houses do not lie around it evenly
+        if (String(mid) !== String(o.center)) o.city.middle = mid;
+        if (mid !== point) { log(`city: the camera goes to the fullest part, ${Math.round(Math.hypot((mid[0] - point[0]) * 111320 * Math.cos((mid[1] * Math.PI) / 180), (mid[1] - point[1]) * 110574))} m from the point of the map`); for (const k of Array.isArray(spec.camera) ? spec.camera : []) if (k.orbit?.target?.at && String(k.orbit.target.at) === String(point)) k.orbit.target.at = mid; }
         streetKeys(spec, gj, mid, log);
       }
     }
