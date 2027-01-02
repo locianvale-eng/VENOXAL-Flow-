@@ -4,7 +4,7 @@ import { buildingCredits, fillGaps, fullHouses, newestOverture } from './lib/ful
 import { openPMTiles, tileId } from './lib/pmtiles.mjs';
 import { cityMiddle } from './lib/cityview.mjs';
 import { splitCities } from '../src/engine/scenes/cityZoom.ts';
-import { checkOrder } from '../src/engine/scenes/presets.ts';
+import { checkOrder, expandShot } from '../src/engine/scenes/presets.ts';
 import { flightAt, joinFlight } from '../src/engine/scenes/flightPath.ts';
 
 const C = [10, 50], kx = 111320 * Math.cos((50 * Math.PI) / 180), ky = 110574, ll = ([x, y]) => [C[0] + x / kx, C[1] + y / ky], M = 700, BOX = [...ll([-M, -M]), ...ll([M, M])];
@@ -54,4 +54,9 @@ test('the flight hands over to the 3D city while it still moves, and lands softl
 test('from a far map the flight goes on from the camera there, from above another city it begins anew', () => {
   const keys = [{ t: 0, zoom: 5.5, center: [-74, 40.7] }, { t: 3.5, zoom: 14.6, center: [-74, 40.7], flow: 2.3 }], far = { t: 0, zoom: 4, center: [20, 30] };
   expect(joinFlight(far, keys)).toEqual([far, keys[1]]); expect(joinFlight({ t: 0, zoom: 15, center: [77.2, 28.6] }, keys)).toEqual(keys); expect(joinFlight({ t: 0, zoom: 15, center: [-73.9, 40.7] }, keys)[0].zoom).toBe(15);
+});
+test('the houses reach under the camera that looks from the side, the town itself stays the goal', () => {
+  const start = { center: [77.22, 28.65], zoom: 14.8, pitch: 46, bearing: 20 }, one = (more) => expandShot({ use: 'shot.city', place: 'Delhi', houses: 'all', end: 'air', start, ...more }, 3.5).spec.objects[0], a = one({ flows: true }), b = one({});
+  expect(a.city.point).toEqual(b.center); expect(a.center[1]).toBeLessThan(b.center[1]); expect(a.center[1]).toBeGreaterThan(28.65); expect(a.sat).toBe(1); expect(b.city.point).toBeUndefined();
+  expect(expandShot({ use: 'shot.city', place: 'Delhi' }, 5).spec.objects[0].sat).toBeUndefined();   // old stories keep their colours
 });

@@ -14,7 +14,7 @@ import { TILE, layersFor, tilesFor, worldToLonLat, type View, type TileKey } fro
 import { seaMask, type SeaMaskOpts } from './seaMask';
 
 export interface TileCfg { source: string; /** nobody asks for getLandMask() afterwards: saves a full pass and a read-back */ noMask?: boolean; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
-  /** with `under`: how far the tiles have come in, 0..1; they appear in soft patches with a ragged edge, never as a square */ enter?: number; /** zoom at which those patches are a sixth of the picture wide */ grainZoom?: number; /** with `under`: show the pictures as they are (polar ice: white sea, no recolouring, nothing taken away) */ asIs?: boolean;
+  /** with `under`: how far the tiles have come in, 0..1; they appear in soft patches with a ragged edge, never as a square */ enter?: number; /** zoom at which those patches are a sixth of the picture wide */ grainZoom?: number; /** with `under`: 0..1, how far the land leaves the painted colours of the ready-made map for those of the picture */ natural?: number; /** with `under`: show the pictures as they are (polar ice: white sea, no recolouring, nothing taken away) */ asIs?: boolean;
   /** shallow-sea band width in px at 1080 (default 24); sea-region rule, see seaMask.ts */ seaBand?: number; sea?: SeaMaskOpts }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
 const images = new Map<string, HTMLImageElement | null>();
@@ -238,7 +238,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.useProgram(g.p1);
   gl.uniform1f(U(g.p1, 'u_f'), v.f); gl.uniform2f(U(g.p1, 'u_half'), v.W / 2, v.H / 2); gl.uniform2f(U(g.p1, 'u_off'), v.bend ? 0 : v.off?.[0] ?? 0, v.bend ? 0 : v.off?.[1] ?? 0);
   gl.uniform1f(U(g.p1, 'u_sinP'), v.sinP); gl.uniform1f(U(g.p1, 'u_cosP'), v.cosP);
-  gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08);
+  gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15 - 0.15 * (cfg.natural ?? 0)); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08 - 0.08 * (cfg.natural ?? 0));
   gl.uniform1f(U(g.p1, 'u_far'), cfg.under ? 1 : 0); gl.uniform1i(U(g.p1, 'u_tex'), 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
   const aUw = gl.getAttribLocation(g.p1, 'a_uw'), aUv = gl.getAttribLocation(g.p1, 'a_uv');
@@ -300,7 +300,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   const mpp = (156543 * Math.cos((v.cam.lat * Math.PI) / 180)) / 2 ** v.zoom0; gl.activeTexture(gl.TEXTURE3); gl.uniform1i(U(g.p3, 'u_land'), 3); gl.uniform1f(U(g.p3, 'u_far'), cfg.under && cfg.land ? Math.max(3, Math.min(9, Math.log2(10000 / mpp))) : -1);
   const put = (unit: number, old: WebGLTexture | undefined, img: TexImageSource) => { const t = old ?? gl.createTexture()!; gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
   if (cfg.under && cfg.land) g.Lt = put(gl.TEXTURE3, g.Lt, cfg.land);
-  gl.uniform1i(U(g.p3, 'u_gnd'), 4); gl.uniform1f(U(g.p3, 'u_match'), cfg.under && cfg.ground && !cfg.asIs ? 0.8 : 0); gl.uniform1f(U(g.p3, 'u_asis'), cfg.asIs ? 1 : 0); gl.uniform1f(U(g.p3, 'u_enter'), cfg.enter ?? 1);
+  gl.uniform1i(U(g.p3, 'u_gnd'), 4); gl.uniform1f(U(g.p3, 'u_match'), cfg.under && cfg.ground && !cfg.asIs ? 0.8 * (1 - (cfg.natural ?? 0)) : 0); gl.uniform1f(U(g.p3, 'u_asis'), cfg.asIs ? 1 : 0); gl.uniform1f(U(g.p3, 'u_enter'), cfg.enter ?? 1);
   gl.uniform4f(U(g.p3, 'u_eye'), v.f, v.W / 2, v.H / 2, 0); gl.uniform4f(U(g.p3, 'u_turn'), v.sinP, v.cosP, v.sinB, v.cosB); gl.uniform1f(U(g.p3, 'u_grain'), 2 ** (cfg.grainZoom ?? v.cam.zoom) / 2 ** v.cam.zoom / (Math.min(v.W, v.H) * 0.16));
   if (cfg.under && cfg.ground) g.Gt = put(gl.TEXTURE4, g.Gt, cfg.ground as TexImageSource);
   if (cfg.under) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }

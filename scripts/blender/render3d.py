@@ -107,6 +107,16 @@ def oidn_denoise_png(fn):
             try: bpy.data.images.remove(im)
             except Exception: pass
 
+DOTS = any(isinstance(o.get('city'), dict) and o['city'].get('full') for o in spec.get('objects', []))
+def clean_dots(fn):
+    """over ground of many kilometres single rays slip between two triangles: lone dark or coloured dots on an even surface take the colour around them"""
+    if not DOTS: return
+    im = bpy.data.images.load(fn, check_existing=False); w_, h_ = im.size; px = np.empty(w_ * h_ * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h_, w_, 4); c_ = px[1:-1, 1:-1, :3]
+    near_ = np.stack([px[1 + i:h_ - 1 + i, 1 + j:w_ - 1 + j, :3] for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]); lo_, hi_ = near_.min(0), near_.max(0); even = (hi_ - lo_).max(-1) < 0.14
+    dot = even & (np.maximum(lo_ - c_, c_ - hi_).max(-1) > 0.04)
+    if dot.any(): c_[dot] = near_[:, dot].mean(0); im.pixels.foreach_set(px.ravel()); im.save()
+    bpy.data.images.remove(im)
+
 # ------------------------------------------------------------------ helpers
 def hex2rgba(h, al=1.0):
     if isinstance(h, (list, tuple)): return tuple(h[:3]) + (al,)
@@ -450,6 +460,9 @@ def build_place(o, name='place', lower=0.0, segs=None):
     cx0, cy0 = merc_to_px(mxw, myn, zs, stx, sty); cx1, cy1 = merc_to_px(mxe, mys, zs, stx, sty)
     cx0, cy0 = max(0, int(cx0) - 1), max(0, int(cy0) - 1); cx1, cy1 = min(rgb.shape[1] - 1, int(cx1) + 2), min(rgb.shape[0] - 1, int(cy1) + 2)
     rgb = rgb[cy0:cy1 + 1, cx0:cx1 + 1]; Dh, Dw = rgb.shape[:2]
+    if name == 'place':   # colour of the picture at a point (linear light, as the ground shows it): a house in 3D has the colour of the real one
+        soft_ = np.stack([box_blur(rgb[..., i], 1) for i in range(3)], -1); g_ = soft_.mean(-1, keepdims=True); tone_ = np.clip(g_ + (soft_ - g_) * o.get('sat', 0.8), 0, 1) ** 2.2 * o.get('value', 1.0); cx_, cy_ = cx0, cy0
+        PHOTO['at'] = lambda lon, lat: tone_[int(np.clip(merc_to_px(*merc(lon, lat), zs, stx, sty)[1] - cy_, 0, Dh - 1)), int(np.clip(merc_to_px(*merc(lon, lat), zs, stx, sty)[0] - cx_, 0, Dw - 1))]
     # satellite water mask (same colour test as the 2D map), smoothed -> decides sea vs land at the coast
     ww = water_weight(rgb); big = box_blur(ww, max(2, Dw // 60)); wmask = np.clip((box_blur(ww, 1) - 0.35) / 0.4, 0, 1) * np.clip((big - 0.12) / 0.38, 0, 1)
     if src == 'dem':  # offline test drape is made FROM the heights: use them directly
@@ -1082,7 +1095,7 @@ def build_osm(o, place):
 # sea, procedural PBR ground classes picked from the drape colour (grass / paving / dirt / sand), a promenade along the
 # water, a footpath under every walker path, and props (lamps, benches, bollards, trees, bushes). It fades in below
 # ~150 m camera height, so from above the place still looks exactly like the satellite map.
-NEAR = None; NEAR_FADE = []
+NEAR = None; NEAR_FADE = []; PHOTO = {}
 def near_spec():
     if not places: return None
     pl = places[0]; nr = pl.get('near', {})
@@ -1813,7 +1826,7 @@ for o in objs:
                 except Exception as e: log('horizon skipped:', e)
         if o.get('city') and _osm_file(o):
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
-            city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
+            city.build(o, json.load(open(_osm_file(o))), {'photo': PHOTO.get('at'), 'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
         else: build_osm(o, o)
     elif o.get('kind') in ('terrain', 'terrain_cutaway'): build_terrain(o)
 water_noise = None
@@ -2157,7 +2170,7 @@ for f in (FLIST or range(fa, fb + 1)):
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
             st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
     sc.render.filepath = fn[:-4] + '.part.png'; bpy.ops.render.render(write_still=True)   # a picture has its name only when it is finished: a stopped render goes on without half pictures
-    oidn_denoise_png(sc.render.filepath); os.replace(sc.render.filepath, fn)
+    oidn_denoise_png(sc.render.filepath); clean_dots(sc.render.filepath); os.replace(sc.render.filepath, fn)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
 if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')

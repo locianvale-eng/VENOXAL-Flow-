@@ -291,6 +291,8 @@ Works for every town the map knows (about 16,000), for landmarks and for `[longi
 - `word` = the 3D city is there on that word; without it after half of the scene. `from` = where the zoom begins. `end`: `"air"` (usual) or `"street"`. `time`, `heading`, `width`, `landmarks`, `street`, `labels` as in `shot.city`.
 - New stories have `"cities": "3d"`: a `map.place` with `close: "city"` or `"district"` on a town becomes a `map.city`, and every `shot.city` gets all houses. A zoom to a country, or to a town without `close`, stays a map. `"cities": "flat"`, or a story without the field: as before.
 - Houses: OpenStreetMap, then the ones Google and Microsoft found in satellite pictures (Overture Maps, ODbL, no key). Delhi: 14,245 before, 72,716 now. Only where a street net has no houses at all, plain ones are made up; the log says how many. Heights are estimates where nobody entered one: do not present them as facts. The credit line comes by itself.
+- No height is soft (with `"earth": "fine"`, in every new story): the ready-made map, NASA's 600 m pictures from about 2,000 km across, 10 m pictures from about 400 km, then the 3D city. Further down the land takes the colours of the picture; in 3D every roof has the colour it has on the satellite picture, trees stand where the picture is green, railways have their tracks.
+- After a city the next `map.city` begins anew high above its own place.
 - The point of a town in the list can lie beside it: the camera goes to the fullest part within 1.5 km.
 
 ### A real city in 3D (`shot.city`)
