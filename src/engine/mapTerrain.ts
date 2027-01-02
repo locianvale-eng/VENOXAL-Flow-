@@ -120,7 +120,7 @@ void main(){ vec2 s=vec2(gl_FragCoord.x,uRes.y*uDots-gl_FragCoord.y)/uDots; if(u
   if(sky){ o=vec4(skyC,1.); return; }
   vec2 uv=sp/uRes; uv=abs(uv); uv=clamp(uv-2.*max(vec2(0.),uv-.999),vec2(.0005),vec2(.9995)); /* just outside the picture: mirrored */ vec3 c=textureLod(uFlat,uv,0.).rgb;
   if(hasPaint){ vec4 pt=textureLod(uPaint,uv,0.); if(pt.a>0.){ vec3 pc=pt.rgb/pt.a; float L=lum(c),B=max(.1,lum(textureLod(uFlat,uv,5.).rgb)); vec3 lit=pc*clamp(1.+.62*(L-B)/B,.55,1.45); lit=mix(lit,pc*(.45+1.1*L),.3); c=mix(c,lit,pt.a); } }
-  c*=light; float hz=(1.-exp(-max(0.,far-2.)*.24))*uHaze; o=vec4(mix(c,mix(cHaze,cHor,smoothstep(5.,18.,far)),hz),1.); }`;
+  c*=light; float hz=(1.-exp(-max(0.,far-2.)*.24))*uHaze; if(uSteps>40.) hz=max(hz,smoothstep(0.,.03,-sp.y/uRes.y)); /* low land seen past the top edge of the picture: haze, not its mirror image */ o=vec4(mix(c,mix(cHaze,cHor,smoothstep(5.,18.,far)),hz),1.); }`;
 
 class Post {
   c = document.createElement('canvas'); gl: WebGL2RenderingContext; prog: WebGLProgram; loc = new Map<string, WebGLUniformLocation | null>(); tex: Record<string, WebGLTexture> = {}; fineKey = ''; hasGlobal = false; float: boolean; fb: WebGLFramebuffer | null = null; cells = '';
