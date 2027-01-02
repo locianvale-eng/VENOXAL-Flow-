@@ -14,7 +14,7 @@ npm run director -- "bridge alaska"    # a new idea? the story vault first: read
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
-Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920); old files without them keep their look.
+Or name it in the story: `"model": "find:civilian helicopter"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920); old files without them keep their look.
 
 ## The 21 most used scenes
 | use | shows | fields |
@@ -60,3 +60,5 @@ On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements
 8. Videos in English, 9:16, first 2 seconds show the point.
 9. No key in chat or git. No paid services. No NC or ND licences. No commit without the owner's yes.
 10. `make` says DONE: finished. "to fix": only these points. "empty picture": let something come on one of the named words. Real sounds and music come by themselves.
+
+**Music:** leave `music` out, or one mood word: `"music": "epic"` (cinematic, adventure, mystery, epic, calm). No `volume`, no `level`, no own ffmpeg mix: the app takes gentle tracks with real instruments, softens shrill ones and keeps them steady under the voice. Too sharp or too loud in a finished video: `npm run video -- videos/<name> --make --audio-only`.

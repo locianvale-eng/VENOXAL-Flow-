@@ -8,7 +8,7 @@ import './lib/brief.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { PHONE_LIMIT_DB, collectAudio, musicUnderSpeech } from './lib/audio.mjs';
+import { PHONE_LIMIT_DB, collectAudio, musicUnderSpeech, targetFor } from './lib/audio.mjs';
 import { detectSpeech } from './lib/sync.mjs';
 import { fileURLToPath } from 'node:url';
 import { creditProblems } from './lib/credits.mjs';
@@ -45,16 +45,17 @@ if (a) {
     const off = voiceFile.start ?? 0, speech = detectSpeech(voiceFile.file).segs.map((g) => ({ start: g.start + off, end: g.end + off }));
     const m = musicUnderSpeech(entries, dur, speech, ff, undefined, { phone: true }), exact = entries.some((e) => e.role === 'music' && Number.isFinite(e.level));
     if (m) {
-      rep.push(`music under speech: ${m.under} dB below the voice (want 10-22), on a phone speaker ${m.phoneUnder} dB${m.pauseLift != null ? `, rises ${m.pauseLift} dB in pauses` : ''}`);
-      if (m.under > 26) ERR.push(`music is ${m.under} dB below the voice: inaudible (want 10-22)`); else if (m.phoneUnder > PHONE_LIMIT_DB) ERR.push(`music is ${m.phoneUnder} dB below the voice on a phone speaker (300 Hz to 8 kHz): it cannot be heard there. Choose a track with more middle and high notes, or a smaller "level"`);
-      else if (m.under < 8 && !exact) ERR.push(`music is only ${m.under} dB below the voice: it covers the words (want 10-22)`); else if (m.under < 9 || m.under > 23) NOTE.push(`music is ${m.under} dB below the voice (want 10-22)`);
+      rep.push(`music under speech: ${m.under} dB below the voice (want 13-22), on a phone speaker ${m.phoneUnder} dB${m.pauseLift != null ? `, rises ${m.pauseLift} dB in pauses` : ''}`);
+      if (m.under > 26) ERR.push(`music is ${m.under} dB below the voice: inaudible (want 13-22)`); else if (m.phoneUnder > PHONE_LIMIT_DB) ERR.push(`music is ${m.phoneUnder} dB below the voice on a phone speaker (300 Hz to 8 kHz): it cannot be heard there. Choose a track with more middle and high notes, or a smaller "level"`);
+      else if (m.under < 9 && !exact) ERR.push(`music is only ${m.under} dB below the voice: it covers the words (want 13-22)`); else if (m.under < 10 || m.under > 23) NOTE.push(`music is ${m.under} dB below the voice (want 13-22)`);
     }
   }
   const eb = ff(['-i', video, '-af', 'ebur128=peak=true', '-vn', '-f', 'null', '-']);
   const sum = eb.slice(eb.lastIndexOf('Summary:'));
   const lufs = /I:\s+(-?[\d.]+) LUFS/.exec(sum)?.[1], tp = /Peak:\s+(-?[\d.]+) dBFS/.exec(sum)?.[1];
-  if (lufs) rep.push(`loudness: ${lufs} LUFS integrated (target -14)${Math.abs(+lufs + 14) > 1 ? '  ⚠ off target' : ''}   true peak: ${tp ?? '?'} dBFS${tp && +tp >= -1 ? '  ⚠ not below -1 dBFS' : ''}`);
-  if (!lufs) ERR.push('loudness could not be measured'); else if (Math.abs(+lufs + 14) > 1) ERR.push(`loudness ${lufs} LUFS (want -14 +-1)`);
+  const want = targetFor(entries);   // only music and nobody speaks: softer
+  if (lufs) rep.push(`loudness: ${lufs} LUFS integrated (target ${want})${Math.abs(+lufs - want) > 1 ? '  ⚠ off target' : ''}   true peak: ${tp ?? '?'} dBFS${tp && +tp >= -1 ? '  ⚠ not below -1 dBFS' : ''}`);
+  if (!lufs) ERR.push('loudness could not be measured'); else if (Math.abs(+lufs - want) > 1) ERR.push(`loudness ${lufs} LUFS (want ${want} +-1)`);
   if (tp && +tp >= -1) ERR.push(`true peak ${tp} dBFS (want < -1)`);
 } else { rep.push('audio: ⚠ NONE'); ERR.push('no audio track'); }
 { // delivery format

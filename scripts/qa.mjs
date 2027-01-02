@@ -11,6 +11,7 @@ import { textBoxPx, textZoneProblems } from './lib/safezone.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Library } from './lib/library.mjs';
+import { collectAudio, targetFor } from './lib/audio.mjs';
 import { musicReport, sfxReport, speechCheck } from './lib/mixcheck.mjs';
 import { isDrawn, placesOnPicture, stutter } from './lib/pictureCheck.mjs';
 import { jobCredits, creditProblems, usedLibraryIds } from './lib/credits.mjs';
@@ -84,9 +85,10 @@ if (video) {
   const eb = ff(['-i', video, '-af', 'ebur128=peak=true', '-vn', '-f', 'null', '-']);
   const sum = eb.slice(eb.lastIndexOf('Summary:'));
   const I = /I:\s+(-?[\d.]+) LUFS/.exec(sum)?.[1], tp = /Peak:\s+(-?[\d.]+) dBFS/.exec(sum)?.[1];
+  const want = targetFor(collectAudio(job));
   if (I === undefined) bad('no audio track'); else {
-    info.push(`loudness ${I} LUFS, true peak ${tp} dBFS (target -14 LUFS, peak <= -1)`);
-    if (Math.abs(+I + 14) > 2) warn(`loudness ${I} LUFS is far from -14`); if (+tp > -0.9) bad(`true peak ${tp} dBFS (clipping risk)`);
+    info.push(`loudness ${I} LUFS, true peak ${tp} dBFS (target ${want} LUFS, peak <= -1)`);
+    if (Math.abs(+I - want) > 2) warn(`loudness ${I} LUFS is far from ${want}`); if (+tp > -0.9) bad(`true peak ${tp} dBFS (clipping risk)`);
   }
   const black = [...ff(['-i', video, '-vf', 'blackdetect=d=0.3:pix_th=0.05', '-an', '-f', 'null', '-']).matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${m[1]}-${m[2]}s`);
   if (black.length) bad(`black frames: ${black.join(', ')}`);
