@@ -573,9 +573,9 @@ def build_place(o, name='place', lower=0.0, segs=None):
         mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
         t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
     rough_out = None
-    if inland.max() > 0.5:   # rivers and lakes shine and take a water colour
+    if inland.max() > 0.5:   # rivers and lakes shine and take a water colour; under a zoom from the map they keep the colour the map had
         it = t.nodes.new('ShaderNodeTexImage'); it.image = np_image(name + '_inland', np.repeat(inland[..., None], 3, 2), 'Non-Color'); it.extension = 'EXTEND'
-        wm_ = t.nodes.new('ShaderNodeMix'); wm_.data_type = 'RGBA'; km = t.nodes.new('ShaderNodeMath'); km.operation = 'MULTIPLY'; km.inputs[1].default_value = 0.7; t.links.new(it.outputs[0], km.inputs[0])
+        wm_ = t.nodes.new('ShaderNodeMix'); wm_.data_type = 'RGBA'; km = t.nodes.new('ShaderNodeMath'); km.operation = 'MULTIPLY'; km.inputs[1].default_value = 0.15 if isinstance(o.get('city'), dict) and o['city'].get('full') else 0.7; t.links.new(it.outputs[0], km.inputs[0])
         t.links.new(km.outputs[0], wm_.inputs['Factor']); t.links.new(col_out, wm_.inputs[6]); wm_.inputs[7].default_value = lin('#23465a'); col_out = wm_.outputs[2]
         rr_ = t.nodes.new('ShaderNodeMapRange'); rr_.inputs[3].default_value = 0.92; rr_.inputs[4].default_value = 0.14; t.links.new(it.outputs[0], rr_.inputs[0]); t.links.new(rr_.outputs[0], b.inputs['Roughness']); rough_out = rr_.outputs[0]
     t.links.new(col_out, b.inputs['Base Color'])
