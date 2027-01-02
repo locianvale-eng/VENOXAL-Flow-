@@ -342,7 +342,9 @@ def block(root, z, bx, by, n, want):
     # no picture here (a strip along the date line, far seas): see-through with a soft edge, the ready-made map goes on below
     a = np.clip(cov / .25, 0, 1); a = a * a * (3 - 2 * a); out = np.where(seen, out, np.array([13, 41, 69], np.float32)[:, None, None])
     if shore:
-        out, water = coast.paint(out, box, shore)
+        # a cloudy rain forest coast: haze over the open sea looks like shallows and ends at the edge of the picture, so no shallows are kept there
+        hazy = any(sc and sc[0].get('coast') and sc[0]['cloud'] > 4 and land(sc[0]).mean() > .15 for sq, la in sqs.items() for sc in [scenes(root, sq, la)])
+        out, water = coast.paint(out, box, shore, not hazy)
         if water is not None: seen |= water; a = np.maximum(a, coast.soft(water, .7))   # sea without a picture is sea all the same
     out = np.concatenate([out + .5, a[None] * 255]).clip(0, 255).astype(np.uint8)
     im = Image.fromarray(np.moveaxis(out, 0, 2))

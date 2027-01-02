@@ -13,7 +13,7 @@ export const MOVES: Record<string, string> = {
 };
 export interface Move {
   kind: string; /** second in the scene at which the camera has arrived (spiral), or the change starts (reveal, tilt) */ t?: number; /** degrees it turns (spiral, orbit, reveal, tilt) */ turn?: number; /** 1 = clockwise, -1 = the other way */ side?: 1 | -1;
-  pitch?: number; heading?: number; /** arrival at every place of a hop */ at?: { t?: number }[]; /** chase: when the thing moves */ run?: [number, number]; seed?: number;
+  pitch?: number; heading?: number; /** arrival at every place of a hop */ at?: { t?: number }[]; /** chase: when the thing moves */ run?: [number, number]; seed?: number; /** chase: where the camera looked in the scene before */ before?: number;
 }
 export interface MoveKey { center: LL; zoom: number }
 const D = Math.PI / 180, c01 = (x: number) => Math.max(0, Math.min(1, x)), smooth = (x: number) => { x = c01(x); return x * x * (3 - 2 * x); }, lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -29,7 +29,7 @@ const DEFAULT: Record<string, { pitch: number; turn: number }> = { spiral: { pit
 
 /** camera of a move at any time. `keys` = first and last camera (hop: one for every place); `path` = place at 0..1 of the way (chase) */
 export function moveCam(m: Move, keys: MoveKey[], dur: number, path?: (k: number) => LL): (t: number) => Cam {
-  let a = keys[0], b = keys[keys.length - 1]; const side = m.side ?? 1, std = DEFAULT[m.kind], P = m.pitch ?? std.pitch, turn = m.turn ?? std.turn, head = m.heading ?? 0, Z = b.zoom - CREEP * dur, [bx, by] = lonLatToWorld(b.center[0], b.center[1], 0);
+  let a = keys[0], b = keys[keys.length - 1]; const side = m.side ?? 1, std = DEFAULT[m.kind], P = m.pitch ?? std.pitch, turn = m.turn ?? (m.kind === 'spiral' ? Math.min(std.turn, Math.max(45, 16 * dur)) : std.turn), head = m.heading ?? 0, Z = b.zoom - CREEP * dur, [bx, by] = lonLatToWorld(b.center[0], b.center[1], 0);
   /** a place some picture widths to the right of and in front of `b` */
   const beside = (right: number, front: number, zoom: number, h: number): LL => { const k = 1080 / 2 ** zoom, s = Math.sin(h * D), c = Math.cos(h * D); return worldToLonLat(bx + k * (right * c + front * s), by + k * (right * s - front * c), 0) as LL; };
   const cam = (p: LL, zoom: number, pitch: number, bearing: number, bank = 0): Cam => ({ lon: p[0], lat: p[1], zoom, pitch, bearing, ...(bank ? { bank: Math.max(-7, Math.min(7, bank)) * smooth((pitch - 15) / 25) } : {}) });
@@ -37,7 +37,7 @@ export function moveCam(m: Move, keys: MoveKey[], dur: number, path?: (k: number
     const len = Math.max(1, Math.min(dur * 0.85, m.t ?? Infinity, zoomSeconds(Math.abs(b.zoom - a.zoom)))); a = within(a, b, len); const from = Math.max(0, (m.t ?? 0) - len), far = 2 ** -a.zoom - 2 ** -b.zoom;
     return (t) => { const k = go(t, from, len), z = lerp(a.zoom, Z, k) + CREEP * t, w = Math.abs(far) < 1e-9 ? 0 : (2 ** -z - 2 ** -b.zoom) / far, late = go(t, from + len * 0.1, len * 1.25); return cam([b.center[0] + nearLon(a.center[0] - b.center[0], 0) * w, lerp(b.center[1], a.center[1], c01(w))], z, P * smooth((z - b.zoom + 5) / 4.6), head + side * (turn * (late - 1) + 2.6 * (t - dur / 2))); };
   }
-  if (m.kind === 'orbit') { const T = m.turn ?? Math.min(300, 12 * dur); return (t) => cam(b.center, b.zoom - 0.3 + (0.3 * t) / dur, P + 3 * Math.sin((2 * Math.PI * t) / 9), head + side * T * (t / dur - 0.5)); }
+  if (m.kind === 'orbit') { const T = m.turn ?? Math.min(300, 8 * dur); return (t) => cam(b.center, b.zoom - 0.3 + (0.3 * t) / dur, P + 3 * Math.sin((2 * Math.PI * t) / 9), head + side * T * (t / dur - 0.5)); }
   if (m.kind === 'slide') return (t) => { const u = t / dur - 0.5, h = head - side * turn * u; return cam(beside(side * 0.95 * u, 0, b.zoom, head), Z + CREEP * t, P, h); };
   if (m.kind === 'low') return (t) => { const u = c01(t / dur), h = head + side * 7 * Math.sin((2 * Math.PI * t) / 8); return cam(beside(side * 0.12 * (1 - u) * Math.sin(t), -3.2 * (1 - u) ** 1.35, b.zoom, head), Z + CREEP * t, lerp(P, P - 12, smooth((u - 0.6) / 0.4)), h, side * 4.5 * Math.cos((2 * Math.PI * t) / 8)); };
   if (m.kind === 'reveal') {
@@ -48,6 +48,8 @@ export function moveCam(m: Move, keys: MoveKey[], dur: number, path?: (k: number
   if (m.kind === 'chase') {
     const [t0, d] = m.run!, N = 160, hs: number[] = []; for (let i = 0; i <= N; i++) { const h = headingOf(path!(c01(i / N - 0.035)), path!(c01(i / N + 0.035))); hs.push(i ? hs[i - 1] + ((((h - hs[i - 1]) % 360) + 540) % 360) - 180 : ((h + 540) % 360) - 180); }
     /* about a second of the way: it follows every bend, but does not swing to and fro with each small turn of a road */ const J = Math.round(Math.max(14, Math.min(64, (N * 1.1) / d))), soft = hs.map((_, i) => { let s = 0, w = 0; for (let j = -J; j <= J; j++) { const g = Math.exp(-((j / J) ** 2) * 2.5); s += hs[Math.max(0, Math.min(N, i + j))] * g; w += g; } return s / w; }), at = (k: number) => { const x = c01(k) * N, i = Math.min(N - 1, Math.floor(x)); return lerp(soft[i], soft[i + 1], x - i); };
+    /* a calm eye: at most about 10 degrees a second on the way, and after another scene never more than 50 degrees away from where it looked */
+    const mid = soft.reduce((x, y) => x + y, 0) / soft.length, all = soft.reduce((x, y, i) => x + (i ? Math.abs(y - soft[i - 1]) : 0), 0), less = Math.min(1, (10 * d) / Math.max(1, all)), off = m.before === undefined ? 0 : nearLon(mid - m.before, 0), shift = Math.max(-50, Math.min(50, off)) - off; soft.forEach((h, i) => { soft[i] = mid + shift + (h - mid) * less; });
     /** degrees the way bends per whole length */ const slope = (k: number) => (at(k + 0.02) - at(k - 0.02)) / 0.04;
     const len = Math.max(1, Math.min(2.2, t0 + d * 0.3));
     return (t) => { const k = smooth((t - t0) / d), e = go(t, 0, len), over = Math.max(0, t - t0 - d), p = path!(c01(k + 0.012 * (1 - smooth(over)))); return cam(p, lerp(b.zoom - 2.1, b.zoom, e) + 0.1 * Math.sin(t * 0.8) - 0.1 * over, lerp(12, P, e), lerp(0.35, 1, e) * at(k) + side * (5 * Math.sin((2 * Math.PI * t) / 9) + 5 * over * smooth(over)), e * 0.28 * slope(k) * ((6 * c01((t - t0) / d) * (1 - c01((t - t0) / d))) / d)); };

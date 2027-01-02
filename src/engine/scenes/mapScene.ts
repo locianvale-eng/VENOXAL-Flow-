@@ -303,13 +303,15 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
 /** the camera of a named move: its formula, slow waves, and the way over from the camera of the scene before */
 function namedMove(spec: MapSpec, given: CamKey[], lines: Map<object, LL[]>, sea: (LL[] | null)[][], duration: number, start: { cam: Cam; v?: Speed } | null, ptsOf: (rt: MapRoute) => LL[]): (t: number) => Cam {
   const m = spec.move!, seed = m.seed ?? spec.seed ?? 0, rt = spec.routes?.[0], el = (spec.elements ?? []).find((e) => e.type === 'line'), l = m.kind === 'chase' && !rt ? softLine(lines.get(el!)!, 12) : null, way = m.kind === 'chase' ? (k: number): LL => (l ? pointOn(l, k) : along(ptsOf(rt!), sea[0], k)) : undefined, run: [number, number] = rt ? routeTime(rt) : [Number(el?.t ?? 0.4), Number(el?.dur ?? 2.4)];
-  const keys = given.map((k) => ({ center: k.center as LL, zoom: k.zoom ?? 3 })), c0 = start?.cam, plan = (t?: number, heading = m.heading) => moveCam({ ...m, run, t, heading }, keys, duration, way);
+  const keys = given.map((k) => ({ center: k.center as LL, zoom: k.zoom ?? 3 })), c0 = start?.cam, plan = (t?: number, heading = m.heading) => moveCam({ ...m, run, t, heading, before: start?.cam.bearing }, keys, duration, way);
   // no heading given: as far as possible the move goes on from the way the camera looks already, so it does not have to swing round first
-  const head = m.heading ?? (c0 && m.kind !== 'chase' ? Math.max(-55, Math.min(55, nearLon(c0.bearing - plan(m.t, 0)(0).bearing, 0))) : undefined); let go = plan(m.t, head); const first = go(0), px = c0 ? (Math.hypot(nearLon(first.lon - c0.lon, 0), first.lat - c0.lat) * 256 * 2 ** Math.min(c0.zoom, first.zoom)) / 360 : 0, rise = Math.max(0, Math.min(Math.min(c0?.zoom ?? 3, first.zoom) - 2.4, Math.log2(Math.max(1, px / 800)))), T = Math.min(duration * 0.45, 0.9 + 0.3 * (Math.abs(first.zoom - (c0?.zoom ?? first.zoom)) + 2 * rise));
+  const head = m.heading ?? (c0 && m.kind !== 'chase' ? Math.max(-55, Math.min(55, nearLon(c0.bearing - plan(m.t, 0)(0).bearing, 0))) : undefined); let go = plan(m.t, head); const first = go(0), px = c0 ? (Math.hypot(nearLon(first.lon - c0.lon, 0), first.lat - c0.lat) * 256 * 2 ** Math.min(c0.zoom, first.zoom)) / 360 : 0, rise = Math.max(0, Math.min(Math.min(c0?.zoom ?? 3, first.zoom) - 2.4, Math.log2(Math.max(1, px / 800)))), T = Math.min(duration * 0.5, 1.2 + 0.36 * (Math.abs(first.zoom - (c0?.zoom ?? first.zoom)) + 2 * rise));
   if (c0 && m.kind === 'reveal') go = plan(Math.max(m.t ?? 0, T), head);   // first there, then out again
+  /** the turn over to the new view takes longer than the way there */ const L = Math.max(T, duration * 0.8);
   return (t) => {
     let c = go(t); const w = livingDrift(t, seed), deg = 1080 / 2 ** c.zoom; c = { ...c, lon: c.lon + w.x * deg * 0.6, zoom: c.zoom + w.z * 0.4, pitch: Math.max(0, c.pitch + w.p * smooth(c.pitch / 20)) };
-    if (c0 && t < T) { const u = smooth(t / T), turn = nearLon(c.bearing - c0.bearing, 0); c = { ...blendCams(c0, { ...c, lon: nearLon(c.lon, c0.lon) }, u), bearing: c.bearing - turn * (1 - u) }; if (rise > 0.2) c.zoom -= rise * Math.sin(Math.PI * u) ** 2; }
+    if (c0 && t < T) { const u = smooth(t / T), b = c.bearing; c = { ...blendCams(c0, { ...c, lon: nearLon(c.lon, c0.lon) }, u), bearing: b }; if (rise > 0.2) c.zoom -= rise * Math.sin(Math.PI * u) ** 2; }
+    if (c0 && t < L) c.bearing -= nearLon(c.bearing - c0.bearing, 0) * (1 - smooth(t / L));
     c = runOn(c, start?.v, t); const k = smooth((c.zoom - diveOf(c.lat)[1]) / 1.4); return { ...c, pitch: c.pitch * k, roll: c.bearing };
   };
 }
