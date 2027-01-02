@@ -560,9 +560,14 @@ def build_place(o, name='place', lower=0.0, segs=None):
         t.links.new(oc.outputs['Object'], n1.inputs['Vector']); t.links.new(oc.outputs['Object'], n2.inputs['Vector'])
         mxn = t.nodes.new('ShaderNodeMath'); mxn.operation = 'MULTIPLY_ADD'; mxn.inputs[1].default_value = 0.6
         t.links.new(n1.outputs['Fac'], mxn.inputs[0]); t.links.new(n2.outputs['Fac'], mxn.inputs[2])   # n1*0.6 + n2
+        fac_ = mxn.outputs[0]
+        if isinstance(o.get('city'), dict) and o['city'].get('full'):   # seen from a few hundred metres 10 m pictures are soft: earth, stones and grass of 1 to 20 m
+            n3 = t.nodes.new('ShaderNodeTexNoise'); n3.inputs['Scale'].default_value = 0.055; n3.inputs['Detail'].default_value = 9; n3.inputs['Roughness'].default_value = 0.78; t.links.new(oc.outputs['Object'], n3.inputs['Vector'])
+            far_ = t.nodes.new('ShaderNodeMath'); far_.operation = 'MULTIPLY_ADD'; far_.inputs[1].default_value = 3.8; far_.inputs[2].default_value = -1.9; t.links.new(n3.outputs['Fac'], far_.inputs[0])
+            sum_ = t.nodes.new('ShaderNodeMath'); sum_.operation = 'ADD'; t.links.new(fac_, sum_.inputs[0]); t.links.new(far_.outputs[0], sum_.inputs[1]); fac_ = sum_.outputs[0]
         rmp = t.nodes.new('ShaderNodeMapRange'); rmp.inputs[1].default_value = 0.45; rmp.inputs[2].default_value = 1.15
         rmp.inputs[3].default_value = 1 - dk; rmp.inputs[4].default_value = 1 + dk * 0.6
-        t.links.new(mxn.outputs[0], rmp.inputs[0])
+        t.links.new(fac_, rmp.inputs[0])
         mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
         t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
     rough_out = None

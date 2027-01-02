@@ -244,11 +244,13 @@ def build(o, gj, env):
             if kind(f) == 'water' and f['geometry']['type'] == 'Polygon':
                 r_ = _clean(f['geometry']['coordinates'][0], ll)
                 if len(r_) > 2: busy |= env['inside'](gx, gy, r_)
-        lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); woods = []
+        lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); woods = []; bush = []
         for q in order:
             x, y = gx[jj[q], ii[q]], gy[jj[q], ii[q]]; pr_, pg, pb = env['photo'](lo0 + (x - cx) / ex * 0.001, la0 + (y - cy) / ey * 0.001)
             if pg > pr_ * 1.12 and pg > pb * 1.25 and pg < 0.16: woods.append((x + rnd.uniform(-4, 4), y + rnd.uniform(-4, 4), rnd.uniform(3.6, 6.4), pr_, pg, pb))
+            elif rnd.random() < 0.5: bush.append((x + rnd.uniform(-5, 5), y + rnd.uniform(-5, 5), rnd.uniform(1.6, 3.8), pr_ * 0.5, pg * 0.58, pb * 0.45))   # bare hills: bushes, so that a slope close by is not a soft picture
             if len(woods) >= 24000: break
+        woods += bush[:16000]
         if woods:   # so far away a tree is some dots: a round crown without see-through leaves, all in one piece
             t5 = (1 + 5 ** 0.5) / 2; ico = np.array([(-1, t5, 0), (1, t5, 0), (-1, -t5, 0), (1, -t5, 0), (0, -1, t5), (0, 1, t5), (0, -1, -t5), (0, 1, -t5), (t5, 0, -1), (t5, 0, 1), (-t5, 0, -1), (-t5, 0, 1)]) / 1.902
             tri = np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
