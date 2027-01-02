@@ -244,12 +244,20 @@ def build(o, gj, env):
             if kind(f) == 'water' and f['geometry']['type'] == 'Polygon':
                 r_ = _clean(f['geometry']['coordinates'][0], ll)
                 if len(r_) > 2: busy |= env['inside'](gx, gy, r_)
-        lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); more = 0
+        lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); woods = []
         for q in order:
             x, y = gx[jj[q], ii[q]], gy[jj[q], ii[q]]; pr_, pg, pb = env['photo'](lo0 + (x - cx) / ex * 0.001, la0 + (y - cy) / ey * 0.001)
-            if pg > pr_ * 1.12 and pg > pb * 1.25 and pg < 0.16: sites.append((x + rnd.uniform(-4, 4), y + rnd.uniform(-4, 4), rnd.uniform(0.85, 1.5))); more += 1
-            if more >= 14000: break
-        env['log'](f'city: {more} trees where the picture is green')
+            if pg > pr_ * 1.12 and pg > pb * 1.25 and pg < 0.16: woods.append((x + rnd.uniform(-4, 4), y + rnd.uniform(-4, 4), rnd.uniform(3.6, 6.4), pr_, pg, pb))
+            if len(woods) >= 24000: break
+        if woods:   # so far away a tree is some dots: a round crown without see-through leaves, all in one piece
+            t5 = (1 + 5 ** 0.5) / 2; ico = np.array([(-1, t5, 0), (1, t5, 0), (-1, -t5, 0), (1, -t5, 0), (0, -1, t5), (0, 1, t5), (0, -1, -t5), (0, 1, -t5), (t5, 0, -1), (t5, 0, 1), (-t5, 0, -1), (-t5, 0, 1)]) / 1.902
+            tri = np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
+            w_ = np.array(woods); nw = len(w_); zz = np.array([gz(x, y) for x, y in w_[:, :2]]); bump = rnd.uniform(0.75, 1.2, (nw, 12, 1))
+            vv = ico[None] * bump * w_[:, 2, None, None] * (1, 1, 0.9); vv[..., 0] += w_[:, 0, None]; vv[..., 1] += w_[:, 1, None]; vv[..., 2] += (zz + w_[:, 2] * 0.8)[:, None]
+            ob = mesh('woods', vv.reshape(-1, 3).tolist(), (tri[None] + np.arange(nw)[:, None, None] * 12).reshape(-1, 3).tolist(), [plain(env, 'crowns', '#3c5a2c', 0.9, 'b', noise=0.5, scale=0.5)])
+            cc = np.ones((nw, 4), np.float32); cc[:, :3] = (w_[:, 3:6] * 0.55 + np.array(lin('#4d6b35')[:3]) * 0.45) * rnd.uniform(0.75, 1.25, (nw, 1)); ob.data.color_attributes.new('b', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', np.repeat(cc, 60, 0).ravel())
+            for p_ in ob.data.polygons: p_.use_smooth = True
+        env['log'](f'city: {len(woods)} trees where the picture is green')
     for p, w, hw in lines:
         run = 0.0
         for a, b in zip(p, p[1:]):
