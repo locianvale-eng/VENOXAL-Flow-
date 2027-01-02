@@ -14,7 +14,7 @@ npm run director -- vault              # video ideas with ready stories
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
-Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car; old files without it keep their look).
+Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car; old files without it keep their look).
 
 ## The 20 most used scenes
 | use | shows | fields |
