@@ -50,7 +50,17 @@ function fineFor(c: GroundCam): FineHeights | null {
   const size = N * 256, cv = document.createElement('canvas'); cv.width = cv.height = size; const x = cv.getContext('2d', { willReadFrequently: true })!; ks.forEach((k, i) => { const im = tiles.get(k); if (im) x.drawImage(im, (i % N) * 256, Math.floor(i / N) * 256); });
   const d = x.getImageData(0, 0, size, size).data, data = new Float32Array(size * size), n = 2 ** z * 256;
   for (let i = 0; i < data.length; i++) data[i] = d[i * 4 + 3] ? Math.max(0, d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768) : globalAt((x0 * 256 + (i % size) + 0.5) / n, (y0 * 256 + Math.floor(i / size) + 0.5) / n);
+  despike(data, size, (40075016.7 * Math.cos(c.lat * D)) / n);
   return (fine = { key, z, x0, y0, data, size });
+}
+/** single wrong dots of the height tiles (a harbour with towers of 1,500 m) take the middle value of the dots around them */
+export function despike(h: Float32Array, size: number, metre: number): void {
+  const most = Math.max(300, 2 * metre), wrong: [number, number][] = [];
+  for (let y = 2; y < size - 2; y++) for (let x = 2; x < size - 2; x++) {
+    const i = y * size + x; if (h[i] < most || h[i] - Math.min(h[i - 2], h[i + 2], h[i - 2 * size], h[i + 2 * size]) < most) continue;
+    const near: number[] = []; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) near.push(h[i + b * size + a]); near.sort((a, b) => a - b); if (h[i] - near[12] > most) wrong.push([i, near[12]]);
+  }
+  for (const [i, v] of wrong) h[i] = v;
 }
 /** metres above the sea at a place, from the best heights there are for this camera */
 export function heightAt(lon: number, lat: number, c?: GroundCam): number {

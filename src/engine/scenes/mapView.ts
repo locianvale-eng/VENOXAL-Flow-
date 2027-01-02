@@ -17,7 +17,7 @@ export interface MapView {
 }
 const D = Math.PI / 180, MAXLAT = 85.05;
 /** the lean of the camera as turn and size of the finished picture: a little bigger, so that no corner stays empty */
-export const leanOf = (cam: Cam, W: number, H: number) => { const a = -(cam.bank ?? 0) * D; if (Math.abs(a) < 1e-4) return null; const k = Math.cos(a) + (Math.max(H, W) / Math.min(W, H)) * Math.abs(Math.sin(a)) * 1.12; return { a, k, c: k * Math.cos(a), s: k * Math.sin(a) }; };
+export const leanOf = (cam: Cam, W: number, H: number) => { const a = -(cam.bank ?? 0) * D; if (Math.abs(a) < 1e-4) return null; const k = Math.cos(a) + (Math.max(H, W) / Math.min(W, H)) * Math.abs(Math.sin(a)) * 1.3; return { a, k, c: k * Math.cos(a), s: k * Math.sin(a) }; };
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + Math.max(-MAXLAT, Math.min(MAXLAT, lat)) * D / 2));
 
 export function mapView(kind: ViewKind, cam: Cam, W: number, H: number, focus?: Box, /** px a place stands above the flat ground (tilted flat maps) */ lift?: (lon: number, lat: number) => number): MapView {

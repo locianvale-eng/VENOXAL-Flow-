@@ -289,6 +289,8 @@ if (EARTH) for (const s of scenes) if (s.visual?.spec?.scene === 'map') s.visual
 // a photo beside the map (overlay "split"): the map makes room for it
 for (const s of scenes) { const o = s.overlay?.find?.((x) => x.type === 'split'), m = s.visual?.spec; if (!o) continue; if (o.word) { o.t = { word: o.word, occ: o.occ }; delete o.word; delete o.occ; } o.image = path.resolve(o.image); if (!fs.existsSync(o.image)) { console.error(`split: no photo ${o.image}`); process.exit(1); } if (m?.scene === 'map') m.split = { side: o.side ?? 'top', share: o.share ?? 0.4 }; }
 if (story.living) for (const s of scenes) if (s.visual?.spec?.scene === 'map' && s.visual.spec.cameraRhythm === 'kick') s.visual.spec.living ??= true;
+// the many points of a road are its bends, no stops: no dots there
+for (const s of scenes) { const m = s.visual?.spec; if (!m?.living || m.scene !== 'map') continue; for (const r of m.routes ?? []) { const between = r.points.slice(1, -1); if (r.points.length > 8 && between.every(Array.isArray)) m.pins = m.pins?.filter((p) => !between.includes(p.at) && !between.some((q) => String(q) === String(p.at))); } }
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
 // photos and videos that stand on a map as cut-outs

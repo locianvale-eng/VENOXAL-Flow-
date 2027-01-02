@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseKicks, planKicks } from './kick';
 import { TURN_MAX, livingTurn, livingTurns, runOn, shiftOf, speedAt } from './living';
+import { despike } from './mapTerrain';
 
 const plan = (seed: number, living = true) => chooseKicks(planKicks([], 20, { seed }), { seed, tilt: true, living, pitch: () => 0, safe: () => true });
 const turnOf = (seed: number) => { const m = plan(seed), t = livingTurns(m, 20, { seed }); return (x: number) => livingTurn(t, x); };
@@ -26,4 +27,8 @@ test('the speed of the scene before runs on and fades', () => {
 });
 test('the blur matrix takes every corner to its place', () => {
   const from: [number, number][] = [[0, 0], [100, 0], [0, 100], [100, 100]], to: [number, number][] = [[5, 2], [110, 4], [-3, 96], [104, 109]], m = shiftOf(from, to)!; from.forEach(([x, y], i) => { const w = m[6] * x + m[7] * y + m[8]; assert.ok(Math.hypot((m[0] * x + m[1] * y + m[2]) / w - to[i][0], (m[3] * x + m[4] * y + m[5]) / w - to[i][1]) < 1e-6); });
+});
+test('heights: a single wrong dot goes, a steep real mountain stays', () => {
+  const size = 32, flat = new Float32Array(size * size).fill(4); flat[16 * size + 16] = 1575; flat[16 * size + 14] = 1277; despike(flat, size, 152); assert.ok(Math.max(...flat) < 10);
+  const hill = new Float32Array(size * size).map((_, i) => Math.max(0, 2000 - 130 * Math.hypot((i % size) - 16, Math.floor(i / size) - 16))), same = hill.slice(); despike(hill, size, 152); assert.deepEqual(hill, same);
 });
