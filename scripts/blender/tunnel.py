@@ -1,22 +1,11 @@
 """The cut Earth: a globe that opens on the plane through two cities, its layers, the straight tunnel between them and a person who falls through it.
 Depth, speed and time are real (gravity.py). Also here: the way up a tunnel towards daylight, and the edge of the hole."""
-import json, math, os
+import math, os
 import bpy, numpy as np
 from mathutils import Matrix, Vector
 from cutaway import fbm, ridge, step
 from gravity import Fall, unit
-
-def land_mask(file, W, H):
-    """1 = land, 0 = sea, the first row is the south (as Blender keeps its pictures). A point inside one country is crossed an odd number of times"""
-    d = json.load(open(file)); sc, tr = np.array(d['transform']['scale']), np.array(d['transform']['translate']); arcs = [np.cumsum(np.array(q, float), 0) * sc + tr for q in d['arcs']]; flip = np.zeros((H, W + 1), np.int32)
-    def ring(r):
-        p = np.concatenate([arcs[i] if i >= 0 else arcs[~i][::-1] for i in r]); x, y = (p[:, 0] + 180) / 360 * W, (p[:, 1] + 90) / 180 * H - .5; a, b = y[:-1], y[1:]; lo, hi = np.ceil(np.minimum(a, b)).astype(int), np.ceil(np.maximum(a, b)).astype(int); n = np.maximum(0, hi - lo); e = np.repeat(np.arange(len(n)), n)
-        if not len(e): return
-        row = lo[e] + np.arange(len(e)) - np.repeat(np.cumsum(n) - n, n); u = (row - a[e]) / (b[e] - a[e]); col = np.ceil(x[:-1][e] + u * (x[1:][e] - x[:-1][e]) - .5).astype(int); ok = (row >= 0) & (row < H); np.add.at(flip, (row[ok], np.clip(col[ok], 0, W)), 1)
-    for g in d['objects']['countries']['geometries']:
-        for poly in ([g['arcs']] if g.get('type') == 'Polygon' else g['arcs'] if g.get('type') == 'MultiPolygon' else []): [ring(r) for r in poly]
-    m = (np.cumsum(flip, 1)[:, :W] % 2).astype(np.float32); return (m + np.roll(m, 1, 0) + np.roll(m, -1, 0) + np.roll(m, 1, 1) + np.roll(m, -1, 1)) / 5      # a soft coast
-
+from landmask import land_mask
 
 def _math(t):
     def ma(op, a, b=0.0, clamp=False):
@@ -26,23 +15,45 @@ def _math(t):
     return ma
 
 
-def _surface(s, axes, sweep=None):
+def _surface(s, axes, sweep=None, fine=False):
     """satellite picture on the ball; sweep = [(frame, x)]: everything right of x is gone, with a glowing edge"""
     im = bpy.data.images.get('earth_sharp')
     if not im:
         W, H = 4096, 2048; maps = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps')
         def read(name): i = bpy.data.images.load(os.path.join(maps, name)); i.scale(W, H); q = np.empty(W * H * 4, np.float32); i.pixels.foreach_get(q); bpy.data.images.remove(i); return q.reshape(H, W, 4)[..., :3]
         k = land_mask(os.path.join(maps, 'world-hd.json'), W, H)[..., None]; sea = np.clip(read('ocean.webp') * 1.5 + np.array([.02, .085, .17], np.float32), 0, 1); px = np.ones((H, W, 4), np.float32)      # in the land picture the colours run out over the sea, in the sea picture over the land
-        px[..., :3] = np.clip(read('satellite.webp') * 1.35, 0, 1) * k + sea * (1 - k); im = bpy.data.images.new('earth_sharp', W, H); im.pixels.foreach_set(px.ravel()); im.update(); im.pack()
+        px[..., :3] = np.clip(read('satellite-fine.webp' if fine else 'satellite.webp') * 1.35, 0, 1) * k + sea * (1 - k); im = bpy.data.images.new('earth_sharp', W, H); im.pixels.foreach_set(px.ravel()); im.update(); im.pack()
     m = bpy.data.materials.new('earth'); m.use_nodes = True; t = m.node_tree; N, L = t.nodes.new, t.links.new; b = t.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = .62; ma = _math(t); g = N('ShaderNodeNewGeometry'); co = []
     for a, k in zip(axes, (1, -1, 1)): d = N('ShaderNodeVectorMath'); d.operation = 'DOT_PRODUCT'; d.inputs[1].default_value = tuple(float(q) * k for q in a); L(g.outputs['Position'], d.inputs[0]); co.append(d.outputs['Value'])
     v = N('ShaderNodeCombineXYZ'); [L(q, v.inputs[i]) for i, q in enumerate(co)]; e = N('ShaderNodeTexEnvironment'); e.image = im; L(v.outputs[0], e.inputs['Vector']); L(e.outputs[0], b.inputs['Base Color']); out = t.nodes['Material Output']
-    rim = N('ShaderNodeLayerWeight'); rim.inputs[0].default_value = .22; air = N('ShaderNodeEmission'); air.inputs[0].default_value = (.20, .52, 1, 1); L(ma('MULTIPLY', rim.outputs['Facing'], 1.0), air.inputs[1]); ad = N('ShaderNodeAddShader'); L(b.outputs[0], ad.inputs[0]); L(air.outputs[0], ad.inputs[1]); last = ad.outputs[0]
+    rim = N('ShaderNodeLayerWeight'); rim.inputs[0].default_value = .22; air = N('ShaderNodeEmission'); air.inputs[0].default_value = (.20, .52, 1, 1); L(ma('MULTIPLY', ma('POWER', rim.outputs['Facing'], 2.0), 1.15) if fine else ma('MULTIPLY', rim.outputs['Facing'], 1.0), air.inputs[1]); ad = N('ShaderNodeAddShader'); L(b.outputs[0], ad.inputs[0]); L(air.outputs[0], ad.inputs[1]); last = ad.outputs[0]
     if sweep:
         x = N('ShaderNodeSeparateXYZ'); L(g.outputs['Position'], x.inputs[0]); nz = N('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = .35; L(g.outputs['Position'], nz.inputs['Vector']); k = N('ShaderNodeValue'); far = ma('SUBTRACT', ma('ADD', x.outputs[0], ma('MULTIPLY', nz.outputs[0], 4)), k.outputs[0])
         for f, q in sweep: k.outputs[0].default_value = q; k.outputs[0].keyframe_insert('default_value', frame=f)
         hot = N('ShaderNodeEmission'); hot.inputs[0].default_value = (1, .42, .08, 1); hot.inputs[1].default_value = 7; a = N('ShaderNodeMixShader'); L(ma('GREATER_THAN', far, -1.1), a.inputs[0]); L(last, a.inputs[1]); L(hot.outputs[0], a.inputs[2]); tr = N('ShaderNodeBsdfTransparent'); c = N('ShaderNodeMixShader'); L(ma('GREATER_THAN', far, 0), c.inputs[0]); L(a.outputs[0], c.inputs[1]); L(tr.outputs[0], c.inputs[2]); last = c.outputs[0]
     L(last, out.inputs[0]); return m
+
+
+def _old_stars(s):
+    rnd = np.random.default_rng(4); V, Fc = [], []
+    for i in range(420): p = np.array([rnd.uniform(-210, 210), 190 + rnd.uniform(0, 60), rnd.uniform(-250, 250)]); q = rnd.uniform(.10, .34) * (2.0 if i % 23 == 0 else 1); b = len(V); V += [p + np.array(d) * q for d in ((-1, 0, 0), (0, 0, 1), (1, 0, 0), (0, 0, -1))]; Fc.append((b, b + 1, b + 2, b + 3))
+    s.mesh('stars', np.array(V), Fc, np.ones((len(V), 3)), s.material('stars', emit=2.2), smooth=False)
+
+
+def _space(W=8192, H=4096):
+    """"earth": "fine": the real Milky Way and about 60,000 round stars all around, seen by the camera only, so the light stays as it is"""
+    rnd = np.random.default_rng(4); im = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/milkyway.webp')); w, h = im.size; way = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(way); bpy.data.images.remove(im); way = way.reshape(h, w, 4)[..., :3] ** 2.1
+    def band(lon, lat):      # longitude and latitude in the galaxy; the band lies aslant behind the Earth
+        x, y, z = np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat); c, q = math.cos(.62), math.sin(.62); x, z = x * c + z * q, z * c - x * q; c, q = math.cos(.25), math.sin(.25); y, z = y * c + z * q, z * c - y * q
+        return ((.5 - np.arctan2(y, x) / (2 * np.pi)) * w).astype(int) % w, np.clip((.5 + np.arcsin(np.clip(z, -1, 1)) / np.pi) * h, 0, h - 1).astype(int)
+    lon, lat = np.meshgrid((np.arange(W // 4) + .5) / (W // 4) * 2 * np.pi - np.pi, (np.arange(H // 4) + .5) / (H // 4) * np.pi - np.pi / 2); i, j = band(lon, lat); sky = np.ones((H, W, 4), np.float32); sky[..., :3] = np.repeat(np.repeat(way[j, i], 4, 0), 4, 1) * .42 + np.array([.0008, .0016, .0042], np.float32)
+    n = 130000; lat = np.arcsin(rnd.uniform(-1, 1, n)); lon = rnd.uniform(-np.pi, np.pi, n); i, j = band(lon, lat); ok = rnd.random(n) < .36 + 1.6 * way[j, i].mean(-1); lon, lat = lon[ok], lat[ok]; n = len(lon)
+    e = rnd.random(n); light = .12 + .9 * e ** 6 + 1.6 * (e > .996); size = .52 + .18 * e + .45 * (e > .996); warm = rnd.random(n)[:, None]; col = np.where(warm < .5, np.array([.68, .80, 1]) * (1 - warm * 2) + warm * 2, (2 - warm * 2) + np.array([1, .82, .62]) * (warm * 2 - 1)); x, y = (lon + np.pi) / (2 * np.pi) * W - .5, (lat + np.pi / 2) / np.pi * H - .5; wide = 1 / np.maximum(.25, np.cos(lat)); x0, y0 = np.round(x).astype(int), np.round(y).astype(int)
+    for dy in range(-4, 5):
+        for dx in range(-7, 8):
+            a = light * np.exp(-.5 * (((x0 + dx - x) / wide) ** 2 + (y0 + dy - y) ** 2) / size ** 2); k = a > .004; np.add.at(sky, (np.clip(y0[k] + dy, 0, H - 1), (x0[k] + dx) % W), np.concatenate([(a[:, None] * col)[k], np.zeros((k.sum(), 1))], 1))
+    out = bpy.data.images.new('space', W, H); np.clip(sky, 0, 1, out=sky); sky[..., :3] = np.where(sky[..., :3] <= .0031308, sky[..., :3] * 12.92, 1.055 * sky[..., :3] ** (1 / 2.4) - .055); out.pixels.foreach_set(sky.ravel()); out.update(); out.pack()
+    t = bpy.context.scene.world.node_tree; end = next(q for q in t.nodes if q.type == 'OUTPUT_WORLD'); was = end.inputs[0].links[0].from_socket; N, L = t.nodes.new, t.links.new; e = N('ShaderNodeTexEnvironment'); e.image = out; b = N('ShaderNodeBackground'); L(e.outputs[0], b.inputs[0]); m = N('ShaderNodeMixShader'); L(N('ShaderNodeLightPath').outputs[0], m.inputs[0]); L(was, m.inputs[1]); L(b.outputs[0], m.inputs[2]); L(m.outputs[0], end.inputs[0])
 
 
 def _half(s, front, R, m):
@@ -54,16 +65,15 @@ def earth(s):
     o, R, fps, dur = s.o, 27.0, s.fps, s.dur; A, B = np.array(unit(o['a'])), np.array(unit(o['b'])); half = math.acos(max(-1, min(1, float(A @ B)))) / 2; F = lambda t: max(1, int(round(t * fps)) + 1)
     up = A + B; up /= np.linalg.norm(up); side = 1.0; right = A - B; right /= np.linalg.norm(right); front = np.cross(right, up); north = np.array([0, 0, 1.0])      # the plane of the cut: both cities and the middle of the Earth
     if (np.cross(north, up + front * .7) @ right) < 0: right, front, side = -right, -front, -1.0      # seen from outside with north up, east is on the right
-    frame = np.stack([right, -front, up]); axes = frame.T; fall = Fall(half); X, Z = R * math.sin(half), R * math.cos(half); opens = bool(o.get('closed')); t0, t1 = (.06 * dur, .30 * dur) if opens else (0, 0)
-    _half(s, False, R, _surface(s, axes))
-    if opens: fr = _half(s, True, R, _surface(s, axes, [(1, R + 6), (F(t0), R + 6), (F(t1), -R - 3)])); fr.hide_render = False; fr.keyframe_insert('hide_render', frame=1); fr.hide_render = True; fr.keyframe_insert('hide_render', frame=F(t1) + 2); bpy.context.scene.cycles.transparent_max_bounces = 12
+    frame = np.stack([right, -front, up]); axes = frame.T; fall = Fall(half); X, Z = R * math.sin(half), R * math.cos(half); opens = bool(o.get('closed')); fine = bool(o.get('fine')); t0, t1 = (.06 * dur, .30 * dur) if opens else (0, 0)
+    _half(s, False, R, _surface(s, axes, fine=fine))
+    if opens: fr = _half(s, True, R, _surface(s, axes, [(1, R + 6), (F(t0), R + 6), (F(t1), -R - 3)], fine)); fr.hide_render = False; fr.keyframe_insert('hide_render', frame=1); fr.hide_render = True; fr.keyframe_insert('hide_render', frame=F(t1) + 2); bpy.context.scene.cycles.transparent_max_bounces = 12
     # the cut face: crust (thicker than it is, or nobody would see it), upper and lower mantle, outer and inner core
     r = np.linspace(0, 1, 420); w = np.linspace(0, 2 * math.pi, 721); W, Q = np.meshgrid(w, r); stops = [(0, '#fff6cf'), (.18, '#ffe48a'), (.20, '#ffb83a'), (.53, '#ff8a1e'), (.56, '#d9481c'), (.88, '#a92c18'), (.905, '#7d2216'), (.975, '#5c2117'), (.982, '#3a2a22'), (1, '#57402f')]; C = np.stack([np.interp(Q + .004 * fbm(W * 14 / math.pi, Q * 4, 4), [q for q, _ in stops], [s.col(c)[i] for _, c in stops]) for i in range(3)], -1)
     PX, PZ = Q * np.cos(W) * R, Q * np.sin(W) * R; C = C * (.78 + .44 * (fbm(PX * .22 + 9, PZ * .22 + 9, 6) + .5))[..., None]; s.mesh('slice', np.stack([PX, np.zeros_like(PX), PZ], -1), s.quads(*W.shape), np.clip(C, 0, 1), s.material('slice', .85, bump=.25, scale=.7, emit=.62)); line = s.tube([(math.cos(q) * R, -.05, math.sin(q) * R) for q in np.linspace(0, 2 * math.pi, 361)[:-1]], .16, s.col('#9fd8ff'), closed=True, emit=1.1)
     if opens: [(setattr(line, 'hide_render', h), line.keyframe_insert('hide_render', frame=f)) for f, h in ((1, True), (F(t1), False))]
-    rnd = np.random.default_rng(4); V, Fc = [], []      # stars
-    for i in range(420): p = np.array([rnd.uniform(-210, 210), 190 + rnd.uniform(0, 60), rnd.uniform(-250, 250)]); q = rnd.uniform(.10, .34) * (2.0 if i % 23 == 0 else 1); b = len(V); V += [p + np.array(d) * q for d in ((-1, 0, 0), (0, 0, 1), (1, 0, 0), (0, 0, -1))]; Fc.append((b, b + 1, b + 2, b + 3))
-    s.mesh('stars', np.array(V), Fc, np.ones((len(V), 3)), s.material('stars', emit=2.2), smooth=False)
+    if fine: _space()
+    else: _old_stars(s)
     # the tunnel grows out of the first city
     hold = bpy.data.objects.new('tunnel', None); bpy.context.scene.collection.objects.link(hold); hold.location = (X * side, 0, Z); wide = 2.3; d = -side; L2 = 2 * X
     for ob in (s.box(0, d, -.5, -.3, -wide, wide, '#0f2f45', rough=1, emit=.55), s.box(0, d, -.75, -.55, wide - .18, wide + .18, '#8ff0ff', emit=3.2), s.box(0, d, -.75, -.55, -wide - .18, -wide + .18, '#8ff0ff', emit=3.2)): ob.parent = hold

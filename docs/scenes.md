@@ -269,6 +269,8 @@ effects and pops a second, and a track that lives below 150 Hz (a phone cannot p
 - `neon`: loud: gaming, space, future
 - `news`: red newsroom: current events
 
+`"earth": "fine"` at the top of a story (new stories have it): sharper land, blue lakes, a thin atmosphere, the real Milky Way and thousands of stars behind every globe and behind `shot.earth`. Without it, or with `"plain"`, the old look stays.
+
 Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light`, `neon`, `political`. Backgrounds: `gradient`, `grid`, `particles`, `bokeh`, `paper`, `rays`, `waves`, `stars`, `dots`, `plain`.
 
 ## One flight from space to the ground, and into 3D

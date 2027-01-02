@@ -246,6 +246,8 @@ const REAL = story.vehicles === 'real'; if (![undefined, 'real', 'plain'].includ
 if (![undefined, 'flat', '3d'].includes(story.trees)) { console.error(`"trees" is "flat" or "3d", got ${JSON.stringify(story.trees)}.`); process.exit(1); }
 // "quality": "fine" = Blender scenes at 576x1024 with 8 samples, scaled up to 1080x1920 and sharpened; new stories have it, old ones stay at 540x960 with 3
 const FINE = story.quality === 'fine'; if (![undefined, 'fine', 'plain'].includes(story.quality)) { console.error(`"quality" is "fine" or "plain", got ${JSON.stringify(story.quality)}.`); process.exit(1); }
+// "earth": "fine" = sharper Earth and a sky full of stars behind it (mapGround.ts, scripts/blender/tunnel.py); new stories have it, old ones keep their look
+const EARTH = story.earth === 'fine'; if (![undefined, 'fine', 'plain'].includes(story.earth)) { console.error(`"earth" is "fine" or "plain", got ${JSON.stringify(story.earth)}.`); process.exit(1); }
 // 3D shots: the models come from the library when one fits; two people who talk get their lips from the voice (sentence by sentence, in turns)
 function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
@@ -281,6 +283,7 @@ scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`S
   const old = scenes.map((s) => s.visual?.type === 'scene' && s.visual.spec?.scene === 'map' && realmCredit(s.visual.spec)).find(Boolean); if (old) j.credits = [...new Set([...(j.credits ?? []), old])];
   const { peopleCredits } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/people.ts', import.meta.url), art = peopleCredits(scenes); if (art.length) j.credits = [...new Set([...(j.credits ?? []), ...art])];
 }
+if (EARTH) for (const s of scenes) if (s.visual?.spec?.scene === 'map') s.visual.spec.earth ??= 'fine';
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
 // photos and videos that stand on a map as cut-outs
@@ -321,6 +324,7 @@ function clipFx(s, v, dur, i) {
 }
 scenes.forEach((s, i) => {
   if (s.visual?.spec) { resolveCues(s.visual.spec, starts[i]); naturalSpec(s.visual.spec); }
+  if (EARTH && s.visual?.type === 'blender') for (const o of s.visual.spec.objects ?? []) if (o.kind === 'shot' && o.model === 'earth') { o.fine ??= true; if (o.fine) s.visual.credits = { ...s.visual.credits, space: true }; }
   const id = `scene${i + 1}`; let v = s.visual ?? { type: 'title', text: s.narration };
   const dur = +(ends[i] - starts[i]).toFixed(3);
   // visual {type:"blender", spec:{...3d spec}, res?, samples?}: real Blender render (scripts/blender.mjs), cached by hash in library/media/blender
