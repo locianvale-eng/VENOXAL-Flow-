@@ -3,7 +3,7 @@
  * row of camera keys, so it never stops between two points and always keeps turning. Pure functions of the move and the time.
  */
 import { kick } from '../kick';
-import { zoomSeconds } from '../natural';
+import { PEAK, TOP_SPEED, zoomSeconds } from '../natural';
 import { lonLatToWorld, nearLon, worldToLonLat, type Cam } from '../mapCamera';
 import type { LL } from './mapView';
 
@@ -21,25 +21,27 @@ const D = Math.PI / 180, c01 = (x: number) => Math.max(0, Math.min(1, x)), smoot
 const go = (t: number, from: number, len: number) => (t <= from ? 0 : t >= from + len ? 1 : kick(t - from, len, true));
 /** compass direction from a to b on the map, degrees clockwise from north */
 export const headingOf = (a: LL, b: LL): number => { const [x, y] = lonLatToWorld(a[0], a[1], 0), [X, Y] = lonLatToWorld(nearLon(b[0], a[0]), b[1], 0); return Math.hypot(X - x, Y - y) < 1e-9 ? 0 : Math.atan2(X - x, y - Y) / D; };
+/** the far key of a dive, brought nearer when there is no time for the whole way: nobody can follow a faster zoom */
+const within = (far: MoveKey, close: MoveKey, len: number): MoveKey => { const zoom = Math.max(far.zoom, close.zoom - (len * TOP_SPEED) / PEAK), k = 2 ** (far.zoom - zoom); return zoom === far.zoom ? far : { zoom, center: [close.center[0] + nearLon(far.center[0] - close.center[0], 0) * k, close.center[1] + (far.center[1] - close.center[1]) * k] }; };
 /** zoom steps per second it still comes closer after its move */
 const CREEP = 0.045;
 const DEFAULT: Record<string, { pitch: number; turn: number }> = { spiral: { pitch: 48, turn: 210 }, hop: { pitch: 44, turn: 0 }, chase: { pitch: 60, turn: 0 }, orbit: { pitch: 60, turn: 0 }, slide: { pitch: 50, turn: 16 }, low: { pitch: 73, turn: 0 }, reveal: { pitch: 55, turn: 80 }, tilt: { pitch: 72, turn: 45 } };
 
 /** camera of a move at any time. `keys` = first and last camera (hop: one for every place); `path` = place at 0..1 of the way (chase) */
 export function moveCam(m: Move, keys: MoveKey[], dur: number, path?: (k: number) => LL): (t: number) => Cam {
-  const a = keys[0], b = keys[keys.length - 1], side = m.side ?? 1, std = DEFAULT[m.kind], P = m.pitch ?? std.pitch, turn = m.turn ?? std.turn, head = m.heading ?? 0, Z = b.zoom - CREEP * dur, [bx, by] = lonLatToWorld(b.center[0], b.center[1], 0);
+  let a = keys[0], b = keys[keys.length - 1]; const side = m.side ?? 1, std = DEFAULT[m.kind], P = m.pitch ?? std.pitch, turn = m.turn ?? std.turn, head = m.heading ?? 0, Z = b.zoom - CREEP * dur, [bx, by] = lonLatToWorld(b.center[0], b.center[1], 0);
   /** a place some picture widths to the right of and in front of `b` */
   const beside = (right: number, front: number, zoom: number, h: number): LL => { const k = 1080 / 2 ** zoom, s = Math.sin(h * D), c = Math.cos(h * D); return worldToLonLat(bx + k * (right * c + front * s), by + k * (right * s - front * c), 0) as LL; };
   const cam = (p: LL, zoom: number, pitch: number, bearing: number, bank = 0): Cam => ({ lon: p[0], lat: p[1], zoom, pitch, bearing, ...(bank ? { bank: Math.max(-7, Math.min(7, bank)) * smooth((pitch - 15) / 25) } : {}) });
   if (m.kind === 'spiral') {
-    const len = Math.max(1, Math.min(dur * 0.85, m.t ?? Infinity, zoomSeconds(Math.abs(b.zoom - a.zoom)))), from = Math.max(0, (m.t ?? 0) - len), far = 2 ** -a.zoom - 2 ** -b.zoom;
+    const len = Math.max(1, Math.min(dur * 0.85, m.t ?? Infinity, zoomSeconds(Math.abs(b.zoom - a.zoom)))); a = within(a, b, len); const from = Math.max(0, (m.t ?? 0) - len), far = 2 ** -a.zoom - 2 ** -b.zoom;
     return (t) => { const k = go(t, from, len), z = lerp(a.zoom, Z, k) + CREEP * t, w = Math.abs(far) < 1e-9 ? 0 : (2 ** -z - 2 ** -b.zoom) / far, late = go(t, from + len * 0.1, len * 1.25); return cam([b.center[0] + nearLon(a.center[0] - b.center[0], 0) * w, lerp(b.center[1], a.center[1], c01(w))], z, P * smooth((z - b.zoom + 5) / 4.6), head + side * (turn * (late - 1) + 2.6 * (t - dur / 2))); };
   }
   if (m.kind === 'orbit') { const T = m.turn ?? Math.min(300, 15 * dur); return (t) => cam(b.center, b.zoom - 0.3 + (0.3 * t) / dur, P + 3 * Math.sin((2 * Math.PI * t) / 9), head + side * T * (t / dur - 0.5)); }
   if (m.kind === 'slide') return (t) => { const u = t / dur - 0.5, h = head - side * turn * u; return cam(beside(side * 0.95 * u, 0, b.zoom, head), Z + CREEP * t, P, h); };
   if (m.kind === 'low') return (t) => { const u = c01(t / dur), h = head + side * 7 * Math.sin((2 * Math.PI * t) / 8); return cam(beside(side * 0.12 * (1 - u) * Math.sin(t), -3.2 * (1 - u) ** 1.35, b.zoom, head), Z + CREEP * t, lerp(P, P - 12, smooth((u - 0.6) / 0.4)), h, side * 4.5 * Math.cos((2 * Math.PI * t) / 8)); };
   if (m.kind === 'reveal') {
-    const len = Math.max(1, Math.min(dur * 0.8, zoomSeconds(Math.abs(b.zoom - a.zoom)))), from = Math.min(m.t ?? dur * 0.2, dur - len), far = 2 ** -b.zoom - 2 ** -a.zoom;
+    const len = Math.max(1, Math.min(dur * 0.8, zoomSeconds(Math.abs(b.zoom - a.zoom)))), from = Math.min(m.t ?? dur * 0.2, dur - len); b = within(b, a, len); const far = 2 ** -b.zoom - 2 ** -a.zoom;
     return (t) => { const k = go(t, from, len), z = lerp(a.zoom, b.zoom, k) - CREEP * 0.6 * t, w = Math.abs(far) < 1e-9 ? k : (2 ** -lerp(a.zoom, b.zoom, k) - 2 ** -a.zoom) / far; return cam([a.center[0] + nearLon(b.center[0] - a.center[0], 0) * w, lerp(a.center[1], b.center[1], w)], z, lerp(P, 14, smooth(k * 1.15)), head + side * (turn * k + 2.6 * t)); };
   }
   if (m.kind === 'tilt') { const len = Math.min(2.6, dur * 0.55), from = Math.min(m.t ?? dur * 0.28, dur - len); return (t) => { const k = go(t, from, len); return cam(beside(0, 0.16 * k, b.zoom, head), b.zoom - 0.5 + 0.35 * k + CREEP * t, P * k, head + side * (turn * (k - 1) + 2.2 * t)); }; }

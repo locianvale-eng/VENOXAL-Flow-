@@ -19,7 +19,7 @@ test('every named move has a formula, and it never stands still or jumps', () =>
     const cam = moveCam({ kind, side, ...m.more }, m.keys, 7, m.path), d = 1 / 30; let still = 0, last = 0;
     for (let t = d; t <= 7; t += d) {
       const a = cam(t - d), b = cam(t), w = 2 ** ((a.zoom + b.zoom) / 2), px = Math.hypot(nearLon(b.lon - a.lon, 0), b.lat - a.lat) * (256 * w) / 360, zoom = Math.abs(b.zoom - a.zoom) / d, turn = Math.abs(b.bearing - a.bearing) / d;
-      assert.ok([b.lon, b.lat, b.zoom, b.pitch, b.bearing].every(Number.isFinite), `${kind} at ${t}`); assert.ok(zoom < 5.2, `${kind} zooms ${zoom.toFixed(1)} steps a second at ${t.toFixed(2)}`); assert.ok(turn < 130, `${kind} turns ${turn.toFixed(0)} degrees a second at ${t.toFixed(2)}`); assert.ok(b.pitch >= 0 && b.pitch <= 80 && Math.abs(b.bank ?? 0) <= 7);
+      assert.ok([b.lon, b.lat, b.zoom, b.pitch, b.bearing].every(Number.isFinite), `${kind} at ${t}`); assert.ok(zoom < 4.5, `${kind} zooms ${zoom.toFixed(1)} steps a second at ${t.toFixed(2)}`); assert.ok(turn < 130, `${kind} turns ${turn.toFixed(0)} degrees a second at ${t.toFixed(2)}`); assert.ok(b.pitch >= 0 && b.pitch <= 80 && Math.abs(b.bank ?? 0) <= 7);
       if (px < 0.15 && zoom < 0.02 && turn < 0.5) still++; const v = px / d; if (t > 3 * d) assert.ok(Math.abs(v - last) < 900, `${kind} jumps at ${t.toFixed(2)}: ${last.toFixed(0)} -> ${v.toFixed(0)} px/s`); last = v;
     }
     assert.ok(still < 21, `${kind} stands still for ${still} frames`);
@@ -39,4 +39,7 @@ test('orders: clear words for what is missing, and full scenes for what is right
   assert.match(moveProblem({ move: 'loop' }), /spiral, hop, chase/); assert.match(moveProblem({ move: 'hop', places: ['Lae'] }), /two or more/); assert.match(moveProblem({ move: 'orbit' }), /needs a "place"/); assert.equal(moveProblem({ move: 'chase', along: { coast: 'Norway' } }), '');
   const s: any = expandScene({ use: 'map.move', move: 'spiral', place: 'Lae', label: 'Lae', word: 'city' } as any, 6); assert.equal(s.move.kind, 'spiral'); assert.deepEqual(s.move.t, { word: 'city' }); assert.equal(s.living, true); assert.equal(s.cloudDive, true); assert.equal(s.motion, 'still'); assert.equal(s.cameraRhythm, undefined);
   const h: any = expandScene({ use: 'map.move', move: 'hop', places: ['Port Moresby', { place: 'Lae', word: 'Lae' }] } as any, 6); assert.deepEqual(h.move.at, [{}, { t: { word: 'Lae' } }]); assert.equal(h.pins.length, 2);
+});
+test('a short scene gets a shorter dive, never a faster one', () => {
+  for (const kind of ['spiral', 'reveal']) { const c = moveCam({ kind }, all[kind].keys, 2); for (let t = 0.05; t <= 2; t += 0.05) assert.ok(Math.abs(c(t).zoom - c(t - 0.05).zoom) / 0.05 < 4.6, `${kind} at ${t}: ${Math.abs(c(t).zoom - c(t - 0.05).zoom) / 0.05}`); }
 });
