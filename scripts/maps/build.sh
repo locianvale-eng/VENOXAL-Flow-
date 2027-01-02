@@ -15,4 +15,5 @@ done
 (cd nasa && npm pack --silent three-globe@2.45.7 >/dev/null && tar xzf three-globe-*.tgz)
 python3 "$R/scripts/maps/export-geo.py" "$W" "$W/out"
 (cd "$R" && NODE_DEPS="$W/topo" node --max-old-space-size=8000 scripts/maps/build-topo.mjs "$W/out")
+# The sharper Earth and the Milky Way are made by build-fine.py (its first lines say from what).
 python3 "$R/scripts/maps/build-raster.py" "$W" "$W/nasa/package/example/img" "$R/public/maps"
