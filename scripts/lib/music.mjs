@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pieceNamed } from './musicCredit.mjs';
+import { STING_LIMIT, earOf } from './smooth.mjs';
 
 /** plain word -> folder names of music packs, best first */
 export const MOODS = {
@@ -44,19 +45,21 @@ export function moodPool(lib, mood) {
   return (film ? out.sort((a, b) => (b.k.real > 0) - (a.k.real > 0)) : out).map((x) => x.i);
 }
 
-/** heard on a phone (300-4000 Hz) and building over time: higher is better for a story */
-export const storyScore = (k) => Math.max(-20, k.mid ?? 0) + Math.min(6, Math.max(0, k.rise ?? 0)) + (k.drop !== null ? Math.min(4, k.lift / 2) : 0) - ((k.low ?? 0) > LOW_LIMIT ? 8 : 0);
+/** heard on a phone (300-4000 Hz), building over time and not shrill (sting, see smooth.mjs): higher is better for a story */
+export const storyScore = (k) => Math.max(-20, k.mid ?? 0) + Math.min(6, Math.max(0, k.rise ?? 0)) + (k.drop !== null ? Math.min(4, k.lift / 2) : 0) - ((k.low ?? 0) > LOW_LIMIT ? 8 : 0) - Math.min(8, Math.max(0, (k.sting ?? STING_LIMIT) - STING_LIMIT));
+/** how good a track's drop is for a big moment: a clear step up, not a shrill one */
+const dropScore = (k) => Math.min(9, k.lift) - Math.min(6, Math.max(0, (k.sting ?? STING_LIMIT) - STING_LIMIT) / 2);
 /** more than this share of the energy below 150 Hz: a phone cannot play the track */
 export const LOW_LIMIT = 0.7;
 export const lowWarning = (name, low) => (low > LOW_LIMIT ? `music "${name}": ${Math.round(low * 100)} % of its energy is below 150 Hz, a phone cannot play that. Choose a track with strings, piano or woodwinds` : '');
 
-/** {intro, build, drop, lift, dur, mid, rise, low}: seconds. low = share of the energy below 150 Hz (0 to 1). drop = the strongest lasting step up in loudness (null when there is none), lift = its size in dB. */
+/** {intro, build, drop, lift, dur, mid, rise, low, sting}: seconds. sting = how shrill (dB, smooth.mjs). low = share of the energy below 150 Hz (0 to 1). drop = the strongest lasting step up in loudness (null when there is none), lift = its size in dB. */
 export function musicMarks(lib, item) {
-  const file = lib.filePath(item), at = path.join(lib.root, 'media/music/marks.json'), key = `${item.id}:${fs.statSync(file).size}:3`;
+  const file = lib.filePath(item), at = path.join(lib.root, 'media/music/marks.json'), key = `${item.id}:${fs.statSync(file).size}:4`;
   let all = {}; try { all = JSON.parse(fs.readFileSync(at, 'utf8')); } catch { /* first time */ }
   if (all[key]) return all[key];
   const R = 8000, r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(R), '-t', '420', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
-  all[key] = marksOf(r.stdout ?? Buffer.alloc(0), R);
+  all[key] = { ...marksOf(r.stdout ?? Buffer.alloc(0), R), sting: earOf(file, { offset: 5, duration: 90 })?.sting ?? null };
   try { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, JSON.stringify(all)); } catch { /* only a cache */ }
   return all[key];
 }
@@ -101,7 +104,7 @@ export function planMusic({ lib, parts, total, timeOf, seed = 0, log = () => {},
       const pool = moodPool(lib, mood).filter((t) => !taken.has(t.id));
       if (!pool.length) { if (auto) return; fail(noMood(lib, mood)); }
       if (target !== null) {   // the track whose drop fits best: loud step up, enough music before it and after it
-        const lead = target - a, fit = pool.map((t) => ({ t, k: musicMarks(lib, t) })).filter((x) => x.k.drop !== null && x.k.drop >= Math.min(lead, 0.5) && x.k.dur - x.k.drop >= Math.min(need - lead, 20)).sort((p, q) => Math.min(9, q.k.lift) - Math.min(9, p.k.lift));
+        const lead = target - a, fit = pool.map((t) => ({ t, k: musicMarks(lib, t) })).filter((x) => x.k.drop !== null && x.k.drop >= Math.min(lead, 0.5) && x.k.dur - x.k.drop >= Math.min(need - lead, 20)).sort((p, q) => dropScore(q.k) - dropScore(p.k));
         if (fit.length) item = fit[seed % Math.min(3, fit.length)].t;
       }
       if (!item) {   // long enough first (no loop seam); of those the ones a phone can play and that build up. The story decides between the best three.

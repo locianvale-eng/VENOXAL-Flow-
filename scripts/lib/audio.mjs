@@ -2,6 +2,7 @@
 // Entry: { file, start=0, volume=1, role: 'voice'|'music'|'sfx', offset=0, duration?, fadeIn?, fadeOut?, loop? }
 // Project audio-track clips whose asset has a file are included automatically (role music, or sfx if short).
 import { spawnSync } from 'node:child_process';
+import { earOf, smoothChain } from './smooth.mjs';
 
 /** how loud a recording is in each `step` seconds of a window, 0..1 (for lips that follow the voice) */
 export function loudness(file, start, dur, step = 0.08) {
@@ -33,14 +34,17 @@ export const dipGain = (dips, t) => Math.max(floorOf(dips ?? []), (dips ?? []).r
 const dipFilter = (dips) => `asetnsamples=n=256,volume='max(${floorOf(dips).toFixed(3)},${dips.map((d) => `(1-${(1 - d.gain).toFixed(3)}*max(0,min(1,min((t-${d.from.toFixed(3)})/${edgeOf(d)}+1,(${d.to.toFixed(3)}-t)/${edgeOf(d)}+1))))`).join('*')})':eval=frame`;
 
 export const TARGET_LUFS = -14;
-/** music sits this many dB (loudness) under the voice while someone speaks; story `music.level` overrides it */
-export const MUSIC_UNDER_VOICE_DB = 15, MUSIC_RANGE = [10, 22];
+/** a video in which nobody speaks: full loudness would be the music alone, right in the ear */
+export const TARGET_MUSIC_ONLY = -17;
+export const targetFor = (entries) => (entries.some((e) => e.role === 'music') && !entries.some((e) => e.role === 'voice') ? TARGET_MUSIC_ONLY : TARGET_LUFS);
+/** music sits this many dB (loudness) under the voice while someone speaks; story `music.level` overrides it, but never nearer than MUSIC_RANGE[0]: louder music hurts and covers the words */
+export const MUSIC_UNDER_VOICE_DB = 17, MUSIC_RANGE = [13, 22];
 /** a track that builds comes closer to the voice towards the end: never nearer than this. And the lift a soft beginning may get for it */
-export const MUSIC_NEAREST_DB = 9, MUSIC_START_LIFT_DB = 3;
+export const MUSIC_NEAREST_DB = 11, MUSIC_START_LIFT_DB = 3;
 /** a phone speaker plays about 300 Hz to 8 kHz: music further than this under the voice in that band cannot be heard on a phone */
 export const PHONE_LIMIT_DB = 20, PHONE = 'highpass=f=300,highpass=f=300,lowpass=f=8000,lowpass=f=8000';
 /** and rises by this much in the pauses and after the last word */
-export const MUSIC_LIFT_DB = 5;
+export const MUSIC_LIFT_DB = 4;
 /** how hard the voice pushes the music down: gentle, so nobody hears it pump */
 export const DUCK_RATIO = 4;
 /**
@@ -53,7 +57,7 @@ export const SFX_BUS = 'equalizer=f=3600:t=q:w=0.8:g=-4,treble=f=7000:g=-3,acomp
 const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
 /** wanted distance voice - music (dB) under speech. A `volume` other than the default 0.25 nudges it inside MUSIC_RANGE. */
 export function musicLevelFor(e) {
-  if (Number.isFinite(e.level)) return e.level;
+  if (Number.isFinite(e.level)) return Math.max(MUSIC_RANGE[0], e.level);
   return clampN(MUSIC_UNDER_VOICE_DB - 20 * Math.log10(Math.max(0.01, e.volume ?? 0.25) / 0.25), ...MUSIC_RANGE);
 }
 /**
@@ -69,7 +73,7 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
     inArgs.push('-i', e.file);
     const idx = i + 1; // input 0 is the video pipe
     const dur = Math.min(e.duration ?? Infinity, Math.max(0.1, duration - (e.start ?? 0)));
-    const f = [`atrim=start=${e.offset ?? 0}${Number.isFinite(dur) ? `:duration=${dur}` : ''}`, 'asetpts=PTS-STARTPTS', ...(e.role === 'music' && musicGain(e, i, levels) != null ? [LEVEL] : []), `volume=${musicGain(e, i, levels) ?? e.volume ?? 1}`];
+    const f = [`atrim=start=${e.offset ?? 0}${Number.isFinite(dur) ? `:duration=${dur}` : ''}`, 'asetpts=PTS-STARTPTS', ...(e.role === 'music' && levels?.music?.[i] != null ? [LEVEL, ...smoothChain(levels.ear?.[i], `s${i}`)] : []), `volume=${musicGain(e, i, levels) ?? e.volume ?? 1}`];
     if (e.fadeIn && !loop) f.push(`afade=t=in:d=${e.fadeIn}`);
     const fo = loop ? 0 : e.fadeOut === false ? 0 : e.fadeOut ?? (e.role === 'music' ? 1.5 : 0);
     if (fo && Number.isFinite(dur)) f.push(`afade=t=out:st=${Math.max(0, dur - fo)}:d=${fo}`);
@@ -100,14 +104,17 @@ export function buildAudio(entries, duration, { loudnorm = true, gainDb = null, 
     if (byRole.music.length) final.push('[music]');
   }
   if (byRole.sfx.length && !stem) final.push('[sfx]');
-  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,apad=whole_dur=${duration},atrim=0:${duration}${loudnorm ? ',' + loudnormFilter(gainDb, print) : ''}[aout]`);
+  chains.push(`${final.join('')}amix=inputs=${final.length}:normalize=0:duration=longest,apad=whole_dur=${duration},atrim=0:${duration}${loudnorm ? ',' + loudnormFilter(gainDb, print, targetFor(entries)) : ''}[aout]`);
   return { inArgs, filter: chains.join(';'), map: '[aout]' };
 }
 
+/** loudness (LUFS) of the music before the last gain when nobody speaks; the effects are set against it */
+const MUSIC_ALONE = -26;
 /** linear gain that puts a music entry MUSIC_LIFT_DB above its under-speech level (the ducker takes the lift away again) */
 function musicGain(e, i, levels) {
   const m = levels?.music?.[i];
-  if (e.role !== 'music' || m == null || levels.voice == null) return null;
+  if (e.role !== 'music' || m == null) return null;
+  if (levels.voice == null) return (10 ** ((MUSIC_ALONE - m + clampN(20 * Math.log10(Math.max(0.01, e.volume ?? 0.25) / 0.25), -6, 6)) / 20)).toFixed(5);   // nobody speaks: every track equally loud
   return (10 ** ((levels.voice - musicLevelFor(e) + MUSIC_LIFT_DB - m + (levels.trim?.[i] ?? 0)) / 20)).toFixed(5);
 }
 
@@ -120,11 +127,11 @@ function stemLoudness(e, duration, run, pre = '') {
 }
 export function measureLevels(entries, duration, run) {
   const voices = entries.filter((e) => e.role === 'voice'), music = {};
-  if (!voices.length || !entries.some((e) => e.role === 'music')) return null;
+  if (!entries.some((e) => e.role === 'music')) return null;
   const lv = voices.map((e) => { const l = stemLoudness(e, duration, run); return l == null ? null : l + 20 * Math.log10(Math.max(0.001, e.volume ?? 1)); }).filter((x) => x != null);
-  if (!lv.length) return null;
-  entries.forEach((e, i) => { if (e.role === 'music') { const l = stemLoudness(e, duration, run, `${LEVEL},`); if (l != null) music[i] = l; } });
-  const levels = { voice: Math.max(...lv), music, trim: {} };
+  // how sharp and how uneven every track is; smooth.mjs takes away what is too much, a gentle track stays as it is
+  const ear = {}; entries.forEach((e, i) => { if (e.role !== 'music') return; const d = Math.min(e.duration ?? Infinity, Math.max(0.1, duration - (e.start ?? 0))), k = earOf(e.file, { offset: e.offset ?? 0, duration: d, loop: !!e.loop, pre: LEVEL }); if (k) { ear[i] = k; music[i] = stemLoudness(e, duration, run, `${LEVEL},`) ?? undefined; } });
+  const levels = { voice: lv.length ? Math.max(...lv) : null, music, ear, trim: {} }; if (!lv.length) return levels;
   // loudness of the whole track says little about the part under the words: listen to the real mix and correct it
   const speech = spokenSpans(entries, duration, run);
   entries.forEach((e, i) => {   // every track for itself, where it plays alone
@@ -174,9 +181,9 @@ function spokenSpans(entries, duration, run) {
   from.forEach((s, i) => { if (s - cur > 0.2) spans.push({ start: cur, end: s }); cur = to[i] ?? duration; }); if (duration - cur > 0.2) spans.push({ start: cur, end: duration }); return spans;
 }
 
-function loudnormFilter(gainDb, print) {
-  const meas = `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:print_format=json`;
-  if (gainDb === null) return print ? meas : `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11`;
+function loudnormFilter(gainDb, print, target = TARGET_LUFS) {
+  const meas = `loudnorm=I=${target}:TP=-1.5:LRA=11:print_format=json`;
+  if (gainDb === null) return print ? meas : `loudnorm=I=${target}:TP=-1.5:LRA=11`;
   // exact gain + true-peak limiter (sfx peaks get tamed, speech reaches the target); `print` appends a meter to verify
   // true-peak safe: limit at 4x oversampling to -2.5 dBFS (AAC encoding was measured to add up to 1.1 dB of overshoot), then back to 48 kHz
   const chain = `volume=${gainDb.toFixed(2)}dB,aresample=192000,alimiter=limit=0.75:attack=2:release=80:level=false,aresample=48000`;
@@ -186,7 +193,7 @@ function loudnormFilter(gainDb, print) {
 /** How loud the (ducked) music is under speech and in the pauses, from the real mix graph. null without voice + music. */
 export function musicUnderSpeech(entries, duration, speech, run, levels = undefined, { phone = false } = {}) {
   if (!entries.some((e) => e.role === 'voice') || !entries.some((e) => e.role === 'music')) return null;
-  levels ??= measureLevels(entries, duration, run); if (!levels) return null;
+  levels ??= measureLevels(entries, duration, run); if (levels?.voice == null) return null;
   const longest = Math.max(...speech.map((s) => s.end - s.start)), inSpeech = speech.filter((s) => s.end - s.start >= Math.min(0.8, longest)).map((s) => [s.start + Math.min(0.3, (s.end - s.start) / 3), s.end]);
   const quiet = []; let cur = 0; for (const s of [...speech, { start: duration, end: duration }]) { if (s.start - cur > 1.5) quiet.push([cur + 1.2, s.start]); cur = s.end; }
   const level = (stem, spans, pre = '') => {
@@ -204,7 +211,7 @@ export function musicUnderSpeech(entries, duration, speech, run, levels = undefi
 /** Loudness-matched mix: measure, apply gain+limiter, re-measure and correct once (limiter eats loudness). */
 export function buildAudioTwoPass(entries, duration, run, { loop = false } = {}) {
   if (!entries.length) return null;
-  const levels = measureLevels(entries, duration, run);
+  const levels = measureLevels(entries, duration, run), target = targetFor(entries);
   const measure = (gainDb) => {
     const a = buildAudio(entries, duration, { print: true, gainDb, levels, loop });
     const out = run(['-y', '-hide_banner', '-nostats', '-f', 'lavfi', '-i', `color=c=black:s=16x16:d=${duration}`, ...a.inArgs, '-filter_complex', a.filter, '-map', a.map, '-f', 'null', '-']);
@@ -213,11 +220,11 @@ export function buildAudioTwoPass(entries, duration, run, { loop = false } = {})
   };
   const i0 = measure(null);
   if (i0 === null) return buildAudio(entries, duration, { levels, loop });          // silent / unmeasurable -> plain single pass
-  let gain = TARGET_LUFS - i0;
+  let gain = target - i0;
   for (let k = 0; k < 4; k++) {            // limiter eats loudness: nudge until within 0.4 LU (or give up)
     const ik = measure(gain);
-    if (ik === null || Math.abs(TARGET_LUFS - ik) < 0.4) break;
-    gain += TARGET_LUFS - ik;
+    if (ik === null || Math.abs(target - ik) < 0.4) break;
+    gain += target - ik;
   }
   return buildAudio(entries, duration, { gainDb: Math.min(gain, 30), levels, loop });
 }
