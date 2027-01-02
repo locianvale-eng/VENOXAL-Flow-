@@ -98,8 +98,9 @@ def _clean(ring, ll):
     return out
 def _area(p): return sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p))) / 2
 
-def houses(env, feats, lit, far, india=False, marks=()):
-    lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; tanks = []; count = tall = 0
+def houses(env, feats, lit, far, india=False, marks=(), flat=False, photo=None):
+    tint = lambda c, p, k: (*[a + (b - a) * k for a, b in zip(c[:3], p)], c[3])
+    flat_ = flat; lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; tanks = []; count = tall = 0
     def face(ids, uvs, c, g, mi): F.append(ids); UV.extend(uvs); COL.extend([c] * len(ids)); G.extend([g] * len(ids)); MI.append(mi)
     for n, ft in enumerate(feats):
         pr = ft['properties']; rings = [_clean(r, ll) for r in ft['geometry']['coordinates']]; rings = [r for r in rings if len(r) >= 3]
@@ -107,22 +108,24 @@ def houses(env, feats, lit, far, india=False, marks=()):
         A = _area(rings[0]); cx, cy = (sum(p[i] for p in rings[0]) / len(rings[0]) for i in (0, 1)); d = math.hypot(cx - env['c'][0], cy - env['c'][1])
         if d > far or abs(A) < 8: continue
         if any(math.hypot(cx - m[0], cy - m[1]) < m[2] or any(math.hypot(x - m[0], y - m[1]) < m[2] * 0.8 for x, y in rings[0]) for m in marks): continue   # a landmark stands here
+        if photo and d > far - 600 and _h(cx, cy, 5) < (d - far + 600) / 600: continue   # the model ends in single houses, not in a line
         rings = [r if (_area(r) > 0) == (i == 0) else r[::-1] for i, r in enumerate(rings)]; A = abs(A); hgt = max(2.5, float(pr.get('height') or 9)); low = float(pr.get('minHeight') or 0)
         zs = [gz(*p) for p in (rings[0] if d < 700 else rings[0][:1])]; base = min(zs); top = base + hgt + (max(zs) - base) * 0.5; r = _h(cx, cy); r2 = _h(cy, cx, 3); count += 1; tall += hgt > 60
         g = 1.0 if hgt > 70 or (hgt > 35 and r2 > 0.45) else 0.0; wc = lin(pr['color']) if str(pr.get('color', '')).startswith('#') and len(pr['color']) == 7 else lin('#39444d' if g and r < .5 else '#59666e' if g else (INDIA if india else WALLS)[int(r * len(INDIA if india else WALLS))]); gm = sum(wc[:3]) / 3; c = (*[gm + (v - gm) * (0.8 if india else 0.55) for v in wc[:3]], r)   # colours in the map data are often shouted
         if _h(cy, cx, 9) < max(0.12, (d / far - 0.6) * 2.4): g = -1.0   # at the edge of the model fewer and fewer lights: no hard rim
-        rc = (*lin(ROOFS[int(r2 * len(ROOFS))])[:3], r); z0 = base + low if low else base - 2
+        rc = (*lin(ROOFS[int(r2 * len(ROOFS))])[:3], r); z0 = base + low if low else base - 2; seen = np.minimum(photo(*ft['geometry']['coordinates'][0][0][:2]), 0.5) if photo else None
+        if photo: rc = tint(rc, seen, 0.8); c = tint(c, seen, 0.3) if g < 1 else c   # as on the satellite picture
         rampart = any(math.hypot(cx - m[0], cy - m[1]) < m[2] + 90 for m in marks) or bool(marks) and sum(math.dist(rings[0][i], rings[0][i - 1]) for i in range(len(rings[0]))) ** 2 > 140 * A and min(math.hypot(cx - m[0], cy - m[1]) for m in marks) < 900
         if rampart: c = rc = (*lin('#a5553f' if r < .6 else '#b98a68')[:3], r); g = -1.0      # what stands right beside a landmark belongs to it, and a strip some metres thin and hundreds long is the wall of the fort: stone, no windows
         for ring in rings:
             u = 0.0; k = len(V); m = len(ring); V.extend((x, y, z0) for x, y in ring); V.extend((x, y, top) for x, y in ring)
             for i in range(m):
                 j = (i + 1) % m; w = math.dist(ring[i], ring[j]); face((k + i, k + j, k + m + j, k + m + i), ((0, 4.5),) * 4, c, g, 0) if rampart else face((k + i, k + j, k + m + j, k + m + i), ((u, z0 - base), (u + w, z0 - base), (u + w, top - base), (u, top - base)), c, g, 0); u += w
-        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16 and not india
+        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16 and not india and not flat_
         if small:   # a hipped roof
             q = rings[0]; e = [math.dist(q[i], q[(i + 1) % 4]) for i in range(4)]; q = q if e[0] >= e[1] else q[1:] + q[:1]; sh = min(e[0], e[1]); up = sh * 0.32
             a_, b_ = [((q[i][0] + q[j][0]) / 2, (q[i][1] + q[j][1]) / 2) for i, j in ((3, 0), (1, 2))]; L_ = max(0.1, math.dist(a_, b_)); f_ = min(0.45, sh * 0.5 / L_); a2, b2 = [(p[0] + (o_[0] - p[0]) * f_, p[1] + (o_[1] - p[1]) * f_) for p, o_ in ((a_, b_), (b_, a_))]
-            V.extend((x, y, top) for x, y in q); V.extend([(*a2, top + up), (*b2, top + up)]); red = (*lin('#7d4a37' if r2 > 0.4 else '#54504c')[:3], r)
+            V.extend((x, y, top) for x, y in q); V.extend([(*a2, top + up), (*b2, top + up)]); red = (*lin('#7d4a37' if r2 > 0.4 else '#54504c')[:3], r); red = tint(red, seen, 0.5) if photo else red
             for ids in ((0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)): face(tuple(k + i for i in ids), [(0, 0)] * len(ids), red, 0.0, 1)
         else:
             V.extend((x, y, top - (0.7 if A > 200 else 0)) for x, y in flat)
@@ -175,9 +178,9 @@ def dress(env, ob):
 
 def build(o, gj, env):
     bpy.context.scene.cycles.transparent_max_bounces = 48   # along a street many pools of light lie behind each other
-    t0 = time.time(); c = o['city'] if isinstance(o['city'], dict) else {}; lit = float(c.get('lit', 0.0)); env['fill'] = float(c.get('fill', 0.3)); far = float(c.get('sizeM', 3000)) / 2; ll, gz, lin = env['ll2xy'], env['ground'], env['lin']; rnd = np.random.default_rng(int(c.get('seed', 7))); cx, cy = env['c'] = ll(*o['center'])
+    t0 = time.time(); c = o['city'] if isinstance(o['city'], dict) else {}; lit = float(c.get('lit', 0.0)); env['fill'] = float(c.get('fill', 0.3)); far = float(c.get('sizeM', 3000)) / 2; ll, gz, lin = env['ll2xy'], env['ground'], env['lin']; rnd = np.random.default_rng(int(c.get('seed', 7))); cx, cy = env['c'] = ll(*(c.get('middle') or o['center']))
     fs = gj.get('features', []); kind = lambda f: (f.get('properties') or {}).get('kind'); india = (c.get('street') or {}).get('look') == 'india'; marks = landmarks(env, c.get('landmarks') or [])
-    n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far, india, marks)
+    n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far, india, marks, c.get('roofs') == 'flat', env.get('photo') if c.get('full') else None)
     env['log'](f'city: {n} buildings, {tall} higher than 60 m ({time.time() - t0:.1f}s)')
     # where houses stand (2 m grid): no tree or car inside a house
     R = min(far, 700.0); G = 2.0; N = int(2 * R / G); full = np.zeros((N, N), bool); X, Y = np.meshgrid((np.arange(N) + 0.5) * G - R + cx, (np.arange(N) + 0.5) * G - R + cy)
@@ -214,6 +217,14 @@ def build(o, gj, env):
                     e = min(l, s + 3); A, B = (a[0] + ux * s, a[1] + uy * s), (a[0] + ux * e, a[1] + uy * e); z0, z1 = [v[2] * (1 - q / max(l, 1e-6)) for v, q in ((( 0, 0, gz(*A)), 0), ((0, 0, gz(*B)), 0))]
                     put('line', [(A[0] - uy * 0.09, A[1] + ux * 0.09, z0 + 0.36), (B[0] - uy * 0.09, B[1] + ux * 0.09, z1 + 0.36), (B[0] + uy * 0.09, B[1] - ux * 0.09, z1 + 0.36), (A[0] + uy * 0.09, A[1] - ux * 0.09, z0 + 0.36)], [(3, 2, 1, 0)]); s += 9
                 acc += l
+    if c.get('full'):   # railways: gravel, two rails; side by side they make a station yard
+        bed, rails = ([], []), ([], [])
+        for f in fs:
+            if kind(f) != 'rail' or f['geometry']['type'] != 'LineString': continue
+            pts = [p for p in _clean(f['geometry']['coordinates'] + [], ll) if math.hypot(p[0] - cx, p[1] - cy) < far]
+            if len(pts) < 2: continue
+            for (V, F, _p), (vs, fs_) in [(ribbon(pts, 4.6, gz, 0.16), bed)] + [(ribbon(pts, 0.22, gz, 0.34, off=s * 0.78), rails) for s in (1, -1)]: b = len(vs); vs.extend(V); fs_.extend(tuple(b + i for i in q) for q in F)
+        if bed[1]: mesh('city gravel', *bed, [plain(env, 'gravel', '#77695c', 0.95, noise=0.5, scale=0.8)]); mesh('city rails', *rails, [plain(env, 'rails', '#3b3633', 0.45)])
     mats = {'walk': plain(env, 'pavement', '#8b8780', 0.9, noise=0.35, scale=1.2), 'road': plain(env, 'asphalt', '#3a3c3f', 0.82, noise=0.4, scale=0.6), 'line': plain(env, 'road line', '#d8d8d2', 0.7)}
     for k, m in mats.items():
         if lay[k][1]: mesh(f'city {k}', lay[k][0], lay[k][1], [m])
@@ -224,6 +235,33 @@ def build(o, gj, env):
         if k in taken: continue
         taken.add(k); sites.append((x, y, rnd.uniform(0.8, 1.35)))
         if len(sites) >= int(c.get('trees', 900)): break
+    if c.get('full') and env.get('photo'):   # further out: trees wherever the satellite picture is green and nothing else stands
+        S = 11.0; Q = min(far, 3400.0); M_ = int(2 * Q / S); busy = np.zeros((M_, M_), bool); ix = lambda v, o_: np.clip(((np.asarray(v) - o_ + Q) / S).astype(int), 0, M_ - 1)
+        for vs in [lay['road'][0]] + [[ll(*q[:2]) for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon' for q in f['geometry']['coordinates'][0]]]:
+            if vs: a_ = np.array([v[:2] for v in vs], float); busy[ix(a_[:, 1], cy), ix(a_[:, 0], cx)] = True
+        gx, gy = np.meshgrid((np.arange(M_) + .5) * S - Q + cx, (np.arange(M_) + .5) * S - Q + cy)
+        for f in fs:
+            if kind(f) == 'water' and f['geometry']['type'] == 'Polygon':
+                r_ = _clean(f['geometry']['coordinates'][0], ll)
+                if len(r_) > 2: busy |= env['inside'](gx, gy, r_)
+        lo0, la0 = (c.get('middle') or o['center'])[:2]; ex, ey = ll(lo0 + 0.001, la0)[0] - cx, ll(lo0, la0 + 0.001)[1] - cy; jj, ii = np.nonzero(~busy & (np.hypot(gx - cx, gy - cy) > R * 0.9)); order = rnd.permutation(len(jj)); woods = []; bush = []
+        for q in order:
+            x, y = gx[jj[q], ii[q]], gy[jj[q], ii[q]]
+            if rnd.random() < (max(abs(x - cx), abs(y - cy)) - Q + 1100) / 1100: continue   # the wood gets thin, it has no straight edge
+            pr_, pg, pb = env['photo'](lo0 + (x - cx) / ex * 0.001, la0 + (y - cy) / ey * 0.001)
+            if pg > pr_ * 1.12 and pg > pb * 1.25 and pg < 0.16: woods.append((x + rnd.uniform(-4, 4), y + rnd.uniform(-4, 4), rnd.uniform(3.6, 6.4), pr_, pg, pb))
+            elif rnd.random() < 0.5: bush.append((x + rnd.uniform(-5, 5), y + rnd.uniform(-5, 5), rnd.uniform(1.6, 3.8), pr_ * 0.5, pg * 0.58, pb * 0.45))   # bare hills: bushes, so that a slope close by is not a soft picture
+            if len(woods) >= 24000: break
+        woods += bush[:16000]
+        if woods:   # so far away a tree is some dots: a round crown without see-through leaves, all in one piece
+            t5 = (1 + 5 ** 0.5) / 2; ico = np.array([(-1, t5, 0), (1, t5, 0), (-1, -t5, 0), (1, -t5, 0), (0, -1, t5), (0, 1, t5), (0, -1, -t5), (0, 1, -t5), (t5, 0, -1), (t5, 0, 1), (-t5, 0, -1), (-t5, 0, 1)]) / 1.902
+            tri = np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
+            w_ = np.array(woods); nw = len(w_); zz = np.array([gz(x, y) for x, y in w_[:, :2]]); bump = rnd.uniform(0.75, 1.2, (nw, 12, 1))
+            vv = ico[None] * bump * w_[:, 2, None, None] * (1, 1, 0.9); vv[..., 0] += w_[:, 0, None]; vv[..., 1] += w_[:, 1, None]; vv[..., 2] += (zz + w_[:, 2] * 0.8)[:, None]
+            ob = mesh('woods', vv.reshape(-1, 3).tolist(), (tri[None] + np.arange(nw)[:, None, None] * 12).reshape(-1, 3).tolist(), [plain(env, 'crowns', '#3c5a2c', 0.9, 'b', noise=0.5, scale=0.5)])
+            cc = np.ones((nw, 4), np.float32); cc[:, :3] = (w_[:, 3:6] * 0.55 + np.array(lin('#4d6b35')[:3]) * 0.45) * rnd.uniform(0.75, 1.25, (nw, 1)); ob.data.color_attributes.new('b', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', np.repeat(cc, 60, 0).ravel())
+            for p_ in ob.data.polygons: p_.use_smooth = True
+        env['log'](f'city: {len(woods)} trees where the picture is green')
     for p, w, hw in lines:
         run = 0.0
         for a, b in zip(p, p[1:]):
@@ -260,8 +298,8 @@ def build(o, gj, env):
     cps = []
     for i, col in enumerate(('#c9ccd0', '#23262b', '#7d1f1f', '#2b4467', '#8a8d90', '#e8e6e0')):
         cps.append(proto(f'p_car{i}', lambda: (profile(env, [(-2.15, 0.35), (2.15, 0.35), (2.2, 0.72), (1.95, 0.86), (1.05, 0.95), (-1.7, 0.98), (-2.12, 0.9), (-2.2, 0.6)], 1.8, 1.74, col), profile(env, [(1.05, 0.94), (0.35, 1.4), (-1.1, 1.42), (-1.75, 0.96)], 1.66, 1.3, '#11161a'), profile(env, [(0.38, 1.39), (0.25, 1.46), (-1.0, 1.48), (-1.15, 1.41)], 1.34, 1.24, col), box(0.05, 1.4, 0.12, 2.17, 0, 0.7, '#f4f1e4', 0.2), box(0.05, 1.5, 0.12, -2.18, 0, 0.78, '#a01818', 0.3), *[cyl2(cyl, x, y) for x in (-1.35, 1.35) for y in (-0.86, 0.86)])))
-    auto, size = env['model'](c['street']['model']) if india else (None, None)
-    if india and not auto: raise SystemExit(f"shot.city: the model {c['street']['model']} is not in the library. Load it: npm run get -- \"auto rickshaw\"")
+    auto, size = env['model'](c['street']['model']) if india and c['street'].get('model') else (None, None)
+    if india and c['street'].get('model') and not auto: raise SystemExit(f"shot.city: the model {c['street']['model']} is not in the library. Load it: npm run get -- \"auto rickshaw\"")
     if auto: dress(env, auto); wide = 2.65 / float(max(size[0], size[1]))      # an auto-rickshaw is 2.6 m long; every second car is one
     for i, (x, y, r) in enumerate(cars):
         if auto and _h(y, x, 3) < 0.55: env['put'](auto, 'car', (x, y, gz(x, y) + 0.3), r + math.pi / 2 + (math.pi if i % 2 else 0), wide)

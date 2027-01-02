@@ -153,7 +153,7 @@ if (cmd === 'scaffold') {
       if (s.use === 'end.pullback') s.place = place;
     }
   }
-  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', trees: 'flat', quality: 'fine', earth: 'fine', ...rest }); }   // a new story gets the realistic vehicles
+  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', trees: 'flat', quality: 'fine', earth: 'fine', cities: '3d', ...rest }); }   // a new story gets the realistic vehicles
   const json = JSON.stringify(tpl, null, 2) + '\n';
   if (out) {
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });

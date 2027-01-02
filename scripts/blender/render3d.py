@@ -107,6 +107,16 @@ def oidn_denoise_png(fn):
             try: bpy.data.images.remove(im)
             except Exception: pass
 
+DOTS = any(isinstance(o.get('city'), dict) and o['city'].get('full') for o in spec.get('objects', []))
+def clean_dots(fn):
+    """over ground of many kilometres single rays slip between two triangles: lone dark or coloured dots on an even surface take the colour around them"""
+    if not DOTS: return
+    im = bpy.data.images.load(fn, check_existing=False); w_, h_ = im.size; px = np.empty(w_ * h_ * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h_, w_, 4); c_ = px[1:-1, 1:-1, :3]
+    near_ = np.stack([px[1 + i:h_ - 1 + i, 1 + j:w_ - 1 + j, :3] for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]); lo_, hi_ = near_.min(0), near_.max(0); even = (hi_ - lo_).max(-1) < 0.14
+    dot = even & (np.maximum(lo_ - c_, c_ - hi_).max(-1) > 0.04)
+    if dot.any(): c_[dot] = near_[:, dot].mean(0); im.pixels.foreach_set(px.ravel()); im.save()
+    bpy.data.images.remove(im)
+
 # ------------------------------------------------------------------ helpers
 def hex2rgba(h, al=1.0):
     if isinstance(h, (list, tuple)): return tuple(h[:3]) + (al,)
@@ -450,6 +460,9 @@ def build_place(o, name='place', lower=0.0, segs=None):
     cx0, cy0 = merc_to_px(mxw, myn, zs, stx, sty); cx1, cy1 = merc_to_px(mxe, mys, zs, stx, sty)
     cx0, cy0 = max(0, int(cx0) - 1), max(0, int(cy0) - 1); cx1, cy1 = min(rgb.shape[1] - 1, int(cx1) + 2), min(rgb.shape[0] - 1, int(cy1) + 2)
     rgb = rgb[cy0:cy1 + 1, cx0:cx1 + 1]; Dh, Dw = rgb.shape[:2]
+    if name == 'place':   # colour of the picture at a point (linear light, as the ground shows it): a house in 3D has the colour of the real one
+        soft_ = np.stack([box_blur(rgb[..., i], 1) for i in range(3)], -1); g_ = soft_.mean(-1, keepdims=True); tone_ = np.clip(g_ + (soft_ - g_) * o.get('sat', 0.8), 0, 1) ** 2.2 * o.get('value', 1.0); cx_, cy_ = cx0, cy0
+        PHOTO['at'] = lambda lon, lat: tone_[int(np.clip(merc_to_px(*merc(lon, lat), zs, stx, sty)[1] - cy_, 0, Dh - 1)), int(np.clip(merc_to_px(*merc(lon, lat), zs, stx, sty)[0] - cx_, 0, Dw - 1))]
     # satellite water mask (same colour test as the 2D map), smoothed -> decides sea vs land at the coast
     ww = water_weight(rgb); big = box_blur(ww, max(2, Dw // 60)); wmask = np.clip((box_blur(ww, 1) - 0.35) / 0.4, 0, 1) * np.clip((big - 0.12) / 0.38, 0, 1)
     if src == 'dem':  # offline test drape is made FROM the heights: use them directly
@@ -467,27 +480,33 @@ def build_place(o, name='place', lower=0.0, segs=None):
     water = water * sea_mask(water, o.get('sea', {}).get('edgeMinFrac', 0.003), o.get('sea', {}).get('bigFrac', 0.03))
     water = box_blur(water.astype(np.float32), 1)
     # rivers and lakes at their own height: dark, not green, and really flat in the heights
-    inland = np.zeros(water.shape, np.float32)
+    inland = np.zeros(water.shape, np.float32); mouth = None
     if src not in ('dem', 'base'):
         r2 = max(2, int(round(45 / (CIRC / (256 * 2 ** zs) * math.cos(math.radians((bbox[1] + bbox[3]) / 2)))))); h_ = hd.astype(np.float64); h_ -= h_.mean(); sd = np.sqrt(np.maximum(0, box_blur(h_ * h_, r2) - box_blur(h_, r2) ** 2)); lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
         raw = ((lum < 0.24) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.03) & (sd < 1.2) & (water < 0.3)).astype(np.float32)
         core = box_blur(raw, max(2, r2)) > 0.72; raw = ((lum < 0.26) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.035) & (sd < 6) & (water < 0.3)).astype(np.float32); inland = box_blur(np.minimum(raw, (box_blur(core.astype(np.float32), max(2, r2 * 2)) > 0.02)).astype(np.float32), 1)
         for f_ in _osm_water(o, bbox): inland = np.maximum(inland, f_((jj + cx0 + 0.5 + stx * 256) / (256 * 2 ** zs), (ii + cy0 + 0.5 + sty * 256) / (256 * 2 ** zs)))
+        if isinstance(o.get('city'), dict) and o['city'].get('full') and water.max() > 0.5 and inland.max() > 0.5:   # a river that runs into the sea beside the town is one water with it: no straight line across its mouth
+            riv_ = inland > 0.5; own_ = riv_ & (rgb[..., 2] - rgb[..., 0] < 0.08)   # a part may already have the painted colour of the sea: the river's own colour counts too
+            near_t = lambda m_: ((np.abs(rgb - np.median(rgb[m_], 0)).max(-1) < 0.07) & (sd < 1.5) & (hd < 6)).astype(np.float32); like = near_t(riv_); inland = np.maximum(inland, (box_blur(like, 3) > 0.7) * like)   # the map data ends before the picture does
+            if own_.any(): like = near_t(own_); inland = np.maximum(inland, (box_blur((box_blur(like, 12) > 0.93).astype(np.float32), 13) > 0.01) * (box_blur(like, 2) > 0.5))   # only wide and even: a lawn on an island is no river
+            one = np.maximum(water, (inland > 0.5) * (hd < 6)).astype(np.float32); sea_ = one * sea_mask(one, 0.003, 0.03) * (inland > 0.5); soft_ = box_blur(sea_.astype(np.float32), 1)
+            if (water > 0.8).any(): rgb = rgb * (1 - soft_[..., None]) + np.median(rgb[water > 0.8], 0) * soft_[..., None]; mouth = soft_; inland = inland * (1 - soft_); drape_f = os.path.join(cdir, 'drape-sea5.png'); wmap_f = os.path.join(cdir, 'water-sea5.png')   # only the colour: the heights stay, and with them the bridges
         if inland.max() > 0.5: log(f'{name}: rivers and lakes on {(inland > .5).mean() * 100:.1f}% of the picture')
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
     # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
     # zoom (seaZoom, default 14 = 1080 px wide) -> shore -> deep/mid/shallow, expressed as a ramp position (0 shallow .35 mid .8 deep)
     sz = 2.0 ** (zs - o.get('seaZoom', 14))
     sst = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
-    wf_near = box_blur(water, max(1, int(o.get('seaBand', 24) * sz / 2))); wf_far = box_blur(water, max(2, int(2 ** 7.5 * sz / 2)))
+    wet_ = water if mouth is None else np.maximum(water, mouth); wf_near = box_blur(wet_, max(1, int(o.get('seaBand', 24) * sz / 2))); wf_far = box_blur(wet_, max(2, int(2 ** 7.5 * sz / 2)))
     shore = np.clip((1 - sst(0, 1, wf_near)) * 2 - 0.15, 0, 1)
     depth = 0.8 - 0.45 * sst(0, 0.35, shore) - 0.35 * sst(0.4, 1, shore)
     depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
     depth = np.clip(depth, 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
-    land_blur = box_blur(1 - water, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
+    land_blur = box_blur(1 - wet_, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * wet_
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
-    if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
+    if not os.path.exists(wmap_f): np_image('watermap', np.stack([wet_, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
     drape_im = bpy.data.images.load(drape_f); wmap_im = bpy.data.images.load(wmap_f); wmap_im.colorspace_settings.name = 'Non-Color'
     # grid mesh over the bbox
     x0, y0 = ll2xy(bbox[0], bbox[1]); x1, y1 = ll2xy(bbox[2], bbox[3])
@@ -543,15 +562,20 @@ def build_place(o, name='place', lower=0.0, segs=None):
         t.links.new(oc.outputs['Object'], n1.inputs['Vector']); t.links.new(oc.outputs['Object'], n2.inputs['Vector'])
         mxn = t.nodes.new('ShaderNodeMath'); mxn.operation = 'MULTIPLY_ADD'; mxn.inputs[1].default_value = 0.6
         t.links.new(n1.outputs['Fac'], mxn.inputs[0]); t.links.new(n2.outputs['Fac'], mxn.inputs[2])   # n1*0.6 + n2
+        fac_ = mxn.outputs[0]
+        if isinstance(o.get('city'), dict) and o['city'].get('full'):   # seen from a few hundred metres 10 m pictures are soft: earth, stones and grass of 1 to 20 m
+            n3 = t.nodes.new('ShaderNodeTexNoise'); n3.inputs['Scale'].default_value = 0.055; n3.inputs['Detail'].default_value = 9; n3.inputs['Roughness'].default_value = 0.78; t.links.new(oc.outputs['Object'], n3.inputs['Vector'])
+            far_ = t.nodes.new('ShaderNodeMath'); far_.operation = 'MULTIPLY_ADD'; far_.inputs[1].default_value = 3.8; far_.inputs[2].default_value = -1.9; t.links.new(n3.outputs['Fac'], far_.inputs[0])
+            sum_ = t.nodes.new('ShaderNodeMath'); sum_.operation = 'ADD'; t.links.new(fac_, sum_.inputs[0]); t.links.new(far_.outputs[0], sum_.inputs[1]); fac_ = sum_.outputs[0]
         rmp = t.nodes.new('ShaderNodeMapRange'); rmp.inputs[1].default_value = 0.45; rmp.inputs[2].default_value = 1.15
         rmp.inputs[3].default_value = 1 - dk; rmp.inputs[4].default_value = 1 + dk * 0.6
-        t.links.new(mxn.outputs[0], rmp.inputs[0])
+        t.links.new(fac_, rmp.inputs[0])
         mul = t.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
         t.links.new(hsv.outputs[0], mul.inputs[6]); t.links.new(rmp.outputs[0], mul.inputs[7]); col_out = mul.outputs[2]
     rough_out = None
-    if inland.max() > 0.5:   # rivers and lakes shine and take a water colour
+    if inland.max() > 0.5:   # rivers and lakes shine and take a water colour; under a zoom from the map they keep the colour the map had
         it = t.nodes.new('ShaderNodeTexImage'); it.image = np_image(name + '_inland', np.repeat(inland[..., None], 3, 2), 'Non-Color'); it.extension = 'EXTEND'
-        wm_ = t.nodes.new('ShaderNodeMix'); wm_.data_type = 'RGBA'; km = t.nodes.new('ShaderNodeMath'); km.operation = 'MULTIPLY'; km.inputs[1].default_value = 0.7; t.links.new(it.outputs[0], km.inputs[0])
+        wm_ = t.nodes.new('ShaderNodeMix'); wm_.data_type = 'RGBA'; km = t.nodes.new('ShaderNodeMath'); km.operation = 'MULTIPLY'; km.inputs[1].default_value = 0.15 if isinstance(o.get('city'), dict) and o['city'].get('full') else 0.7; t.links.new(it.outputs[0], km.inputs[0])
         t.links.new(km.outputs[0], wm_.inputs['Factor']); t.links.new(col_out, wm_.inputs[6]); wm_.inputs[7].default_value = lin('#23465a'); col_out = wm_.outputs[2]
         rr_ = t.nodes.new('ShaderNodeMapRange'); rr_.inputs[3].default_value = 0.92; rr_.inputs[4].default_value = 0.14; t.links.new(it.outputs[0], rr_.inputs[0]); t.links.new(rr_.outputs[0], b.inputs['Roughness']); rough_out = rr_.outputs[0]
     t.links.new(col_out, b.inputs['Base Color'])
@@ -1082,7 +1106,7 @@ def build_osm(o, place):
 # sea, procedural PBR ground classes picked from the drape colour (grass / paving / dirt / sand), a promenade along the
 # water, a footpath under every walker path, and props (lamps, benches, bollards, trees, bushes). It fades in below
 # ~150 m camera height, so from above the place still looks exactly like the satellite map.
-NEAR = None; NEAR_FADE = []
+NEAR = None; NEAR_FADE = []; PHOTO = {}
 def near_spec():
     if not places: return None
     pl = places[0]; nr = pl.get('near', {})
@@ -1813,7 +1837,7 @@ for o in objs:
                 except Exception as e: log('horizon skipped:', e)
         if o.get('city') and _osm_file(o):
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
-            city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
+            city.build(o, json.load(open(_osm_file(o))), {'photo': PHOTO.get('at'), 'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
         else: build_osm(o, o)
     elif o.get('kind') in ('terrain', 'terrain_cutaway'): build_terrain(o)
 water_noise = None
@@ -1996,6 +2020,7 @@ MAP_H = spec.get('mapH', 1920 if H > W else 1080)
 def ease(e, u):
     u = min(1, max(0, u))
     if e == 'linear': return u
+    if isinstance(e, (list, tuple)): return e[0] * (u - 2 * u * u + u ** 3) + 3 * u * u - 2 * u ** 3 + e[1] * (u ** 3 - u * u)   # [speed at the start, speed at the end], 1 = even speed: goes on from a camera that moves
     if e == 'out': return 1 - (1 - u) ** 3
     if e == 'in': return u ** 3
     return u * u * (3 - 2 * u)
@@ -2156,7 +2181,7 @@ for f in (FLIST or range(fa, fb + 1)):
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
             st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
     sc.render.filepath = fn[:-4] + '.part.png'; bpy.ops.render.render(write_still=True)   # a picture has its name only when it is finished: a stopped render goes on without half pictures
-    oidn_denoise_png(sc.render.filepath); os.replace(sc.render.filepath, fn)
+    oidn_denoise_png(sc.render.filepath); clean_dots(sc.render.filepath); os.replace(sc.render.filepath, fn)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
 if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')

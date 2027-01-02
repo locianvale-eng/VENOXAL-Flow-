@@ -35,7 +35,7 @@ export function expected(job, { cores = os.cpus().length, limit = 90 * 60, learn
   for (const [id, a] of Object.entries(job.assets ?? {})) {
     const b = a.blender; if (!b || fs.existsSync(b.final)) continue; let spec; try { spec = JSON.parse(fs.readFileSync(b.spec, 'utf8')); } catch { continue; } if (spec.engine === 'film') continue;
     let done = 0; try { done = fs.readdirSync(`${b.final}.frames`).filter((f) => /^f\d+\.png$/.test(f)).length; } catch { /* not started */ }
-    scenes.push({ n: Number(/\d+/.exec(id)?.[0] ?? 0), kind: kindOf(spec), seconds: sceneSeconds(spec, b.opts, { cores, done, learned }) });
+    scenes.push({ n: a.n ?? Number(/\d+/.exec(id)?.[0] ?? 0), kind: kindOf(spec), seconds: sceneSeconds(spec, b.opts, { cores, done, learned }) });
   }
   scenes.sort((a, b) => b.seconds - a.seconds); const blender = scenes.reduce((s, x) => s + x.seconds, 0), seconds = blender + drawn;
   const text = `expected time: about ${mins(seconds)} on ${cores} cores${scenes.length ? ` (${scenes.length} Blender scene${scenes.length > 1 ? 's' : ''} ${mins(blender)}: ${scenes.slice(0, 3).map((x) => `scene ${x.n} ${x.kind} ${mins(x.seconds)}`).join(', ')}${scenes.length > 3 ? ' ...' : ''})` : ''}`;

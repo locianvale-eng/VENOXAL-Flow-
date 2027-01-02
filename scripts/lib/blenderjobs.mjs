@@ -43,7 +43,7 @@ export function makeDraft(specFile, draftMp4, o, keys = o.keys ?? 3) {
   if (fs.existsSync(draftMp4)) return draftMp4;
   const n = Math.round(o.seconds * (o.fps ?? 30)), fr = Array.from({ length: keys }, (_, k) => Math.max(1, Math.round(1 + (n - 1) * (k + 0.5) / keys)));
   const t0 = Date.now();
-  const dir = renderBlender(specFile, draftMp4, { ...o, res: o.draftRes ?? (o.res && o.res.split('x')[0] > o.res.split('x')[1] ? '640x360' : '360x640'), samples: 4, up: undefined, frames: fr.join(','), resume: true, quiet: true });
+  const dir = renderBlender(specFile, draftMp4, { ...o, res: o.draftRes ?? (o.res && Number(o.res.split('x')[0]) > Number(o.res.split('x')[1]) ? '640x360' : '360x640'), samples: 4, up: undefined, frames: fr.join(','), resume: true, quiet: true });
   const list = path.join(dir, 'list.txt'), hold = o.seconds / keys;
   fs.writeFileSync(list, fr.map((f) => `file 'f${String(f).padStart(4, '0')}.png'\nduration ${hold.toFixed(3)}`).join('\n') + `\nfile 'f${String(fr.at(-1)).padStart(4, '0')}.png'\n`);
   const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-vf', `fps=${o.fps ?? 30},format=yuv420p`, '-t', String(o.seconds), '-c:v', 'libx264', '-crf', '20', draftMp4], { encoding: 'utf8' });

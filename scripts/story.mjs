@@ -15,7 +15,8 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { blenderPython, renderBlender } from './blender.mjs';
 import { bodyOf, isModelFile, modelFile } from './lib/body.mjs';
-import { fewHouses } from './lib/place.mjs';
+import { builtFrom, fewHouses } from './lib/place.mjs';
+import { buildingCredits } from './lib/fullcity.mjs';
 import { makeDraft, startBackground, runningPid, stopUnneeded } from './lib/blenderjobs.mjs';
 import { Library, personFile, PERSON_POSE, realVehicle, resolveCast } from './lib/library.mjs';
 import { loudness } from './lib/audio.mjs';
@@ -64,7 +65,7 @@ try { for (const l of await fillFound(story, new Library(path.join(root, 'librar
 const base = JSON.parse(fs.readFileSync(path.join(root, 'examples/shrine.job.json'), 'utf8'));
 const aspect = story.aspect ?? '9:16'; // default = YouTube Shorts (1080x1920 @ 30 fps)
 // ready-made scenes: {"recipe":"top5","data":{...}} = the whole video, or scenes with "use" ("say" = the narration). See docs/scenes.md
-const { badGuide, curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, choiceMarks, isTemplate, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, expandFilm, isFilm, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
+const { badGuide, curveRef, naturalSpec, loadLines, buildRecipe, chainMaps, choiceMarks, isTemplate, syncLabels, checkScenes, expandScene, expandCut, isCut, expandShot, isShot, splitCities, cityFlow, expandFilm, isFilm, sceneSounds, THEMES, checkTheme } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/presets.ts', import.meta.url);
 const asked = { look: story.look, transition: story.transition, music: story.music };
 try {
   if (story.theme && !THEMES[story.theme]) throw new Error(checkTheme(story.theme, []));
@@ -86,8 +87,15 @@ try {
   }
 } catch (e) { console.error(e.message); process.exit(1); }
 { const bad = storyProblems(story); if (bad.length) { console.error(bad.join('\n')); process.exit(1); } }
+// "map.city" = one zoom from the map into the 3D city: a flight and a shot.city that fits on it. "cities": "3d" (new stories) does the same for every map.place close to a town
+if (![undefined, '3d', 'flat'].includes(story.cities)) { console.error(`"cities" is "3d" or "flat", got ${JSON.stringify(story.cities)}.`); process.exit(1); }
+if (story.cities === '3d' || (story.scenes ?? []).some((s) => s.use === 'map.city')) {
+  const was = story.scenes.length, file3d = (id) => { try { return fs.existsSync(new Library(path.join(root, 'library')).filePath(new Library(path.join(root, 'library')).get(id))); } catch { return false; } };
+  story.scenes = splitCities(story.scenes, story.cities === '3d', file3d('got-mint-auto-rickshaw'));
+  if (story.scenes.length > was) for (const k of ['log', 'error']) { const say = console[k], num = story.scenes.map((s) => s.n); console[k] = (m, ...a) => say(typeof m === 'string' ? m.replace(/\b(scene )(\d+)\b/gi, (x, w, n) => w + (num[n - 1] ?? n)) : m, ...a); }   // messages name the scene of the file
+}
 if (story.alive !== undefined) for (const s of story.scenes ?? []) if (/^(map|hook)/.test(s.use ?? '')) s.alive ??= story.alive;   // everything lives a little (alive.ts)
-for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, opens, closes, ...order } = s; if (/^(shot|cut)\./.test(s.use)) delete order.overlay; s.visual = { type: 'scene', order }; }
+for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; const { narration, cue, caption, avoid, cam, fx, cutout, overlays, cues, credits, creditIds, opens, closes, n, _zoom, ...order } = s; if (/^(shot|cut)\./.test(s.use)) delete order.overlay; s.visual = { type: 'scene', order }; }
 { const e = replayProblem(story); if (e) { console.error(e); process.exit(1); } }
 { const e = badMotif(story.motif) || ['soundPlace', 'air'].map((k) => (story[k] !== undefined && typeof story[k] !== 'boolean' ? `${k} is true or false.` : '')).find(Boolean) || (story.hush !== undefined && typeof story.hush !== 'boolean' && !(story.hush && (story.hush.word || Number.isFinite(story.hush.t))) ? 'hush is true or {"word": "gone"} (the word the silence comes before).' : ''); if (e) { console.error(e); process.exit(1); } }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
@@ -99,9 +107,9 @@ const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: sto
 // fine stories: the seed follows the words of a scene, not its number, so that a new scene in front of it does not draw it again
 const seedOf = (i) => (story.quality === 'fine' ? [...`${story.seed ?? ''}${scenes[i]?.narration ?? ''}${scenes[i]?.use ?? scenes[i]?.visual?.order?.use ?? ''}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) : story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
-{ const k = ARGV.indexOf('--natural'); if (k >= 0) for (const n of String(ARGV[k + 1]).split(',')) if (scenes[n - 1]?.visual?.order) scenes[n - 1].visual.order.natural = true; }   // make.mjs: the robot check found these too fast or too stiff
+{ const k = ARGV.indexOf('--natural'); if (k >= 0) for (const n of String(ARGV[k + 1]).split(',')) for (const s of scenes.filter((x, q) => (x.n ?? q + 1) === Number(n) && /^(map|hook)/.test(x.use ?? 'map'))) if (s.visual?.order) s.visual.order.natural = true; }   // make.mjs: the robot check found these too fast or too stiff
 if (!scenes.length) { console.error('story has no scenes'); process.exit(1); }
-for (const s of scenes) s.duration ??= s.dur ?? (!story.voice && !s.narration && !s.visual?.spec?.duration ? 4 : undefined);   // "dur" is accepted too; a silent scene lasts 4 s
+for (const s of scenes) if (!s._zoom) s.duration ??= s.dur ?? (!story.voice && !s.narration && !s.visual?.spec?.duration ? 4 : undefined);   // "dur" is accepted too; a silent scene lasts 4 s
 // brand kit: caption style, logo watermark, intro banner, end card (story fields win over the brand, brandOverrides patch the brand)
 let brand = null;
 if (story.brand) {
@@ -156,7 +164,7 @@ const allSentences = scenes.map((s) => splitSentences(s.narration ?? ''));
 let sentenceTimes; // per scene: [{text,start,end}]
 let total;
 // scenes with a fixed "duration" (and loops) end with their last frame: no held extra time unless "tail" asks for it
-const allFixed = scenes.every((s) => s.duration > 0), fixedSum = scenes.reduce((a, s) => a + (Number(s.duration) || 0), 0), tail = Number(story.tail ?? (allFixed || story.loop || scenes.at(-1).duration ? 0 : story.voice ? 0.8 : 0.5));
+const allFixed = scenes.every((s) => s.duration > 0 || s._zoom), fixedSum = scenes.reduce((a, s) => a + (Number(s.duration) || 0), 0), tail = Number(story.tail ?? (allFixed || story.loop || scenes.at(-1).duration ? 0 : story.voice ? 0.8 : 0.5));
 if (story.voice) {
   const flat = allSentences.flat();
   const { segs, duration } = detectSpeech(story.voice);
@@ -168,7 +176,7 @@ if (story.voice) {
 } else {
   let t = 0;
   sentenceTimes = allSentences.map((ss, i) => {
-    const out = ss.map((text) => { const d = Math.max(1.2, weightOf(text) / 14); const r = { text, start: t, end: t + d }; t += d; return r; }), from = out[0]?.start ?? t, long = t - from, want = Number(scenes[i].duration) || (out.length ? long : 3);
+    const out = ss.map((text) => { const d = Math.max(1.2, weightOf(text) / 14); const r = { text, start: t, end: t + d }; t += d; return r; }), from = out[0]?.start ?? t, long = t - from, want = scenes[i]._zoom ? 0 : Number(scenes[i].duration) || (out.length ? long : 3);
     if (want < long) for (const x of out) { x.start = from + ((x.start - from) * want) / long; x.end = from + ((x.end - from) * want) / long; }   // no real voice: the text keeps to the scene
     t = from + want;
     return out;
@@ -194,14 +202,16 @@ const starts = scenes.map((s, i) => (i === 0 ? 0 : sentenceTimes[i].length ? sen
 // snap each boundary to the middle of the gap between last sentence of prev and first of next; a scene with a fixed
 // "duration" keeps it (its padding used to leak into the following scene, e.g. a 5 s end card after a 10 s Blender shot)
 for (let i = 1; i < starts.length; i++) {
-  const prev = sentenceTimes[i - 1].at(-1), next = sentenceTimes[i][0], fixed = scenes[i - 1].duration ? starts[i - 1] + scenes[i - 1].duration : null;
-  if (!next) starts[i] = Math.max(prev?.end ?? starts[i - 1] + 3, fixed ?? 0);
+  const p = scenes[i - 1]._zoom ? i - 2 : i - 1, prev = sentenceTimes[p].at(-1), next = sentenceTimes[i][0], fixed = scenes[p].duration ? starts[p] + scenes[p].duration : null;
+  if (!next) starts[i] = Math.max(prev?.end ?? starts[p] + 3, fixed ?? 0);
   else if (prev) starts[i] = +(fixed != null && fixed >= prev.end - 1e-6 && fixed <= next.start + 1e-6 ? fixed : (prev.end + next.start) / 2).toFixed(3);
 }
 for (const [i, sc] of scenes.entries()) if (sc.cue) starts[i] = cueTime(sc.cue);
 // end card starts only after the last caption is over (last spoken word + the caption hold)
 { const ec = scenes.findIndex((x) => x._endcard), lastW = allWords.at(-1); if (ec > 0 && lastW) starts[ec] = Math.max(starts[ec], +(lastW.end + 0.3).toFixed(3)); }
 if (scenes.at(-1).duration && !(allFixed && !story.voice)) total = Math.max(total, starts.at(-1) + scenes.at(-1).duration); // silent last scene: explicit length
+// the 3D part of a map.city: from its word on, else after half of the scene (the flight needs about 2 s, the city 2.5 s)
+scenes.forEach((s, i) => { if (!s._zoom) return; const a = starts[i - 1], b = starts[i + 1] ?? total, len = b - a; let t = a + len * 0.5; if (s._zoom.word) { starts[i] = b; ends = starts.map((_, k) => starts[k + 1] ?? total); t = cueTime(s._zoom, a); } starts[i] = +Math.max(a + Math.min(1.6, len * 0.4), Math.min(t, b - Math.min(2.4, len * 0.5))).toFixed(3); if (s._zoom.word && Math.abs(starts[i] - t) > 0.05) console.log(`Scene ${i + 1}: "${s._zoom.word}" is too near the ${t > starts[i] ? 'end' : 'start'} of the scene, the 3D city comes ${Math.abs(starts[i] - t).toFixed(1)} s ${t > starts[i] ? 'before' : 'after'} it`); });
 ends = starts.map((_, i) => (i + 1 < starts.length ? starts[i + 1] : total));
 
 if (story.bet) try { const t = placeBet(story.bet, scenes, starts, ends, sentenceTimes, cueTime); console.log(`bet: offered at ${t.toFixed(1)} s (${Math.round((t / total) * 100)} %), answered in the last scene`); } catch (e) { console.error(e.message); process.exit(1); }
@@ -216,7 +226,7 @@ j.assets = {}; j.audio = [];
 j.project.title = story.title ?? 'Story';
 if (story.upload) j.upload = story.upload;   // title/description/tags/pinned template for pack.mjs
 j.project.duration = +total.toFixed(4);
-j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title', ...(sc.use ? { use: sc.use } : {}) }));   // for review.mjs / pack.mjs
+j.scenes = scenes.map((sc, i) => ({ start: +starts[i].toFixed(3), narration: sc.narration ?? '', type: sc.visual?.type ?? 'title', ...(sc.use ? { use: sc.use } : {}), ...(sc.n && sc.n !== i + 1 ? { n: sc.n } : {}) }));   // for review.mjs / pack.mjs
 // what is inside finished clips cannot be seen from the job: the story says it (credits.mjs prints the lines and checks the library ids)
 { const all = [story, ...scenes], lines = [...new Set(all.flatMap((x) => x.credits ?? []))], ids = [...new Set(all.flatMap((x) => x.creditIds ?? []))]; if (lines.length) j.credits = lines; if (ids.length) j.creditIds = ids; }
 { const q = questionsOf(scenes, starts, ends, sentenceTimes); if (q.bad.length) { console.error(q.bad.join('\n')); process.exit(1); } if (q.questions.length) j.questions = q.questions; }
@@ -254,8 +264,9 @@ function shotOf(order, i, len) {
   const before = scenes[i - 1]?.visual?.spec;
   if (order.use === 'shot.ground' || order.use === 'shot.city') {   // goes on from the last camera of the flight, picture on picture
     const start = before?.scene === 'map' && flightEnd(before, ...(aspect === '9:16' ? [1080, 1920] : aspect === '16:9' ? [1920, 1080] : [1080, 1080]));
-    if (start) { order = { ...order, start }; before.handsOver = true; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: 0.4 }; }
-    return standIn(expandShot(order, len), order);
+    if (start) { order = { ...order, start }; before.handsOver = true; if (before.cameraRhythm === 'kick') before.motion = 'still'; if (before.flight) before.camera.at(-1).t = Math.max(before.camera.at(-2).t + 0.3, +(starts[i] - starts[i - 1]).toFixed(3)); scenes[i].transition ??= { type: 'dissolve', dur: scenes[i]._zoom ? 0.3 : 0.4 }; }
+    const v = expandShot({ ...order, ...(start && scenes[i]._zoom ? { flows: true } : {}) }, len); if (start && scenes[i]._zoom) before.camera.at(-1).flow = +cityFlow(v.spec, len).toFixed(3);   // the map arrives with the speed the 3D city begins with
+    return standIn(v, order);
   }
   const v = expandShot({ seed: seedOf(i), ...order }, len, aspect === '9:16' ? 9 / 16 : aspect === '16:9' ? 16 / 9 : 1), o = v.spec.objects[0]; if (REAL) for (const c of o.cast) if (!c.library) c.real = true; resolveCast(v.spec, new Library(path.join(root, 'library')), root); for (const c of o.cast) delete c.file;
   if (order.use === 'shot.talk' || (order.use === 'shot.person' && ((order.action ?? (order.actions ? '' : 'talk')) === 'talk' || (order.actions ?? []).some((a) => a.do === 'talk')))) {
@@ -355,6 +366,7 @@ scenes.forEach((s, i) => {
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = v.spec.engine === 'film' ? filmCredits(v.spec) : { library: [...objs.flatMap((o) => [o.library, ...(o.cast ?? []).map((c) => c.library)]), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
       imagery: [...new Set(objs.filter((o) => o.kind === 'place' || o.model === 'wall').map((o) => o.drape?.source ?? o.source ?? 's2'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 's2').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+    { const all = buildingCredits([...new Set(objs.flatMap((o) => builtFrom(o)))]); if (all.length) credits.lines = [...(credits.lines ?? []), ...all]; }
     v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;
@@ -370,11 +382,12 @@ scenes.forEach((s, i) => {
   else asset = { id, name: id, kind: v.type === 'video' ? 'video' : 'image', duration: v.type === 'video' ? v.assetDuration ?? dur : dur, src: path.resolve(v.file) };
   if (v.credits) asset.credits = v.credits;
   if (v.blender) asset.blender = v.blender;
+  if (s.n && s.n !== i + 1) asset.n = s.n;
   j.assets[id] = asset;
   vtrack.clips.push({ ...tmpl, id: `clip_${id}`, trackId: vtrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: asset.duration, mediaOffset: v.offset ?? 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: legacyTrans(i, s), transitionOut: 'none', transitionDuration: 0.4, ...clipFx(s, v, dur, i) });
 });
 
-const fxEvents = [];
+const fxEvents = [], over = (i) => (scenes[i + 1]?._zoom ? ends[i + 1] : ends[i]);   // what lies over the picture stays through both parts of a map.city
 // scene `fx`: overlay graphics (photo cards, arrow/circle/underline/box, spotlight) -> one overlay clip per scene on top of the picture
 const otrack = j.project.tracks.find((t) => t.type === 'overlay');
 // scene `track`: texts, arrows, circles, pictures pinned to something in the video (scripts/lib/track.mjs)
@@ -397,14 +410,14 @@ scenes.forEach((s, i) => {
 // scene `cutout`: photos and videos without their background, in front of the picture (words can pass behind them)
 scenes.forEach((s, i) => {
   if (!s.cutout?.length) return;
-  const id = `cutout${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3); resolveCues(s.cutout, starts[i]);
+  const id = `cutout${i + 1}`, dur = +(over(i) - starts[i]).toFixed(3); resolveCues(s.cutout, starts[i]);
   try { j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items: buildCutouts(s.cutout) } }; } catch (e) { console.error(`CUTOUT: scene ${i + 1}: ${e.message}`); process.exit(1); }
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
   for (const c of s.cutout) fxEvents.push({ t: starts[i] + (c.t ?? 0), kind: 'card' });
 });
 scenes.forEach((s, i) => {
   if (!s.fx?.length) return;
-  const id = `fx${i + 1}`, dur = +(ends[i] - starts[i]).toFixed(3);
+  const id = `fx${i + 1}`, dur = +(over(i) - starts[i]).toFixed(3);
   resolveCues(s.fx, starts[i]);
   j.assets[id] = { id, name: id, kind: 'procedural-fx', duration: dur, spec: { items: s.fx } };
   otrack.clips.push({ ...tmpl, id: `clip_${id}`, kind: 'overlay', trackId: otrack.id, assetId: id, name: id, startTime: starts[i], duration: dur, sourceDuration: dur, mediaOffset: 0, speed: 1, speedCurve: [], speedCurvePreset: 'none', keyframes: [], transitionIn: 'none', transitionOut: 'none', transitionDuration: 0.4, opacity: 1, blendMode: 'source-over' });
@@ -418,7 +431,7 @@ const ovClip = (id, start, dur, items) => {
 };
 scenes.forEach((s, i) => { if (s.overlay?.length) { // stickers on the map below keep out of these
   const m = s.visual?.spec; if (m?.scene === 'map' && m.elements?.some((e) => e.type === 'sticker')) { const over = s.overlay.filter((o) => ['number', 'location', 'stamp'].includes(o.type)).map(({ type, text, at }) => ({ type, text, at })); if (over.length) m.over = over; }
-  for (const o of s.overlay) if (o.type === 'sticker') { if (o.word) { o.t = { word: o.word }; delete o.word; } for (const k of ['ban', 'react']) if (typeof o[k] === 'string') o[k] = { word: o[k] }; } resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(ends[i] - starts[i]).toFixed(3), s.overlay); } });
+  for (const o of s.overlay) if (o.type === 'sticker') { if (o.word) { o.t = { word: o.word }; delete o.word; } for (const k of ['ban', 'react']) if (typeof o[k] === 'string') o[k] = { word: o[k] }; } resolveCues(s.overlay, starts[i]); ovClip(`overlay${i + 1}`, starts[i], +(over(i) - starts[i]).toFixed(3), s.overlay); } });
 if (story.overlay?.length) { checkScenes([{ use: 'background', overlay: story.overlay }]); ovClip('overlay_all', 0, +total.toFixed(3), story.overlay); }
 // brand: logo watermark for the whole video, intro banner over the first seconds
 if (brand?.logo?.file || brand?.intro) {
@@ -458,7 +471,7 @@ if (cap) {
 const overlayEvents = [];
 scenes.forEach((sc, i) => (sc.overlays ?? []).forEach((o, k) => {
   const abs = o.t && typeof o.t === 'object' ? cueTime(o.t, starts[i]) : starts[i] + (o.t ?? 0.3);
-  const dur = Math.max(0.3, Math.min(o.dur ?? Math.max(1.5, Math.min(4, ends[i] - abs)), total - abs));
+  const dur = Math.max(0.3, Math.min(o.dur ?? Math.max(1.5, Math.min(4, over(i) - abs)), total - abs));
   const kind = o.type ?? 'text';
   const common = { content: o.text, fontFamily: 'Montserrat', fontSize: o.fontSize ?? (aspect === '9:16' ? 64 : 56), color: o.color ?? '#FFFFFF', x: o.x ?? 50, y: o.y ?? (kind === 'year' ? 16 : 30), textAlign: 'center', strokeColor: '#000', strokeWidth: 2 };
   const style = kind === 'year' ? { ...common, backgroundColor: o.bg ?? '#C0392B', animation: 'scale-pop', pill: true, fontSize: o.fontSize ?? 58 }
