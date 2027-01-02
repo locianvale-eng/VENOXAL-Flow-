@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MUSIC_NEAREST_DB, PHONE_LIMIT_DB, collectAudio, measureLevels, musicByParts, musicHoles, musicLevelFor, musicUnderSpeech } from './audio.mjs';
 import { lowShareOf, lowWarning } from './music.mjs';
+import { MAX_CUT, STING_LIMIT, cutsFor } from './smooth.mjs';
 import { detectSpeech } from './sync.mjs';
 import { POP_GAP, SFX_BOOST, sfxStats } from './sfx.mjs';
 import { transcribeWords } from './whisper.mjs';
@@ -16,15 +17,17 @@ export const speechOf = (entries) => entries.filter((e) => e.role === 'voice' &&
 /** { info, warn[] } about music and voice; null when there is not both */
 export function musicReport(job) {
   const entries = collectAudio(job), total = job.project.duration, speech = speechOf(entries), songs = entries.filter((e) => e.role === 'music'); if (!songs.length) return null;
-  const levels = speech.length ? measureLevels(entries, total, ff) : null, holes = musicHoles(entries, total, levels), warn = [];
+  const levels = measureLevels(entries, total, ff), holes = musicHoles(entries, total, levels), warn = [];
   for (const h of holes.slice(0, 5)) warn.push(`the music drops by ${h.depth} dB for ${h.dur} s at ${h.at} s: that sounds like a fault`); if (holes.length > 5) warn.push(`${holes.length - 5} more holes in the music`);
   for (const e of songs) { const w = lowWarning(e.id ?? path.basename(e.file), lowShareOf(e.file, e.offset ?? 0, Math.min(total, e.duration ?? total))); if (w && !warn.includes(w)) warn.push(w); }
-  const holeText = holes.length ? `${holes.length} music holes deeper than 10 dB` : 'no music hole deeper than 10 dB', m = levels ? musicUnderSpeech(entries, total, speech, ff, levels, { phone: true }) : null; if (!m) return { holes, info: holeText, warn };
+  // shrill tracks are made softer by themselves (smooth.mjs); one that needs all of it is the wrong track
+  const soft = []; entries.forEach((e, i) => { const k = levels?.ear?.[i]; if (!k) return; const [mid, top] = cutsFor(k), name = e.id ?? path.basename(e.file); if (mid >= 1 || top >= 1) soft.push(`"${name}" was shrill: ${mid} dB less at 2 to 6 kHz, ${top} dB less above`); if (k.sting - MAX_CUT[0] > STING_LIMIT) warn.push(`music "${name}" is very shrill (${k.sting} dB, want ${STING_LIMIT}): choose a gentler one with piano, strings or woodwinds`); });
+  const holeText = holes.length ? `${holes.length} music holes deeper than 10 dB` : 'no music hole deeper than 10 dB', m = levels ? musicUnderSpeech(entries, total, speech, ff, levels, { phone: true }) : null; if (!m) return { holes, info: [holeText, ...soft].join('; '), warn };
   const parts = musicByParts(entries, total, speech, levels), said = parts.filter((p) => p.under !== null), first = said[0], want = musicLevelFor(songs[0]), near = Math.min(MUSIC_NEAREST_DB, want);
   if (first?.from === 0 && first.under > want + 5) warn.push(`the music begins ${first.under} dB under the voice (want ${want}): too soft at the start. Choose a track with a fuller beginning, or "from"`);
   for (const p of said) if (p.under < near - 0.5) warn.push(`the music is only ${p.under} dB under the voice from ${p.from} to ${p.to} s (want ${near} or more)`);
   if (m.phoneUnder > PHONE_LIMIT_DB) warn.push(`music is ${m.phoneUnder} dB under the voice on a phone speaker: nobody hears it there. Choose a track with more middle and high notes, or a smaller "level"`);
-  return { ...m, parts, holes, info: `music ${m.under} dB under the voice, ${m.phoneUnder} dB on a phone speaker (300 Hz to 8 kHz); in 5 parts of the video ${parts.map((p) => p.under ?? '-').join(', ')} dB; ${holeText}`, warn };
+  return { ...m, parts, holes, info: `music ${m.under} dB under the voice, ${m.phoneUnder} dB on a phone speaker (300 Hz to 8 kHz); in 5 parts of the video ${parts.map((p) => p.under ?? '-').join(', ')} dB; ${[holeText, ...soft].join('; ')}`, warn };
 }
 /** effects per second, pops, holes and repeats of a job; null when it has no effects. How many there should be is only asked of a job made with "density" (story.sfx) */
 export function sfxReport(job) {
