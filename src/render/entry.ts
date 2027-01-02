@@ -31,7 +31,8 @@ import { createMediaElementCache, ensureMediaLoaded, type ExternalVideoFrame, re
 import { getCanvasDimensions } from '../engine/exportEstimator';
 import { buildCanvasFilterString } from '../engine/colorGrading';
 import { evaluateSpeedMultiplier } from '../engine/timelineEngine';
-import { eraGaps, needsTiles, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
+import { loadHeightTiles } from '../engine/mapTerrain';
+import { eraGaps, needsTiles, mapHeightKeys, mapMotion, mapTileKeys, prepareMap, type MapSpec } from '../engine/scenes/mapScene';
 import { hydrateProject } from '../engine/projectStorage';
 
 export interface RenderJob {
@@ -71,7 +72,7 @@ async function plan(job: RenderJob, scale = 1): Promise<string[]> {
   for (const a of Object.values(job.assets ?? {})) if (a.kind === 'procedural-geo' && a.spec) { await prepareStart(a.spec as GeoSpec, width, height); tileKeys(a, width, height).forEach((k) => set.add(k)); const g = a.spec as GeoSpec | undefined; if (g?.basemap?.source) tileHeights(g, geoTileViews(g, a.duration, width, height)).forEach((k) => set.add(k)); }
   for (const a of Object.values(job.assets ?? {})) { // ready-made maps that come close
     const m = a.spec as MapSpec | undefined; if (a.kind !== 'procedural-scene' || m?.scene !== 'map' || !needsTiles(m)) continue;
-    await prepareMap(m, width, height, a.duration); mapTileKeys(m, width, height, a.duration).forEach((k) => set.add(k));
+    await prepareMap(m, width, height, a.duration); [...mapTileKeys(m, width, height, a.duration), ...mapHeightKeys(m, width, height, a.duration)].forEach((k) => set.add(k));
   }
   return [...set];
 }
@@ -135,7 +136,7 @@ async function prepare(a: MediaAsset, width: number, height: number) {
   if (a.kind === 'procedural-fx' && a.spec) await prepareFx(a.spec as never);
   if (a.kind === 'procedural-scene' && a.spec) {
     await prepareScene(a.spec as SceneSpec, width, height, a.duration);
-    const m = a.spec as unknown as MapSpec, keys = m.scene === 'map' ? mapTileKeys(m, width, height, a.duration) : []; if (keys.length) await preloadTiles(keys);
+    const m = a.spec as unknown as MapSpec, keys = m.scene === 'map' ? mapTileKeys(m, width, height, a.duration) : []; if (keys.length) await preloadTiles(keys); if (m.scene === 'map') await loadHeightTiles(mapHeightKeys(m, width, height, a.duration));
   }
   if (a.kind === 'procedural-3d' && a.spec) await prepareScene3D(a.spec as Scene3DSpec);
   const el = ensureMediaLoaded(a, cache);

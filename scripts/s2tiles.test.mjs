@@ -25,3 +25,11 @@ test.skipIf(!py)('one lost answer is asked again, a lost picture is not stored a
   expect(run(-1)).toEqual([true, true]);          // first try fails everywhere
   expect(run(1)).toEqual([false, true]);          // the left picture never comes: only that tile is left out
 }, 60000);
+test.skipIf(!py)('a square across the edge of a latitude band is found under the other letter', () => {
+  const r = spawnSync(py, ['-c', `
+import sys; sys.path.insert(0, ${JSON.stringify(dir)})
+import s2_tiles as s
+s.scenes_of = lambda root, sq, lat: [sq] if sq in ('55MCM', '32NPP') else []
+print(s.square(145.9, -8.06), *s.scenes('', s.square(145.9, -8.06), -8.06), *s.scenes('', '55MCM', -7.9), *s.scenes('', '32PPP', 8.1), len(s.scenes('', '55LCM', -10)))`], { encoding: 'utf8' });
+  expect(r.stdout.trim()).toBe('55LCM 55MCM 55MCM 32NPP 0');
+}, 60000);

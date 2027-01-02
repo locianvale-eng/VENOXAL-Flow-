@@ -87,3 +87,6 @@ export function planStory(text, { find, title, aspect = '9:16', voice, films = t
   const mood = history ? 'epic' : /\b(stole\w*|steal\w*|mystery|vanish\w*|nobody knows|secret|strange\w*|disappear\w*|crime|police)\b/i.test(body) ? 'mystery' : /\b(war|volcano|storm|disaster|danger\w*|record|biggest|deepest)\b/i.test(body) ? 'cinematic' : 'adventure';
   return { title: title ?? head?.[1]?.trim() ?? parts[0].replace(/[.!?]+$/, '').slice(0, 60), ...(aspect !== '9:16' ? { aspect } : {}), ...(history ? { theme: 'knowledgia' } : {}), voice, music: { mood }, scenes };
 }
+/** a new story shows its cities and points with different satellite moves (map.move), so no two look the same */
+const TURNS = ['spiral', 'orbit', 'tilt', 'low'];
+export function namedMoves(scenes) { let n = 0; for (const s of scenes) if (s.use === 'map.place' && !s.theme) { const { use, close, place, ...rest } = s; for (const k of Object.keys(s)) delete s[k]; Object.assign(s, { use: 'map.move', move: TURNS[n++ % TURNS.length], place, label: place, ...rest }); } return scenes; }

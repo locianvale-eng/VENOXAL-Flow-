@@ -101,7 +101,7 @@ def cv(m, big, box, w, h):
     return np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((w, h), Image.BILINEAR, box=c)) > 127
 
 
-def paint(out, box, m=None):
+def paint(out, box, m=None, reefs=True):
     """the sea of a finished piece (3 x h x w, 0..255): water beside the coast and light shallows stay, the rest becomes even sea"""
     h, w = out.shape[1:]; m = m or sea(box, w, h)
     if m is None or not m[0].any(): return out, None
@@ -110,7 +110,8 @@ def paint(out, box, m=None):
     px = (box[2] - box[0]) / w * math.cos(lat_of((box[1] + box[3]) / 2)); r = max(1.5, 90 / px)
     near = np.zeros((h, w), np.float32) if land is None else np.clip(soft(grow(land, max(1, min(40, round(r)))), min(40, r)) * 1.6 - .3, 0, 1)
     c = out / 255.; lum = np.tensordot(np.array([.299, .587, .114], np.float32), c, 1); hue = np.maximum(c[1], c[2]) - c[0]; calm = np.clip((hue - .02) / .05, 0, 1) * np.clip((.42 - lum) / .1, 0, 1)   # water beside the coast, no glint, no surf cloud
-    reef = np.clip((hue - .16) / .08, 0, 1) * np.clip((lum - .16) / .08, 0, 1) * np.clip((c[1] - c[0] - .09) / .06, 0, 1) * (abs(math.degrees(lat_of((box[1] + box[3]) / 2))) < 38)   # turquoise, not the blue of thin clouds
+    reef = np.clip((hue - .16) / .08, 0, 1) * np.clip((lum - .16) / .08, 0, 1) * np.clip((c[1] - c[0] - .12) / .06, 0, 1) * (abs(math.degrees(lat_of((box[1] + box[3]) / 2))) < 38)   # turquoise, not the blue of thin clouds
+    if not reefs: reef = reef * 0
     reef = np.asarray(Image.fromarray((reef * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(9)).filter(ImageFilter.GaussianBlur(2)), np.float32) / 255
     keep = np.maximum(near * calm, reef) if land is not None else reef; edge = soft(water, .7); a = edge * (1 - keep)
     return out * (1 - a) + np.array(SEA, np.float32)[:, None, None] * a, water

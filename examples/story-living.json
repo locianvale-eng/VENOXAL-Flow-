@@ -1,0 +1,14 @@
+{
+ "title": "Eight satellite moves",
+ "look": "ggt", "earth": "fine", "living": true, "voice": false, "music": false,
+ "scenes": [
+  { "use": "map.move", "move": "spiral", "place": "Lae", "label": "Lae", "duration": 5, "say": "Spiral: from space down to a place." },
+  { "use": "map.move", "move": "hop", "places": ["Lae", "Port Moresby", "Cairns"], "duration": 6, "say": "Hop: from place to place in arcs." },
+  { "use": "map.move", "move": "chase", "from": "Port Moresby", "to": "Lae", "vehicle": "plane", "duration": 5, "say": "Chase: behind a vehicle, through every bend." },
+  { "use": "map.move", "move": "orbit", "place": "Mount Fuji", "label": "Mount Fuji", "duration": 5, "say": "Orbit: once around a mountain." },
+  { "use": "map.move", "move": "slide", "place": "Innsbruck", "label": "Innsbruck", "duration": 4, "say": "Slide: sideways past a place." },
+  { "use": "map.move", "move": "low", "place": [6.8652, 45.8326], "label": "Mont Blanc", "heading": 200, "duration": 5, "say": "Low: over the ground, the horizon in sight." },
+  { "use": "map.move", "move": "tilt", "place": "Kathmandu", "label": "Kathmandu", "duration": 4, "say": "Tilt: looks down, then lifts its eyes." },
+  { "use": "map.move", "move": "reveal", "place": "Cape Town", "label": "Cape Town", "duration": 5, "say": "Reveal: the place becomes a dot on the Earth." }
+ ]
+}
