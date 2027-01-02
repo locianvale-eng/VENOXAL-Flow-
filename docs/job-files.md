@@ -144,7 +144,7 @@ node scripts/library.mjs fetch pixabay "mount everest" --type video --limit 5   
 node scripts/library.mjs fetch pixabay "mount everest" --type video --pick 1,2    # download + record licence
 node scripts/library.mjs search everest          # find what we already have
 node scripts/library.mjs add my.png --type image --title "..." --license cc0 --source "self-made"
-node scripts/library.mjs verify                  # must pass before publishing a video
+node scripts/library.mjs verify                  # must pass before publishing a video; "not loaded yet" is fine (--list names them), "really broken" is not
 node scripts/library.mjs credits job.json        # attribution lines for the YouTube description
 ```
 Sources: pixabay, pexels, freesound (free keys), openverse, polyhaven (no key; Poly Haven = CC0 3D models).

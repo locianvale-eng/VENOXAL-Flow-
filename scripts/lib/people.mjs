@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { INSTEAD, personName } from './library.mjs';
+import { isModelFile } from './body.mjs';
+import { personLabel, personName } from './library.mjs';
 import { catalogDirs } from './venoxalSources.mjs';
 
 const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', timeout: 600000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
@@ -15,12 +16,16 @@ export function need(dir, files, run = git) {
   if (gone().length) throw new Error(`${gone().length} pictures of the ready person are missing in ${dir} (first: ${gone()[0]}). Get the newest library: git -C "${dir}" pull`);
   return first.length;
 }
-/** the folder of a ready person: { dir, name, sheet } */
-export function readyPerson(word, dirs = catalogDirs()) {
-  const asked = personName(String(word ?? '').replace(/^old(?=(wo)?man$)/i, 'old ')), at = (n) => dirs.find((d) => fs.existsSync(path.join(d, 'assets/people', n, 'people.json'))), name = asked && !at(asked) && /^young/.test(asked) && at(INSTEAD[asked]) ? INSTEAD[asked] : asked, dir = name && at(name);      // a young man without ready pictures: the man, as before
+/** who stands in while the pictures of a person are not made yet, and the scenes already told about */
+const standIn = (name) => (/woman|girl/.test(name) ? 'woman' : 'man'), told = new Set();
+/** the folder of a ready person: { dir, name, sheet }. Never another person without a word: `say` names who is shown instead */
+export function readyPerson(word, dirs = catalogDirs(), say = console.log) {
+  if (isModelFile(word)) throw new Error(`shot.cutout shows ready pictures, it cannot show the model file ${word}. That file works in shot.person, shot.walk, shot.fall.`);
+  const asked = personName(String(word ?? '').replace(/^old(?=(wo)?man$)/i, 'old ')), at = (n) => dirs.find((d) => fs.existsSync(path.join(d, 'assets/people', n, 'people.json'))), name = asked && !at(asked) && at(standIn(asked)) ? standIn(asked) : asked, dir = name && at(name);
+  if (dir && name !== asked && !told.has(asked)) { told.add(asked); say(`shot.cutout: no ready pictures of "${personLabel(asked)}" yet, "${name}" is shown instead. The real ${personLabel(asked)}: shot.person or shot.walk.`); }
   if (dir) return { dir, name, sheet: JSON.parse(fs.readFileSync(path.join(dir, 'assets/people', name, 'people.json'), 'utf8')) };
   const all = [...new Set(dirs.flatMap((d) => { const p = path.join(d, 'assets/people'); return fs.existsSync(p) ? fs.readdirSync(p).filter((n) => fs.existsSync(path.join(p, n, 'people.json'))) : []; }))];
-  throw new Error(all.length ? `there are no ready pictures of "${word}" yet, only of: ${all.sort().map((n) => n.replace(/^old/, 'old ')).join(', ')}. In Blender every person works: shot.person, shot.walk.` : 'ready people are in Venoxal-3d-library: run "npm run repos" (or set VENOXAL_3D_LIBRARY).');
+  throw new Error(all.length ? `there are no ready pictures of "${word}" yet, only of: ${all.sort().map(personLabel).join(', ')}. In Blender every person works: shot.person, shot.walk.` : 'ready people are in Venoxal-3d-library: run "npm run repos" (or set VENOXAL_3D_LIBRARY).');
 }
 /** the moves one person shows: what is asked for, and what comes by itself before, between and after */
 export function movesOf(x) {

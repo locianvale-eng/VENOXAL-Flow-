@@ -1220,6 +1220,20 @@ def _proto(name, build):
     bpy.context.view_layer.objects.active = parts[0]
     if len(parts) > 1: bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active; ob.name = name; ob.hide_render = True; ob.hide_viewport = True; return ob
+def _model(name):
+    """a model file or library id as one hidden mesh: middle on the origin, feet on the ground, its front (+z of the file) to the south -> (object, size)"""
+    f = name if os.path.exists(str(name)) else lib_file(name)
+    if not f or not os.path.exists(f): log(f'model missing: {name}'); return None, None
+    new, _a = import_glb(f); parts = [x for x in new if x.type == 'MESH']; bpy.context.view_layer.update()
+    for x in parts: M = x.matrix_world.copy(); x.parent = None; x.data = x.data.copy(); x.data.transform(M); x.matrix_world.identity()
+    for x in new:
+        if x.type != 'MESH': bpy.data.objects.remove(x)
+    bpy.ops.object.select_all(action='DESELECT')
+    for x in parts: x.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    if len(parts) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; c = np.empty(len(ob.data.vertices) * 3, np.float32); ob.data.vertices.foreach_get('co', c); c = c.reshape(-1, 3); lo_, hi_ = c.min(0), c.max(0)
+    c -= np.array([(lo_[0] + hi_[0]) / 2, (lo_[1] + hi_[1]) / 2, lo_[2]], np.float32); ob.data.vertices.foreach_set('co', c.ravel()); ob.data.update(); ob.hide_render = True; ob.hide_viewport = True; return ob, hi_ - lo_
 def _cyl(r, h, z, col, rough=0.6, metal=0.0):
     bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=h, location=(0, 0, z), vertices=12); bpy.context.active_object.data.materials.append(mat(col, rough, metal))
 def _box(sx, sy, sz, x, y, z, col, rough=0.7):
@@ -1799,7 +1813,7 @@ for o in objs:
                 except Exception as e: log('horizon skipped:', e)
         if o.get('city') and _osm_file(o):
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
-            city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
+            city.build(o, json.load(open(_osm_file(o))), {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
         else: build_osm(o, o)
     elif o.get('kind') in ('terrain', 'terrain_cutaway'): build_terrain(o)
 water_noise = None
@@ -1833,7 +1847,7 @@ for o in objs:
                     MX0, MY0 = merc(*ORIGIN); K0 = math.cos(math.radians(ORIGIN[1]))
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import city
             co_ = dict(o, city=o.get('city', True), center=o.get('center', list(ORIGIN)))
-            city.build(co_, gj_, {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'trees': lambda: tree_protos({}), 'log': log})
+            city.build(co_, gj_, {'lin': lin, 'haze': add_haze, 'll2xy': ll2xy, 'ground': ground_z, 'inside': _in_poly, 'put': _linked, 'proto': _proto, 'box': _box, 'cyl': _cyl, 'model': _model, 'trees': lambda: tree_protos({}), 'log': log})
         else: log('osm_city file missing:', o.get('osm') or o.get('file'))
         continue
     ob = build_glb(o) if k == 'glb' else add_simple(o)
