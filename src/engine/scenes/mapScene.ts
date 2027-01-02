@@ -69,6 +69,7 @@ export interface MapValues { data: Record<string, number>; ramp?: string; title?
 export interface MapSpec {
   /** said once when the job is made, e.g. why the camera stops earlier */ note?: string;
   /** clouds, waves, snow; everything that stands on the map moves a little (alive.ts) */ alive?: unknown;
+  /** "fine" = sharper land, thin air, the Milky Way and thousands of stars behind the globe; written by the story, older stories keep their look */ earth?: 'fine' | 'plain';
   scene: 'map'; look?: string; /** zooms between which the satellite pictures fade in (small islands: earlier than usual) */ nearZoom?: [number, number]; style?: string; /** dive = a globe from far away that turns into the flat, tilted map when the camera comes near */ view?: ViewKind | 'dive'; camera?: MapCamKey[]; highlights?: MapHighlight[]; /** darken everything that is not highlighted, 0..1 */ focus?: number;
   /** the map lies on a wooden table with candles (props.ts) */ table?: boolean;
   /** the map as a sheet on a table (mapCard.ts) */ mapCard?: unknown; /** strength of the three-blur glow for borders, lines and big names, 0..1 */ glow?: number; /** areas from own files, by the name used in the scene */ shapes?: Record<string, any>;
@@ -106,7 +107,7 @@ export async function prepareMap(spec: MapSpec, W: number, H: number, duration =
   const old = [...areaNames.map((n) => tryPlace(n, 'area', homes)), ...pointNames.map((n) => tryPlace(n, 'point', homes))].flatMap((p) => (p.realm ? [p.realm] : [])).concat(els.flatMap((e) => (e.type === 'realm' ? realmPlan(e).hits : []))), era = spec.era === undefined ? [] : realmsAt(yearOf(spec.era));
   if (spec.era !== undefined && !era.length) throw new Error(`era: no borders are known for "${spec.era}". Give a year between 3400 BC and 1945.`);
   await Promise.all([...old, ...era].map(loadRealmOf)); const eraShapes = era.map((h) => realmPlace(h)).filter((p) => p.feature);
-  await Promise.all([loadHd(), loadWater(), prepareGround(style), prepareEarth(spec.elements ?? []), prepareLights(spec.elements ?? []), ...stylesOf(spec).map(prepareGround), prepareHeights(), ...[...need].map(loadStates)]);
+  await Promise.all([loadHd(), loadWater(), prepareGround(style, spec.earth === 'fine'), prepareEarth(spec.elements ?? []), prepareLights(spec.elements ?? []), ...stylesOf(spec).map((s) => prepareGround(s, spec.earth === 'fine')), prepareHeights(), ...[...need].map(loadStates)]);
   const places = new Map<string, Place>();
   for (const n of areaNames) places.set(areaKey(n, 'area'), resolvePlace(n, 'area', homes));
   for (const n of pointNames) places.set(areaKey(n, 'point'), resolvePlace(n, 'point', homes));
@@ -410,11 +411,18 @@ export function renderMap(ctx: CanvasRenderingContext2D, W: number, H: number, s
   const c = poolC('sm-table', W, H), mine: Apart = { spec, list: new Map() }; apart = mine; try { if (!paintMap(c, W, H, spec, t)) return false; } finally { apart = null; }
   layOnTable(ctx, c.canvas, W, H, t, setOf(lookOf(spec.look)), !!spec.title); for (const f of mine.list.values()) { ctx.save(); f(ctx); ctx.restore(); } return true;
 }
+/** the globe of a dive at second t, and how far it has turned into the flat map (k = 1: entirely) */
+function farPose(r: Ready, t: number) { const c = r.cam(t), [d0, d1] = diveOf(c.lat); return { c, k: smooth((c.zoom - d0) / (d1 - d0)), far: { kind: 'globe' as const, flatZoom: c.zoom, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } } }; }
+function paintDive(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number, { c, k, far }: ReturnType<typeof farPose>, only?: MapStyle): boolean {
+  if (k <= 0) return renderMap(ctx, W, H, spec, t, far, only); const flat: Pose = { ...far, cam: c, kind: 'flat', flatZoom: undefined }; if (k >= 1) return renderMap(ctx, W, H, spec, t, flat, only);
+  const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far, only); renderMap(ctx, W, H, spec, t, flat, only); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true;
+}
 function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: MapSpec, t: number, pose?: Pose, only?: MapStyle): boolean {
   const r = ready.get(spec)?.get(`${W}x${H}`); if (!r) return false;
   const hold = r.hold ?? 0; if (!pose && spec.after && t < hold + MELT) { // still melting out of the scene before, both seen by this camera
-    const now: Pose = { cam: r.cam(t), kind: r.kind, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 };
-    if (drawBefore(ctx, W, H, spec.after, t, now)) { if (t <= hold) return true; const c = poolC('sm-next', W, H); renderMap(c, W, H, spec, t, now); ctx.save(); ctx.globalAlpha = smooth((t - hold) / MELT); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return true; }
+    const dive = spec.earth === 'fine' && spec.view === 'dive' && !sheetOf(spec) ? farPose(r, t) : null;   // far away the dive is a globe here too (older stories show the flat map for half a second)
+    const now: Pose = dive && dive.k < 1 ? dive.far : { cam: r.cam(t), kind: r.kind, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2 };
+    if (drawBefore(ctx, W, H, spec.after, t, now)) { if (t <= hold) return true; const c = poolC('sm-next', W, H); if (dive) paintDive(c, W, H, spec, t, dive); else renderMap(c, W, H, spec, t, now); ctx.save(); ctx.globalAlpha = smooth((t - hold) / MELT); ctx.drawImage(c.canvas, 0, 0); ctx.restore(); return true; }
   }
   if (!only && spec.styles?.length) { // the new map runs over the old one from the middle of the picture
     const { st, next, k } = styleAt(spec, r.style, t); renderMap(ctx, W, H, spec, t, pose, st); if (!next || r.record) return true;
@@ -422,9 +430,7 @@ function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Map
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'destination-in'; c.fillStyle = g; c.fillRect(0, 0, W, H); c.restore(); ctx.drawImage(c.canvas, 0, 0); return true;
   }
   if (!pose && spec.view === 'dive' && !sheetOf(spec)) { // far away a globe; near the ground the flat map with its mountains; both have the same scale where they change
-    const c = r.cam(t), [d0, d1] = diveOf(c.lat), k = smooth((c.zoom - d0) / (d1 - d0)), far = { kind: 'globe' as const, flatZoom: c.zoom, ox: r.box.x + r.box.w / 2, oy: r.box.y + r.box.h / 2, cam: { ...c, pitch: 0, bearing: 0, zoom: c.zoom - globeExtra(c.zoom, c.lat) } };
-    if (k <= 0) return renderMap(ctx, W, H, spec, t, far, only);
-    if (k < 1) { const o = poolC('sm-dive', W, H); renderMap(o, W, H, spec, t, far, only); renderMap(ctx, W, H, spec, t, { ...far, cam: c, kind: 'flat', flatZoom: undefined }, only); ctx.save(); ctx.globalAlpha = 1 - k; ctx.drawImage(o.canvas, 0, 0); ctx.restore(); return true; }
+    const at = farPose(r, t); if (at.k < 1) return paintDive(ctx, W, H, spec, t, at, only);
   }
   const st = only ?? r.style, look = r.look, kind = pose?.kind ?? r.kind, u = Math.min(W, H) / 1080, eye: Box = pose ? { x: pose.ox, y: pose.oy, w: 0, h: 0 } : r.box; let v = mapView(kind, pose?.cam ?? r.cam(t), W, H, eye);
   const detail = v.ppd > 30 ? 'hd' : v.ppd > 7 ? 'mid' : 'low', all = countriesAt(detail), byId = byCode(all);
@@ -450,7 +456,7 @@ function paintMap(ctx: CanvasRenderingContext2D, W: number, H: number, spec: Map
   if (fills.length) { const p = poolC('sm-paint', W, H), pp = v.path(p); for (const [f, c, x] of fills) { if (x?.region) { p.save(); x.region(p); p.clip(); } if (x?.morph) ringPath(p, v, x.morph); else { p.beginPath(); pp(f as never); } p.fillStyle = c; p.fill(); if (x?.region) p.restore(); } paint = p.canvas; }
 
   const src = closeSource(spec), nearK = src && st.id === 'satellite' && !r.record && (kind === 'flat' || pose?.flatZoom !== undefined) ? smooth(((pose?.flatZoom ?? v.cam.zoom) - nearOf(spec, r)[0]) / (nearOf(spec, r)[1] - nearOf(spec, r)[0])) : 0;   // close up the satellite picture has the real coast: no light along the drawn one
-  let ground = drawGround(v, st, m.canvas, paint, hiAt(r, t), { dim: dim * 0.95, stars: st.stars, south: noSouth, coast: 1 - nearK * smooth((v.cam.zoom - 9.5) / 1.5) });
+  let ground = drawGround(v, st, m.canvas, paint, hiAt(r, t), { dim: dim * 0.95, stars: st.stars, fine: spec.earth === 'fine', south: noSouth, coast: 1 - nearK * smooth((v.cam.zoom - 9.5) / 1.5) });
   if (nearK > 0) { const c = poolC('sm-close', W, H); c.drawImage(ground, 0, 0); c.globalAlpha = 1 - dim * 0.6; const tv = tileView(r, W, H, t, { cam: { ...v.cam, zoom: pose?.flatZoom ?? v.cam.zoom }, kind: 'flat', ox: eye.x + eye.w / 2, oy: eye.y + eye.h / 2 }); c.drawImage(renderTiles(kind === 'globe' ? onGlobe(tv, v) : tv, { ...tileCfg(src!, nearOf(spec, r)), enter: nearK, land: m.canvas, ground: ground as HTMLCanvasElement }), 0, 0); c.globalAlpha = 1; ground = c.canvas; }
   if (!r.record && (spec.elements ?? []).some(isEarth)) ground = earthLayers(ground, spec.elements!, earthOf(spec, r, W, H), v, m.canvas, st, t) as HTMLCanvasElement;
   // tilted: rivers and borders are laid on the ground first, then mountains, haze and sky are added and all else stands on them

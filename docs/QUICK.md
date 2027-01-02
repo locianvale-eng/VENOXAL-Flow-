@@ -14,7 +14,7 @@ npm run director -- "bridge alaska"    # a new idea? the story vault first: read
 node scripts/scenes.mjs <name>         # fields + example of one scene; without a name: all names
 ```
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
-Or name it in the story: `"model": "find:civilian helicopter"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920) and `"cities": "3d"` (`map.place` with `close`, for a town: its real houses stand up; about 10 to 25 min each; `"flat"` = only the picture); old files without them keep their look.
+Or name it in the story: `"model": "find:civilian helicopter"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920) and `"earth": "fine"` (sharper Earth, the Milky Way and thousands of stars behind it, on maps and in `shot.earth`) and `"cities": "3d"` (`map.place` with `close`, for a town: its real houses stand up; about 10 to 25 min each; `"flat"` = only the picture); old files without them keep their look.
 
 ## The 22 most used scenes
 | use | shows | fields |
