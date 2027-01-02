@@ -68,7 +68,36 @@ def info(item):
     p = item['properties']
     href = item['assets']['visual']['href'].replace('s3://sentinel-cogs', BUCKET)
     if not href.startswith(BUCKET): raise ValueError('not in the public bucket')   # some entries point to the paid original
-    return {'id': item['id'], 'date': p['datetime'][:10], 'cloud': p.get('eo:cloud_cover', 100), 'empty': p.get('s2:nodata_pixel_percentage', 0), 'snow': p.get('s2:snow_ice_percentage', 0) or 0, 'url': href}
+    return {'id': item['id'], 'date': p['datetime'][:10], 'cloud': p.get('eo:cloud_cover', 100), 'empty': p.get('s2:nodata_pixel_percentage', 0), 'snow': p.get('s2:snow_ice_percentage', 0) or 0, 'url': href, 'seen': footprint(item)}
+
+
+def footprint(item, n=24):
+    """which parts of its square a picture shows: n x n dots, from the outline in its description (None when that is missing)"""
+    try:
+        from rasterio.warp import transform
+        from rasterio.features import rasterize
+        v = item['assets']['visual']; t = v.get('proj:transform') or item['properties']['proj:transform']; epsg = item['properties'].get('proj:epsg') or int(str(item['properties']['proj:code']).split(':')[1])
+        g = item['geometry']; polys = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]; size = 109800 / n
+        shapes = []
+        for poly in polys: x, y = transform('EPSG:4326', f'EPSG:{epsg}', [q[0] for q in poly[0]], [q[1] for q in poly[0]]); shapes.append({'type': 'Polygon', 'coordinates': [list(zip(x, y))]})
+        return rasterize(shapes, out_shape=(n, n), transform=(size, 0, t[2], 0, -size, t[5])).astype(bool)
+    except Exception: return None
+
+
+def no_gap(best, found, more=None):
+    """all pictures of one orbit miss the same side of a square: put the ones that show that side right behind the first picture.
+    Without outlines nothing changes. more() is asked for cloudier pictures when the clear ones leave a gap."""
+    if not best or best[0].get('seen') is None: return best
+    cover = np.any([i['seen'] for i in best if i.get('seen') is not None], axis=0); add = []
+    for pool in (lambda: found, more or (lambda: [])):
+        if cover.mean() > .995: break
+        p = pool()
+        for _ in range(3):
+            gain = [(~cover & i['seen']).mean() * 100 - i['cloud'] * .1 if i.get('seen') is not None and (~cover & i['seen']).any() else -99 for i in p]
+            if not gain or max(gain) <= -99: break
+            i = p[int(np.argmax(gain))]; cover = cover | i['seen']; add.append(i)
+            if cover.mean() > .995: break
+    return best[:1] + add + best[1:]
 
 
 def by_stac(sq, years, cloud=15, n_=40):
@@ -164,8 +193,8 @@ def scenes(root, sq, lat):
     if os.path.exists(f):
         try:
             have = [i for i in json.load(open(f)) if i['url'].startswith(BUCKET)]
-            if not have or have[0].get('v') == 4: return have
-            if land(have[0]).mean() > .85 and (len(have) < 6 or have[0].get('v') == 3 or min(i['empty'] for i in have) < 5): return have   # else: chosen by an older version, which did not look at the land
+            if not have or have[0].get('v') == 5 or have[0].get('v') == 4 and (have[0].get('coast') or min(i['empty'] for i in have) < 2): return have
+            if have[0].get('v') != 4 and land(have[0]).mean() > .85 and (len(have) < 6 or have[0].get('v') == 3 or min(i['empty'] for i in have) < 5): return have   # else: chosen by an older version, which did not look at the land
         except Exception: pass   # cut off by a stopped run: ask again
     this = datetime.date.today().year; years = [this - 1, this - 2, this - 3]
     global _stac
@@ -180,7 +209,14 @@ def scenes(root, sq, lat):
     found.sort(key=lambda i: i['cloud'] + i['empty'] * 0.35 + i['snow'] * 0.7 + max(0, off(i) - 1) * 2.5)
     # half-empty pictures of one orbit all miss the same side: two full ones always belong to the six
     lead = found[:1] + [i for i in found[1:] if i['empty'] < 5][:2]
-    os.makedirs(os.path.dirname(f), exist_ok=True); best = [{**i, 'v': 4} for i in (lead + [i for i in found if i not in lead])[:6]]
+    os.makedirs(os.path.dirname(f), exist_ok=True); ids = {i['id'] for i in lead}; best = (lead + [i for i in found if i['id'] not in ids])[:6]
+    cloudier = []
+    def more_():
+        if not cloudier and _stac: cloudier.extend(by_stac(sq, years, 70, 100))
+        return cloudier
+    try: best = no_gap(best, found, more_)
+    except Exception as e: print('s2:', sq, 'gap', str(e)[:120], file=sys.stderr)
+    best = [{**i, 'v': 5} for i in best]
     ground = None
     if found or _stac:
         try:
@@ -193,8 +229,9 @@ def scenes(root, sq, lat):
             if _stac:
                 try: more = by_stac(sq, years, 75, 100); ids = {i['id'] for i in found}; found += [i for i in more if i['id'] not in ids]
                 except Exception: pass
-            best = [{**i, 'v': 4, 'coast': 1} for i in clearest(found, ground, off)] or best
+            best = [{**i, 'v': 5, 'coast': 1} for i in clearest(found, ground, off)] or best
     part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
+    best = [{k: v for k, v in i.items() if k != 'seen'} for i in best]
     with open(part, 'w') as o: json.dump(best, o, indent=1)
     os.replace(part, f)   # also 'nothing here', so it is not asked again
     return best
@@ -226,7 +263,9 @@ def warp(url, bounds, w, h, ice=False):
     X, Y = np.meshgrid(np.linspace(bounds[0], bounds[2], 33), np.linspace(bounds[3], bounds[1], 33)); x, y = (np.array(q).reshape(33, 33) for q in transform('EPSG:3857', crs, X.ravel(), Y.ravel()))
     d = np.clip(np.minimum(np.minimum(x - b.left, b.right - x), np.minimum(y - b.bottom, b.top - y)) / 9000, -5, 5).astype(np.float32)
     d = np.clip(np.asarray(Image.fromarray(d).resize((w, h), Image.BILINEAR)), .001, 1)
-    return a, d * d * (3 - 2 * d) * a.any(0)
+    full = a.any(0)
+    if not full.all() and full.any(): full = coast.grow(full, -2)   # the last dots at the edge of an orbit are dark: the next picture shows them
+    return a, d * d * (3 - 2 * d) * full
 
 
 REF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/maps/satellite.webp')
@@ -293,7 +332,7 @@ def needed(root, first, hole, lon, lat):
     except Exception: return True   # the first picture cannot be read: take the next one
     x = np.where(lon < b[0] - 180, lon + 360, lon)
     i, j = np.flatnonzero((x > b[0]) & (x < b[2])), np.flatnonzero((lat > b[1]) & (lat < b[3]))
-    return len(i) > 0 and len(j) > 0 and hole[j[0]:j[-1] + 1, i[0]:i[-1] + 1].mean() > .002
+    return len(i) > 0 and len(j) > 0 and hole[j[0]:j[-1] + 1, i[0]:i[-1] + 1].mean() > .0003
 
 
 def block(root, z, bx, by, n, want):
@@ -320,7 +359,7 @@ def block(root, z, bx, by, n, want):
     for rank in range(11):
         if shore and shore[1] is not None and rank == (2 if reefs else 1): miss[shore[0] & ~coast.grow(shore[1], 4)] = 0   # a cloud over open water needs no second picture
         hole = miss > .02
-        if hole.mean() < .0005: break
+        if hole.mean() < .0001: break
         jobs = [sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))]
         with ThreadPoolExecutor(4) as ex:
             sw = np.zeros((size, size), np.float32); sc_ = sw.copy()
