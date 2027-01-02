@@ -16,7 +16,7 @@ node scripts/scenes.mjs <name>         # fields + example of one scene; without 
 A scene: `{ "use": "map.route", "from": "Mumbai", "to": "Dubai", "vehicle": "ship", "say": "Spoken words." }`
 Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:epic drums"`, `{"sound": "find:siren"}`. A new story.json starts with `"vehicles": "real"` (realistic truck, helicopter, plane, car), `"trees": "flat"` (Blender: trees over 45 m away are flat pictures of themselves) and `"quality": "fine"` (Blender: 576x1024, 8 samples, scaled up sharp to 1080x1920); old files without them keep their look.
 
-## The 20 most used scenes
+## The 21 most used scenes
 | use | shows | fields |
 |---|---|---|
 | film.flight | satellite flight | keys `[{at, km, pitch, word}]`, pins, flag |
@@ -32,6 +32,7 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:
 | map.flight | one long camera flight | keys |
 | shot.ground | real ground in 3D | place |
 | shot.city | real buildings in 3D | place, time |
+| shot.wall | person in front of a real mountain | place, side, action |
 | shot.build | own 3D scene from parts | place, objects |
 | cut.mountain | mountain cut open | |
 | chart.counter | one huge number | value, label |
@@ -41,10 +42,11 @@ Or name it in the story: `"model": "find:civilian helicopter"`, `"music": "find:
 | clip | free film or photo | find, photo, pick |
 
 **People**: `"model"`: man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut. They need the 3D library (`npm run repos -- library`).
-`{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb); `shot.fall` place hole, sky, tunnel; out again: up, daylight, edge.
+`{"use":"shot.walk","model":"farmer","action":"run","say":"..."}` (walk, run, swim, dive, climb; `"road": false` = open ground, `"trail": "#ffc814"` = glowing line behind the person, `"ground": "ice"`); `shot.fall` place hole, sky, tunnel; out again: up, daylight, edge.
 `shot.earth`: the globe cut open, a straight tunnel between two places, real speed and depth: `"closed": true` (globe opens), `"run": [0, 20]` (minutes of the fall).
 `shot.person`, `shot.talk`: idle, talk, point, wave, shocked, sit, salute, jump, look, scared, happy; on a word: `"actions":[{"do":"wave","word":"hello"}]`, in `shot.talk` also `"who":2`.
 **Quick people** (no Blender, 30 to 40 times faster; `model`: man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall): `{"use":"shot.cutout","from":"Cairo","to":"Baghdad"}` on a map, `"place":"India","view":"globe"`, or `"ground":"desert","go":"right"`. Take it first when the person is not close up.
+Constant compass direction: `{"use":"map.bearing","from":"Delhi","bearing":60}` (spiral into the pole on the globe; `"view":"flat"` = straight line).
 On maps: `map.route` with `"model":"farmer"` (walks there); standing: `"elements":[{"type":"object","at":"Paris","model":"woman","action":"wave","acts":[{"do":"scared","word":"noise"}]}]`.
 
 ## The 10 rules

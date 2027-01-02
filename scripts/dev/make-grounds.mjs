@@ -9,9 +9,9 @@ import { spawnSync } from 'node:child_process';
 import { blenderPython } from '../blender.mjs';
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; }, out = args[0], HIGH = 1.4, TALL = 0.43;
 if (!out) { console.error('usage: node scripts/dev/make-grounds.mjs <library>/assets/grounds'); process.exit(1); }
-const res = opt('res', '4400x1700'), [w, h] = res.split('x').map(Number), sky = { snow: '#c9d6e2', desert: '#dcd2bf' }, file = path.join(out, 'grounds.json'), all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+const res = opt('res', '4400x1700'), [w, h] = res.split('x').map(Number), sky = { snow: '#c9d6e2', ice: '#c4dbe8', desert: '#dcd2bf' }, file = path.join(out, 'grounds.json'), all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 fs.mkdirSync(out, { recursive: true });
-for (const ground of opt('only', 'grass,desert,snow,steppe').split(',')) {
+for (const ground of opt('only', 'grass,desert,snow,steppe,ice').split(',')) {
   const air = sky[ground] ?? '#bdd2e4', tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ground-')), spec = path.join(tmp, 'spec.json'), key = { pos: [0, HIGH, 0], look: [0, HIGH, -100], fov: (2 * Math.atan(TALL) * 180) / Math.PI };
   fs.writeFileSync(spec, JSON.stringify({ sun: { azimuth: 220, elevation: 50, energy: 3.2 }, haze: false, clouds: 0.45, view: 'Khronos PBR Neutral', objects: [{ kind: 'shot', name: 'hero', air, model: 'plate', ground, seed: 4, cast: [] }], camera: [{ t: 0, ...key }, { t: 1, ...key }] }));
   const r = spawnSync(blenderPython(), ['-W', 'ignore', 'scripts/blender/render3d.py', spec, path.join(tmp, 'f'), '--res', res, '--samples', opt('samples', '24'), '--frames', '1-1', '--seconds', '1'], { encoding: 'utf8', maxBuffer: 1e9 }), png = fs.readdirSync(tmp, { recursive: true }).map(String).find((f) => f.endsWith('.png'));

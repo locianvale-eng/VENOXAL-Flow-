@@ -3,9 +3,9 @@ import { personProblem } from './elementList';
 import { READY_MOVES, walks } from './readyPeople';
 import { resolvePlace } from './places';
 
-export const GROUNDS = ['grass', 'desert', 'snow', 'steppe'], WAYS = ['right', 'left', 'near', 'away'];
+export const GROUNDS = ['grass', 'desert', 'snow', 'steppe', 'ice'], WAYS = ['right', 'left', 'near', 'away'];
 export const CUTOUT_FIELDS = ['model', 'action', 'actions', 'size', 'shadow', 'place', 'from', 'to', 'via', 'heading', 'label', 'walk', 'pitch', 'zoom', 'color', 'ground', 'image', 'horizon', 'go', 'distance', 'face'];
-export const CUTOUT = { what: 'A real person out of ready pictures, 30 to 40 times quicker than shot.person: on a map or the globe (place, or from and to; view: "globe"), on ready ground (ground: grass, desert, snow, steppe; go: right, left, near, away), on a photo (image, horizon 0 to 1) or a background. Feet stay fixed to the ground. model = man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall; actions on words', needs: [] as string[], example: { place: 'Cairo', actions: [{ do: 'wave', t: 2 }] } };
+export const CUTOUT = { what: 'A real person out of ready pictures, 30 to 40 times quicker than shot.person: on a map or the globe (place, or from and to; view: "globe"), on ready ground (ground: grass, desert, snow, steppe, ice; go: right, left, near, away), on a photo (image, horizon 0 to 1) or a background. Feet stay fixed to the ground. model = man, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut; moves: walk, run, idle, talk, point, wave, shocked, fall; actions on words', needs: [] as string[], example: { place: 'Cairo', actions: [{ do: 'wave', t: 2 }] } };
 const ONLY_GROUND = ['ground', 'image', 'horizon', 'go', 'distance', 'face'], onMap = (o: any) => o.place !== undefined || o.from !== undefined || o.to !== undefined;
 export function checkCutout(o: any): string {
   const map = onMap(o), no = (s: string) => `shot.cutout: ${s}`;

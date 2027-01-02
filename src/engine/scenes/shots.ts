@@ -7,7 +7,7 @@ type Key = [at: number, radius: number, azimuth: number, elevation: number, up: 
 interface Shot { what: string; /** words for the 3D models, first = leader */ models: string[]; may?: string[]; choices?: Record<string, string[]>; camera: Key[]; fov?: number; example: Record<string, unknown> }
 
 import { ACTIONS, checkBuild, DOES, FROMS, PEOPLE, PLACES, planBuild, tallOf } from './build';
-const GROUND = ['grass', 'desert', 'snow', 'steppe'];
+const GROUND = ['grass', 'desert', 'snow', 'steppe', 'ice'];
 /** who can be "model" in the scenes with people */
 const WHO = 'man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut';
 export const SHOTS: Record<string, Shot> = {
@@ -21,8 +21,9 @@ export const SHOTS: Record<string, Shot> = {
   'shot.submarine': { what: 'A submarine under water, light from above', models: ['submarine'], camera: [[0, 0.8, 145, 2, 0], [0.5, 1.15, 95, 4, 0], [1, 2.1, 50, 10, 0]], example: {} },
   'shot.caravan': { what: 'Camels walk through the dunes behind their leader (count 1 to 9)', models: ['camel', 'man'], may: ['ground', 'count'], choices: { ground: GROUND }, camera: [[0, 2.4, 140, 6, 0.45], [0.5, 4.2, 105, 9, 0.2, 0.3], [1, 11, 120, 15, 0, 3.6]], example: {} },
   'shot.soldiers': { what: 'Soldiers march in step (count 1 to 16)', models: ['soldier'], may: ['ground', 'count'], choices: { ground: GROUND }, camera: [[0, 2.6, 165, 5, 0.6], [0.5, 4, 142, 9, 0.4], [1, 7.5, 135, 20, 0.2, 1]], example: {} },
-  'shot.walk': { what: `One person (model: ${WHO}) walks along a road (action: "run" = runs, "swim" = swims in the sea, "dive" = under water, "climb" = up a ladder on a cliff)`, models: ['man'], may: ['ground', 'action'], choices: { ground: GROUND, action: ['walk', 'run', 'swim', 'dive', 'climb'] }, camera: [[0, 2.1, 160, 4, 0.62], [0.5, 2.8, 110, 6, 0.55], [1, 7.5, 25, 14, 0.4]], example: {} },
+  'shot.walk': { what: `One person (model: ${WHO}) walks along a road (action: "run" = runs, "swim" = swims in the sea, "dive" = under water, "climb" = up a ladder on a cliff). road: false = no road, over open ground; trail: "#ffc814" = a glowing line on the ground behind the person`, models: ['man'], may: ['ground', 'action', 'road', 'trail'], choices: { ground: GROUND, action: ['walk', 'run', 'swim', 'dive', 'climb'] }, camera: [[0, 2.1, 160, 4, 0.62], [0.5, 2.8, 110, 6, 0.55], [1, 7.5, 25, 14, 0.4]], example: {} },
   'shot.talk': { what: `Two people face to face, the lips follow the voice (actions for both: ${ACTIONS.join(', ')}; or on a word: [{"who": 2, "do": "shocked", "word": "gone"}])`, models: ['man', 'woman'], may: ['ground', 'actions'], choices: { ground: GROUND }, camera: [[0, 2.05, 24, 3, 0.74], [0.5, 1.95, -20, 3, 0.76], [1, 3, 0, 6, 0.62]], fov: 42, example: {} },
+  'shot.wall': { what: `One person stands in front of a real mountain, made from real height data and satellite pictures (place: a mountain or [longitude, latitude] of its top; side: north, east, south, west = where the person stands, usual: where it looks highest). The camera goes from the person's back to the whole wall. action: look, ${ACTIONS.join(', ')}; face: "camera" or "wall". Labels hold on to "peak"`, models: ['man'], may: ['place', 'side', 'action', 'actions', 'face', 'ground'], choices: { action: ['look', ...ACTIONS], side: ['north', 'east', 'south', 'west'], face: ['camera', 'wall'], ground: GROUND }, camera: [[0, 3, 180, 2, 1], [1, 5, 180, 5, 1]], fov: 60, example: { place: 'Nanga Parbat' } },
   'shot.person': { what: `One person faces the camera (action: ${ACTIONS.join(', ')}); with "talk" the lips follow the voice. Several on words: actions: [{"do": "scared", "word": "noise"}]`, models: ['man'], may: ['ground', 'action', 'actions'], choices: { ground: GROUND, action: ACTIONS }, camera: [[0, 1.3, 172, 2, 0.74], [0.5, 1.7, 186, 3, 0.68], [1, 2.6, 196, 5, 0.58]], fov: 42, example: { action: 'wave' } },
   'shot.fall': { what: 'One person falls: place "hole" (runs and leaps into a hole in the ground), "sky" (from high above the clouds) or "tunnel" (deep into the earth). Out again: "up" (rises through the tunnel, slower and slower), "daylight" (the mouth is near), "edge" (comes up out of the hole, stops at the rim: actions: [{"m": 10, "word": "Ten"}, {"do": "reach", "word": "hand"}, {"m": 0, "word": "stop"}], m = metres below the edge). at = second of the leap into the hole', models: ['man'], may: ['place', 'ground', 'at', 'actions'], choices: { place: ['hole', 'sky', 'tunnel', 'up', 'daylight', 'edge'], ground: GROUND }, camera: [[0, 2.5, 128, 7, 0.54], [0.325, 2.6, 112, 18, 0.54], [0.525, 2.85, 128, 56, 0.46], [0.7, 2.5, 160, 78, 0.46], [1, 2.8, 176, 80, 0.46]], fov: 46, example: { place: 'tunnel' } },
   'shot.earth': { what: 'The cut Earth: the globe opens, its layers show, a straight tunnel between any two places, a person falls through it with real depth, speed and time (no air, no friction). closed: true = starts with the whole globe, which then opens; run: [first, last] = minutes of the fall shown in this scene ([0, 20] = to the middle; the way takes about 40, later minutes = back again and again); gravity: true = an arrow to the middle of the Earth; close: true = the camera goes with the person; numbers: false = no speed and depth', models: ['man'], may: ['from', 'to', 'closed', 'run', 'gravity', 'close', 'numbers', 'layers'], camera: [[0, 124, 0, 20, -1], [1, 114, 0, 12, -1]], example: { from: 'Delhi', to: 'New York', closed: true } },
@@ -54,7 +55,10 @@ const TIMES: Record<string, any> = {
   night: { sun: { azimuth: 230, elevation: 32, energy: 0.22, color: '#9db8ff' }, haze: { color: '#1a2740', byPitch: false }, sky: ['#060b18', '#1f2f4d'] },
 };
 
-const PERSON = new Set(['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall']);
+/** tops of famous walls that are not in the list of places */
+const PEAKS: Record<string, [number, number]> = { 'nanga parbat': [74.5892, 35.2375], eiger: [8.0053, 46.5776], 'el capitan': [-119.6377, 37.7341], 'half dome': [-119.5332, 37.746], annapurna: [83.8203, 28.5961], 'ama dablam': [86.8613, 27.8614], kailash: [81.3119, 31.0672], 'mount kailash': [81.3119, 31.0672], 'fitz roy': [-73.0433, -49.2713], 'cerro torre': [-73.0981, -49.2927], 'mount thor': [-65.3167, 66.5333], 'grandes jorasses': [6.9881, 45.8689], lhotse: [86.9333, 27.9617], makalu: [87.0886, 27.8897], kanchenjunga: [88.1475, 27.7025], 'nanda devi': [79.9708, 30.3758], 'table mountain': [18.403, -33.9575], uluru: [131.0369, -25.345] };
+const peakOf = (p: unknown): [number, number] => (Array.isArray(p) ? (p as [number, number]) : PEAKS[String(p).toLowerCase().trim()] ?? (resolvePlace(p as string, 'point').lonLat as [number, number]));
+const PERSON = new Set(['shot.wall', 'shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall']);
 /** rotors, a laser sheet change too much from picture to picture: made-up frames would not be used there, trying them only costs time (measured: 65 s became 73 s) */
 const EVERY_FRAME = new Set(['shot.helicopter', 'shot.scan']);
 
@@ -78,6 +82,15 @@ export function checkShot(o: any): string {
     try { const [a, b] = ends(o); if (Math.hypot(a.lonLat[0] - b.lonLat[0], a.lonLat[1] - b.lonLat[1]) < 3) return 'shot.earth: "from" and "to" are nearly the same place.'; } catch (e) { return `shot.earth: ${(e as Error).message}`; }
     if (o.run !== undefined && !(Array.isArray(o.run) && o.run.length === 2 && o.run.every((x: any) => Number(x) >= 0) && Number(o.run[1]) > Number(o.run[0]))) return 'shot.earth: "run" is the first and the last minute of the fall, such as [0, 20].';
   }
+  if (o.use === 'shot.wall') {
+    if (o.place === undefined) return 'shot.wall needs "place": a mountain such as "Nanga Parbat" or [longitude, latitude] of its top.';
+    try { const p = peakOf(o.place); if (Math.abs(p[1]) > 82) return 'shot.wall: there are no sharp pictures and heights that far north or south.'; } catch (e) { return `shot.wall: ${(e as Error).message}`; }
+  }
+  if (o.use === 'shot.walk') {
+    if (o.road !== undefined && typeof o.road !== 'boolean') return 'shot.walk: "road" is false (open ground) or true.';
+    if (o.trail !== undefined && !/^#[0-9a-f]{6}$/i.test(o.trail)) return 'shot.walk: "trail" is a colour such as "#ffc814".';
+    const wet = ['swim', 'dive', 'climb'].includes(o.action) && ['road', 'trail'].find((k) => o[k] !== undefined); if (wet) return `shot.walk: "${wet}" is for walking and running, not for "${o.action}".`;
+  }
   const timed = Array.isArray(o.actions) && o.actions.length && o.actions.every((a: any) => a && typeof a === 'object');
   if (timed) for (const [i, a] of o.actions.entries()) {
     const odd = Object.keys(a).find((k) => !['do', 'who', 'word', 'occ', 'offset', 't'].includes(k)); if (odd) return `${o.use}: actions[${i}] does not know "${odd}". It takes do, word (or t)${o.use === 'shot.talk' ? ', who (1 or 2)' : ''}.`;
@@ -98,12 +111,13 @@ export function checkShot(o: any): string {
 export function expandShot(o: any, dur: number, /** width / height of the picture */ aspect = 9 / 16): { type: 'blender'; spec: any; res?: string; samples?: number } {
   const s = SHOTS[o.use], { use, say, look, captions, background, transition, duration, sfx, overlay, t, dur: _d, step, res, samples, model, models, size, time, stand: _s, labels: _l, ...rest } = o, r2 = (x: number) => Math.round(x * 100) / 100;
   const words: string[] = models ?? (model ? [model, ...s.models.slice(1)] : s.models), side = Number(rest.seed ?? 0) % 2 ? -1 : 1, unit = s.models.length ? PERSON.has(use) ? Math.max(...words.slice(0, 2).map(tallOf)) : Number(size ?? (/^(iceberg|island)$/.test(words[0]) ? 60 : sizeOf(words[0], use))) : 1;
-  const people = ['shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine' || rest.action === 'dive';
+  const people = ['shot.wall', 'shot.soldiers', 'shot.walk', 'shot.talk', 'shot.person', 'shot.fall'].includes(use), storm = use === 'shot.storm', wet = use === 'shot.submarine' || rest.action === 'dive';
   if (use === 'shot.fall' && rest.actions) { rest.plan = (rest.actions as any[]).map((a) => [r2(Math.max(0, Math.min(dur, Number(a.t)))), a.do ?? Number(a.m)]); delete rest.actions; }
   if (use !== 'shot.build' && rest.actions?.[0] && typeof rest.actions[0] === 'object') { const all = rest.actions as any[], plan = (who: number, first: string) => [[0, first], ...all.filter((a) => Number(a.who ?? 1) === who).map((a) => [r2(Math.max(0, Math.min(dur, Number(a.t)))), a.do]).sort((a: any, b: any) => a[0] - b[0])]; if (use === 'shot.talk') rest.plans = [plan(1, 'talk'), plan(2, 'talk')]; else rest.plan = plan(1, rest.action ?? 'idle'); delete rest.actions; }
+  if (use === 'shot.wall') { rest.peak = peakOf(rest.place); delete rest.place; if (rest.side) rest.side = { north: 0, east: 90, south: 180, west: 270 }[rest.side as string]; }
   const view = VIEWS[use === 'shot.walk' ? rest.action : use === 'shot.fall' ? rest.place : ''], keys = view ?? (use === 'shot.fall' && rest.at ? s.camera.map(([at, ...k], i) => [[0, at * (Number(rest.at) / dur) / 0.36, Math.min(0.9, Number(rest.at) / dur + 0.17), Math.min(0.95, Number(rest.at) / dur + 0.34), 1][i], ...k] as Key) : s.camera);
   const front = use === 'shot.person', lit = TIMES[time ?? 'day'];   // a face needs the sun in front of it
-  const air = front ? { ...lit, sun: { ...lit.sun, azimuth: 330 } } : storm ? { sun: { azimuth: 150, elevation: 50, energy: 0.9 }, haze: { color: '#6f7f88', byPitch: false }, sky: ['#2f3b44', '#7d8b93'] } : wet ? { sun: { azimuth: 170, elevation: 74, energy: 2.2, color: '#9fe3ff' }, haze: { color: '#0b5570', byPitch: false }, sky: ['#2b93b0', '#0b5570'] } : TIMES[time ?? 'day'];
+  const air = front ? { ...lit, sun: { ...lit.sun, azimuth: 330 } } : use === 'shot.wall' && (time ?? 'day') === 'day' ? { ...lit, sun: { ...lit.sun, azimuth: 108, elevation: 36 } } : storm ? { sun: { azimuth: 150, elevation: 50, energy: 0.9 }, haze: { color: '#6f7f88', byPitch: false }, sky: ['#2f3b44', '#7d8b93'] } : wet ? { sun: { azimuth: 170, elevation: 74, energy: 2.2, color: '#9fe3ff' }, haze: { color: '#0b5570', byPitch: false }, sky: ['#2b93b0', '#0b5570'] } : TIMES[time ?? 'day'];
   if (use === 'shot.ground') return groundShot(rest, dur, res, samples, lit);
   if (use === 'shot.earth') return earthShot(rest, dur, res, samples, words[0], side);
   if (use === 'shot.city') return cityShot(rest, dur, res, samples, time ?? 'day');

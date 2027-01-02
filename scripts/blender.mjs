@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { preparePlaces } from './lib/place.mjs';
+import { prepareWalls } from './lib/wall.mjs';
 import { blenderForward, Library, resolveCast } from './lib/library.mjs';
 import { tilesDir } from './lib/tiles.mjs';
 import { make, smearing } from './lib/between.mjs';
@@ -49,7 +50,7 @@ export function renderBlender(specFile, outFile, o = {}) {
   const py = blenderPython();
   const [rw, rh] = String(o.res ?? '540x960').split('x').map(Number);
   { const lib = new Library(path.join(root, 'library')); for (const x of spec.objects ?? []) { const it = x.library && lib.get(x.library); if (it?.pose) x.forward ??= blenderForward(it.pose); } resolveCast(spec, lib, root); }   // movers look where they go
-  preparePlaces(spec, console.log, { W: rw, H: rh });
+  preparePlaces(spec, console.log, { W: rw, H: rh }); prepareWalls(spec);
   const resolved = path.join(os.tmpdir(), `bl-spec-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(resolved, JSON.stringify(spec));
   // frames are kept next to the output until the mp4 is written, so an interrupted render resumes (--resume skips finished PNGs)

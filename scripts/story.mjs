@@ -333,7 +333,7 @@ scenes.forEach((s, i) => {
     const objs = v.spec.objects ?? [];
     // credits for what Blender used (the scene becomes a plain video): GLB/HDRI library items, satellite drape, OSM
     const credits = v.spec.engine === 'film' ? filmCredits(v.spec) : { library: [...objs.flatMap((o) => [o.library, ...(o.cast ?? []).map((c) => c.library)]), v.spec.hdri?.library ?? (typeof v.spec.hdri === 'string' && !v.spec.hdri.includes('/') ? v.spec.hdri : undefined)].filter(Boolean),
-      imagery: [...new Set(objs.filter((o) => o.kind === 'place').map((o) => o.drape?.source ?? o.source ?? 's2'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 's2').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
+      imagery: [...new Set(objs.filter((o) => o.kind === 'place' || o.model === 'wall').map((o) => o.drape?.source ?? o.source ?? 's2'))], eox: objs.some((o) => o.kind === 'place' && (o.drape?.source ?? o.source ?? 's2').startsWith('eox')), osm: objs.some((o) => o.kind === 'place' && o.osm) };
     v = { type: 'video', file: fs.existsSync(mp4) ? mp4 : file, credits, blender };
   }
   let asset;

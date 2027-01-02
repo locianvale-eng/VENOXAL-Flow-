@@ -18,7 +18,7 @@ export function placeBBox(p) {
   const dLon = (w / 2) / (111320 * Math.cos((lat * Math.PI) / 180)), dLat = (h / 2) / 110574;
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 }
-function tilesFor(bbox, z) {
+export function tilesFor(bbox, z) {
   const [w, s, e, n] = bbox, [x0, y0] = tileXY(w, n, z), [x1, y1] = tileXY(e, s, z), out = [];
   for (let x = Math.floor(x0); x <= Math.floor(x1); x++) for (let y = Math.floor(y0); y <= Math.floor(y1); y++) out.push({ z, x, y });
   return out;

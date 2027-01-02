@@ -1,6 +1,6 @@
 # Venoxal Flow: guide for Claude
 
-**To make a video read only [docs/QUICK.md](docs/QUICK.md)** (one page: commands, 20 scenes, 10 rules). Nothing else, no source code.
+**To make a video read only [docs/QUICK.md](docs/QUICK.md)** (one page: commands, 21 scenes, 10 rules). Nothing else, no source code.
 One scene in detail: `node scripts/scenes.mjs <name>`. A rare subject: search [docs/guide.md](docs/guide.md), do not read it whole.
 
 Videos are made from ready-made parts, in English unless asked otherwise. New chat: `npm run ready`.

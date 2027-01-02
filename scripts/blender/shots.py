@@ -6,8 +6,8 @@ from mathutils import Matrix, Vector
 import cutaway, poses, tunnel
 from cutaway import fbm, ridge, step
 
-KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build', 'earth', 'plate')
-GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
+KINDS = ('plane', 'helicopter', 'ship', 'train', 'trucks', 'submarine', 'caravan', 'soldiers', 'walk', 'hole', 'fall', 'talk', 'person', 'explosion', 'storm', 'scan', 'size', 'build', 'earth', 'plate', 'wall')
+GROUND = {'grass': ('#4f7a35', '#86984a', '#8a7a55', '#6c7a55'), 'desert': ('#d9a966', '#e9c587', '#b98247', '#a8703c'), 'snow': ('#eef3f7', '#dbe5ee', '#7b7f86', '#ffffff'), 'steppe': ('#a79a5c', '#c2b173', '#8b7650', '#77683f'), 'ice': ('#7ea3b2', '#a9c3cd', '#c9d8df', '#cfe0e8'), 'city': ('#77797c', '#8b8d8f', '#6f7174', '#8a8c8e')}
 V3 = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 0, 1), '-y': (0, 0, -1), '+z': (0, -1, 0), '-z': (0, 1, 0)}      # glTF axes as Blender sees them
 
 
@@ -40,6 +40,23 @@ class Shot(cutaway.Cut):
             else: f = q.outputs[0]
         v = N('ShaderNodeVectorMath'); v.operation = 'SCALE'; L(col, v.inputs[0]); L(f, v.inputs['Scale']); L(v.outputs[0], b.inputs['Base Color']); return m
 
+    def icy(self, m):
+        """frozen ground: smooth and shining where the ice lies bare, dull where snow was blown over it, pale cracks inside"""
+        t = m.node_tree; b = t.nodes['Principled BSDF']; N, L = t.nodes.new, t.links.new; col = b.inputs['Base Color'].links[0].from_socket; g = N('ShaderNodeNewGeometry'); wob = N('ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = .5; wob.inputs['Detail'].default_value = 4; L(g.outputs['Position'], wob.inputs['Vector'])
+        add = N('ShaderNodeVectorMath'); add.operation = 'MULTIPLY_ADD'; L(wob.outputs['Color'], add.inputs[0]); add.inputs[1].default_value = (1.6, 1.6, 0); L(g.outputs['Position'], add.inputs[2])
+        def rng(v, a, c, lo=0.0, hi=1.0): q = N('ShaderNodeMapRange'); q.interpolation_type = 'SMOOTHSTEP'; L(v, q.inputs[0]); q.inputs[1].default_value, q.inputs[2].default_value, q.inputs[3].default_value, q.inputs[4].default_value = a, c, lo, hi; return q.outputs[0]
+        def mix(k, a, c):
+            q = N('ShaderNodeMix'); q.data_type = 'RGBA'; L(k, q.inputs['Factor'])
+            for s, v in (('A', a), ('B', c)):
+                i = next(x for x in q.inputs if x.name == s and x.type == 'RGBA')
+                if isinstance(v, tuple): i.default_value = v
+                else: L(v, i)
+            return next(x for x in q.outputs if x.type == 'RGBA')
+        for scale, wide, k in ((.16, .005, .7), (.6, .007, .35)):
+            vo = N('ShaderNodeTexVoronoi'); vo.feature = 'DISTANCE_TO_EDGE'; vo.inputs['Scale'].default_value = scale; L(add.outputs[0], vo.inputs['Vector']); col = mix(rng(vo.outputs['Distance'], wide, 0, 0, k), col, (.8, .88, .92, 1))
+        dust = N('ShaderNodeTexNoise'); dust.inputs['Scale'].default_value = .22; dust.inputs['Detail'].default_value = 7; dust.inputs['Roughness'].default_value = .62; L(g.outputs['Position'], dust.inputs['Vector']); k = rng(dust.outputs[0], .44, .58)
+        L(mix(k, col, (.84, .87, .9, 1)), b.inputs['Base Color']); r = N('ShaderNodeMapRange'); L(k, r.inputs[0]); r.inputs[3].default_value, r.inputs[4].default_value = .16, .85; L(r.outputs[0], b.inputs['Roughness']); b.inputs['Specular IOR Level'].default_value = .5; return m
+
     # ------------------------------------------------------------ land
     def grid(self, size, mid=0.0, n=380, power=2.4):
         """square net of points, close together in the middle"""
@@ -49,6 +66,8 @@ class Shot(cutaway.Cut):
         """ground with a flat strip of half width `road` along x = 0"""
         X, Y = self.grid(size, mid); kind = self.kind; c = [self.col(x) for x in GROUND.get(kind, GROUND['grass'])]; r = np.abs(X); flat = step(road, road * 5 + 40, r); big = 1400.0
         if kind == 'desert': Z = 26 * hills * ridge(X / 330, Y / 520, self.seed, 3) ** 2 * step(road * 1.5, 260, r) + 2.2 * np.maximum(0, fbm(X / 60, Y / 80, 5, 3)) * flat + 210 * hills * np.maximum(0, ridge(X / 1900, Y / 1900, 8, 5) - .62) * step(900, 2600, r)
+        elif kind == 'ice':      # a plain with low waves of snow, blocks pushed up by the pressure, white mountains far away
+            Z = 9 * hills * (fbm(X / 260, Y / 260, self.seed, 4) + .1) * step(road * 2, 300, r) + 5 * np.maximum(0, ridge(X / 46, Y / 70, self.seed + 9, 3) - .66) * step(road + 4, road + 40, r) * 3 + 520 * hills * np.maximum(0, ridge(X / big, Y / big, self.seed + 3, 6) - .55) * step(700, 2600, r)
         else: Z = 60 * hills * (fbm(X / 420, Y / 420, self.seed, 4) + .22) * step(road * 2, 420, r) + 620 * hills * np.maximum(0, ridge(X / big, Y / big, self.seed + 3, 6) - .55) * step(500, 2400, r)
         Z = np.maximum(Z, -2) * 1.0 + rough * 6 * fbm(X / 5, Y / 5, 3, 3) * step(road, road + 4, r)
         if extra is not None: Z = extra(X, Y, Z)
@@ -57,7 +76,7 @@ class Shot(cutaway.Cut):
         rock = k(step(.55, 1.0, sl) if kind != 'desert' else 0 * sl); C = C * (1 - rock) + c[2] * k(.7 + .6 * (fbm(X / 30, Y / 12, 9) + .5)) * rock
         if kind == 'grass': cap = k(step(190, 300, Z + 60 * fbm(X / 200, Y / 200, 4))); C = C * (1 - cap) + self.col('#eef2f6') * cap
         if colour is not None: C = colour(X, Y, Z, C)
-        m = self.material('ground', rough=.95, bump=.35, scale=.35 if kind != 'desert' else .8, spec=.08); ob = self.mesh('ground', np.stack([X, Y, Z], -1), self.quads(*X.shape), C, self.fog(self.grain(m))); self.G = (X[0], Y[:, 0], Z); return ob
+        m = self.material('ground', rough=.95, bump=.35 if kind != 'ice' else .06, scale=.35 if kind != 'desert' else .8, spec=.08); ob = self.mesh('ground', np.stack([X, Y, Z], -1), self.quads(*X.shape), C, self.fog(self.icy(m) if kind == 'ice' else self.grain(m))); self.G = (X[0], Y[:, 0], Z); return ob
 
     def z(self, x, y):
         xs, ys, Z = self.G; i = np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2); j = np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2); u = np.clip((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1); v = np.clip((y - ys[j]) / (ys[j + 1] - ys[j]), 0, 1)
@@ -65,6 +84,7 @@ class Shot(cutaway.Cut):
 
     def trees(self, n, kinds, near, far, y0, y1, size=1.0, ok=None):
         """trees beside the way, denser in groups"""
+        if self.kind == 'ice': return      # nothing grows there
         P = [self.R['tree'](f's_{k}{i}', k, 11 + i, None, False) for i, k in enumerate(kinds)]; c = 0
         for p in P:
             for m in p.data.materials:
@@ -77,7 +97,8 @@ class Shot(cutaway.Cut):
 
     def litter(self, near, far, y0, y1, n=700, tufts=True):
         """small things beside the way: tufts of grass, stones, low bushes"""
-        dry = self.kind in ('desert', 'snow'); m = self.fog(self.material('stone', rough=.95)); S = [self.ball('stone', m, q, .7) for q in range(3)]; c = self.col(GROUND[self.kind][2]) * .9
+        if self.kind == 'ice': n //= 5
+        dry = self.kind in ('desert', 'snow', 'ice'); m = self.fog(self.material('stone', rough=.95)); S = [self.ball('stone', m, q, .7) for q in range(3)]; c = self.col(GROUND[self.kind][2]) * .9
         for s in S: s.data.attributes['Col'].data.foreach_set('color', np.tile(np.append(c, 1).astype(np.float32), len(s.data.vertices)))
         P = [] if dry or not tufts else [self.R['tree'](f'g{q}', 'grass', 51 + q, None, False) for q in range(3)]
         for p in P:
@@ -232,7 +253,7 @@ class Shot(cutaway.Cut):
     def person(self, name, c, x, y, heading, action, phase=0.0, size=1.75, speech=None, speed=0.0, i=0):
         root, new, acts = self.actor(name, dict(c, tall=True), size, i); root.location = (x, y, 0); root.rotation_euler = (0, 0, heading); bpy.context.view_layer.update(); p = poses.Person(root, new); root['legs'] = p.thigh / .4
         if speech is not None: poses.mouth(p, speech, self.fps, self.n)
-        if p.ok and p.rich: p.play_rich(action if isinstance(action, list) else [(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if hasattr(self, 'G') else None)
+        if p.ok and p.rich: p.play_rich(action if isinstance(action, list) else [(0, action)], self.fps, self.n, self.dur, v=speed, seed=phase, speech=speech, ground=(lambda at, t: float(self.z(at.x, at.y + speed * t) - self.z(x, y + speed * t))) if getattr(self, 'G', None) is not None else None)
         elif p.ok: p.play(action, self.fps, self.n, self.dur, every=2 if action in ('walk', 'run', 'march') or isinstance(action, list) else 3, seed=phase, speech=speech)
         else: self.R['log'](f'{c.get("file")}: no arms and legs found, stands still')
         if speed: self.move(root, lambda t: (x, y + speed * t, float(self.z(x, y + speed * t)), heading, 0, 0), name)
@@ -297,6 +318,9 @@ class Shot(cutaway.Cut):
 
     def build(self):
         import build; build.Build(self.o, self.R).run()
+
+    def wall(self):
+        import wall; wall.build(self)
 
     def floes(self, way, ok=None):
         """drifting ice: flat broken plates, large and small"""
@@ -421,9 +445,16 @@ class Shot(cutaway.Cut):
         ps = np.arange(-300, v * self.dur + 600, 42.0); self.blocks('poles', [(4.4, y, 0, .22, .22, 7.4) for y in ps] + [(2.4, y, 6.6, 4.2, .12, .12) for y in ps], '#6d747b'); self.blocks('wire', [(0, mid, 6.3, .035, y1 - y0, .035), (0, mid, 7.1, .035, y1 - y0, .035)], '#30343a')
         root, *_ = self.actor('hero', self.c(), self.size(75)); self.move(root, lambda t: (0, v * t, .84, 0, 0, 0), 'hero'); self.trees(230, ['conifer', 'broad', 'conifer'] if self.kind != 'desert' else ['bush', 'palm'], 14, 420, -260, v * self.dur + 640); self.litter(5, 60, -60, v * self.dur + 120, 900)
 
+    def trail(self, colour, y1, half=.07, z=.035):
+        """a glowing line on the ground that ends at y1: a bright core in a soft shine"""
+        y0, c = y1 - 400, self.col(colour); ys = np.arange(y0, y1 + .01, 4.0); w = half * 7; xs = np.linspace(-w, w, 57); ys = np.concatenate([ys[ys < y1 - 4], np.linspace(y1 - 4, y1 - w, 4), np.linspace(y1 - w, y1 + w, 57)[1:]]); X, Y = np.meshgrid(xs, ys); m = bpy.data.materials.new('trail'); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); N, L = t.nodes.new, t.links.new
+        a = N('ShaderNodeVertexColor'); a.layer_name = 'Col'; s = N('ShaderNodeSeparateColor'); L(a.outputs['Color'], s.inputs[0]); em = N('ShaderNodeEmission'); em.inputs[0].default_value = (*c, 1); em.inputs[1].default_value = 1.7; tr = N('ShaderNodeBsdfTransparent'); mx = N('ShaderNodeMixShader'); L(s.outputs[0], mx.inputs[0]); L(tr.outputs[0], mx.inputs[1]); L(em.outputs[0], mx.inputs[2]); out = N('ShaderNodeOutputMaterial'); L(mx.outputs[0], out.inputs[0])
+        d = np.hypot(X, np.maximum(0, Y - y1)); k = np.maximum(1 - step(half * .8, half * 1.25, d), .55 * np.maximum(0, 1 - d / w) ** 1.8); ob = self.mesh('trail', np.stack([X, Y, np.full_like(X, z)], -1), self.quads(*X.shape), np.repeat(k[..., None], 3, -1), m); ob.visible_shadow = False; return ob
+
     def road(self, v, ahead=500):
-        mid, y0, y1 = self.way(v, 900); self.land(6000, mid, road=8); dirt = self.kind in ('desert', 'steppe'); self.strip('road', 4.2, y0, y1, '#b08a58' if dirt else '#4a4d51', .05); self.strip('verge', 6.4, y0, y1, '#a67d4c' if self.kind == 'desert' else '#8f8462', .025)
-        if not dirt: self.blocks('lines', [(0, y, .06, .16, 3.0, .012) for y in np.arange(-150, v * self.dur + ahead, 9.0)] + [(x, mid, .06, .14, y1 - y0, .012) for x in (-3.8, 3.8)], '#e9e9e2')
+        if self.o.get('road') is False: self.land(6000, v * self.dur / 2, road=2.2); return
+        mid, y0, y1 = self.way(v, 900); self.land(6000, mid, road=8); dirt = self.kind in ('desert', 'steppe'); self.strip('road', 4.2, y0, y1, '#b08a58' if dirt else '#dfeaf1' if self.kind == 'ice' else '#4a4d51', .05); self.strip('verge', 6.4, y0, y1, '#a67d4c' if self.kind == 'desert' else '#c8dce8' if self.kind == 'ice' else '#8f8462', .025)
+        if not dirt and self.kind != 'ice': self.blocks('lines', [(0, y, .06, .16, 3.0, .012) for y in np.arange(-150, v * self.dur + ahead, 9.0)] + [(x, mid, .06, .14, y1 - y0, .012) for x in (-3.8, 3.8)], '#e9e9e2')
 
     def trucks(self):
         v = 15.0; n = int(np.clip(self.o.get('count', 4), 1, 8)); self.road(v)
@@ -444,8 +475,10 @@ class Shot(cutaway.Cut):
 
     def walk(self):
         if self.o.get('action') in ('swim', 'dive', 'climb'): return getattr(self, self.o['action'])()
-        run = self.o.get('action') == 'run'; v = (3.9 if run else 1.4) * self.pace(); self.road(v); self.person('hero', self.c(), 0, 0, 0, 'run' if run else 'walk', speed=v)
-        self.trees(150, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'bush']), 9, 260, -60, 240); self.litter(6.6, 26, -12, 45, 700)
+        run = self.o.get('action') == 'run'; v = (3.9 if run else 1.4) * self.pace(); free = self.o.get('road') is False; self.road(v); self.person('hero', self.c(), 0, 0, 0, 'run' if run else 'walk', speed=v)
+        if self.o.get('trail'): line = self.trail(self.o['trail'], 0, z=.035 if free else .075); self.move(line, lambda t: (0, v * t, 0, 0, 0, 0))
+        self.trees(150, {'desert': ['bush', 'palm'], 'snow': ['conifer']}.get(self.kind, ['broad', 'conifer', 'bush']), 9, 260, -60, 240)
+        self.litter(1.5 if free else 6.6, 26, -12, 45, 700)
 
     def swim(self):
         """front crawl over the open water"""

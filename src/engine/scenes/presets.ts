@@ -18,6 +18,7 @@ import { stickerProblem, stickerSound } from './stickers';
 import { cardProblem } from './mapCard';
 import { repeated, repeatProblem } from './mapExtras';
 import { inNaip, NAIP_ZOOM, pointOf, sharpestFor } from './groundSource';
+import { checkBearing, expandBearing } from './bearing';
 import { badFlight, flightCamera, LANDSAT_ZOOM, NO_S2 } from './flightPath';
 export { expandCut, isCut } from './cuts';
 export { expandShot, isShot } from './shots';
@@ -40,6 +41,7 @@ export const SCENES: Record<string, Entry> = {
   'map.place': { what: 'Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures', needs: ['place'], may: [...MAP, 'from', 'label', 'sub', 'image', 'zoom', 'close'], example: { place: 'Istanbul', sub: 'Turkey' } },
   'map.flight': { what: 'One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (arrives on that spoken word; "leave": true = leaves on it); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut', needs: ['keys'], may: [...MAP, 'label', 'sub'], example: { keys: [{ place: 'Istanbul', width: 14000000 }, { place: 'Istanbul', width: 90000 }, { place: 'Istanbul', width: 7000, pitch: 55, heading: 40 }] } },
   'map.route': { what: 'A line travels between places with a plane, ship, car, train, truck or walker (model: "farmer", "woman", "soldier" ... = a real person who walks there). Ships stay on the sea (canals:false = no Suez or Panama)', needs: ['from', 'to'], may: [...MAP, 'via', 'vehicle', 'model', 'size', 'label', 'line', 'color', 'pitch', 'canals', 'until'], example: { from: 'Mumbai', to: 'Dubai', vehicle: 'plane', label: '1,930 km' } },
+  'map.bearing': { what: 'A line of constant compass direction from a place: always the same angle to north. Straight on the flat map (view: "flat"), a spiral into the pole on the globe (usual). bearing = degrees clockwise from north or "NE"; km = length (usual: to the pole); angle: false = without the angle marks', needs: ['from', 'bearing'], may: [...MAP, 'km', 'angle', 'vehicle', 'model', 'size', 'label', 'line', 'color'], example: { from: 'Delhi', bearing: 60, label: 'Always 60°' } },
   'map.states': { what: 'A country with all its states; some can glow', needs: ['country'], may: [...MAP, 'places', 'show', 'color', 'pitch'], example: { country: 'India', places: ['Kerala', 'Goa'] } },
   'map.state': { what: 'Zoom from a country into one of its states and lift it up', needs: ['country', 'state'], may: [...MAP, 'label', 'value', 'show', 'color'], example: { country: 'India', state: 'Kerala', value: '35 million people' } },
   'map.values': { what: 'Colour countries or states by a number, with a legend', needs: ['data'], may: [...MAP, 'country', 'unit', 'prefix', 'ramp', 'legend', 'showValues'], example: { data: { India: 1451, China: 1419, USA: 345 }, unit: 'M', legend: 'People, 2024' } },
@@ -121,6 +123,7 @@ export function checkOrder(o: Order): string {
   if (o.curve !== undefined) try { curveRef(o.curve); } catch (e) { return `${o.use}: ${(e as Error).message}`; }
   if (o.natural !== undefined && typeof o.natural !== 'boolean') return `${o.use}: natural is true or false.`;
   { const bad = cardProblem(o.mapCard) || (o.glow !== undefined && !(typeof o.glow === 'number' && o.glow >= 0 && o.glow <= 1) ? 'glow is a number from 0 to 1' : '') || (Array.isArray(o.pins) ? (o.pins as any[]).map((p) => repeatProblem(p?.repeat)).find(Boolean) : '') || Object.entries((o.shapes ?? {}) as Record<string, any>).filter(([, x]) => !x?.file && !x?.coordinates).map(([n]) => `shapes: "${n}" needs a file. Example: {"${n}":{"file":"areas.geojson","only":{"zone":"+5:30"}}}`)[0]; if (bad) return `${o.use}: ${bad}.`; }
+  if (o.use === 'map.bearing') { const e = checkBearing(o); if (e) return e; }
   if (o.use === 'map.flight') { const e = badFlight(o.keys, o as any); if (e) return e; }
   if (isFilm(o.use)) return checkFilm(o); if (isCut(o.use)) return checkCut(o); if (isShot(o.use)) return checkShot(o); if (o.use === 'shot.cutout') { const e = checkCutout(o); if (e) return e; } { const e = checkElements(o.use, o.elements); if (e) return e; }
   if (o.close !== undefined && !CLOSE[o.close as string]) return o.close === 'street' ? `${o.use}: satellite pictures are not sharp at street level (10 m per pixel). Use close: "district", then a 3D scene ("blender" with the buildings of the place) for the street.` : `${o.use}: close is one of ${Object.keys(CLOSE).join(', ')}.`;
@@ -172,6 +175,7 @@ export function expandScene(o: Order, dur: number, base: { /** named curve for t
     case 'map.truesize': return out({ relief: 0, camera: [{ t: 0, fit: place, closer: -0.4 }, { t: Math.max(1.6, dur * 0.5), fit: f.over, closer: -0.55, ease: 'inOut', dur: Math.max(1.1, dur * 0.36) }], elements: [{ type: 'shape', place, over: f.over, t: 0.3, dur: Math.max(1.2, dur * 0.42), color, label }, ...(rest.elements ?? [])].map(clean) });
     case 'map.loop': return out({ view: 'dive', motion: 'calm', camera: [{ t: 0, fit: 'world' }] });
     case 'map.route': { const pts = [from, ...(Array.isArray(via) ? via : via ? [via] : []), to]; return out({ camera: [{ t: 0, fit: pts, pitch: pitch ?? 0 }], focus: 0.25, routes: [{ points: pts, t: t ?? 0.5, dur: fd ?? Math.max(1.5, dur * 0.6), vehicle: vehicle ?? 'plane', label, line, color, canals, model, size, stops: true, until }].map(clean), pins: pts.map((p, i) => ({ at: p, t: (t ?? 0.5) + (i ? (fd ?? Math.max(1.5, dur * 0.6)) * (i / (pts.length - 1)) - 0.3 : -0.3), style: 'dot', color, until })).map(clean) }); }
+    case 'map.bearing': { const { note, ...x } = expandBearing(f, dur, base.wide); for (const k of ['bearing', 'km', 'angle', 'view']) delete rest[k]; return { ...out({ ...x, routes: x.routes.map(clean), pins: x.pins.map(clean), elements: rest.elements }), cameraRhythm: undefined, motion: 'still', ...(note ? { note } : {}) }; }
     case 'map.states': return out({ camera: [{ t: 0, fit: country, closer: -0.35 }, { t: Math.min(1.6, go), fit: country, pitch: pitch ?? 0 }], states: [country], labels: list.length ? 'none' : 'states', highlights: list.map((p, i) => ({ place: p, t: 0.8 + i * Math.min(1, (dur * 0.5) / list.length), look: show ?? 'glow', color })) });
     case 'map.state': return out({ camera: [{ t: 0, fit: country }, { t: go, fit: state, closer: -0.7, ...arrive }], states: [country], highlights: [{ place: state, t: Math.max(0.4, go - 0.9), look: show ?? 'lift', label, value, color }] });
     case 'map.values': { const keys = Object.keys(data); return out({ view: country || keys.length < 6 ? 'flat' : 'world', camera: [{ t: 0, fit: country ?? (keys.length < 6 ? keys : 'world') }], states: country ? [country] : undefined, labels: country ? 'states' : 'none', values: { data, unit, prefix, ramp, title: legend, showValues: showValues ?? keys.length <= 40, t: t ?? 0.4, dur: fd } }); }
@@ -307,7 +311,7 @@ export function chainMaps(list: { spec?: any; /** spec of a Blender scene */ sho
     }
     const p = list[i - 1], end = p?.spec?.camera?.at?.(-1); if (end && Array.isArray(end.at) && Math.abs(end.at[1]) > 78 && end.zoom > 7) return false;   // from the ground near a pole there is no way out on the flat map: it would tear
     if (!p || !flies(p.spec) || !flies(s.spec) || (s.transition !== undefined && s.transition !== 'fly')) return false;
-    if (s.spec.view === 'globe' && p.spec.view !== 'globe' && s.order && !s.order.view && s.order.use !== 'map.globe') s.spec.view = 'flat';
+    if (s.spec.view === 'globe' && p.spec.view !== 'globe' && s.order && !s.order.view && s.order.use !== 'map.globe' && s.order.use !== 'map.bearing') s.spec.view = 'flat';
     const { after, ...before } = p.spec; s.spec.after = { spec: after ? { ...before, after: { spec: null, dur: 0 } } : before, dur: p.dur }; return true;
   });
 }
