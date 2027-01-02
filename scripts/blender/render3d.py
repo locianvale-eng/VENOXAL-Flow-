@@ -487,9 +487,11 @@ def build_place(o, name='place', lower=0.0, segs=None):
         core = box_blur(raw, max(2, r2)) > 0.72; raw = ((lum < 0.26) & (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 0.035) & (sd < 6) & (water < 0.3)).astype(np.float32); inland = box_blur(np.minimum(raw, (box_blur(core.astype(np.float32), max(2, r2 * 2)) > 0.02)).astype(np.float32), 1)
         for f_ in _osm_water(o, bbox): inland = np.maximum(inland, f_((jj + cx0 + 0.5 + stx * 256) / (256 * 2 ** zs), (ii + cy0 + 0.5 + sty * 256) / (256 * 2 ** zs)))
         if isinstance(o.get('city'), dict) and o['city'].get('full') and water.max() > 0.5 and inland.max() > 0.5:   # a river that runs into the sea beside the town is one water with it: no straight line across its mouth
-            tone_r = np.median(rgb[inland > 0.5], 0); like = ((np.abs(rgb - tone_r).max(-1) < 0.07) & (sd < 1.5) & (hd < 6)).astype(np.float32); inland = np.maximum(inland, (box_blur(like, 3) > 0.7) * like)   # the map data ends before the picture does
+            riv_ = inland > 0.5; own_ = riv_ & (rgb[..., 2] - rgb[..., 0] < 0.08)   # a part may already have the painted colour of the sea: the river's own colour counts too
+            near_t = lambda m_: ((np.abs(rgb - np.median(rgb[m_], 0)).max(-1) < 0.07) & (sd < 1.5) & (hd < 6)).astype(np.float32); like = near_t(riv_); inland = np.maximum(inland, (box_blur(like, 3) > 0.7) * like)   # the map data ends before the picture does
+            if own_.any(): like = near_t(own_); inland = np.maximum(inland, (box_blur((box_blur(like, 12) > 0.93).astype(np.float32), 13) > 0.01) * (box_blur(like, 2) > 0.5))   # only wide and even: a lawn on an island is no river
             one = np.maximum(water, (inland > 0.5) * (hd < 6)).astype(np.float32); sea_ = one * sea_mask(one, 0.003, 0.03) * (inland > 0.5); soft_ = box_blur(sea_.astype(np.float32), 1)
-            if (water > 0.8).any(): rgb = rgb * (1 - soft_[..., None]) + np.median(rgb[water > 0.8], 0) * soft_[..., None]; mouth = soft_; inland = inland * (1 - soft_); drape_f = os.path.join(cdir, 'drape-sea.png'); wmap_f = os.path.join(cdir, 'water-sea3.png')   # only the colour: the heights stay, and with them the bridges
+            if (water > 0.8).any(): rgb = rgb * (1 - soft_[..., None]) + np.median(rgb[water > 0.8], 0) * soft_[..., None]; mouth = soft_; inland = inland * (1 - soft_); drape_f = os.path.join(cdir, 'drape-sea5.png'); wmap_f = os.path.join(cdir, 'water-sea5.png')   # only the colour: the heights stay, and with them the bridges
         if inland.max() > 0.5: log(f'{name}: rivers and lakes on {(inland > .5).mean() * 100:.1f}% of the picture')
     # 'depth' for the water colour: real DEM depth OR distance from shore (like the 2D map's sea grade, which has no bathymetry)
     # same recipe as the 2D sea grade (tileRenderer.ts): water fraction in a ~45 px / ~180 px screen window at the hand-off
@@ -502,9 +504,9 @@ def build_place(o, name='place', lower=0.0, segs=None):
     depth = depth + (0.8 - depth) * 0.35 * (1 - sst(0, 0.25, 1 - sst(0, 1, wf_far)))
     depth = np.clip(depth, 0, 1)
     if o.get('bathymetry'): depth = np.maximum(depth, np.clip(-hd, 0, 60) / 60.0)
-    land_blur = box_blur(1 - wet_, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * water
+    land_blur = box_blur(1 - wet_, max(1, Dw // 300)); foam = np.clip((land_blur - 0.02) / 0.25, 0, 1) * wet_
     if not os.path.exists(drape_f): np_image('drape', rgb, 'sRGB', drape_f)
-    if not os.path.exists(wmap_f): np_image('watermap', np.stack([water, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
+    if not os.path.exists(wmap_f): np_image('watermap', np.stack([wet_, depth, foam], -1).astype(np.float32), 'Non-Color', wmap_f)
     drape_im = bpy.data.images.load(drape_f); wmap_im = bpy.data.images.load(wmap_f); wmap_im.colorspace_settings.name = 'Non-Color'
     # grid mesh over the bbox
     x0, y0 = ll2xy(bbox[0], bbox[1]); x1, y1 = ll2xy(bbox[2], bbox[3])
