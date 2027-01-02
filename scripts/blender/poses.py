@@ -7,7 +7,7 @@ import math, re
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-NAMES = ('idle', 'walk', 'run', 'march', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump', 'leap', 'fall')
+NAMES = ('idle', 'walk', 'run', 'march', 'talk', 'point', 'wave', 'shocked', 'sit', 'salute', 'jump', 'leap', 'fall', 'reach')
 S, C = math.sin, math.cos
 def _e(u): u = min(1, max(0, u)); return u * u * (3 - 2 * u)
 def _mix(a, b, k): return tuple(x + (y - x) * k for x, y in zip(a, b))
@@ -17,7 +17,7 @@ def pose(name, t, dur=5.0, seed=0, speech=None, speed=1.0):
     """-> {'armL','armR','foreL','foreR','legL','legR','shinL','shinR': direction, 'head': (yaw, pitch) degrees, 'lean': degrees forward, 'drop': share of the upper leg}"""
     ph = seed * 1.7; br = S(t * 1.6 + ph)
     p = {'armL': (.16, .02 + .015 * br, -1), 'armR': (.16, .02 + .015 * br, -1), 'foreL': (.05, .24, -1), 'foreR': (.05, .24, -1), 'legL': (.09, .02, -1), 'legR': (.09, .02, -1), 'shinL': (.03, -.05, -1), 'shinR': (.03, -.05, -1),
-         'head': (4 * S(t * .7 + ph), 2 * S(t * .9 + ph)), 'lean': .6 * br, 'drop': 0.0, 'free': 0.0 if name in ('wave', 'happy', 'jump', 'land', 'leap', 'fall') else 1.0}
+         'head': (4 * S(t * .7 + ph), 2 * S(t * .9 + ph)), 'lean': .6 * br, 'drop': 0.0, 'free': 0.0 if name in ('wave', 'happy', 'jump', 'land', 'leap', 'fall', 'reach') else 1.0}
     if name in ('walk', 'run', 'march'):
         run, march = name == 'run', name == 'march'; w = t * speed * (2 * math.pi) * (1.45 if run else .92 if march else .95) + ph * (0 if march else 1); A = .95 if run else .5
         for side, q in (('L', w), ('R', w + math.pi)):
@@ -48,6 +48,10 @@ def pose(name, t, dur=5.0, seed=0, speech=None, speed=1.0):
             p['arm' + s] = (1, .45 + .5 * C(a + q), .35 + .5 * S(a + q)); p['fore' + s] = (.55 + .25 * S(a + q), .75 + .35 * C(a + q - .7), .7)
             g = b + q * 1.37; p['leg' + s] = (.2, .42 + .5 * S(g), -1); p['shin' + s] = (.06, -.45 + .5 * S(g - .9), -1)
         p['head'] = (7 * S(t * 3.1), -14); p['lean'] = 4 + 5 * S(t * 4.1)
+    elif name == 'reach':      # one arm stretched up as far as it goes, the other out to the side, eyes on the hand
+        k = _e(t / .5); p['armR'] = (.10, .20, 1); p['foreR'] = (-.02, .16, 1); p['armL'] = (.8, .35, -.15 + .08 * S(t * 2.1)); p['foreL'] = (.45, .75, .5 + .1 * S(t * 2.6))
+        for s, q in (('L', 0.0), ('R', 1.9)): g = t * 2.4 + q; p['leg' + s] = (.12, .18 + .16 * S(g), -1); p['shin' + s] = (.04, -.30 + .18 * S(g - .9), -1)
+        p['head'] = (-5 * k, -30 * k); p['lean'] = -3
     elif name == 'leap':      # over something while running: one knee in front, the other leg behind, arms up
         for s, a, b, c in (('L', .95, -.15, 1.9), ('R', -.75, -1.25, 1.2)): p['leg' + s] = (.1, S(a), -C(a)); p['shin' + s] = (.04, S(b), -C(b)); p['arm' + s] = (.55, S(c), -C(c)); p['fore' + s] = (.3, S(c + .6), -C(c + .6))
         p['head'] = (0, -4); p['lean'] = 10
@@ -108,7 +112,7 @@ OPEN, LOOSE, FIST = (4, 6, 8, 10, 12), (-16, 14, 20, 26, 30), (30, 62, 68, 70, 7
 def alive(name, t, p, seed=0, v=0.0, rate=1.0):
     """what only a body with fingers can show. Adds to a pose: 'handL/R' (five bends), 'hips' (turn, tilt) and 'chest' (turn, breath) in degrees,
     'footL/R' = (hold 0..1, metres ahead, metres up, heel up in degrees, toes up in degrees): hold 1 = the foot is fixed to the ground"""
-    ph = seed * 1.7; br = S(t * 1.7 + ph); p = dict(p); p['hips'] = (0, 0); p['chest'] = (0, 1.1 * br); hand = {'run': (24, 46, 52, 56, 58), 'march': FIST, 'wave': OPEN, 'salute': (6, 2, 2, 2, 2), 'shocked': (8, 12, 14, 12, 10), 'fall': (6, 14, 16, 16, 12), 'talk': (10, 14, 20, 26, 30), 'jump': (16, 34, 38, 42, 44), 'land': (16, 34, 38, 42, 44), 'scared': (10, 24, 28, 32, 34), 'happy': FIST, 'swim': (2, 6, 6, 6, 6), 'dive': (6, 10, 12, 14, 14), 'climb': (34, 62, 64, 66, 66)}.get(name, LOOSE)
+    ph = seed * 1.7; br = S(t * 1.7 + ph); p = dict(p); p['hips'] = (0, 0); p['chest'] = (0, 1.1 * br); hand = {'run': (24, 46, 52, 56, 58), 'march': FIST, 'wave': OPEN, 'salute': (6, 2, 2, 2, 2), 'shocked': (8, 12, 14, 12, 10), 'fall': (6, 14, 16, 16, 12), 'talk': (10, 14, 20, 26, 30), 'jump': (16, 34, 38, 42, 44), 'land': (16, 34, 38, 42, 44), 'scared': (10, 24, 28, 32, 34), 'happy': FIST, 'reach': (10, 3, 2, 3, 6), 'swim': (2, 6, 6, 6, 6), 'dive': (6, 10, 12, 14, 14), 'climb': (34, 62, 64, 66, 66)}.get(name, LOOSE)
     p['floor'] = 1.0; p['gripL'] = p['gripR'] = (0.0, 0.0, 0.0, 0.0); p['handL'] = p['handR'] = tuple(h + 2.0 * S(t * 1.3 + i * .6 + ph) for i, h in enumerate(hand))
     if name == 'point': p['handL'] = LOOSE; p['handR'] = (34, 1, 64, 68, 70)
     if name in ('wave', 'salute'): p['handL'] = LOOSE
@@ -120,7 +124,7 @@ def alive(name, t, p, seed=0, v=0.0, rate=1.0):
             p['foot' + s] = (hold, -v * q / om - (.02 if run else .045), 0.0, (40 if run else 46) * last, (6 if run else 17) * first)
         m = C(w); p['drop'] = (.26 * m * m - .10 * (1 - m * m)) if run else .085 * S(w) ** 2 + .035; p['hips'] = ((9 if run else 5) * S(w), (3 if run else 2.2) * C(w)); p['chest'] = ((-15 if run else -8) * S(w), br)
     elif name == 'sit': p['footL'] = p['footR'] = (0, 0, 0, 0, 0)
-    elif name in ('fall', 'leap'): p['floor'] = 0.0; p['footL'] = p['footR'] = (0, 0, 0, 24, 0); p['chest'] = (9 * S(t * 4.3) * (name == 'fall'), 0)
+    elif name in ('fall', 'leap', 'reach'): p['floor'] = 0.0; p['footL'] = p['footR'] = (0, 0, 0, 24, 0); p['chest'] = (9 * S(t * 4.3) * (name == 'fall'), 0)
     elif name in ('wave', 'shocked'):      # the hand comes up in front of the body, not straight through the elbow
         k = _e((t - .15) / .4) if name == 'wave' else _e((t - .1) / .22)
         for s in 'LR' if name == 'shocked' else 'R': x, y, z = p['fore' + s]; p['fore' + s] = (x, y + .9 * S(k * math.pi), z)
@@ -338,7 +342,7 @@ class Person:
         """plan = [(second, movement) or (second, movement, metres per second), ...]; each goes over into the next in 0.2 seconds"""
         speeds = [q[2] if len(q) > 2 else v for q in plan]; plan = [tuple(q[:2]) for q in plan]; face(self, plan, fps, frames, seed); self.soles(); self.last = {}; self.twist = {}; self.most = 8.0 / fps;
         def one(i, t):
-            at, name = plan[i]; rate = self.rate(name, speeds[i]); u = t - at if name in ('jump', 'point', 'wave', 'shocked', 'salute', 'land', 'look', 'scared', 'happy') else t; p = alive(name, u, pose(name, max(0, u), dur, seed=seed, speech=speech, speed=rate), seed=seed, v=speeds[i], rate=rate)
+            at, name = plan[i]; rate = self.rate(name, speeds[i]); u = t - at if name in ('jump', 'point', 'wave', 'shocked', 'salute', 'land', 'look', 'scared', 'happy', 'reach') else t; p = alive(name, u, pose(name, max(0, u), dur, seed=seed, speech=speech, speed=rate), seed=seed, v=speeds[i], rate=rate)
             if name == 'climb':
                 for s in 'LR': h, a, z, *r = p['foot' + s]; p['foot' + s] = (h, a * self.thigh / .4, z * self.thigh / .4, *r)      # rungs as far apart as the legs are long
             return p
