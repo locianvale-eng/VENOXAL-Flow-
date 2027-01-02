@@ -9,7 +9,7 @@ interface Shot { what: string; /** words for the 3D models, first = leader */ mo
 import { ACTIONS, checkBuild, DOES, FROMS, PEOPLE, PLACES, planBuild, tallOf } from './build';
 const GROUND = ['grass', 'desert', 'snow', 'steppe', 'ice'];
 /** who can be "model" in the scenes with people */
-const WHO = 'man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut';
+const WHO = 'man or farmer, woman, boy, girl, old man, old woman, worker, scientist, pilot, diver, soldier, astronaut, young man, young woman, young indian man, young indian woman, businessman, tourist, police officer, fisherman';
 export const SHOTS: Record<string, Shot> = {
   'shot.ground': { what: 'The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture', models: [], may: ['place', 'width', 'pitch', 'heading'], camera: [], example: { place: 'Istanbul' } },
   'shot.city': { what: 'The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place', models: [], may: ['place', 'width', 'heading', 'end'], choices: { end: ['street', 'air'] }, camera: [], example: { place: 'New York', time: 'sunset' } },

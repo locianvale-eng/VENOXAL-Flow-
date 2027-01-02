@@ -42,21 +42,25 @@ const BUILT_IN = [[/fighter|jet|hornet/, 'fighter'], [/helicopter/, 'helicopter'
 const SPECIAL = /fighter|hornet|miljet|\bjet\b|caravel|galleon|nautilus|trawler|viking|cart|track|zombie|skeleton|monster|toy/i, ALSO = { man: 'male', woman: 'female', men: 'male', women: 'female', person: 'male', leader: 'male' };
 const TINT = ['', '#1f6fb5', '#e0a21b', '#2f8f5b', '#7a4fa3'];
 /** the good people of Venoxal-3d-library (assets/models/person-<name>.glb, one mesh with skeleton, fingers and a face). Read where they are, never copied into this repository */
-const OLD = '\\b(old|elderly|aged)\\b.*', PEOPLE = [[/\bgirls?\b/, 'girl'], [/\b(boys?|child|children|kids?)\b/, 'boy'], [new RegExp(`${OLD}(wom[ae]n|lady)|\\b(grandma|grandmother|granny)\\b`), 'oldwoman'], [new RegExp(`${OLD}m[ae]n\\b|\\b(grandpa|grandfather)\\b`), 'oldman'],
-  [/\b(astronaut|cosmonaut)s?\b/, 'astronaut'], [/\b(scientist|chemist|researcher)s?\b/, 'scientist'], [/\bpilots?\b/, 'pilot'], [/\b(scuba|divers?)\b/, 'diver'], [/\bsoldiers?\b/, 'soldier'], [/\b(workers?|builder|construction|engineer)\b/, 'worker'], [/\b(wom[ae]n|lady)\b/, 'woman'], [/\b(man|men|person|walk|walker|walking|leader|people|farmer)\b/, 'man']];
+const HIS = `(?!('?s)? (car|van|bus|boat|ship|plane|train|helicopter|truck|jeep|taxi|bike|motorbike|motorcycle|station|house|hut|village|hat|cap|badge|bag|dog|horse|place|attraction)s?\\b)`, MALE = '^(?!.*\\b(wom[ae]n|lady|girl))';      // "tourist bus", "fisherman's hut", "woman police officer" are not these people
+const OLD = '\\b(old|elderly|aged)\\b.*', PEOPLE = [[new RegExp(`${MALE}.*\\b(police ?m[ae]n|police officers?|cops?)\\b${HIS}|^(the |a )?police$`), 'police'], [new RegExp(`${MALE}.*\\bfisher ?m[ae]n\\b${HIS}`), 'fisherman'], [new RegExp(`${MALE}.*\\bbusiness ?m[ae]n\\b${HIS}`), 'businessman'], [new RegExp(`${MALE}.*\\b(tourists?|backpackers?)\\b${HIS}`), 'tourist'],
+  [/\bgirls?\b/, 'girl'], [/\b(boys?|child|children|kids?)\b/, 'boy'], [new RegExp(`${OLD}(wom[ae]n|lady)|\\b(grandma|grandmother|granny)\\b`), 'oldwoman'], [new RegExp(`${OLD}m[ae]n\\b|\\b(grandpa|grandfather)\\b`), 'oldman'],
+  [/\b(astronaut|cosmonaut)s?\b/, 'astronaut'], [/\b(scientist|chemist|researcher)s?\b/, 'scientist'], [/\bpilots?\b/, 'pilot'], [/\b(scuba|divers?)\b/, 'diver'], [/\bsoldiers?\b/, 'soldier'], [/\b(workers?|builder|construction|engineer)\b/, 'worker'], [/\bindian (wom[ae]n|lady)\b/, 'youngindianwoman'], [/\byoung (wom[ae]n|lady)\b/, 'youngwoman'], [/\bindian (m[ae]n|guy)\b/, 'youngindianman'], [/\byoung (m[ae]n|guy)\b/, 'youngman'], [/\b(wom[ae]n|lady)\b/, 'woman'], [/\b(man|men|person|walk|walker|walking|leader|people|farmer)\b/, 'man']];
 /** how they stand in their files; the moves in them (scripts/dev/bake-moves.py): walk, run, march, idle, talk, wave, point, salute, shocked, sit, jump, look, scared, happy, fall */
 export const PERSON_POSE = { front: '+z', up: '+y', lengthM: 1.75, ground: 0, sure: 1, kind: 'person' };
 /** the person of the library that a word means, or undefined */
 export const personName = (word) => PEOPLE.find(([r]) => r.test(String(word ?? '').toLowerCase().replace(/[_-]/g, ' ')))?.[1];
+/** who comes instead while the library on this computer is older */
+export const INSTEAD = { worker: 'man', youngman: 'man', youngindianman: 'man', youngwoman: 'woman', youngindianwoman: 'woman' };
 export function personFile(word, dirs = catalogDirs()) {
   const name = personName(word); if (!name) return null;
-  for (const n of name === 'worker' ? [name, 'man'] : [name]) { const f = dirs.map((d) => path.join(d, 'assets/models', `person-${n}.glb`)).find((q) => fs.existsSync(q)); if (f) return f; }
+  for (const n of [name, INSTEAD[name]].filter(Boolean)) { const f = dirs.map((d) => path.join(d, 'assets/models', `person-${n}.glb`)).find((q) => fs.existsSync(q)); if (f) return f; }
   return null;
 }
 /** the ready person for these words, for the search: { name (the word for "model"), file, tall, words (all words that mean this person) } */
 export function personWord(text, dirs = catalogDirs()) {
-  const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = n.replace(/^old/, 'old '), tall = { woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
-  return { name, file, tall, words: `${name} ${text.split(/\s+/).filter((w) => personFile(w, dirs) === file).join(' ')}` };
+  const file = personFile(text, dirs), n = file && /person-(\w+)\.glb$/.exec(file)[1]; if (!n) return null; const name = n.replace(/^(old|young)(indian)?/, (_, a, b) => `${a} ${b ? `${b} ` : ''}`).replace(/^police$/, 'police officer'), tall = { youngindianman: 1.76, youngindianwoman: 1.64, youngman: 1.78, youngwoman: 1.68, businessman: 1.8, tourist: 1.8, fisherman: 1.78, woman: 1.7, boy: 1.42, girl: 1.26, oldman: 1.68, oldwoman: 1.52, astronaut: 1.95, man: 1.82, scientist: 1.8 }[n] ?? 1.84;
+  return { name, file, tall, words: `${name} ${n === 'tourist' ? 'with backpack ' : ''}${text.split(/\s+/).filter((w) => personFile(w, dirs) === file).join(' ')}` };
 }
 /** the realistic truck, helicopter, plane and car of new stories ("vehicles": "real", written by `npm run video`): assets/models/real-<kind>.glb of Venoxal-3d-library, read where they are. Stories without that line keep the plain built-in ones.
  *  exact: only for the bare word ("truck"), so that "fire truck" can still find its own model first */

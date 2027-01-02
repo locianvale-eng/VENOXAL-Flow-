@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { awesomeEntries, blenderHelp, colourGlb, fetchRepo, fetchSteps, repoDir, skillList, TESTS, workspace } from './lib/repos.mjs';
 import { bringNamed } from './lib/bring.mjs';
-import { Library, personFile, resolveCast } from './lib/library.mjs';
+import { Library, personFile, personWord, resolveCast } from './lib/library.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'repos-'));
 const write = (dir, file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -91,10 +91,17 @@ test('the good man is read from the 3D library, and without that library the bui
   const man = path.join(dir, 'lib/assets/models/person-man.glb');
   for (const w of ['man', 'farmer', 'a walking person', 'worker']) expect(personFile(w, dirs)).toBe(man);
   for (const w of ['woman', 'old man', 'boy', 'soldier', 'camel', undefined]) expect(personFile(w, dirs)).toBe(null);
-  const all = { girl: 'girl', 'a little boy': 'boy', child: 'boy', 'old woman': 'oldwoman', grandfather: 'oldman', 'old man': 'oldman', woman: 'woman', worker: 'worker', scientist: 'scientist', pilot: 'pilot', 'scuba diver': 'diver', soldier: 'soldier', astronaut: 'astronaut', 'old farmer': 'man' };
+  const all = { girl: 'girl', 'a little boy': 'boy', child: 'boy', 'old woman': 'oldwoman', grandfather: 'oldman', 'old man': 'oldman', woman: 'woman', worker: 'worker', scientist: 'scientist', pilot: 'pilot', 'scuba diver': 'diver', soldier: 'soldier', astronaut: 'astronaut', 'old farmer': 'man',
+    'young man': 'youngman', 'a young woman': 'youngwoman', 'young indian man': 'youngindianman', 'Indian woman': 'youngindianwoman', 'old indian man': 'oldman', 'old indian woman': 'oldwoman', 'young girl': 'girl', 'indian soldier': 'soldier', 'indian farmer': 'man',
+    businessman: 'businessman', 'tourist with backpack': 'tourist', 'police officer': 'police', policeman: 'police', police: 'police', fisherman: 'fisherman', 'old fisherman': 'fisherman', 'fisherman in a boat': 'fisherman', 'police woman': 'woman' };
+  write(dir, 'old/assets/models/person-man.glb', 'x'); write(dir, 'old/assets/models/person-woman.glb', 'x');
+  for (const [w, n] of [['young man', 'man'], ['young indian woman', 'woman']]) expect(path.basename(personFile(w, [path.join(dir, 'old')]))).toBe(`person-${n}.glb`);      // an older library: as before
   for (const n of Object.values(all)) write(dir, `lib/assets/models/person-${n}.glb`, 'x');
   for (const [w, n] of Object.entries(all)) expect(path.basename(personFile(w, dirs))).toBe(`person-${n}.glb`);
-  expect(personFile('camel', dirs)).toBe(null);
+  for (const w of ['camel', 'police car', 'tourist bus', "fisherman's hut", 'fishing boat', 'police station']) expect(personFile(w, dirs)).toBe(null);
+  expect(personWord('police officer', dirs)).toMatchObject({ name: 'police officer', tall: 1.84 });
+  expect(personWord('young indian man', dirs)).toMatchObject({ name: 'young indian man', tall: 1.76 });
+  expect(personWord('old man', dirs).name).toBe('old man');
   expect(cast('farmer', dirs)).toMatchObject({ file: man, front: '+z', up: '+y' });
   for (const w of ['farmer', 'man', 'woman']) expect(cast(w, []).file).toBe('/app/public/assets/vehicles/walk.glb');
   fs.rmSync(dir, { recursive: true });

@@ -7,7 +7,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../
 FPS = 30; MOVES = (('walk', 1.4), ('run', 3.9), ('march', 1.45), ('idle', 0), ('talk', 0), ('wave', 0), ('point', 0), ('jump', 0), ('land', 0), ('shocked', 0), ('look', 0), ('scared', 0), ('happy', 0), ('climb', 0), ('fall', 0))
 DEEP, SLIDE, JERK, TORN = .026, 1.0, 75, 320      # metres in the ground, mm a picture, degrees a picture (arms and fins are quick in a jump), edges of the skin pulled apart
 # Sleeves and clothes of the Mint figures are one piece, so some edges stretch under a raised arm. Climbing (arms straight up, seen from behind) is shown, not judged.
-TALL = {'man': 1.82, 'astronaut': 1.95, 'worker': 1.84, 'pilot': 1.84, 'diver': 1.84, 'soldier': 1.84, 'scientist': 1.8, 'oldman': 1.68, 'oldwoman': 1.52, 'woman': 1.7, 'boy': 1.42, 'girl': 1.26}
+TALL = {'man': 1.82, 'astronaut': 1.95, 'worker': 1.84, 'pilot': 1.84, 'diver': 1.84, 'soldier': 1.84, 'scientist': 1.8, 'oldman': 1.68, 'oldwoman': 1.52, 'woman': 1.7, 'boy': 1.42, 'girl': 1.26,
+        'youngindianman': 1.76, 'youngindianwoman': 1.64, 'youngman': 1.78, 'youngwoman': 1.68, 'businessman': 1.80, 'tourist': 1.80, 'police': 1.84, 'fisherman': 1.78}
 
 
 def load(file):

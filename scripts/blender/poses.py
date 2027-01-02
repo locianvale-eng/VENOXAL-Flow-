@@ -208,6 +208,9 @@ class Person:
             self.rest = {o.name: (o.location.copy(), o.rotation_quaternion.copy()) for o in objs}
         if self.arm: self.hands()
         l = self.map.get('legL'); m = self.map.get('shinL'); self.thigh = ((self.arm.matrix_world.to_3x3() @ (self.rest[m].translation - self.rest[l].translation)).length if self.arm else (self.byname[m].matrix_world.translation - self.byname[l].matrix_world.translation).length) if l and m else .4
+        if self.arm and self.rich and not any(self.beside.values()) and all(self.map.get(k) for k in ('armL', 'hips')):      # arms spread in the file, hips wider than the shoulders: the hands hang beside the hips, not in them
+            more = self.hips_wide() / (self.thigh / .4)
+            if more > .02: self.beside = {k: min(.3, (more + .045) / .5) for k in self.beside}
 
     rich = False
     def hands(self):
@@ -232,6 +235,17 @@ class Person:
                 n = self.map.get(k); v = (q @ (self.rest[n].to_3x3() @ self.axis[n])).normalized() if n and n in self.axis else Vector((0, 0, 0)); v = R.inverted() @ v; self.beside[k] = max(0, min(.45, (v.x * (-1 if s == 'L' else 1)) / -v.z * .85)) if v.z < -.6 else 0.0
         self.stiff = self.webbed() > 150
         self.rich = len(self.curl) >= 20 and all(self.map.get(k) for k in ('hips', 'footL', 'footR', 'shinL', 'shinR'))
+
+    def hips_wide(self):
+        """how much wider than the shoulder joints the body is at the hips"""
+        O = self.root.matrix_world.translation; side = self.root.matrix_world.to_quaternion() @ Vector((1, 0, 0)); A = self.arm.matrix_world; hip = [n for n in self.map.values() if n in (self.map['hips'], self.map.get('legL'), self.map.get('legR'))]; z = (A @ self.rest[self.map.get('legL') or self.map['hips']].translation).z; out = 0
+        for o in self.objs:
+            if o.type != 'MESH' or o.hide_render: continue
+            g = {x.index for x in o.vertex_groups if x.name in hip}
+            for v in o.data.vertices if g else ():
+                if sum(x.weight for x in v.groups if x.group in g) > .6:
+                    c = o.matrix_world @ v.co; out = max(out, abs((c - O).dot(side)) if abs(c.z - z) < .2 * self.thigh else 0)
+        return out - abs((A @ self.rest[self.map['armL']].translation - O).dot(side))
 
     def soles(self):
         """the points under the shoes, in the space of the bone that carries them"""
