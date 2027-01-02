@@ -26,7 +26,7 @@ export function storyProblems(story, { exists = fs.existsSync } = {}) {
     const at = `Scene ${i + 1}`; if (!s || typeof s !== 'object') { out.push(`${at}: a scene is an object such as {"use":"map.country","place":"Japan","say":"..."}.`); return; }
     if (s.duration !== undefined && !(Number(s.duration) > 0)) out.push(`${at}: "duration" is a number of seconds above 0, got ${JSON.stringify(s.duration)}.`);
     list(s, at); out.push(...cutoutProblems(s.cutout, at, exists)); out.push(...trackProblems(s.track, s.use ? { type: 'map' } : s.visual, at, exists));
-    if (/^(shot\.(?!cutout)|cut\.)/.test(s.use ?? '')) out.push(...pinProblems(s.labels, at, s.use === 'shot.build' && Array.isArray(s.objects) ? s.objects.map((x) => x?.name ?? x?.model) : null)); else if (s.visual?.type === 'blender') out.push(...pinProblems(s.visual.labels, at));
+    if (/^(shot\.(?!cutout)|cut\.|map\.city$)/.test(s.use ?? '')) out.push(...pinProblems(s.labels, at, s.use === 'shot.build' && Array.isArray(s.objects) ? s.objects.map((x) => x?.name ?? x?.model) : null)); else if (s.visual?.type === 'blender') out.push(...pinProblems(s.visual.labels, at));
     if (s.use) return;
     for (const k of Object.keys(s)) if (!k.startsWith('_') && !SCENE_FIELDS.includes(k)) out.push(`${at}: ${wrong(k, k === 'template' || k === 'scene' ? [...SCENE_FIELDS, 'use'] : SCENE_FIELDS, 'a scene')}${k === 'template' || k === 'scene' ? ' For a ready-made scene write "use" (node scripts/scenes.mjs lists them).' : ''}`);
     const v = s.visual; if (v === undefined) { if (!String(s.narration ?? s.say ?? '').trim()) out.push(`${at}: needs "use" (a ready-made scene) or "visual" (your own picture, clip or spec).`); return; }

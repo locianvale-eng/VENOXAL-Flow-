@@ -98,8 +98,8 @@ def _clean(ring, ll):
     return out
 def _area(p): return sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p))) / 2
 
-def houses(env, feats, lit, far, india=False, marks=()):
-    lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; tanks = []; count = tall = 0
+def houses(env, feats, lit, far, india=False, marks=(), flat=False):
+    flat_ = flat; lin, gz, ll = env['lin'], env['ground'], env['ll2xy']; V, F, UV, COL, G, MI = [], [], [], [], [], []; boxes = []; tanks = []; count = tall = 0
     def face(ids, uvs, c, g, mi): F.append(ids); UV.extend(uvs); COL.extend([c] * len(ids)); G.extend([g] * len(ids)); MI.append(mi)
     for n, ft in enumerate(feats):
         pr = ft['properties']; rings = [_clean(r, ll) for r in ft['geometry']['coordinates']]; rings = [r for r in rings if len(r) >= 3]
@@ -118,7 +118,7 @@ def houses(env, feats, lit, far, india=False, marks=()):
             u = 0.0; k = len(V); m = len(ring); V.extend((x, y, z0) for x, y in ring); V.extend((x, y, top) for x, y in ring)
             for i in range(m):
                 j = (i + 1) % m; w = math.dist(ring[i], ring[j]); face((k + i, k + j, k + m + j, k + m + i), ((0, 4.5),) * 4, c, g, 0) if rampart else face((k + i, k + j, k + m + j, k + m + i), ((u, z0 - base), (u + w, z0 - base), (u + w, top - base), (u, top - base)), c, g, 0); u += w
-        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16 and not india
+        flat = [p for ring in rings for p in ring]; k = len(V); small = len(rings) == 1 and len(rings[0]) == 4 and A < 420 and hgt < 16 and not india and not flat_
         if small:   # a hipped roof
             q = rings[0]; e = [math.dist(q[i], q[(i + 1) % 4]) for i in range(4)]; q = q if e[0] >= e[1] else q[1:] + q[:1]; sh = min(e[0], e[1]); up = sh * 0.32
             a_, b_ = [((q[i][0] + q[j][0]) / 2, (q[i][1] + q[j][1]) / 2) for i, j in ((3, 0), (1, 2))]; L_ = max(0.1, math.dist(a_, b_)); f_ = min(0.45, sh * 0.5 / L_); a2, b2 = [(p[0] + (o_[0] - p[0]) * f_, p[1] + (o_[1] - p[1]) * f_) for p, o_ in ((a_, b_), (b_, a_))]
@@ -175,9 +175,9 @@ def dress(env, ob):
 
 def build(o, gj, env):
     bpy.context.scene.cycles.transparent_max_bounces = 48   # along a street many pools of light lie behind each other
-    t0 = time.time(); c = o['city'] if isinstance(o['city'], dict) else {}; lit = float(c.get('lit', 0.0)); env['fill'] = float(c.get('fill', 0.3)); far = float(c.get('sizeM', 3000)) / 2; ll, gz, lin = env['ll2xy'], env['ground'], env['lin']; rnd = np.random.default_rng(int(c.get('seed', 7))); cx, cy = env['c'] = ll(*o['center'])
+    t0 = time.time(); c = o['city'] if isinstance(o['city'], dict) else {}; lit = float(c.get('lit', 0.0)); env['fill'] = float(c.get('fill', 0.3)); far = float(c.get('sizeM', 3000)) / 2; ll, gz, lin = env['ll2xy'], env['ground'], env['lin']; rnd = np.random.default_rng(int(c.get('seed', 7))); cx, cy = env['c'] = ll(*(c.get('middle') or o['center']))
     fs = gj.get('features', []); kind = lambda f: (f.get('properties') or {}).get('kind'); india = (c.get('street') or {}).get('look') == 'india'; marks = landmarks(env, c.get('landmarks') or [])
-    n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far, india, marks)
+    n, tall = houses(env, [f for f in fs if kind(f) == 'building' and f['geometry']['type'] == 'Polygon'], lit, far, india, marks, c.get('roofs') == 'flat')
     env['log'](f'city: {n} buildings, {tall} higher than 60 m ({time.time() - t0:.1f}s)')
     # where houses stand (2 m grid): no tree or car inside a house
     R = min(far, 700.0); G = 2.0; N = int(2 * R / G); full = np.zeros((N, N), bool); X, Y = np.meshgrid((np.arange(N) + 0.5) * G - R + cx, (np.arange(N) + 0.5) * G - R + cy)
@@ -260,8 +260,8 @@ def build(o, gj, env):
     cps = []
     for i, col in enumerate(('#c9ccd0', '#23262b', '#7d1f1f', '#2b4467', '#8a8d90', '#e8e6e0')):
         cps.append(proto(f'p_car{i}', lambda: (profile(env, [(-2.15, 0.35), (2.15, 0.35), (2.2, 0.72), (1.95, 0.86), (1.05, 0.95), (-1.7, 0.98), (-2.12, 0.9), (-2.2, 0.6)], 1.8, 1.74, col), profile(env, [(1.05, 0.94), (0.35, 1.4), (-1.1, 1.42), (-1.75, 0.96)], 1.66, 1.3, '#11161a'), profile(env, [(0.38, 1.39), (0.25, 1.46), (-1.0, 1.48), (-1.15, 1.41)], 1.34, 1.24, col), box(0.05, 1.4, 0.12, 2.17, 0, 0.7, '#f4f1e4', 0.2), box(0.05, 1.5, 0.12, -2.18, 0, 0.78, '#a01818', 0.3), *[cyl2(cyl, x, y) for x in (-1.35, 1.35) for y in (-0.86, 0.86)])))
-    auto, size = env['model'](c['street']['model']) if india else (None, None)
-    if india and not auto: raise SystemExit(f"shot.city: the model {c['street']['model']} is not in the library. Load it: npm run get -- \"auto rickshaw\"")
+    auto, size = env['model'](c['street']['model']) if india and c['street'].get('model') else (None, None)
+    if india and c['street'].get('model') and not auto: raise SystemExit(f"shot.city: the model {c['street']['model']} is not in the library. Load it: npm run get -- \"auto rickshaw\"")
     if auto: dress(env, auto); wide = 2.65 / float(max(size[0], size[1]))      # an auto-rickshaw is 2.6 m long; every second car is one
     for i, (x, y, r) in enumerate(cars):
         if auto and _h(y, x, 3) < 0.55: env['put'](auto, 'car', (x, y, gz(x, y) + 0.3), r + math.pi / 2 + (math.pi if i % 2 else 0), wide)

@@ -51,6 +51,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | --- | --- | --- |
 | `map.country` | Fly from the globe to one country (or state/city) and make it glow | `{"use":"map.country","place":"India","value":"1.45 billion people"}` |
 | `map.place` | Zoom to a city or point and drop a pin; close: "city" or "district" flies down onto real satellite pictures | `{"use":"map.place","place":"Istanbul","sub":"Turkey"}` |
+| `map.city` | One zoom from the map into the real city in 3D, for every town: satellite map, then all its houses with streets and trees from the air (end: "street" = on down into a street). Only for a close look at a town, a country stays a map. word = the 3D city is there on that spoken word; from = where the zoom begins; time, landmarks, street as in shot.city. Blender | `{"use":"map.city","place":"Delhi"}` |
 | `map.flight` | One flight without a stop, from a few seconds to a whole video: points with place + width (metres across the picture) or fit (countries), pitch, heading, and t or word (arrives on that spoken word; "leave": true = leaves on it); follow = goes along with a route or line; style = the map changes on the way. "shot.*" and "cut.*" after it are entered and left without a cut | `{"use":"map.flight","keys":[{"place":"Istanbul","width":14000000},{"place":"Istanbul","width":90000},{"place":"Istanbul","width":7000,"pitch":55,"heading":40}]}` |
 | `map.route` | A line travels between places with a plane, ship, car, train, truck or walker (model: "farmer", "woman", "soldier" ... = a real person who walks there). Ships stay on the sea (canals:false = no Suez or Panama) | `{"use":"map.route","from":"Mumbai","to":"Dubai","vehicle":"plane","label":"1,930 km"}` |
 | `map.bearing` | A line of constant compass direction from a place: always the same angle to north. Straight on the flat map (view: "flat"), a spiral into the pole on the globe (usual). bearing = degrees clockwise from north or "NE"; km = length (usual: to the pole); angle: false = without the angle marks | `{"use":"map.bearing","from":"Delhi","bearing":60,"label":"Always 60°"}` |
@@ -107,7 +108,7 @@ Any scene may also be a hook (`hook.*`, the first 3 seconds) or an ending (`end.
 | `cut.fence` | A border fence between two sides, and how deep it goes (left, right = ground colours, depth = 2 to 25). Blender; words on: fence, foundation, left, right | `{"use":"cut.fence","parts":{"fence":"Border fence","foundation":"Goes underground"}}` |
 | `cut.island` | A small island is the top of a mountain on the seabed: the camera sinks along it. Blender; words on: island, mountain, seabed | `{"use":"cut.island","parts":{"island":"The island","mountain":"A whole mountain"}}` |
 | `shot.ground` | The real ground of a place in 3D (heights and satellite picture): the camera glides down to it. After map.flight it goes on from the very same picture. Blender | `{"use":"shot.ground","place":"Istanbul"}` |
-| `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. landmarks: real models at their true place and size (Red Fort, Qutub Minar, Jama Masjid, Humayun's Tomb or own ones), the camera ends in front of the first; street: "india" = auto-rickshaws, coloured houses with flat roofs, shop signs. Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
+| `shot.city` | The real buildings of a place in 3D (OpenStreetMap) with windows, streets, trees: the camera comes from the air down into a street (end: "air" = stays above). After map.flight it goes on from the same place. landmarks: real models at their true place and size (Red Fort, Qutub Minar, Jama Masjid, Humayun's Tomb or own ones), the camera ends in front of the first; street: "india" = auto-rickshaws, coloured houses with flat roofs, shop signs; houses: "all" = also the houses OpenStreetMap does not have (new stories do this by themselves); across = metres of city that are built; roofs: "flat" = no red roofs (dry countries). Blender | `{"use":"shot.city","place":"New York","time":"sunset"}` |
 | `shot.plane` | A plane flies past above the clouds (over: "land" = above mountains). Blender | `{"use":"shot.plane"}` |
 | `shot.helicopter` | A helicopter flies to a small green island (place: arctic, desert, sea, city, mountain or island). Blender | `{"use":"shot.helicopter"}` |
 | `shot.ship` | A ship at sea with waves and a wake. Blender | `{"use":"shot.ship"}` |
@@ -279,6 +280,16 @@ Map styles: `satellite`, `terrain`, `relief`, `dark`, `night`, `vintage`, `light
 `width` = metres of ground across the picture, `heading` = compass direction of the view, `t` = second (or `{"word": "city"}`); without it the times are shared out. The camera
 does not stop between points and rises between far places. Works anywhere; it stops by itself where the pictures end (Landsat north of 82.7 degrees, used from about 440 km across on, because the ready-made map is coarse there; about 900 km across at
 the poles) and says so. `shot.ground` takes the last camera of the flight as its first one, so the map turns into real 3D ground without a cut.
+
+### One zoom from the map into a city (`map.city`)
+```json
+{ "use": "map.city", "place": "Delhi", "sub": "India", "word": "house", "say": "Zoom closer, and the whole city rises out of the map, house by house." }
+```
+Works for every town the map knows (about 16,000), for landmarks and for `[longitude, latitude]`. Satellite map down to about 5 km across, then the same picture goes on with 7 km of city in 3D (`across`: 1500 to 12000 m).
+- `word` = the 3D city is there on that word; without it after half of the scene. `from` = where the zoom begins. `end`: `"air"` (usual) or `"street"`. `time`, `heading`, `width`, `landmarks`, `street`, `labels` as in `shot.city`.
+- New stories have `"cities": "3d"`: a `map.place` with `close: "city"` or `"district"` on a town becomes a `map.city`, and every `shot.city` gets all houses. A zoom to a country, or to a town without `close`, stays a map. `"cities": "flat"`, or a story without the field: as before.
+- Houses: OpenStreetMap, then the ones Google and Microsoft found in satellite pictures (Overture Maps, ODbL, no key). Delhi: 14,245 before, 72,716 now. Only where a street net has no houses at all, plain ones are made up; the log says how many. Heights are estimates where nobody entered one: do not present them as facts. The credit line comes by itself.
+- The point of a town in the list can lie beside it: the camera goes to the fullest part within 1.5 km.
 
 ### A real city in 3D (`shot.city`)
 ```json

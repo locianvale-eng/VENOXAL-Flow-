@@ -34,6 +34,7 @@ Style of the whole video: `"theme": "ggt"` (satellite, fast) or `"knowledgia"` (
 - Whole Short in one camera flight: one `map.flight` scene, points with `word`, `fit`, `follow` (ship, line tip), `style`; into and out of 3D without a cut.
 - Space to ground in one flight: `map.flight`, then `shot.ground` (3D). Flags in the country shape: `"countries": ["Denmark"]`.
 - Own 3D scene from things and actions on spoken words: `shot.build` (land, cut open, drill, scan, top view). Rulers, labels, arrows on 3D things: scene field `labels`.
+- Zoom from the map into a whole 3D city: `map.city` (real houses of OpenStreetMap, Google and Microsoft through Overture Maps; made-up ones only where streets have none). `shot.city` with `"houses": "all"` = the same city without the zoom.
 - Real city: `shot.city` (OpenStreetMap buildings, windows lit at `"time": "night"`), from the air down into a street.
 - Text on the map ground, along rivers, coasts, borders, or as 3D letters: element `name`. Text, arrow, circle or picture pinned to real footage: scene field `track` (grid: `track.mjs clip.mp4 grid.jpg`).
 - Photo or video without its background: scene field `cutout` (words can pass `behind` it), map element `cutout`, `stand` in 3D shots.

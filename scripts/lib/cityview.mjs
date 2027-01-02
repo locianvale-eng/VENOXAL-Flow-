@@ -5,7 +5,8 @@ const inside = ([x, y], r) => { let c = false; for (let i = 0, j = r.length - 1;
 export function streetView(gj, center, { back = 110, reach = 600 } = {}) {
   const kx = 111320 * Math.cos((center[1] * Math.PI) / 180), ky = 110574, xy = ([lon, lat]) => [(lon - center[0]) * kx, (lat - center[1]) * ky], ll = ([x, y]) => [+(center[0] + x / kx).toFixed(7), +(center[1] + y / ky).toFixed(7)];
   const houses = gj.features.filter((f) => f.properties.kind === 'building' && f.geometry.type === 'Polygon').map((f) => { const r = f.geometry.coordinates[0].map(xy), xs = r.map((p) => p[0]), ys = r.map((p) => p[1]); return { r, h: Number(f.properties.height) || 9, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; }).filter((b) => b.x1 > -reach - 600 && b.x0 < reach + 600 && b.y1 > -reach - 600 && b.y0 < reach + 600);
-  const hit = (p) => houses.find((b) => p[0] > b.x0 && p[0] < b.x1 && p[1] > b.y0 && p[1] < b.y1 && inside(p, b.r)); let best = null;
+  const cells = new Map(); for (const b of houses) for (let i = Math.floor(b.x0 / 40); i <= Math.floor(b.x1 / 40); i++) for (let j = Math.floor(b.y0 / 40); j <= Math.floor(b.y1 / 40); j++) { const k = i * 1e5 + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(b); }   // a whole city has 50,000 houses: only those near the point are looked at
+  const hit = (p) => cells.get(Math.floor(p[0] / 40) * 1e5 + Math.floor(p[1] / 40))?.find((b) => p[0] > b.x0 && p[0] < b.x1 && p[1] > b.y0 && p[1] < b.y1 && inside(p, b.r)); let best = null;
   for (const f of gj.features) {
     const hw = f.properties.highway; if (f.properties.kind !== 'road' || !OK[hw] || f.properties.brunnel || f.geometry.type !== 'LineString') continue; const p = f.geometry.coordinates.map(xy);
     for (let i = 0; i + 1 < p.length; i++) {
@@ -34,4 +35,12 @@ export function cityHint(gj, center, sizeM) {
   if (near / km2 >= 400) return ''; let best = [0]; const reach = sizeM / 2 - 300;
   for (let x = -reach; x <= reach; x += 150) for (let y = -reach; y <= reach; y += 150) { const n = at.filter((p) => Math.hypot(p[0] - x, p[1] - y) < 450).length; if (n > best[0]) best = [n, x, y]; }
   return `shot.city: few houses, the map data has only ${near} of them within 450 m of this place. ${best[0] > near * 1.6 ? `Fuller is "place": [${(center[0] + best[1] / kx).toFixed(4)}, ${(center[1] + best[2] / ky).toFixed(4)}] (${best[0]} houses). ` : ''}A real building in it helps too: "landmarks".`;
+}
+/** the fullest spot near a city's point: the point in the list of places is only the town hall, or lies in the river. Stays where it is when that is full enough */
+export function cityMiddle(gj, center, reach = 1500) {
+  const kx = 111320 * Math.cos((center[1] * Math.PI) / 180), ky = 110574, N = Math.ceil((reach + 500) / 100), cells = new Float64Array((2 * N + 1) ** 2), cell = (i, j) => (Math.abs(i) > N || Math.abs(j) > N ? 0 : cells[(j + N) * (2 * N + 1) + i + N]);
+  for (const f of gj.features) { if (f.properties.kind !== 'building' || f.geometry.type !== 'Polygon') continue; const r = f.geometry.coordinates[0], i = Math.round(((r[0][0] - center[0]) * kx) / 100), j = Math.round(((r[0][1] - center[1]) * ky) / 100); if (Math.abs(i) > N || Math.abs(j) > N) continue; let a = 0; for (let k = 0; k + 1 < r.length; k++) a += (r[k][0] - center[0]) * (r[k + 1][1] - center[1]) - (r[k + 1][0] - center[0]) * (r[k][1] - center[1]); cells[(j + N) * (2 * N + 1) + i + N] += Math.min(6000, Math.abs(a / 2) * kx * ky) * Math.sqrt((Number(f.properties.height) || 9) / 9); }
+  const full = (x, y) => { let s = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i * i + j * j <= 18) s += cell(x + i, y + j); return s; }, here = full(0, 0); let best = [here, 0, 0]; const R = Math.round(reach / 100);
+  for (let x = -R; x <= R; x += 2) for (let y = -R; y <= R; y += 2) { const d = Math.hypot(x, y); if (d > R) continue; const v = full(x, y) * (1 - (0.35 * d) / R); if (v > best[0]) best = [v, x, y]; }
+  return here >= best[0] * 0.6 ? center : [+(center[0] + (best[1] * 100) / kx).toFixed(6), +(center[1] + (best[2] * 100) / ky).toFixed(6)];
 }

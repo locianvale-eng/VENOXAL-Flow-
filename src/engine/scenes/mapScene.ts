@@ -242,7 +242,7 @@ function layout(spec: MapSpec, look: Look, style: MapStyle, places: Map<string, 
   const cams = spec.camera?.length ? spec.camera : [{ t: 0, fit: spec.highlights?.map((h) => h.place) ?? homes }];
   const given: CamKey[] = [...cams].sort((a, b) => a.t - b.t).map((k, i, all) => {
     const drift = k.drift ?? (i === all.length - 1 && kind === 'globe' && k.fit === 'world' ? { lon: 4 } : undefined);
-    const rest = { t: k.t, ease: k.ease, dur: k.dur, through: k.through, hold: k.hold, onWord: k.onWord, drift, pitch: k.pitch ?? 0, bearing: k.bearing ?? 0 };
+    const rest = { t: k.t, ease: k.ease, dur: k.dur, through: k.through, hold: k.hold, onWord: k.onWord, ...((k as { flow?: number }).flow ? { flow: (k as { flow?: number }).flow } : {}), drift, pitch: k.pitch ?? 0, bearing: k.bearing ?? 0 };
     if (k.at) { const c = Array.isArray(k.at) ? k.at : places.get(areaKey(k.at, 'point'))!.lonLat; return { ...rest, center: [c[0] + (k.spin ?? 0), c[1]] as LL, zoom: (k.zoom ?? (dive ? diveZoom(globeZoom(W, H, box), c[1]) : 4)) + (k.closer ?? 0) }; }
     if (!k.fit || k.fit === 'world') { const z = kind === 'globe' || dive ? globeZoom(W, H, box) : Math.log2((kind === 'world' ? box.w / 5.4 : Math.max(W, H * 0.9) / (2 * Math.PI)) * 2 * Math.PI / 256) - Math.log2(Math.min(W, H) / 1080); return { ...rest, center: [kind === 'globe' || dive ? 60 : 12, kind === 'globe' || dive ? 18 : kind === 'world' ? 6 : 22] as LL, zoom: k.zoom ?? z + (k.closer ?? 0) }; }
     if (k.fit === 'bearing') { // the whole line on the flat map, also when it goes half around the world
@@ -330,6 +330,7 @@ function kickCamera(spec: MapSpec, given: CamKey[], kind: ViewKind, places: Map<
   const follow = followTime(spec), come = special(-2), go = special(-3), riding = (t: number) => along(ptsOf(spec.routes![follow![2]]), sea[follow![2]], c01(smooth((t - follow![0]) / follow![1]) + 0.02));
   const trk = tracker(spec, ptsOf, sea, lines);
   const base = (t: number): Cam => {
+    if (spec.flight && (given.at(-1) as { flow?: number }).flow) return trk.cam(flightAt(given, t), t);   // a 3D city goes on from here: no soft stop
     if (spec.flight) { let s = given[0].t, stop = s; for (const { w, i } of keyWins) { const to = given[w.key].t, u = at(i, t); s += legs && w.len ? (u > 0 ? legs.at(w.key, Math.min(1, u)) - stop : 0) : (to - stop) * u; stop = to; } return trk.cam(flightAt(given, s), t); }
     const c = onKeys(t);
     if (rd && soft) { const e = at(path, t), w = smooth(e / 0.4) * (1 - smooth((e - 0.66) / 0.34)); if (w <= 0) return c; const p = pointOn(soft, smooth(c01(e))); return { lon: lerp(c.lon, nearLon(p[0], c.lon), w), lat: lerp(c.lat, p[1], w), zoom: lerp(c.zoom, lz, w), pitch: lerp(c.pitch, rd.pitch ?? 46, w), bearing: c.bearing }; }

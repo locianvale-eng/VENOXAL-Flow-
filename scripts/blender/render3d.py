@@ -1996,6 +1996,7 @@ MAP_H = spec.get('mapH', 1920 if H > W else 1080)
 def ease(e, u):
     u = min(1, max(0, u))
     if e == 'linear': return u
+    if isinstance(e, (list, tuple)): return e[0] * (u - 2 * u * u + u ** 3) + 3 * u * u - 2 * u ** 3 + e[1] * (u ** 3 - u * u)   # [speed at the start, speed at the end], 1 = even speed: goes on from a camera that moves
     if e == 'out': return 1 - (1 - u) ** 3
     if e == 'in': return u ** 3
     return u * u * (3 - 2 * u)

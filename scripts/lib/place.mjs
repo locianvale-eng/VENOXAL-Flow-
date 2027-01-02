@@ -1,6 +1,7 @@
 // Real-place terrain for Blender scenes (kind "place"): resolves the bbox, picks DEM + drape zooms and downloads the tiles
 // (AWS Terrarium elevation + the same satellite tiles as the 2D map), so render3d.py can build the mesh offline.
-import { cityHint, cityProblem, streetKeys } from './cityview.mjs';
+import { cityHint, cityMiddle, cityProblem, streetKeys } from './cityview.mjs';
+import { fullHouses } from './fullcity.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchOSM } from './osm.mjs';
@@ -46,8 +47,13 @@ const osmDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..
 const osmFile = (box) => path.join(osmDir, `auto-${box.map((v) => v.toFixed(4)).join('_')}.geojson`);
 /** a city with few houses in the map data: the line that says so ('' = fine, or the data is not here yet) */
 export function fewHouses(spec) {
-  for (const o of spec.objects ?? []) if (o.kind === 'place' && o.city && !o.city.landmarks && o.osm?.sizeM) { const f = osmFile(placeBBox({ center: o.center, sizeM: o.osm.sizeM })); if (fs.existsSync(f)) return cityHint(JSON.parse(fs.readFileSync(f, 'utf8')), o.center, o.osm.sizeM); }
+  for (const o of spec.objects ?? []) if (o.kind === 'place' && o.city && !o.city.landmarks && !o.city.full && o.osm?.sizeM) { const f = osmFile(placeBBox({ center: o.center, sizeM: o.osm.sizeM })); if (fs.existsSync(f)) return cityHint(JSON.parse(fs.readFileSync(f, 'utf8')), o.center, o.osm.sizeM); }
   return '';
+}
+/** whose houses a city was built with (for the credits), [] when none came from Overture Maps */
+export function builtFrom(o) {
+  if (o.kind !== 'place' || !o.city?.full || !o.osm?.sizeM) return []; const f = osmFile(placeBBox({ center: o.center, sizeM: o.osm.sizeM })), file = [f.replace(/\.geojson$/, '.full.geojson'), f.replace(/\.geojson$/, '.part.geojson')].find((x) => fs.existsSync(x));
+  return file ? JSON.parse(fs.readFileSync(file, 'utf8')).buildings ?? [] : [];
 }
 /** Mutates a spec: every {kind:"place"} gets bbox, demZoom, drapeZoom, drapeSource and a `surroundSpec` (bbox + zooms) that covers
  *  3x the place AND every map camera key's view (so the hand-off frame has no edge); all tiles are fetched into library/tiles.
@@ -79,8 +85,16 @@ export function preparePlaces(spec, log = console.log, opts = {}) {
       o.osm = fs.existsSync(f) ? f : undefined;
       if (o.city) {
         if (!o.osm) throw new Error('shot.city: the buildings could not be downloaded (see the warning above). Try again later.');
-        const gj = JSON.parse(fs.readFileSync(f, 'utf8')), bad = cityProblem(gj); if (bad) throw new Error(bad);
-        streetKeys(spec, gj, o.center, log);
+        let gj = JSON.parse(fs.readFileSync(f, 'utf8'));
+        if (o.city.full) {   // every house there is, kept beside the plain map data
+          const all = f.replace(/\.geojson$/, '.full.geojson');
+          if (!fs.existsSync(all)) { const r = (opts.fullHouses ?? fullHouses)(gj, box, { log }), out = r.whole ? all : all.replace('.full.', '.part.'); gj = r.gj; fs.writeFileSync(out, JSON.stringify(gj)); o.osm = out; }   // half of the data is not kept for the next time
+          else { gj = JSON.parse(fs.readFileSync(all, 'utf8')); o.osm = all; }
+        }
+        const bad = cityProblem(gj); if (bad) throw new Error(bad);
+        const mid = o.city.full && !o.city.landmarks ? cityMiddle(gj, o.center) : o.center;
+        if (mid !== o.center) { log(`city: the camera goes to the fullest part, ${Math.round(Math.hypot((mid[0] - o.center[0]) * 111320 * Math.cos((mid[1] * Math.PI) / 180), (mid[1] - o.center[1]) * 110574))} m from the point of the map`); for (const k of Array.isArray(spec.camera) ? spec.camera : []) if (k.orbit?.target?.at && String(k.orbit.target.at) === String(o.center)) k.orbit.target.at = mid; o.city.middle = mid; }
+        streetKeys(spec, gj, mid, log);
       }
     }
     o.demTiles = dem.map((k) => tilePath(k)).filter((f) => fs.existsSync(f)).length;

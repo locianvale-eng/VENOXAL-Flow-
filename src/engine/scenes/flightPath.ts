@@ -105,13 +105,15 @@ export function flightCamera(given: FlightKey[], dur: number, o: { wide?: number
 }
 
 /** monotone cubic through points: no overshoot, the speed runs through every point that lies between its neighbours */
-export function curve(x: number[], y: number[]): (t: number) => number {
+export function curve(x: number[], y: number[], /** speed at the last point, when something else goes on from there */ end = 0): (t: number) => number {
   const n = x.length, h = x.slice(1).map((v, i) => Math.max(1e-6, v - x[i])), d = h.map((v, i) => (y[i + 1] - y[i]) / v), m = Array(n).fill(0);
   for (let i = 1; i < n - 1; i++) if (d[i - 1] * d[i] > 0) { const a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1]; m[i] = (a + b) / (a / d[i - 1] + b / d[i]); }
+  if (end && n > 1 && end * d[n - 2] > 0) m[n - 1] = Math.sign(end) * Math.min(Math.abs(end), 2.6 * Math.abs(d[n - 2]));
   return (t) => { if (t <= x[0]) return y[0]; if (t >= x[n - 1]) return y[n - 1]; let i = 0; while (t > x[i + 1]) i++; const u = (t - x[i]) / h[i], a = 1 - u; return y[i] * (1 + 2 * u) * a * a + y[i + 1] * (3 - 2 * u) * u * u + h[i] * (m[i] * u * a * a - m[i + 1] * u * u * a); };
 }
 /** goes on from the camera `first` of the scene before; from far away it rises on the way to the first point */
 export function joinFlight(first: CamKey, keys: CamKey[]): CamKey[] {
+  if ((keys.at(-1) as { flow?: number } | undefined)?.flow && keys.length === 2) return [first, keys[1]];   // map.city: straight down from where the camera is
   const l = afterFlight(keys, first), a = l[0], b = l[1]; if (!b || b.through || b.center !== keys[0].center) return l; const km = kmBetween(a.center as LL, b.center as LL), w = Math.max(widthAt(a.zoom ?? 3, a.center[1]), widthAt(b.zoom ?? 3, b.center[1])); if (km * 1500 <= w * 2) return l;
   const x = nearLon(b.center[0], a.center[0]), [x0, y0] = lonLatToWorld(a.center[0], a.center[1], 0), [x1, y1] = lonLatToWorld(x, b.center[1], 0), c = worldToLonLat((x0 + x1) / 2, (y0 + y1) / 2, 0) as LL; return [a, { t: b.t / 2, through: true, center: c, zoom: zoomOfWidth(Math.min(km * 1500, 1.6e7), c[1]), pitch: 0, bearing: b.bearing }, ...l.slice(1)];
 }
@@ -120,9 +122,11 @@ const paths = new WeakMap<CamKey[], (t: number) => Cam>();
 export function flightAt(keys: CamKey[], t: number): Cam {
   let f = paths.get(keys); if (!f) {
     const ts = keys.map((k) => k.t), turn = keys.map((k) => k.bearing ?? 0), lon = keys.map((k) => k.center[0]); for (let i = 1; i < keys.length; i++) { turn[i] = nearLon(turn[i], turn[i - 1]); lon[i] = nearLon(lon[i], lon[i - 1]); }
-    const z = curve(ts, keys.map((k) => k.zoom ?? 3)), p = curve(ts, keys.map((k) => k.pitch ?? 0)), b = curve(ts, turn), P = keys.map((k, i) => lonLatToWorld(lon[i], Math.max(-89, Math.min(89, k.center[1])), 0)), way = curve(ts, ts.map((_, i) => i)), polar = keys.some((k) => Math.abs(k.center[1]) > POLE);
+    const z = curve(ts, keys.map((k) => k.zoom ?? 3), (keys.at(-1) as { flow?: number }).flow), p = curve(ts, keys.map((k) => k.pitch ?? 0)), b = curve(ts, turn), P = keys.map((k, i) => lonLatToWorld(lon[i], Math.max(-89, Math.min(89, k.center[1])), 0)), way = curve(ts, ts.map((_, i) => i)), polar = keys.some((k) => Math.abs(k.center[1]) > POLE);
+    const end = ts[ts.length - 1], flow = (keys.at(-1) as { flow?: number }).flow ?? 0;
     f = (s) => {
-      let i = 0; while (i < keys.length - 2 && s > ts[i + 1]) i++; const zoom = z(s), [za, zb] = [keys[i].zoom ?? 3, keys[i + 1]?.zoom ?? 3], u = c01(way(s) - i);
+      let i = 0; while (i < keys.length - 2 && s > ts[i + 1]) i++; const zoom = z(s) + flow * Math.max(0, s - end),   /* under the picture that goes on from here it still moves */
+        [za, zb] = [keys[i].zoom ?? 3, keys[i + 1]?.zoom ?? 3], u = c01(way(s) - i);
       // coming closer the target stays in the middle; at the same height the ground passes evenly
       const scale = Math.abs(zb - za) > 1e-3 ? (2 ** -zoom - 2 ** -za) / (2 ** -zb - 2 ** -za) : u, k = c01(u + (scale - u) * smooth((Math.abs(zb - za) - 0.2) / 0.8)), A = P[i], B = P[i + 1] ?? A;
       const [lo, la] = polar ? [lon[i] + ((lon[i + 1] ?? lon[i]) - lon[i]) * k, keys[i].center[1] + ((keys[i + 1] ?? keys[i]).center[1] - keys[i].center[1]) * k] : worldToLonLat(A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, 0); return { lon: lo, lat: la, zoom, pitch: p(s), bearing: b(s) };
