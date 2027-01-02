@@ -26,7 +26,7 @@ export function cityZoom(order: Record<string, any>): [Record<string, any>, Reco
   const o: Record<string, any> = cityOrder({ ...order, use: 'shot.city' }), at = townOf(o.place) ?? o.place, h = Number(o.heading ?? 20), mark = landmarkOf(order.place), name = order.label ?? (typeof order.place === 'string' ? (mark ? mark.name : order.place.split(',')[0]) : undefined), pick = (keys: string[], yes: boolean) => Object.fromEntries(Object.entries(order).filter(([k]) => !OWN.includes(k) && keys.includes(k) === yes));
   const first = order.from === undefined ? { place: at, width: 2400000, pitch: 0 } : { fit: order.from };
   return [
-    { ...pick(SOLID, false), use: 'map.flight', style: 'satellite', keys: [first, { place: at, width: HAND, pitch: 46, heading: h }], ...(name ? { pins: [{ at, t: 0.5, size: 1.7, label: name, ...(order.sub ? { sub: order.sub } : {}) }, ...(order.pins ?? [])] } : {}) },
+    { ...pick(SOLID, false), use: 'map.flight', style: 'satellite', /* the way down is one even pull: the turns and the blur of a living camera would not fit the first 3D picture */ natural: false, cameraRhythm: 'off', keys: [first, { place: at, width: HAND, pitch: 46, heading: h }], ...(name ? { pins: [{ at, t: 0.5, size: 1.7, label: name, ...(order.sub ? { sub: order.sub } : {}) }, ...(order.pins ?? [])] } : {}) },
     { ...pick(SOLID, true), use: 'shot.city', place: typeof order.place === 'string' && landmarkOf(order.place) ? order.place : at, houses: 'all', end: order.end ?? 'air', ...(order.heading !== undefined ? { heading: h + 30 } : {}) },
   ];
 }

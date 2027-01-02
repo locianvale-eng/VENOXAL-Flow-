@@ -10,10 +10,10 @@
  *      the edge is feathered. Mountains, haze and sky come later (mapTerrain.ts).
  *   4. a land mask (1 = land) is exposed so 2D overlays (country fills) can be clipped to the real coast.
  */
-import { TILE, layersFor, tilesFor, worldToLonLat, type View, type TileKey } from './mapCamera';
+import { ROW_FAR, TILE, layersFor, tilesFor, worldToLonLat, type View, type TileKey } from './mapCamera';
 import { seaMask, type SeaMaskOpts } from './seaMask';
 
-export interface TileCfg { source: string; /** nobody asks for getLandMask() afterwards: saves a full pass and a read-back */ noMask?: boolean; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
+export interface TileCfg { source: string; /** tiles row by row of the picture: a strongly tilted camera gets sharp ground at its feet too (tilesByRow) */ rows?: boolean; /** nobody asks for getLandMask() afterwards: saves a full pass and a read-back */ noMask?: boolean; minZoom?: number; maxZoom?: number; sat?: number; contrast?: number; dim?: number; water?: boolean; harmonise?: number; /** a ready-made map lies under the tiles: far tiles fade into it */ under?: boolean; /** with `under`: land of the ready-made map (red), same size as the picture; far from it only sea is expected */ land?: HTMLCanvasElement; /** with `under`: the ready-made map itself; the tiles take its colours */ ground?: CanvasImageSource & { width: number };
   /** with `under`: how far the tiles have come in, 0..1; they appear in soft patches with a ragged edge, never as a square */ enter?: number; /** zoom at which those patches are a sixth of the picture wide */ grainZoom?: number; /** with `under`: 0..1, how far the land leaves the painted colours of the ready-made map for those of the picture */ natural?: number; /** with `under`: how wide the areas are (power of two, in dots) that take the colours of the ready-made map; 7 when left out. A small number also hides the squares of pictures taken in different seasons */ matchArea?: number; /** with `under`: show the pictures as they are (polar ice: white sea, no recolouring, nothing taken away) */ asIs?: boolean;
   /** shallow-sea band width in px at 1080 (default 24); sea-region rule, see seaMask.ts */ seaBand?: number; sea?: SeaMaskOpts }
 const keyOf = (src: string, t: TileKey) => `${src}/${t.z}/${t.x}/${t.y}`;
@@ -50,8 +50,8 @@ function gainFor(cfg: TileCfg, t: TileKey): [number, number, number] {
 export function planTiles(cfg: TileCfg, views: View[]): string[] {
   const set = new Set<string>(), minZ = cfg.minZoom ?? 0, maxZ = cfg.maxZoom ?? 13;
   for (const v of views) {
-    const zs = layersFor(v, minZ, maxZ);
-    for (const z of zs) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t));
+    const zs = layersFor(v, minZ, maxZ, cfg.rows ? 7 : 5);
+    for (const z of zs) for (const t of tilesFor(v, z, undefined, cfg.rows)) set.add(keyOf(cfg.source, t));
     if (!cfg.under) for (let d = 1; d <= 3; d++) { const z = zs[0] - d; if (z >= minZ) for (const t of tilesFor(v, z)) set.add(keyOf(cfg.source, t)); }
   }
   return [...set];
@@ -84,12 +84,12 @@ void main(){ float depth = u_f - a_uw.y*u_sinP; v_depth = depth; v_uv = a_uv;
   gl_Position = vec4((u_f*a_uw.x+u_off.x*depth)/u_half.x, -(u_f*a_uw.y*u_cosP+u_off.y*depth)/u_half.y, 0.0, depth); }`;
 // pass 1: tile -> colour (gain, saturation, contrast), zoom cross-fade alpha
 const FS1 = `#version 300 es
-precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base; uniform float u_far;
+precision highp float; in vec2 v_uv; in float v_depth; out vec4 o; uniform sampler2D u_tex; uniform float u_f; uniform float u_dz; uniform float u_base; uniform float u_far; uniform vec2 u_fade;
 uniform float u_sat; uniform float u_con; uniform vec3 u_gain;
 void main(){ vec4 c = texture(u_tex, v_uv); float seen = mix(1.0, smoothstep(0.004, 0.014, max(c.r, max(c.g, c.b))), u_far); c.rgb = clamp(c.rgb * u_gain, 0.0, 1.0);
   float r = u_dz + log2(u_f / v_depth);
   float a = u_base > 0.5 ? 1.0 : clamp(r + 1.0, 0.0, 1.0);
-  a *= c.a * seen; a *= 1.0 - u_far * smoothstep(5.0, 8.0, v_depth / u_f);
+  a *= c.a * seen; a *= 1.0 - u_far * smoothstep(u_fade.x, u_fade.y, v_depth / u_f);
   float l = dot(c.rgb, vec3(0.299,0.587,0.114));
   vec3 g = mix(vec3(l), c.rgb, u_sat); g = (g - 0.5) * u_con + 0.5;
   o = vec4(clamp(g,0.0,1.0), a); }`;
@@ -107,7 +107,7 @@ precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; ${WATER_F
 void main(){ vec3 c = texture(u_t, v_p).rgb; float w = waterW(c); o = vec4(c*w, w); }`;
 // pass 3: final composite;  u_mode 0 = picture, 1 = land mask
 const FS3 = `#version 300 es
-precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band; uniform float u_under; uniform sampler2D u_land; uniform float u_far; uniform sampler2D u_gnd; uniform float u_match; uniform float u_mlod; uniform float u_asis; uniform float u_enter; uniform vec4 u_eye; uniform vec4 u_turn; uniform float u_grain;
+precision highp float; in vec2 v_p; out vec4 o; uniform sampler2D u_t; uniform sampler2D u_w; uniform float u_mode; uniform float u_water; uniform float u_dim; uniform vec2 u_res; uniform sampler2D u_sea; uniform float u_band; uniform float u_under; uniform sampler2D u_land; uniform float u_far; uniform sampler2D u_gnd; uniform float u_match; uniform float u_mlod; uniform float u_asis; uniform float u_enter; uniform float u_white; uniform vec4 u_eye; uniform vec4 u_turn; uniform float u_grain;
 float h2(vec2 p){ p = mod(p, 289.0); return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 // uneven patches lying on the ground (they move with it): u_eye = focal length, half width, half height, -; u_turn = sin/cos pitch, sin/cos bearing
@@ -170,10 +170,11 @@ void main(){
   // the wide-area colour of the land comes from the ready-made map, all detail from the picture: no colour jump when flying in
   if (u_match > 0.0) { vec4 lo = textureLod(u_t, v_p, LO(u_mlod)); vec3 gl = textureLod(u_gnd, vec2(v_p.x, 1.0 - v_p.y), LO(u_mlod)).rgb; float wide = u_mlod < 7.0 ? 1.6 : 1.0; g *= mix(vec3(1.0), clamp((gl + 0.02) / (lo.rgb / max(lo.a, 0.05) + 0.02), 0.5 / wide, 1.7 * wide), u_match * (1.0 - s6.a) * (1.0 - k)); }
   // water of the picture where the coarse map has land by mistake: the colour of the sea round it, or the wrong outline shows as a dark shape
-  if (u_match > 0.0 && u_far >= 0.0 && big * wp > 0.05) { float wrong = smoothstep(0.0, 0.2, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), 1.0).r) * smoothstep(0.05, 0.3, wp) * big * (1.0 - smoothstep(0.05, 0.12, g.r));
-    if (wrong > 0.02) { vec4 near = vec4(0.0); float W = min(u_res.x, u_res.y); for (int n = 0; n < 24; n++) { float an = float(n) * 0.7854 + float(n / 8) * 0.39; vec2 q = v_p + vec2(cos(an), sin(an)) * W * (0.05 + 0.09 * float(n / 8)) / u_res, p = vec2(q.x, 1.0 - q.y); float w = max(0.0, 1.0 - 3.0 * textureLod(u_land, p, LO(2.0)).r) / (1.0 + 2.0 * float(n / 8)); near += vec4(textureLod(u_gnd, p, LO(3.0)).rgb * w, w); } if (near.a > 0.05) g = mix(g, near.rgb / near.a, wrong * 0.92); } }
+  if ((u_match > 0.0 || u_mlod < 7.0) && u_far >= 0.0 && big * wp > 0.05) { float wrong = smoothstep(0.0, 0.2, textureLod(u_land, vec2(v_p.x, 1.0 - v_p.y), 1.0).r) * smoothstep(0.05, 0.3, wp) * big * (1.0 - smoothstep(0.05, 0.12, g.r));
+    if (wrong > 0.02) { vec4 near = vec4(0.0); float W = min(u_res.x, u_res.y); for (int n = 0; n < 48; n++) { if (n >= 24 && u_mlod >= 7.0) break; float ring = float(n / 8), far = ring < 3.0 ? 0.05 + 0.09 * ring : 0.17 * ring - 0.12; float an = float(n) * 0.7854 + float(n / 8) * 0.39; vec2 q = v_p + vec2(cos(an), sin(an)) * W * far / u_res, p = vec2(q.x, 1.0 - q.y); float w = max(0.0, 1.0 - 3.0 * textureLod(u_land, p, LO(2.0)).r) / (1.0 + 2.0 * float(n / 8)); near += vec4(textureLod(u_gnd, p, LO(3.0)).rgb * w, w); } if (near.a > 0.05) g = mix(g, near.rgb / near.a, wrong * 0.92); } }
   // deep narrow water (canals, rivers) stays blue, not black; bright sand gets a soft shoulder, not burnt-out white (ready-made scenes only)
   if (u_under > 0.0 && u_asis < 0.5) { g += vec3(0.012, 0.06, 0.085) * (1.0 - smoothstep(0.0, 0.14, max(g.r, max(g.g, g.b)))); float top = max(g.r, max(g.g, g.b)); if (top > 0.6) g *= (0.6 + 0.24 * (1.0 - exp((0.6 - top) / 0.24))) / top; }
+  if (u_white > 0.0) { g = 1.0 - pow(1.0 - clamp(g, 0.0, 1.0), vec3(1.16)); float hue = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), w = smoothstep(0.34, 0.5, l) * (1.0 - smoothstep(0.07, 0.15, hue)); g = mix(g, vec3(0.5, 0.51, 0.53) + 0.42 * (l - 0.5), w); }   // clouds and snow stay white under the colours of the map
   g *= (1.0 - u_dim);
   o = vec4(g, c4.a * keep);
 }`;
@@ -239,16 +240,16 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   gl.uniform1f(U(g.p1, 'u_f'), v.f); gl.uniform2f(U(g.p1, 'u_half'), v.W / 2, v.H / 2); gl.uniform2f(U(g.p1, 'u_off'), v.bend ? 0 : v.off?.[0] ?? 0, v.bend ? 0 : v.off?.[1] ?? 0);
   gl.uniform1f(U(g.p1, 'u_sinP'), v.sinP); gl.uniform1f(U(g.p1, 'u_cosP'), v.cosP);
   gl.uniform1f(U(g.p1, 'u_sat'), cfg.sat ?? 1.15 - 0.15 * (cfg.natural ?? 0)); gl.uniform1f(U(g.p1, 'u_con'), cfg.contrast ?? 1.08 - 0.08 * (cfg.natural ?? 0));
-  gl.uniform1f(U(g.p1, 'u_far'), cfg.under ? 1 : 0); gl.uniform1i(U(g.p1, 'u_tex'), 0);
+  gl.uniform1f(U(g.p1, 'u_far'), cfg.under ? 1 : 0); gl.uniform1i(U(g.p1, 'u_tex'), 0); gl.uniform2f(U(g.p1, 'u_fade'), cfg.rows ? 9 : 5, cfg.rows ? ROW_FAR : 8);
   gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
   const aUw = gl.getAttribLocation(g.p1, 'a_uw'), aUv = gl.getAttribLocation(g.p1, 'a_uv');
   gl.enableVertexAttribArray(aUw); gl.enableVertexAttribArray(aUv);
   gl.vertexAttribPointer(aUw, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 16, 8);
-  const layers = layersFor(v, cfg.minZoom ?? 0, cfg.maxZoom ?? 13);
+  const layers = layersFor(v, cfg.minZoom ?? 0, cfg.maxZoom ?? 13, cfg.rows ? 7 : 5);
   layers.forEach((z, li) => {
     gl.uniform1f(U(g.p1, 'u_dz'), v.cam.zoom - z); gl.uniform1f(U(g.p1, 'u_base'), li === 0 ? 1 : 0);
     const k = Math.pow(2, v.cam.zoom - z);
-    for (const t of tilesFor(v, z)) {
+    for (const t of tilesFor(v, z, undefined, cfg.rows)) {
       const key = keyOf(cfg.source, t);
       let im = images.get(key) ?? null, u0 = 0, v0 = 0, s = 1, texKey = key, gn = li === 0 ? [1, 1, 1] : gainFor(cfg, t);
       if (!im || !im.naturalWidth) {                         // missing tile -> nearest ancestor, up-scaled
@@ -262,11 +263,11 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
         const dx = wx - v.cx, dy = wy - v.cy;
         return [dx * v.cosB + dy * v.sinB, -dx * v.sinB + dy * v.cosB, u0 + i * s, v0 + j * s];
       }, corners: number[][] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(corner);
-      if (!v.bend && corners.some((c) => v.f - c[1] * v.sinP < 0.25 * v.f)) continue;
+      const behind = (c: number[]) => v.f - c[1] * v.sinP < 0.25 * v.f, cut = !v.bend && corners.some(behind); if (cut && !cfg.rows) continue;
       gl.uniform3f(U(g.p1, 'u_gain'), gn[0], gn[1], gn[2]);
       gl.bindTexture(gl.TEXTURE_2D, g.texture(texKey, im));
-      const two = (c: number[][]) => [...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], N = 6;   // on a globe a tile is bent: drawn in small pieces
-      const pts = v.bend ? Array.from({ length: N * N }, (_, n) => { const i = n % N, j = Math.floor(n / N), c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => corner([a / N, b / N])); return c.some((x) => Number.isNaN(x[2])) ? [] : two(c); }).flat() : two(corners);
+      const two = (c: number[][]) => [...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]], N = cut ? 16 : 6;   // on a globe a tile is bent: drawn in small pieces. A big tile that reaches behind the camera too: only its pieces in front
+      const pts = v.bend || cut ? Array.from({ length: N * N }, (_, n) => { const i = n % N, j = Math.floor(n / N), c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => corner([a / N, b / N])); return c.some((x) => Number.isNaN(x[2]) || (cut && behind(x))) ? [] : two(c); }).flat() : two(corners);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, pts.length / 4);
     }
@@ -300,7 +301,7 @@ export function renderTiles(v: View, cfg: TileCfg): HTMLCanvasElement {
   const mpp = (156543 * Math.cos((v.cam.lat * Math.PI) / 180)) / 2 ** v.zoom0; gl.activeTexture(gl.TEXTURE3); gl.uniform1i(U(g.p3, 'u_land'), 3); gl.uniform1f(U(g.p3, 'u_far'), cfg.under && cfg.land ? Math.max(3, Math.min(9, Math.log2(10000 / mpp))) : -1);
   const put = (unit: number, old: WebGLTexture | undefined, img: TexImageSource) => { const t = old ?? gl.createTexture()!; gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
   if (cfg.under && cfg.land) g.Lt = put(gl.TEXTURE3, g.Lt, cfg.land);
-  gl.uniform1i(U(g.p3, 'u_gnd'), 4); gl.uniform1f(U(g.p3, 'u_match'), cfg.under && cfg.ground && !cfg.asIs ? (cfg.matchArea ? 0.95 : 0.8) * (1 - (cfg.natural ?? 0)) : 0); gl.uniform1f(U(g.p3, 'u_mlod'), cfg.matchArea ?? 7); gl.uniform1f(U(g.p3, 'u_asis'), cfg.asIs ? 1 : 0); gl.uniform1f(U(g.p3, 'u_enter'), cfg.enter ?? 1);
+  gl.uniform1i(U(g.p3, 'u_gnd'), 4); gl.uniform1f(U(g.p3, 'u_match'), cfg.under && cfg.ground && !cfg.asIs ? (cfg.matchArea ? 0.95 : 0.8) * (1 - (cfg.natural ?? 0)) : 0); gl.uniform1f(U(g.p3, 'u_mlod'), cfg.matchArea ?? 7); gl.uniform1f(U(g.p3, 'u_asis'), cfg.asIs ? 1 : 0); gl.uniform1f(U(g.p3, 'u_enter'), cfg.enter ?? 1); gl.uniform1f(U(g.p3, 'u_white'), cfg.rows ? 1 : 0);
   gl.uniform4f(U(g.p3, 'u_eye'), v.f, v.W / 2, v.H / 2, 0); gl.uniform4f(U(g.p3, 'u_turn'), v.sinP, v.cosP, v.sinB, v.cosB); gl.uniform1f(U(g.p3, 'u_grain'), 2 ** (cfg.grainZoom ?? v.cam.zoom) / 2 ** v.cam.zoom / (Math.min(v.W, v.H) * 0.16));
   if (cfg.under && cfg.ground) g.Gt = put(gl.TEXTURE4, g.Gt, cfg.ground as TexImageSource);
   if (cfg.under) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.T); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }

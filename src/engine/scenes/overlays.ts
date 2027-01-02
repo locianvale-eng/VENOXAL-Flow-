@@ -18,8 +18,9 @@ export type OverlayItem =
   | (O & { type: 'breaking'; text: string; label?: string })
   | (O & { type: 'sticker'; name?: string; image?: string; /** % of the frame */ at?: [number, number]; size?: number; label?: string; badge?: 'circle' | 'hexagon'; react?: number; do?: string; ban?: number; flip?: boolean; set?: string; drawn?: boolean; fixed?: boolean })
   | (O & { type: 'bet'; question: string; a: string; b: string; /** the answer: then this card shows who was right */ right?: 'a' | 'b' })
+  | (O & { type: 'split'; /** the photo beside the map */ image: string; side?: 'top' | 'bottom'; /** part of the height it takes */ share?: number; label?: string })
   | (O & { type: 'number'; value: string | number; text?: string });
-export const OVERLAY_TYPES = ['name', 'subscribe', 'location', 'source', 'handle', 'progress', 'stamp', 'breaking', 'number', 'sticker', 'bet'] as const;
+export const OVERLAY_TYPES = ['name', 'subscribe', 'location', 'source', 'handle', 'progress', 'stamp', 'breaking', 'number', 'sticker', 'bet', 'split'] as const;
 export interface OverlaySpec { scene: 'overlay'; look?: string; items: OverlayItem[] }
 
 export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number, look: Look, items: OverlayItem[], t: number, dur: number): void {
@@ -34,6 +35,7 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number
     if (it.type === 'sticker') { const s = stickerOf(it, setOf(look, it.set)); if (!s) continue; const m = placed(it), h = m.h * m.k, x = m.x + m.dx * m.h, y = m.y + m.dy * m.h, badge = it.badge ?? (!it.image && s.photo ? 'circle' : undefined), t1 = it.t ?? 0, stop = it.dur ? t1 + it.dur : dur + 9, on = moment(it.ban) ?? moment(it.react); drawSticker(ctx, s, { x, y, h, set: setOf(look, it.set), badge, color: it.color, flip: it.flip, flat: true, life: { t: t - t1, gone: t - stop, seed: Math.round(t1 * 97) + 5, react: on === undefined ? -1 : t - on, does: it.ban !== undefined ? 'ban' : it.do } }); if (it.label) { ctx.save(); ctx.globalAlpha *= c01((t - t1 - 0.25) / 0.25) * (1 - c01((t - stop) / 0.25)); const z = oneLine(ctx, it.label, 54 * u, box.w * 0.8, 800, look.display); ctx.font = font(z, 800, look.display); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = z * 0.2; ctx.strokeStyle = 'rgba(8,12,20,0.85)'; ctx.strokeText(it.label, x, y + z); ctx.fillStyle = '#fff'; ctx.fillText(it.label, x, y + z); ctx.restore(); } continue; }
     const t0 = it.t ?? 0, end = it.dur ? t0 + it.dur : dur, p = c01((t - t0) / 0.5), q = 1 - c01((t - end + 0.35) / 0.35), c = it.color ?? look.accent; if (p <= 0 || q <= 0) continue;
     ctx.save(); ctx.globalAlpha *= it.type === 'progress' ? 1 : smooth(q); ctx.textBaseline = 'middle';
+    if (it.type === 'split') { photoSplit(ctx, W, H, look, it, t - t0, end - t0, u); ctx.restore(); continue; }
     if (it.type === 'progress') { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, W, 10 * u); ctx.fillStyle = c; ctx.fillRect(0, 0, W * c01((t - t0) / (end - t0)), 10 * u); }
     else if (it.type === 'name' || it.type === 'location') {
       const im = it.type === 'name' ? imageOf(it.image) ?? flagImage(flagCode(it.flag)) : null, icon = im || it.type === 'location', s = oneLine(ctx, it.text, 46 * u, box.w * 0.7, 800, look.display); ctx.font = font(s, 800, look.display); let w = ctx.measureText(it.text).width; if (it.sub) { ctx.font = font(30 * u, 600, look.body); w = Math.max(w, ctx.measureText(it.sub).width); }
@@ -50,6 +52,18 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, W: number, H: number
     else if (it.type === 'bet') betCard(ctx, W, H, look, it, t - t0, end - t0, u, tall, box);
     ctx.restore();
   }
+}
+/** how much of the height a photo beside the map takes */
+export const SPLIT_SHARE = 0.4;
+/** photo and map side by side, parted by a slanting white edge: the photo comes in fast, then it keeps coming a little nearer */
+function photoSplit(ctx: CanvasRenderingContext2D, W: number, H: number, look: Look, it: Extract<OverlayItem, { type: 'split' }>, t: number, dur: number, u: number): void {
+  const im = imageOf(it.image); if (!im) return; const low = it.side === 'bottom', share = Math.max(0.2, Math.min(0.6, it.share ?? SPLIT_SHARE)), k = outCubic(t / 0.55) * (1 - smooth((t - dur + 0.4) / 0.4)), h = share * H, slant = 0.055 * W, off = (1 - k) * (h + slant * 2), at = low ? H - h + off : h - off, a = at + slant, b = at - slant;   // the edge rises to the right
+  ctx.globalAlpha = 1; const edge = (d: number) => { ctx.beginPath(); ctx.moveTo(-20 * u, a + d); ctx.lineTo(W + 20 * u, b + d); };
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 34 * u; ctx.strokeStyle = '#fff'; ctx.lineWidth = 15 * u; edge(0); ctx.stroke(); ctx.restore();
+  ctx.save(); edge(0); if (low) { ctx.lineTo(W + 20 * u, H + 20 * u); ctx.lineTo(-20 * u, H + 20 * u); } else { ctx.lineTo(W + 20 * u, -20 * u); ctx.lineTo(-20 * u, -20 * u); } ctx.closePath(); ctx.clip();
+  const z = 1.06 + 0.014 * t, w = W * z, hh = (h + slant) * z, y = low ? H - h - slant + off : -off; cover(ctx, im, { x: (W - w) / 2 - 9 * u * Math.sin(t * 0.5), y: y + (h + slant - hh) / 2, w, h: hh }); ctx.restore();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 11 * u; edge(0); ctx.stroke();
+  if (it.label) { const p = outCubic((t - 0.35) / 0.4); ctx.globalAlpha = c01(p); ctx.font = font(34 * u, 800, look.display); const lw = ctx.measureText(it.label).width + 40 * u, x = 48 * u, ly = low ? a + 34 * u : b - 20 * u - 62 * u + slant * 1.1; rr(ctx, x, ly, lw, 58 * u, 10 * u); ctx.fillStyle = 'rgba(10,14,20,0.82)'; ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(it.label, x + 20 * u, ly + 30 * u); }
 }
 /** a bet with two answers and a line that runs out; with `right` the same card, one answer green with a tick, the other one struck out */
 function betCard(ctx: CanvasRenderingContext2D, W: number, H: number, look: Look, it: Extract<OverlayItem, { type: 'bet' }>, t: number, dur: number, u: number, tall: boolean, box: { x: number; y: number; w: number; h: number }): void {

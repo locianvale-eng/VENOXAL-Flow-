@@ -37,7 +37,7 @@ vec3 starLayer(vec3 r, float n, float share, float px, float size, float lo, flo
   float e=fract(q.z/share*7.13), w=fract(q.x*91.7), d=length(r-normalize(m))*px/size; float b=mix(lo,hi,e*e*e); return b*exp(-.5*d*d)*mix(mix(vec3(.66,.79,1.),vec3(1.),min(1.,w*2.)),vec3(1.,.80,.58),max(0.,w*2.2-1.2)); }
 // deep space behind the globe: the real Milky Way and a few thousand sharp stars, endlessly far away: they turn with the camera and do not grow when it comes nearer
 vec3 deepSpace(vec2 s, float u1){
-  float cl=cos(uLL.y),sl=sin(uLL.y),cx=cos(uLL.x),sx=sin(uLL.x),f=.84; vec2 q=(s-uRes*.5)/max(uRes.y,uRes.x);
+  float cl=cos(uLL.y),sl=sin(uLL.y),cx=cos(uLL.x),sx=sin(uLL.x),f=.84; vec2 q=(s-uRes*.5)/max(uRes.y,uRes.x); q=vec2(q.x*uSB.y-q.y*uSB.x,q.x*uSB.x+q.y*uSB.y);
   vec3 r=normalize(vec3(-sx,cx,0.)*q.x-vec3(-sl*cx,-sl*sx,cl)*q.y-vec3(cl*cx,cl*sx,sl)*f);
   vec3 g=vec3(r.x*.819+r.y*.574,-r.x*.574+r.y*.819,r.z); g=vec3(g.x,g.y*.766+g.z*.643,-g.y*.643+g.z*.766);   // the band lies aslant and is in the picture from every side
   vec3 way=pow(textureLod(uSky,vec2(.5-(atan(g.y,g.x)+3.4)/(2.*PI),.5-asin(clamp(g.z,-1.,1.))/PI),0.).rgb,vec3(2.1)); float w=clamp(lum(way)*2.2,0.,1.), px=max(uRes.y,uRes.x)*f/u1;
@@ -48,7 +48,7 @@ void main(){
   float lon=0.,lat=0.,edge=1.,z=1.,rr=0.; bool on=true;
   if(uKind==0){ float k=max(.03,1.+d.y/uF*uP.x/uP.y), dep=uF/k, u=d.x*dep/uF, w=d.y*dep/(uF*uP.y); vec2 q=vec2(u*uSB.y-w*uSB.x,u*uSB.x+w*uSB.y);
     lon=uLL.x+q.x/uR; float m=log(tan(PI/4.+uLL.y/2.))-q.y/uR; lat=2.*atan(exp(m))-PI/2.; }
-  else if(uKind==1){ vec2 q=d/uR; rr=length(q); edge=clamp((1.-rr)*uR+.5,0.,1.); on=rr<1.; z=sqrt(max(0.,1.-rr*rr)); float y=-q.y;
+  else if(uKind==1){ vec2 q=d/uR; q=vec2(q.x*uSB.y-q.y*uSB.x,q.x*uSB.x+q.y*uSB.y); rr=length(q); edge=clamp((1.-rr)*uR+.5,0.,1.); on=rr<1.; z=sqrt(max(0.,1.-rr*rr)); float y=-q.y;
     lat=asin(clamp(y*cos(uLL.y)+z*sin(uLL.y),-1.,1.)); lon=uLL.x+atan(q.x,z*cos(uLL.y)-y*sin(uLL.y)); }
   else { const float A1=1.340264,A2=-.081106,A3=.000893,A4=.003796,M=.86602540378; float t0=uLL.y; float l0=asin(M*sin(t0)),l2=l0*l0,l6=l2*l2*l2; float y0=l0*(A1+A2*l2+l6*(A3+A4*l2));
     float y=y0-d.y/uR,l=y; for(int i=0;i<7;i++){ l2=l*l; l6=l2*l2*l2; l-=(l*(A1+A2*l2+l6*(A3+A4*l2))-y)/(A1+3.*A2*l2+l6*(7.*A3+9.*A4*l2)); }

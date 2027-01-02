@@ -8,7 +8,7 @@ export const SOURCES = {
   eox: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 13 },
   ne: { url: null, maxZoom: 5 }, // built locally by scripts/dev/make-ne-tiles.py
   // Sentinel-2, 10 m per pixel, read from the public AWS bucket by s2_tiles.py (colours matched to the ready-made maps)
-  s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10, /* other number = tiles of an older reader are read again */ version: 3 },
+  s2: { url: null, python: 's2_tiles.py', ext: 'webp', minZoom: 8, maxZoom: 14, metres: 10, /* other number = tiles of an older reader are read again */ version: 4 },
   // Landsat 8/9, 30 m per pixel, for the far north and south where Sentinel-2 has nothing
   landsat: { url: null, python: 'landsat_tiles.py', ext: 'webp', minZoom: 6, maxZoom: 11, metres: 30 },
   // public domain: NASA (whole world, coarse, also the poles up to 85 degrees) and USGS aerial photos (United States only)

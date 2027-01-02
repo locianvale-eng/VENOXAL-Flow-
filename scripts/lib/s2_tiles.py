@@ -106,7 +106,8 @@ def by_stac(sq, years, cloud=15, n_=40):
                          'datetime': f'{years[-1]}-01-01T00:00:00Z/{years[0]}-12-31T23:59:59Z', 'sortby': [{'field': 'properties.eo:cloud_cover', 'direction': 'asc'}]}, timeout=12)
         return [info(f) for f in json.loads(out)['features'] if 'sentinel-s2-l2a/' not in f['assets']['visual']['href']]
     # where two orbits meet, one of them sees only a corner of the square: ask for the full pictures by name, or the clearest 40 can all miss the same side
-    full = ask({'s2:nodata_pixel_percentage': {'lt': 5}}, n_); ids = {i['id'] for i in full}
+    # no full picture at all: then the ones of the other orbit, which show a smaller part, have to fill the side the clearest ones miss
+    full = ask({'s2:nodata_pixel_percentage': {'lt': 5}}, n_) or ask({'s2:nodata_pixel_percentage': {'gt': 40}}, n_); ids = {i['id'] for i in full}
     return full + [i for i in ask({}, n_) if i['id'] not in ids]
 
 
@@ -188,7 +189,18 @@ _stac = os.environ.get('VENOXAL_STAC') != '0'
 _lost = set()   # squares whose list of pictures could not be read
 
 
+BANDS = 'CDEFGHJKLMNPQRSTUVWX'
+
+
 def scenes(root, sq, lat):
+    """pictures of a square. Every 8 degrees the letter of the band changes, but a square that lies across the edge is only filed under one of the two letters"""
+    best = scenes_of(root, sq, lat); edge = round(lat / 8) * 8
+    if best or abs(lat - edge) > 1 or not -80 < edge < 80: return best
+    k = BANDS.find(sq[-3]) + (-1 if lat >= edge else 1)
+    return scenes_of(root, sq[:-3] + BANDS[k] + sq[-2:], lat) if 0 <= k < len(BANDS) else best
+
+
+def scenes_of(root, sq, lat):
     f = os.path.join(root, 's2', 'scenes', sq + '.json')
     if os.path.exists(f):
         try:
@@ -230,6 +242,9 @@ def scenes(root, sq, lat):
                 try: more = by_stac(sq, years, 75, 100); ids = {i['id'] for i in found}; found += [i for i in more if i['id'] not in ids]
                 except Exception: pass
             best = [{**i, 'v': 5, 'coast': 1} for i in clearest(found, ground, off)] or best
+    elif ground is not None and best and best[0]['cloud'] > 4:   # rain forest: no clear picture at all, so every cloud is taken from the next one, as on a coast
+        try: best = [{**i, 'v': 5, 'coast': 1} for i in clearest(found, ground, off)] or best
+        except Exception as e: print('clouds:', sq, str(e)[:120], file=sys.stderr)
     part = f'{f}.{os.getpid()}'   # two readers run side by side: the other one must never see half a file
     best = [{k: v for k, v in i.items() if k != 'seen'} for i in best]
     with open(part, 'w') as o: json.dump(best, o, indent=1)
@@ -360,7 +375,7 @@ def block(root, z, bx, by, n, want):
         if shore and shore[1] is not None and rank == (2 if reefs else 1): miss[shore[0] & ~coast.grow(shore[1], 4)] = 0   # a cloud over open water needs no second picture
         hole = miss > .02
         if hole.mean() < .0001: break
-        jobs = [sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))]
+        jobs = list({sc[rank]['id']: sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))}.values())
         with ThreadPoolExecutor(4) as ex:
             sw = np.zeros((size, size), np.float32); sc_ = sw.copy()
             for r in ex.map(rd, jobs):
@@ -376,7 +391,9 @@ def block(root, z, bx, by, n, want):
     # no picture here (a strip along the date line, far seas): see-through with a soft edge, the ready-made map goes on below
     a = np.clip(cov / .25, 0, 1); a = a * a * (3 - 2 * a); out = np.where(seen, out, np.array([13, 41, 69], np.float32)[:, None, None])
     if shore:
-        out, water = coast.paint(out, box, shore)
+        # a cloudy rain forest coast: haze over the open sea looks like shallows and ends at the edge of the picture, so no shallows are kept there
+        hazy = any(sc and sc[0].get('coast') and sc[0]['cloud'] > 4 and land(sc[0]).mean() > .15 for sq, la in sqs.items() for sc in [scenes(root, sq, la)])
+        out, water = coast.paint(out, box, shore, not hazy)
         if water is not None: seen |= water; a = np.maximum(a, coast.soft(water, .7))   # sea without a picture is sea all the same
     out = np.concatenate([out + .5, a[None] * 255]).clip(0, 255).astype(np.uint8)
     im = Image.fromarray(np.moveaxis(out, 0, 2))

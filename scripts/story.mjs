@@ -99,10 +99,11 @@ for (const s of story.scenes ?? []) if (s.use) { s.narration ??= s.say ?? ''; co
 { const e = replayProblem(story); if (e) { console.error(e); process.exit(1); } }
 { const e = badMotif(story.motif) || ['soundPlace', 'air'].map((k) => (story[k] !== undefined && typeof story[k] !== 'boolean' ? `${k} is true or false.` : '')).find(Boolean) || (story.hush !== undefined && typeof story.hush !== 'boolean' && !(story.hush && (story.hush.word || Number.isFinite(story.hush.t))) ? 'hush is true or {"word": "gone"} (the word the silence comes before).' : ''); if (e) { console.error(e); process.exit(1); } }
 { const e = badGuide(story.guide); if (e) { console.error(e); process.exit(1); } }
+if (story.living !== undefined && typeof story.living !== 'boolean') { console.error('living is true or false.'); process.exit(1); }
 if (story.natural !== undefined && typeof story.natural !== 'boolean') { console.error('natural is true or false.'); process.exit(1); }
 if (story.curve !== undefined) try { curveRef(story.curve); } catch (e) { console.error(e.message); process.exit(1); }
 if (story.cameraRhythm !== undefined && !['kick', 'off'].includes(story.cameraRhythm)) { console.error('cameraRhythm is "kick" or "off".'); process.exit(1); }
-const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural, year: story.year, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
+const theme = THEMES[story.theme], sceneBase = { look: story.look, captions: story.captions === false ? false : undefined, pace: theme?.pace, motion: theme?.motion, cameraRhythm: story.cameraRhythm ?? theme?.cameraRhythm, natural: story.natural ?? (story.living === true ? true : undefined), year: story.year, guide: story.guide, curve: story.curve, wide: (story.aspect ?? '9:16') === '16:9' ? 1920 : 1080 };
 // fine stories: the seed follows the words of a scene, not its number, so that a new scene in front of it does not draw it again
 const seedOf = (i) => (story.quality === 'fine' ? [...`${story.seed ?? ''}${scenes[i]?.narration ?? ''}${scenes[i]?.use ?? scenes[i]?.visual?.order?.use ?? ''}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) : story.seed === undefined ? undefined : (Number(story.seed) * 131 + i * 17) % 9973);
 const scenes = story.scenes ?? [];
@@ -295,6 +296,12 @@ scenes.forEach((s, i) => { const n = s.visual?.spec?.note; if (n) console.log(`S
   const { peopleCredits } = await (await import('tsx/esm/api')).tsImport('../src/engine/scenes/people.ts', import.meta.url), art = peopleCredits(scenes); if (art.length) j.credits = [...new Set([...(j.credits ?? []), ...art])];
 }
 if (EARTH) for (const s of scenes) if (s.visual?.spec?.scene === 'map') s.visual.spec.earth ??= 'fine';
+// "living": true = the camera over the maps is never still (src/engine/living.ts); new stories have it, old ones move as they always did
+// a photo beside the map (overlay "split"): the map makes room for it
+for (const s of scenes) { const o = s.overlay?.find?.((x) => x.type === 'split'), m = s.visual?.spec; if (!o) continue; if (o.word) { o.t = { word: o.word, occ: o.occ }; delete o.word; delete o.occ; } o.image = path.resolve(o.image); if (!fs.existsSync(o.image)) { console.error(`split: no photo ${o.image}`); process.exit(1); } if (m?.scene === 'map') m.split = { side: o.side ?? 'top', share: o.share ?? 0.4 }; }
+if (story.living) for (const s of scenes) if (s.visual?.spec?.scene === 'map' && s.visual.spec.cameraRhythm === 'kick') s.visual.spec.living ??= true;
+// the many points of a road are its bends, no stops: no dots there
+for (const s of scenes) { const m = s.visual?.spec; if (!m?.living || m.scene !== 'map') continue; for (const r of m.routes ?? []) { const between = r.points.slice(1, -1); if (r.points.length > 8 && between.every(Array.isArray)) m.pins = m.pins?.filter((p) => !between.includes(p.at) && !between.some((q) => String(q) === String(p.at))); } }
 // map after map = one flight; a satellite scene before a Blender shot stands still, so the hand-over fits
 scenes.forEach((s, i) => { if (s.visual?.type === 'geo') { if (s.visual.spec) resolveCues(s.visual.spec, starts[i]); if (['blender', '3d'].includes(scenes[i + 1]?.visual?.type)) s.visual.spec.motion ??= 'still'; } });
 // photos and videos that stand on a map as cut-outs
@@ -443,7 +450,7 @@ vtrack.clips.forEach((c, k) => {
   prev.duration = +(prev.duration + ext).toFixed(3); prev.sourceDuration = Math.max(prev.sourceDuration, prev.duration);
 });
 // captions: karaoke phrases (break at punctuation, pauses and width; all at one size, see lib/captions.mjs) with the spoken word highlighted
-const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, ...(aspect === '9:16' ? { fontSize: 78, maxWords: 3, maxChars: 20, lines: 2, strokeWidth: 5, maxWidth: 76 } : { fontSize: 46, maxWords: 4, maxChars: 32, lines: 1, maxWidth: 90 }), color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', ...(typeof story.captions === 'object' ? story.captions : {}) };
+const cap = story.captions === false ? null : { y: aspect === '9:16' ? 66 : 86, ...(aspect === '9:16' ? { ...(story.living ? { fontSize: 56, maxWords: 4, maxChars: 26, lines: 1, strokeWidth: 4, maxWidth: 80 } : { fontSize: 78, maxWords: 3, maxChars: 20, lines: 2, strokeWidth: 5, maxWidth: 76 }) } : { fontSize: 46, maxWords: 4, maxChars: 32, lines: 1, maxWidth: 90 }), color: '#FFFFFF', highlight: '#FFD60A', mode: 'karaoke', ...(typeof story.captions === 'object' ? story.captions : {}) };
 if (cap) {
   const phrases = splitPhrases(allWords, { fontSize: cap.fontSize, font: cap.font, maxWords: cap.maxWords, maxChars: cap.maxChars, lines: cap.lines, maxWidth: cap.maxWidth, W: aspect === '9:16' ? 1080 : 1920, H: aspect === '9:16' ? 1920 : 1080 });
   phrases.forEach(({ words: ws, br }, i) => {

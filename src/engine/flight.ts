@@ -4,10 +4,11 @@
  * Works for the ready-made maps (`map`) and the satellite engine (`geo`), in any order.
  */
 import type { Cam } from './mapCamera';
+import { speedAt, type Speed } from './living';
 import { groundAt, mapView, type ViewKind } from './scenes/mapView';
 
 /** a camera and the screen point it looks at */
-export interface Pose { cam: Cam; /** a dive far away: a globe is drawn; this is the zoom of the flat map it stands for */ flatZoom?: number; kind: ViewKind; ox: number; oy: number; /** 0..1: how far the title of the scene before has gone, so two titles never lie on each other */ gone?: number }
+export interface Pose { cam: Cam; /** a dive far away: a globe is drawn; this is the zoom of the flat map it stands for */ flatZoom?: number; kind: ViewKind; ox: number; oy: number; /** 0..1: how far the title of the scene before has gone, so two titles never lie on each other */ gone?: number; /** the camera a moment before and after: motion blur (smear.ts) */ near?: [Cam, Cam] }
 export interface After { /** the scene before this one */ spec: any; /** its length in seconds */ dur: number }
 interface Flyer {
   prepare(spec: any, W: number, H: number, dur: number): Promise<void>;
@@ -27,10 +28,10 @@ export function recentre(p: Pose, W: number, H: number, ox: number, oy: number):
   return { ...p.cam, lon, lat, zoom: p.cam.zoom + (p.kind === 'flat' ? Math.log2(Math.max(0.2, 1 + ((oy - p.oy) / v.f) * v.tanP)) : 0) };
 }
 /** loads the scene before and says where its camera stopped, seen from the screen point (ox, oy) */
-export async function startOf(after: After | undefined, W: number, H: number, ox: number, oy: number): Promise<{ cam: Cam; kind: ViewKind } | null> {
+export async function startOf(after: After | undefined, W: number, H: number, ox: number, oy: number): Promise<{ cam: Cam; kind: ViewKind; /** how fast it still moved (living.ts) */ v?: Speed } | null> {
   const f = after && flyerOf(after.spec); if (!after || !f) return null;
   await f.prepare(after.spec, W, H, after.dur); const p = f.pose(after.spec, W, H, after.dur);
-  return p && p.kind !== 'world' ? { cam: recentre(p, W, H, ox, oy), kind: p.kind } : null;
+  return p && p.kind !== 'world' ? { cam: recentre(p, W, H, ox, oy), kind: p.kind, v: speedAt((t) => f.pose(after.spec, W, H, t)!.cam, after.dur) } : null;
 }
 /** draws the scene before with the camera of now; false = nothing to melt from */
 export function drawBefore(ctx: CanvasRenderingContext2D, W: number, H: number, after: After | undefined, t: number, now: Pose): boolean {
