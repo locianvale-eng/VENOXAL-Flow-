@@ -160,7 +160,18 @@ _stac = os.environ.get('VENOXAL_STAC') != '0'
 _lost = set()   # squares whose list of pictures could not be read
 
 
+BANDS = 'CDEFGHJKLMNPQRSTUVWX'
+
+
 def scenes(root, sq, lat):
+    """pictures of a square. Every 8 degrees the letter of the band changes, but a square that lies across the edge is only filed under one of the two letters"""
+    best = scenes_of(root, sq, lat); edge = round(lat / 8) * 8
+    if best or abs(lat - edge) > 1 or not -80 < edge < 80: return best
+    k = BANDS.find(sq[-3]) + (-1 if lat >= edge else 1)
+    return scenes_of(root, sq[:-3] + BANDS[k] + sq[-2:], lat) if 0 <= k < len(BANDS) else best
+
+
+def scenes_of(root, sq, lat):
     f = os.path.join(root, 's2', 'scenes', sq + '.json')
     if os.path.exists(f):
         try:
@@ -326,7 +337,7 @@ def block(root, z, bx, by, n, want):
         if shore and shore[1] is not None and rank == (2 if reefs else 1): miss[shore[0] & ~coast.grow(shore[1], 4)] = 0   # a cloud over open water needs no second picture
         hole = miss > .02
         if hole.mean() < .0005: break
-        jobs = [sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))]
+        jobs = list({sc[rank]['id']: sc[rank] for sq, lat in sorted(sqs.items()) for sc in [scenes(root, sq, lat)] if rank < len(sc) and (rank == 0 or needed(root, sc[0], hole, lon, lat_))}.values())
         with ThreadPoolExecutor(4) as ex:
             sw = np.zeros((size, size), np.float32); sc_ = sw.copy()
             for r in ex.map(rd, jobs):
