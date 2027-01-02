@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { KIND, poolSfx, sceneEvents, vehicleSound } from './sfx.mjs';
 import { MOODS, moodPool, musicParts } from './music.mjs';
-import { pickModel, tagsOf } from './library.mjs';
+import { pickModel, realVehicle, tagsOf } from './library.mjs';
 
 export const MAX_PART = 6.6e6;
 const norm = (t) => String(t).toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -38,7 +38,7 @@ export function storyWants(story, P) {
     for (const c of shot ? v.spec.objects[0].cast : []) add('model', c.word, [c.word], true);
     for (const r of spec?.routes ?? []) if (r.model !== false && !['none', 'dot'].includes(r.vehicle)) { const w = typeof r.model === 'string' ? r.model : r.vehicle ?? 'plane'; add('model', w, [w], typeof r.model !== 'string'); }
   }
-  return [...wants.values()];
+  return [...wants.values()].filter((w) => !(w.kind === 'model' && s.vehicles === 'real' && realVehicle(w.what, { exact: true, say: () => {} })));
 }
 
 /** is it in the library already? */

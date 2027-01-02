@@ -9,7 +9,7 @@ const NEAR = { dramatic: 'epic', tense: 'mystery', dark: 'mystery', mysterious: 
 /** moods a story asks for and the library cannot play yet; no "music" at all = "cinematic" (music.mjs, "auto") */
 export function missingMoods(story, P, lib) {
   if (story.music === false) return []; let wants; try { wants = storyWants(story, P).filter((w) => w.kind === 'music').map((w) => w.what); } catch { return []; }   // a wrong story is explained by story.mjs
-  return [...new Set(wants)].filter((m) => !moodPool(lib, m).length);
+  return [...new Set(wants)].filter((m) => !/^find:/.test(m) && !moodPool(lib, m).length);
 }
 /** -> { got: [titles], failed: '' or why }. count = pieces for each mood */
 export async function getMusic(story, P, lib, { count = 3, f = fetch } = {}) {

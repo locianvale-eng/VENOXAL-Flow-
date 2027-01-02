@@ -14,7 +14,7 @@ export const MOODS = {
   asia: ['world-asia'], india: ['world-india'], africa: ['world-latin-africa'], latin: ['world-latin-africa'], 'middle east': ['world-middle-east'],
 };
 const norm = (t) => String(t).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
-const tracks = (lib) => lib.items.filter((i) => i.type === 'audio' && (i.tags ?? []).includes('music') && !['share-alike', 'blocked'].includes(i.risk) && fs.existsSync(lib.filePath(i)));
+const tracks = (lib) => lib.items.filter((i) => i.type === 'audio' && !i.byName && (i.tags ?? []).includes('music') && !['share-alike', 'blocked'].includes(i.risk) && fs.existsSync(lib.filePath(i)));
 export const moodsOf = (lib) => [...new Set(tracks(lib).flatMap((i) => i.tags).filter((t) => t !== 'music').map(norm))];
 /** moods that sound like film music: real instruments, never a synth, electronic or horror track */
 export const FILM = ['cinematic', 'adventure', 'mystery', 'epic'];
