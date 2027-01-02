@@ -22,7 +22,7 @@ export async function sceneSheet(out, { SCENES, only = [], theme, fresh = false,
   const order = (k) => JSON.parse(JSON.stringify({ use: k, ...SCENES[k].example }).replaceAll('/path/photo.jpg', photo));
   const file = (k) => path.join(keep, `${createHash('sha1').update(JSON.stringify([k, SCENES[k].example, theme, version])).digest('hex').slice(0, 14)}.png`);
   const run = (script, args) => { const r = spawnSync(process.execPath, [path.join(root, 'scripts', script), ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-6).join('\n')); };
-  const failed = {}, todo = names.filter((k) => fresh || !fs.existsSync(file(k))), cuts = todo.filter((k) => /^(cut|shot|film)\./.test(k)), flat = todo.filter((k) => !/^(cut|shot|film)\./.test(k));
+  const failed = {}, todo = names.filter((k) => fresh || !fs.existsSync(file(k))), cuts = todo.filter((k) => /^(cut\.|shot\.(?!cutout)|film\.)/.test(k)), flat = todo.filter((k) => !/^(cut\.|shot\.(?!cutout)|film\.)/.test(k));
   const shoot = (group) => {   // one job for several scenes: the app starts once
     const story = path.join(tmp, 'story.json'), job = path.join(tmp, 'job.json'), dir = path.join(tmp, 'frames');
     fs.writeFileSync(story, JSON.stringify({ title: 'sheet', music: false, transition: 'none', ...(theme ? { theme } : {}), scenes: group.map((k) => ({ ...order(k), duration: SECONDS, sfx: false })) }));

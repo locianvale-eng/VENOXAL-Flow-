@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * VENOXAL Video Director Helper:
+ * VENOXAL Video Director Helper. It looks into Venoxal-story-vault first, then at its own presets:
+ *   node scripts/director.mjs                             ideas and ready stories of the vault, then the presets
+ *   node scripts/director.mjs "bridge to alaska"          what the vault has about it: ready story, or hook and facts
  *   node scripts/director.mjs check <story.json>
  *   node scripts/director.mjs scaffold <ggt-pro|knowledgia-pro|city-zoom|volcano-island> --place "Los Angeles" --out my-story.json [--title "..."]
  *
@@ -10,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { repoDir, workspace } from './lib/repos.mjs';
+import { openVault, searchVault, vaultStory } from './lib/vault.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
@@ -46,19 +49,19 @@ if (cmd === 'check') {
   }
 
   const uses = scenes.map((s) => s.use ?? s.visual?.type ?? 'map');
-  const has3d = uses.some((u) => /^(shot|cut|film)\.|blender/.test(u));
+  const has3d = uses.some((u) => /^(shot\.(?!cutout)|cut\.|film\.)|blender/.test(u));
   if (!has3d) {
     tips.push('All scenes are 2D/WebGL maps: upgrade key moments with `film.flight` (10x faster 3D satellite + DEM), `cut.volcano`, `shot.ship`, or `shot.city` (real 3D OSM buildings).');
   } else {
-    ok.push(`includes 3D/film scenes (${uses.filter((u) => /^(shot|cut|film)\.|blender/.test(u)).join(', ')})`);
+    ok.push(`includes 3D/film scenes (${uses.filter((u) => /^(shot\.(?!cutout)|cut\.|film\.)|blender/.test(u)).join(', ')})`);
   }
 
   scenes.forEach((s, i) => {
     const idx = i + 1;
     if (s.visual?.type === 'blender') {
-      const res = s.visual.res ?? st.resolution ?? '540x960';
+      const res = s.visual.res ?? st.resolution ?? (st.quality === 'fine' ? '576x1024' : '540x960');
       if (String(res).startsWith('540')) {
-        tips.push(`Scene ${idx}: Blender res is ${res}; raise to "720x1280" (with OIDN denoiser, samples 8-10) for sharp 1080p YouTube output.`);
+        tips.push(`Scene ${idx}: Blender res is ${res}; write "quality": "fine" into the story (576x1024, 8 samples, scaled up sharp to 1080x1920).`);
       }
       for (const o of s.visual.spec?.objects ?? []) {
         if (o.kind === 'terrain' && (!o.segments || o.segments < 180)) {
@@ -79,22 +82,23 @@ if (cmd === 'check') {
   process.exit(0);
 }
 
-if (cmd === 'templates') {
+const templates = () => {
   console.log('Available low-token presets (npm run director -- scaffold <preset> --out story.json):');
   console.log('  ggt-pro          GeoGlobeTales style: EOX 3D satellite flight + volcano cutaway + dark rival map');
   console.log('  knowledgia-pro   Knowledgia style: historical map highlights + ship route + castle/city dive');
   console.log('  city-zoom        3D Earth -> real OpenStreetMap 3D city buildings (Los Angeles, Tokyo, Paris...)');
   console.log('  ocean-storm      Real 3D Gerstner ocean swells + crest whitecaps + ship + EOX satellite flight');
   console.log('  us-india-bridge  What-If viral story: 13,000 km Ocean Bridge + 3D waves + ship + tectonic science');
+};
+if (cmd === 'templates') {
+  templates();
   process.exit(0);
 }
 
-const vaultIdeas = () => {
-  const dir = repoDir('vault');
-  return dir ? { dir, ideas: JSON.parse(fs.readFileSync(path.join(dir, 'ideas.json'), 'utf8')).ideas } : null;
-};
-if (cmd === 'vault') {
-  const v = vaultIdeas();
+const NO_VAULT = 'Venoxal-story-vault is not on this computer (npm run repos -- vault fetches it).';
+if (cmd === 'vault' || !cmd) {
+  const v = openVault();
+  if (!v && !cmd) { console.log(NO_VAULT); templates(); process.exit(0); }
   if (!v) {
     console.error('Venoxal-story-vault is not on this computer: npm run repos -- vault');
     process.exit(1);
@@ -103,6 +107,7 @@ if (cmd === 'vault') {
   for (const it of v.ideas) {
     console.log(`  - ${it.id}: ${it.title}${it.blueprint ? ` [READY: scaffold ${it.id}]` : ''}`);
   }
+  if (!cmd) templates();
   process.exit(0);
 }
 
@@ -113,7 +118,8 @@ if (cmd === 'workspace') {
 }
 
 if (cmd === 'scaffold') {
-  const preset = argv[1] || 'ggt-pro';
+  const words = []; for (const a of argv.slice(1)) { if (a.startsWith('--')) break; words.push(a); }
+  const preset = words.join(' ') || 'ggt-pro';
   const map = {
     'ggt-pro': 'examples/story-ggt-pro.json',
     'knowledgia-pro': 'examples/story-knowledgia-pro.json',
@@ -122,10 +128,11 @@ if (cmd === 'scaffold') {
     'ocean-storm': 'examples/story-ocean-storm.json',
     'us-india-bridge': 'examples/story-us-india-bridge.json',
   };
-  const v = map[preset] ? null : vaultIdeas(), fromVault = v?.ideas.find((i) => i.id === preset && i.blueprint);   // a ready story of the vault, by its id
-  const srcRel = map[preset] ?? (fromVault && path.join(v.dir, fromVault.blueprint));
+  const vault = openVault(), same = vault?.ideas.find((i) => i.id === preset), ready = map[preset] && !same ? null : vaultStory(preset, vault);   // the vault comes first; the name of a preset means the preset, unless the vault has a story of that very name
+  const srcRel = ready?.file ?? map[preset];
   if (!srcRel) {
-    console.error(`Unknown preset "${preset}". Choose: ${Object.keys(map).join(', ')}`);
+    const near = searchVault(preset, vault)[0]; if (!vault) console.error(NO_VAULT);
+    console.error(near ? `The vault has the idea "${near.title}", but no ready story yet: npm run director -- "${near.id}" shows hook and facts.` : `No story "${preset}" in the vault.`); console.error(`Presets: ${Object.keys(map).join(', ')}`);
     process.exit(2);
   }
   const tpl = JSON.parse(fs.readFileSync(path.resolve(root, srcRel), 'utf8'));
@@ -146,17 +153,28 @@ if (cmd === 'scaffold') {
       if (s.use === 'end.pullback') s.place = place;
     }
   }
-  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', ...rest }); }   // a new story gets the realistic vehicles
+  if (Array.isArray(tpl.scenes) && !tpl.vehicles) { const { title: t, ...rest } = tpl; for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, { title: t, vehicles: 'real', trees: 'flat', quality: 'fine', ...rest }); }   // a new story gets the realistic vehicles
   const json = JSON.stringify(tpl, null, 2) + '\n';
   if (out) {
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
     fs.writeFileSync(out, json);
-    console.log(`wrote ${out} (preset: ${preset}${place ? `, place: ${place}` : ''})`);
+    console.log(`wrote ${out} (${ready ? `from the vault: ${ready.idea.title}` : `preset: ${preset}`}${place ? `, place: ${place}` : ''})`);
   } else {
     process.stdout.write(json);
   }
   process.exit(0);
 }
 
-console.error('usage:\n  node scripts/director.mjs templates\n  node scripts/director.mjs vault\n  node scripts/director.mjs workspace\n  node scripts/director.mjs check <story.json>\n  node scripts/director.mjs scaffold <ggt-pro|knowledgia-pro|city-zoom|ocean-storm|us-india-bridge> [--place "Los Angeles"] [--title "..."] [--out file.json]');
+if (!cmd.startsWith('-')) {   // plain words: what does the vault know about it?
+  const text = argv.filter((a) => !a.startsWith('--')).join(' '), v = openVault(), list = searchVault(text, v).slice(0, 3);
+  if (!v) console.log(NO_VAULT);
+  for (const i of list) {
+    console.log(`${i.title}\n  hook: ${i.hook}`);
+    for (const f of (i.science ?? []).slice(0, 3)) console.log(`  fact: ${f}`);
+    console.log(i.blueprint ? `  READY: npm run director -- scaffold ${i.id} --out <folder>/story.json` : `  no story yet. Needed: ${(i.assets_needed ?? []).join(', ') || '-'}   (check the facts, write script.txt, then npm run video)`);
+  }
+  if (!list.length) { console.log(`The vault has nothing about "${text}". Presets to start from:`); templates(); }
+  process.exit(0);
+}
+console.error('usage:\n  node scripts/director.mjs "<words>"\n  node scripts/director.mjs templates\n  node scripts/director.mjs vault\n  node scripts/director.mjs workspace\n  node scripts/director.mjs check <story.json>\n  node scripts/director.mjs scaffold <ggt-pro|knowledgia-pro|city-zoom|ocean-storm|us-india-bridge> [--place "Los Angeles"] [--title "..."] [--out file.json]');
 process.exit(2);

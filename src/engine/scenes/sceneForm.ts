@@ -27,7 +27,7 @@ const overlayType = (use: string) => (use.startsWith('overlay.') ? use.slice(8) 
 const exampleOf = (use: string): Record<string, any> => { const o = overlayType(use); if (!o) return SCENES[use].example; const { type: _t, t: _a, dur: _d, ...rest } = OVERLAYS[o]; return rest; };
 
 export const SCENE_CHOICES: SceneChoice[] = [
-  ...Object.entries(SCENES).filter(([k]) => !SKIP.includes(k)).map(([use, s]) => ({ use, name: words(use.split('.')[1] ?? use), what: s.what.replace(/(\. Blender|; close:).*$/, ''), group: GROUPS[use.split('.')[0]] ?? 'Words', computer: isCut(use) || isShot(use) || isFilm(use) })),
+  ...Object.entries(SCENES).filter(([k]) => !SKIP.includes(k)).map(([use, s]) => ({ use, name: words(use.split('.')[1] ?? use), what: s.what.replace(/(\. Blender|; close:).*$/, ''), group: GROUPS[use.split('.')[0]] ?? 'Words', computer: isCut(use) || isShot(use) || isFilm(use) || use === 'shot.cutout' })),
   ...Object.keys(OVERLAYS).map((k) => ({ use: `overlay.${k}`, name: words(k), what: 'Lies on top of the picture that is already there', group: 'Overlays' as const, computer: false })),
 ];
 

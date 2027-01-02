@@ -16,7 +16,7 @@ const known = (name: string, order: any) => { const specs: any[] = []; JSON.stri
 
 test('every place in the examples of the catalogue is known', () => {
   let maps = 0;
-  for (const [use, s] of Object.entries(SCENES)) if (!isCut(use) && !isShot(use) && !isFilm(use)) maps += known(use, expandScene({ use, ...s.example }, 5));
+  for (const [use, s] of Object.entries(SCENES)) if (!isCut(use) && !isShot(use) && !isFilm(use)) maps += known(use, expandScene({ use, ...s.example }, 5, { people: true }));
   for (const [name, r] of Object.entries(RECIPES)) for (const s of (buildRecipe(name, r.example as any) as any).scenes) { const o = s.scene ?? s; if (o.use && !isCut(o.use) && !isShot(o.use)) maps += known(name, expandScene(o, 5)); }
   for (const [name, e] of Object.entries(ELEMENTS)) maps += known(name, { scene: 'map', elements: [{ type: name, ...(e as any).example }] });
   assert.ok(maps > 60, `only ${maps} maps looked at`);

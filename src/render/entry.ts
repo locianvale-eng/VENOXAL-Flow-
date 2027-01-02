@@ -21,6 +21,7 @@ import { prepareScene, type SceneSpec } from '../engine/scenes';
 import { setGroundFineness } from '../engine/scenes/mapGround';
 import { modelCheck } from './modelCheck';
 import { probe, watchTexts } from '../engine/scenes/probe';
+import { peopleReady } from '../engine/readyPeoplePictures';
 import { vehicleGlb as glb, type Vehicle } from '../engine/vehicles3d';
 import { prepareScene3D, type Scene3DSpec } from '../engine/scene3dRenderer';
 import { planTiles, preloadTiles } from '../engine/tileRenderer';
@@ -218,7 +219,8 @@ async function drawRaw(t: number, texts?: CanvasRenderingContext2D | null) {
   // Per-primitive ctx.filter is ~50x slower in software raster, so draw ungraded to a scratch canvas
   // and apply the colour grade once to the whole frame.
   const paint = () => renderCompositeFrame(sctx, project, assets, cache, t, false, false, clipPictures, false);
-  if (texts === undefined) paint(); else withTexts(texts, canvas.width, canvas.height, paint);
+  const draw = () => { if (texts === undefined) paint(); else withTexts(texts, canvas.width, canvas.height, paint); };
+  draw(); if (await peopleReady()) { if (texts) texts.clearRect(0, 0, canvas.width, canvas.height); draw(); await peopleReady(); }   // a ready person was not decoded yet
 }
 
 async function frame(t: number) {

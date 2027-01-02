@@ -1781,7 +1781,7 @@ for o in objs:   # C5: sliced-open models
 for o in objs:   # C4: ready shots
     if o.get('kind') != 'shot': continue
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import shots
-    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'holds': HOLDS, 'turns': TURNS, 'tips': TIPS, 'font': words_font() if o.get('model') in ('size', 'earth') else None})
+    FOLLOW = globals().setdefault('FOLLOW', {}); shots.build(o, {'lin': lin, 'fps': a.fps, 'frames': nframes, 'log': log, 'bbox': world_bbox, 'tree': foliage_proto, 'put': _linked, 'follow': FOLLOW, 'holds': HOLDS, 'spec': spec, 'merc': merc, 'mosaic': mosaic, 'to_px': merc_to_px, 'bilinear': bilinear, 'image': np_image, 'turns': TURNS, 'tips': TIPS, 'font': words_font() if o.get('model') in ('size', 'earth') else None})
 for o in objs:
     if o.get('kind') == 'place':
         if NEAR is None and o is places[0]: NEAR = near_spec()
@@ -2090,6 +2090,10 @@ def write_track():
 write_track()
 if a.track_only: print('BLENDER_DONE 0'); sys.exit(0)
 
+if spec.get('trees') == 'flat' and sc.render.engine == 'CYCLES':   # light forests: far trees as flat pictures of themselves
+    import flattrees
+    t_ = time.time(); n_ = flattrees.flatten(sc, {o_.data.name: o_ for k_, o_ in _VEG.items() if isinstance(o_, bpy.types.Object) and k_[0] != 'grass'}, [CAM_M[f][:2] for f in sorted(CAM_M)], (PITCH_ONLY, PITCH_MIX, HAZE_NODES), log=log); log(f'{n_} far trees are flat pictures ({time.time() - t_:.1f}s)')
+
 # ------------------------------------------------------------------ render loop: per-frame timing, resumable ranges
 sc.frame_start, sc.frame_end = 1, nframes
 fa, fb = 1, nframes
@@ -2137,8 +2141,8 @@ for f in (FLIST or range(fa, fb + 1)):
         for mr, amt in HAZE_NODES:
             mr.inputs[1].default_value = max(d_ * HZ.get('startK', 1.1), HZ.get('start', 1500)); mr.inputs[2].default_value = max(d_ * HZ.get('endK', 5.0), HZ.get('end', 26000))
             st_ = HZ.get('strength', 0.95) * k_; amt.inputs[1].default_value = -st_; amt.inputs[2].default_value = st_
-    sc.render.filepath = fn; bpy.ops.render.render(write_still=True)
-    oidn_denoise_png(fn)
+    sc.render.filepath = fn[:-4] + '.part.png'; bpy.ops.render.render(write_still=True)   # a picture has its name only when it is finished: a stopped render goes on without half pictures
+    oidn_denoise_png(sc.render.filepath); os.replace(sc.render.filepath, fn)
     dt = time.time() - t1; times.append(dt)
     print(f'FRAME {f}/{nframes} {dt:.2f}s', flush=True)
 if times: log(f'rendered {len(times)} frames, mean {sum(times) / len(times):.2f} s/frame, max {max(times):.2f} s')

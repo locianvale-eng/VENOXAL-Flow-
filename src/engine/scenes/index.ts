@@ -11,9 +11,11 @@ import { mapTileKeys, prepareMap, renderMap, type MapSpec } from './mapScene';
 import { preloadTiles } from '../tileRenderer';
 import { drawOverlays, type OverlaySpec } from './overlays';
 import { loadSticker, setOf } from './stickers';
+import { drawCutoutScene, type CutoutSpec } from './cutoutScene';
+import { needsWho } from './readyPeople';
 
 type Common = { look?: string; background?: BackgroundInput; captions?: boolean };
-export type SceneSpec = MapSpec | (ChartSpec & Common) | (ExplainerSpec & Common) | OverlaySpec | ({ scene: 'background' } & Common);
+export type SceneSpec = MapSpec | (ChartSpec & Common) | (ExplainerSpec & Common) | OverlaySpec | (CutoutSpec & Common) | ({ scene: 'background' } & Common);
 export type { MapSpec, ChartSpec, ExplainerSpec, OverlaySpec };
 
 /** every flag name and picture inside a spec */
@@ -25,6 +27,7 @@ function wants(x: unknown, flags: Set<string>, images: Set<string>): void {
 export async function prepareScene(spec: SceneSpec, W: number, H: number, duration = 8): Promise<void> {
   await (await import('./sceneFonts')).loadSceneFonts();
   if (spec.scene === 'map') return prepareMap(spec, W, H, duration);
+  if (spec.scene === 'cutout') needsWho(spec);
   const flags = new Set<string>(), images = new Set<string>(); wants(spec, flags, images);
   if (spec.scene === 'overlay') await Promise.all(spec.items.map((o) => o.type === 'sticker' && loadSticker(o, setOf(lookOf(spec.look), o.set))));
   await Promise.all([...[...flags].map((f) => (flagImage(f), flagReady(f))), ...[...images].map((u) => loadImage(u))]);
@@ -47,6 +50,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, W: number, H: number,
   }
   if (!loading.has(spec)) { loading.set(spec, new Set()); prepareScene(spec, W, H, dur).then(redraw).catch((e) => console.error('scene:', e)); }
   if (spec.scene === 'overlay') return drawOverlays(ctx, W, H, look, spec.items, t, dur);
+  if (spec.scene === 'cutout') return drawCutoutScene(ctx, W, H, look, spec, t, dur);
   drawBackground(ctx, W, H, look, spec.background, t);
   if (spec.scene === 'background') return;
   ctx.save(); const fr = frameOf(W, H, spec.captions !== false);

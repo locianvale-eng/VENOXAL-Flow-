@@ -10,7 +10,7 @@ const text = (x: unknown): x is string => typeof x === 'string';
 export function mapNames(spec: MapSpec): { areas: string[]; points: string[] } {
   const el = (spec.elements ?? []).map(elementNames);
   return {
-    areas: [...el.flatMap((x) => x.areas), ...(spec.highlights ?? []).flatMap((h) => (h.morphFrom && h.morphFrom !== 'previous' ? [h.place, h.morphFrom] : [h.place])), ...Object.keys(spec.values?.data ?? {}), ...(spec.camera ?? []).flatMap((k) => (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? (k.fit as PlaceRef[]) : [k.fit as PlaceRef]).filter((x): x is string => text(x) && x !== 'world' && x !== 'ride'))],
+    areas: [...el.flatMap((x) => x.areas), ...(spec.highlights ?? []).flatMap((h) => (h.morphFrom && h.morphFrom !== 'previous' ? [h.place, h.morphFrom] : [h.place])), ...Object.keys(spec.values?.data ?? {}), ...(spec.camera ?? []).flatMap((k) => (Array.isArray(k.fit) && typeof k.fit[0] !== 'number' ? (k.fit as PlaceRef[]) : [k.fit as PlaceRef]).filter((x): x is string => text(x) && x !== 'world' && x !== 'ride' && x !== 'bearing'))],
     points: [...el.flatMap((x) => x.points), ...(spec.pins ?? []).map((p) => p.at), ...(spec.routes ?? []).flatMap((r) => r.points), ...(spec.camera ?? []).map((k) => k.at)].filter(text),
   };
 }
