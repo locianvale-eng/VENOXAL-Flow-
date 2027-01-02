@@ -235,7 +235,7 @@ Own words: `"upload": { "titles": [], "intro": "", "pinned": "", "hashtags": [],
 
 Music (story file): `"music": "tense"`, or two or three tracks: `[{"mood": "tense"}, {"mood": "epic", "at": 5, "drop": 5}]`. `at` = the scene where the track
 begins, `drop` = the moment its drop falls on (a scene number, `{"word": "1917"}` or `{"t": 20}`). Recipes choose two moods by themselves when the library has
-music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 13` = dB under the voice (default 15). Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
+music; `"music": false` switches that off. `"from": 36` starts a track at its second 36, `"level": 20` = dB under the voice (default 17, never nearer than 13). Leave `level` and `volume` out: the mix is right by itself. Plain mood words work (epic, tense, mysterious, action, war, calm, happy, modern, medieval, asia ...).
 `cinematic`, `adventure`, `mystery` and `epic` prefer real instruments (strings, brass, woodwinds, piano, harp, marimba) and leave out synth, electronic and horror pieces; `horror` and `electronic` are moods of their own.
 `node scripts/library.mjs incompetech "The Descent"` fetches a named piece with its author, licence and credit line; `incompetech --mood cinematic --count 5` fetches five for a mood (`--list` only shows them).
 Music as a file: `"music": {"file": "The_Descent.mp3"}`. A piece of the Incompetech list gets its credit line by itself (title, maker and length are compared). Any other file needs `"credit": "Title by Name, licence, link"`, or credits, qa and the upload text warn that its licence is not known.
@@ -251,7 +251,7 @@ story switches it off, `node scripts/fixlook.mjs job.json --check` only looks.
 Without a graphics card the ground of the ready-made maps is drawn with 3 of 4 dots per side and enlarged; names, coast lines, models and captions keep
 every dot. `--best` draws the ground in full too.
 Only library tracks with a free licence are used; `credits.txt` lists them.
-`qa.mjs` and `inspect.mjs --job` report the distance of the music from the voice in five parts of the video (about 15 dB at the start, never closer than 9 dB), holes in the music deeper than 10 dB,
+`qa.mjs` and `inspect.mjs --job` report the distance of the music from the voice in five parts of the video (about 17 dB at the start, never closer than 11 dB), holes in the music deeper than 10 dB,
 effects and pops a second, and a track that lives below 150 Hz (a phone cannot play it).
 
 ## Leaving again
